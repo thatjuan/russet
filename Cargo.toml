@@ -1,0 +1,27 @@
+[workspace]
+resolver = "3"
+members = ["crates/*", "xtask"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+repository = "https://github.com/thatjuan/apfs-linux"
+
+[workspace.dependencies]
+clap = { version = "4", features = ["derive"] }
+thiserror = "2"
+
+# The strict set for the libraries that parse disk bytes (russet-core, russet-codecs):
+# no unsafe code, no way to panic. Test code may relax them; see the top of each lib.rs.
+# The binaries keep only `clippy::all` and declare that in their own manifests.
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+indexing_slicing = "deny"
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+arithmetic_side_effects = "deny"

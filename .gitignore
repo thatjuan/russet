@@ -1,0 +1,6 @@
+target/
+
+# Uncompressed fixture images; only their compressed copies are committed.
+fixtures/out/*.img
+fixtures/out/*.dmg
+fixtures/out/*.raw
