@@ -1,6 +1,11 @@
 //! Decodes the vectors in `fixtures/codecs/` (see `extract.py` there) and checks the
 //! error contract on them.
-#![allow(clippy::indexing_slicing, clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(
+    clippy::indexing_slicing,
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic
+)]
 
 use std::fs;
 use std::path::{Path, PathBuf};

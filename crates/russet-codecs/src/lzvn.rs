@@ -65,13 +65,9 @@ pub(crate) fn decode(src: &[u8], dst: &mut [u8]) -> Result<usize, DecodeError> {
                 distance,
             } => {
                 s = s.checked_add(size).ok_or(Corrupt)?;
-                let lit_end = s.checked_add(literal).ok_or(Corrupt)?;
-                let lit = src.get(s..lit_end).ok_or(Truncated)?;
-                let out_end = d.checked_add(literal).ok_or(OutputTooSmall)?;
-                dst.get_mut(d..out_end)
-                    .ok_or(OutputTooSmall)?
-                    .copy_from_slice(lit);
-                (s, d) = (lit_end, out_end);
+                copy_literal(src, s, dst, d, literal)?;
+                s = s.checked_add(literal).ok_or(Corrupt)?;
+                d = d.checked_add(literal).ok_or(OutputTooSmall)?;
                 if let Some(distance) = distance {
                     prev_distance = distance;
                 }
@@ -130,6 +126,37 @@ fn opcode(src: &[u8]) -> Result<Op, DecodeError> {
     }
 }
 
+/// Short copies take a fixed 16 bytes when both buffers have room, which compiles to a
+/// pair of moves instead of a call. The extra bytes land past `d + len` in output not yet
+/// decoded, and are overwritten later.
+const WIDE: usize = 16;
+
+/// Copies `len` literal bytes from `src[s..]` to `dst[d..]`.
+fn copy_literal(
+    src: &[u8],
+    s: usize,
+    dst: &mut [u8],
+    d: usize,
+    len: usize,
+) -> Result<(), DecodeError> {
+    if len <= WIDE {
+        let wide = (
+            src.get(s..s.saturating_add(WIDE)),
+            dst.get_mut(d..d.saturating_add(WIDE)),
+        );
+        if let (Some(from), Some(to)) = wide {
+            to.copy_from_slice(from);
+            return Ok(());
+        }
+    }
+    let from = src
+        .get(s..s.checked_add(len).ok_or(Corrupt)?)
+        .ok_or(Truncated)?;
+    let to = dst.get_mut(d..d.checked_add(len).ok_or(OutputTooSmall)?);
+    to.ok_or(OutputTooSmall)?.copy_from_slice(from);
+    Ok(())
+}
+
 /// Copies `len` bytes from `distance` bytes back, at `d`. When the two ranges overlap
 /// the copy repeats the last `distance` bytes, as a byte-by-byte copy forward would.
 fn copy_match(dst: &mut [u8], d: usize, distance: usize, len: usize) -> Result<(), DecodeError> {
@@ -140,6 +167,17 @@ fn copy_match(dst: &mut [u8], d: usize, distance: usize, len: usize) -> Result<(
     let end = d.checked_add(len).ok_or(OutputTooSmall)?;
     if end > dst.len() {
         return Err(OutputTooSmall);
+    }
+    if len <= WIDE && distance >= WIDE {
+        let (done, ahead) = dst.split_at_mut_checked(d).ok_or(OutputTooSmall)?;
+        let wide = (
+            done.get(from..from.saturating_add(WIDE)),
+            ahead.get_mut(..WIDE),
+        );
+        if let (Some(pattern), Some(to)) = wide {
+            to.copy_from_slice(pattern);
+            return Ok(());
+        }
     }
     // [from, to) repeats with period `distance`, so each pass may copy all of it and
     // double its length.

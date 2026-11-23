@@ -54,6 +54,7 @@ pub enum DecodeError {
 
 /// Decodes one complete compressed chunk into `dst`. Returns the number of bytes written.
 /// Never writes past `dst`, never panics, never allocates in proportion to anything but `dst`.
+/// Bytes of `dst` after the returned length may be overwritten.
 ///
 /// A chunk that decmpfs stored uncompressed is copied out without its marker byte: `0x06`
 /// for LZVN, `0xFF` for the others. See `docs/format/decmpfs.md`.

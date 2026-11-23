@@ -16,3 +16,7 @@ sha2 = "0.11"
 
 [lints]
 workspace = true
+
+[[bench]]
+name = "decode"
+harness = false
