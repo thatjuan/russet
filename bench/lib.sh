@@ -8,14 +8,15 @@ scratch=$(mktemp -d)
 trap 'rm -rf "$records" "$scratch"' EXIT
 tick=$(getconf CLK_TCK)
 
-die() { echo "FAIL: $*" >&2; exit 1; }
+# Prints the error, keeps it in $scratch/error for run.sh, and exits.
+die() { echo "FAIL: $*" >&2; echo "$*" >"$scratch/error"; exit 1; }
 say() { printf '%s %s\n' "$(date +%T)" "$*" >&2; }
 
-# User and system CPU seconds of this shell's waited-for children, which
-# include every workload command it has run.
+# User and system CPU ticks of the waited-for children of shell $1 (a
+# $BASHPID), which include every workload command it has run.
 children_cpu() {
   local stat
-  stat=$(</proc/$$/stat)
+  stat=$(</proc/"$1"/stat)
   set -- ${stat##*) }  # fields from 3 on; cutime and cstime are fields 16 and 17
   echo "${14} ${15}"
 }
@@ -59,6 +60,12 @@ rec = {"workload": w, "run": int(run), "wall_s": int(wall) / 1e6,
        "driver_cpu_s": None if drv == "null" else int(drv) / hz}
 rec.update(json.loads(m))
 print(json.dumps(rec))' "$tick" "$@" >>"$records"
+}
+
+# record_error <workload> <run> <message>
+record_error() {
+  python3 -c 'import json, sys; print(json.dumps({"workload": sys.argv[1], "run": int(sys.argv[2]), "error": sys.argv[3]}))' \
+    "$@" >>"$records"
 }
 
 # Describes block device $1: its model, or for a loop device the backing file

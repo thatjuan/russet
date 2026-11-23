@@ -33,12 +33,12 @@ for w in W1 W5; do
       args=(--rw=randread --bs=4k --ioengine=psync --numjobs=8 --time_based --runtime=30
         --group_reporting --percentile_list=50:99)
     fi
-    cpu0=$(children_cpu)
+    cpu0=$(children_cpu "$$")
     t0=${EPOCHREALTIME/./}
     fio --name="raw-$w" --filename="$dev" --readonly --direct=1 "${args[@]}" \
       --output-format=json --output="$scratch/out" >&2 || die "$label $w: fio failed"
     t1=${EPOCHREALTIME/./}
-    cpu1=$(children_cpu)
+    cpu1=$(children_cpu "$$")
     m=$(fio_metrics "$scratch/out")
     record "$w" "$run" $((t1 - t0)) "$cpu0" "$cpu1" null "$m"
     say "$label $w run $run: $m"

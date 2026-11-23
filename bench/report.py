@@ -4,9 +4,10 @@
     bench/report.py --device "Loop device on NVMe" a.json b.json --device "SSD" c.json
 
 Each file is one column. Cells show the median of the runs and, in brackets,
-the lowest and highest run. The second table gives the driver's CPU seconds per
-run: the FUSE daemon's time when run.sh was given --driver, otherwise the
-reader's system time, which is where a kernel driver's work is charged.
+the lowest and highest run; "failed" marks a workload the tool could not
+finish. The second table gives the driver's CPU seconds per run: the FUSE
+daemon's time when run.sh was given --driver, otherwise the reader's system
+time, which is where a kernel driver's work is charged.
 """
 
 import json
@@ -49,7 +50,17 @@ def cell(values: list[float]) -> str:
 
 
 def runs_of(result: dict, workload: str) -> list[Run]:
-    return [r for r in result["runs"] if r["workload"] == workload]
+    return [r for r in result["runs"] if r["workload"] == workload and "error" not in r]
+
+
+def failed(result: dict, workload: str) -> bool:
+    return any(r["workload"] == workload and "error" in r for r in result["runs"])
+
+
+def column(result: dict, workload: str, value: Callable[[Run], float]) -> str:
+    if failed(result, workload):
+        return "failed"
+    return cell([value(r) for r in runs_of(result, workload)])
 
 
 def driver_cpu(r: Run) -> float:
@@ -64,17 +75,21 @@ def table(header: str, rows: list[list[str]], labels: list[str]) -> str:
 
 def device_section(title: str, results: list[dict]) -> str:
     labels = [r["label"] for r in results]
-    perf = [[name] + [cell([f(r) for r in runs_of(res, w)]) for res in results] for name, w, f in ROWS]
+    perf = [[name] + [column(res, w, f) for res in results] for name, w, f in ROWS]
     workloads = list(dict.fromkeys(w for _, w, _ in ROWS))
     cpu = [
-        [w] + ["—" if res.get("raw") else cell([driver_cpu(r) for r in runs_of(res, w)]) for res in results]
+        [w] + ["—" if res.get("raw") else column(res, w, driver_cpu) for res in results]
         for w in workloads
     ]
     columns = "\n".join(
         f"- {r['label']}: {r['device']}; kernel {r['kernel']}, {r['cpus']} CPUs ({r['cpu']})" for r in results
     )
+    errors = "\n".join(
+        f"- {res['label']}, {r['workload']}: {r['error']}" for res in results for r in res["runs"] if "error" in r
+    )
     return "\n\n".join(
         [f"### {title}", table("Workload", perf, labels), table("Driver CPU s per run", cpu, labels), columns]
+        + ([f"Failures:\n\n{errors}"] if errors else [])
     )
 
 

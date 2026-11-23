@@ -15,11 +15,19 @@ images=/srv/russet/bench
 apfs_fuse=$HOME/bench-tools/apfs-fuse/build/apfs-fuse
 mnt=/mnt/russet-bench
 out=$(mkdir -p "$1" && cd "$1" && pwd)
-loops=()
+rm -f "$out/failures.txt"
+
+# Detaches every loop device backed by one of the images.
+detach() {
+  local img
+  for img in "$images"/bench-{plain,enc}.img; do
+    losetup -j "$img" | cut -d: -f1 | xargs -r -n1 sudo losetup -d
+  done
+}
 
 cleanup() {
   sudo umount "$mnt" 2>/dev/null || true
-  for l in "${loops[@]}"; do sudo losetup -d "$l" 2>/dev/null || true; done
+  detach
   "$bench/guest.sh" down
 }
 trap cleanup EXIT
@@ -28,9 +36,14 @@ trap cleanup EXIT
 attach() {
   local l
   l=$(sudo losetup --direct-io=on -r -P -f --show "$1")
-  loops+=("$l")
   udevadm settle
   echo "${l}p1"
+}
+
+# A tool that fails a workload still gets its other workloads measured; the
+# failures are in the result file and listed in failures.txt.
+measure() {
+  "$@" || echo "$*" >>"$out/failures.txt"
 }
 
 # The volume index apfs-fuse needs: the encrypted image's only volume is not 0.
@@ -49,12 +62,11 @@ for v in plain enc; do
   [[ $v == plain ]] || { dev=$enc; opts="-o vol=$(volume_of "$enc"),pass=bench-passphrase"; }
   remount="umount $mnt 2>/dev/null; while pgrep -x apfs-fuse >/dev/null; do sleep 0.1; done
     echo 3 > /proc/sys/vm/drop_caches; $apfs_fuse $opts $dev $mnt"
-  sudo "$bench/run.sh" --mount "$mnt/root" --label "apfs-fuse $v" --driver apfs-fuse --device "$dev" \
+  measure sudo "$bench/run.sh" --mount "$mnt/root" --label "apfs-fuse $v" --driver apfs-fuse --device "$dev" \
     --remount "$remount" --out "$out/loop-apfs-fuse-$v.json"
 done
 sudo umount "$mnt"
-for l in "${loops[@]}"; do sudo losetup -d "$l"; done
-loops=()
+detach
 
 "$bench/guest.sh" up "$images/bench-plain.img" "$images/bench-enc.img"
 g() { "$bench/guest.sh" ssh "$@"; }
@@ -62,7 +74,7 @@ tar -C "$bench" -c . | g sh -c "'rm -rf /opt/bench && mkdir -p /opt/bench/out &&
 g /opt/bench/raw.sh --label "'raw device (guest)'" --out /opt/bench/out/raw.json /dev/vdb1
 remount="umount $mnt 2>/dev/null; echo 3 > /proc/sys/vm/drop_caches; mount -t apfs -o ro /dev/vdb1 $mnt"
 g sh -c "'mkdir -p $mnt'"
-g /opt/bench/run.sh --mount $mnt --label "'linux-apfs-rw plain'" --device /dev/vdb1 \
+measure g /opt/bench/run.sh --mount $mnt --label "'linux-apfs-rw plain'" --device /dev/vdb1 \
   --remount "'$remount'" --out /opt/bench/out/plain.json
 g cat /opt/bench/out/raw.json >"$out/loop-raw-guest.json"
 g cat /opt/bench/out/plain.json >"$out/loop-linux-apfs-rw-plain.json"

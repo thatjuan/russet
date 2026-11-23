@@ -18,10 +18,14 @@
 #   W4-<c>    read every file under comp/<c>/, 8 readers                MiB/s
 #   W5        fio random 4 KiB reads of rand/, 8 jobs, 30 s, buffered   IOPS, p50, p99
 #
-# A run fails if the bytes or files read differ from dataset.manifest.json.
+# A run fails if the tool reports an error or the bytes or files read differ
+# from dataset.manifest.json. The failure is recorded in the result file, the
+# remaining workloads still run, and the script exits 1.
 set -euo pipefail
 export LC_ALL=C
 source "$(dirname "$0")/lib.sh"
+
+usage() { sed -n '2,/^set /{/^set /d;s/^# \{0,1\}//;p}' "$0" >&2; exit 2; }
 
 ALL=(W1 W2 W3 W4-zlib W4-lzvn W4-lzfse W4-lzbitmap W5)
 mount= label= out= remount= driver= device= only= runs=3
@@ -35,11 +39,11 @@ while (($#)); do
     --device) device=$2 ;;
     --only) only=$2 ;;
     --runs) runs=$2 ;;
-    *) sed -n '2,21p' "$0" >&2; exit 2 ;;
+    *) usage ;;
   esac
   shift 2
 done
-[[ -n $mount && -n $label && -n $out && -n $remount ]] || { sed -n '2,21p' "$0" >&2; exit 2; }
+[[ -n $mount && -n $label && -n $out && -n $remount ]] || usage
 workloads=("${ALL[@]}")
 [[ -z $only ]] || IFS=, read -ra workloads <<<"$only"
 
@@ -62,28 +66,35 @@ only_file() {
   echo "$f"
 }
 
-# Runs workload $1 once, cold, and appends its record.
+# Fails the run with readtree's error count and first error.
+read_errors() {
+  cat "$scratch/err" >&2
+  die "$label $w: $(wc -l <"$scratch/err") read errors, first: $(head -1 "$scratch/err")"
+}
+
+# Runs workload $1 once, cold, and appends its record. It runs in a subshell,
+# so die ends only this run; errexit is off there, so every failure must die.
 run_once() {
-  local w=$1 run=$2 cpu0 cpu1 t0 t1 pid= drv0 drv=null m key file=
+  local w=$1 run=$2 me=$BASHPID cpu0 cpu1 t0 t1 pid= drv0 drv=null m key file=
   bash -c "$remount" >&2 || die "remount failed"
   case $w in
-    W1) file=$(only_file "$mount/seq") ;;
-    W5) file=$(only_file "$mount/rand") ;;
+    W1) file=$(only_file "$mount/seq") || die "$label W1: no seq/ file" ;;
+    W5) file=$(only_file "$mount/rand") || die "$label W5: no rand/ file" ;;
   esac
   if [[ -n $driver ]]; then
     pid=$(pgrep -n -x "$driver") || die "no $driver process after remount"
     drv0=$(process_cpu "$pid")
   fi
-  cpu0=$(children_cpu)
+  cpu0=$(children_cpu "$me")
   t0=${EPOCHREALTIME/./}
   case $w in
     W1)
       fio --name=W1 --filename="$file" --readonly --rw=read --bs=1M \
         --ioengine=psync --direct=0 --numjobs=1 --output-format=json --output="$scratch/out" >&2 || die "$label W1: fio failed"
       ;;
-    W2) "$readtree" "$mount/small" 8 >"$scratch/out" || die "$label W2: read errors" ;;
+    W2) "$readtree" "$mount/small" 8 >"$scratch/out" 2>"$scratch/err" || read_errors ;;
     W3) find "$mount/tree/" -type f -printf '%s\n' >"$scratch/out" || die "$label W3: find failed" ;;
-    W4-*) "$readtree" "$mount/comp/${w#W4-}" 8 >"$scratch/out" || die "$label $w: read errors" ;;
+    W4-*) "$readtree" "$mount/comp/${w#W4-}" 8 >"$scratch/out" 2>"$scratch/err" || read_errors ;;
     W5)
       fio --name=W5 --filename="$file" --readonly --rw=randread --bs=4k \
         --ioengine=psync --direct=0 --numjobs=8 --time_based --runtime=30 --group_reporting \
@@ -92,7 +103,7 @@ run_once() {
     *) die "unknown workload $w" ;;
   esac
   t1=${EPOCHREALTIME/./}
-  cpu1=$(children_cpu)
+  cpu1=$(children_cpu "$me")
   [[ -z $pid ]] || drv=$(($(process_cpu "$pid") - drv0))
 
   case $w in
@@ -120,9 +131,20 @@ run_once() {
   say "$label $w run $run: $m"
 }
 
+# A workload that fails is recorded with its error and not run again; the
+# others still run, and the script exits 1 at the end.
+failed=()
 for w in "${workloads[@]}"; do
-  for ((run = 1; run <= runs; run++)); do run_once "$w" "$run"; done
+  for ((run = 1; run <= runs; run++)); do
+    if ! (run_once "$w" "$run"); then
+      failed+=("$w")
+      record_error "$w" "$run" "$(cat "$scratch/error" 2>/dev/null || echo "run failed")"
+      rm -f "$scratch/error"
+      break
+    fi
+  done
 done
 desc=unknown
 [[ -z $device ]] || desc=$(describe_device "$device")
 finish "$out" "$label" "$desc" "$(python3 -c 'import json,sys; print(json.dumps({"mount": sys.argv[1], "remount": sys.argv[2], "driver": sys.argv[3] or None}))' "$mount" "$remount" "$driver")"
+((${#failed[@]} == 0)) || { echo "FAIL: $label: ${failed[*]}" >&2; exit 1; }
