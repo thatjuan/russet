@@ -1,7 +1,4 @@
 //! Container reader tests against the fixture images in `fixtures/out/`.
-//!
-//! A fixture that is not there is skipped with a note, so the suite runs before the
-//! fixtures are generated.
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -19,20 +16,23 @@ use russet_core::ondisk::object::TYPE_NX_SUPERBLOCK;
 use russet_core::ondisk::omap::VAL_ENCRYPTED;
 use russet_core::{BlockDevice, Container, Error, FileDevice, MemDevice, btree::BTree, checksum};
 
-const FIXTURES: [&str; 5] = ["plain-ci", "plain-cs", "gpt", "enc-new", "compressed"];
+const FIXTURES: [&str; 6] = [
+    "plain-ci",
+    "plain-cs",
+    "gpt",
+    "enc-new",
+    "enc-rolled",
+    "compressed",
+];
 
 fn workspace() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
 /// The raw image of fixture `name`, decompressed once from `fixtures/out/<name>.img.gz`
-/// into `<target>/fixtures/`, or `None` when the fixture does not exist.
-fn fixture(name: &str) -> Option<PathBuf> {
+/// into `<target>/fixtures/`.
+fn fixture(name: &str) -> PathBuf {
     let gz = workspace().join(format!("fixtures/out/{name}.img.gz"));
-    if !gz.exists() {
-        eprintln!("skipping: no fixture {}", gz.display());
-        return None;
-    }
     let target = Path::new(env!("CARGO_TARGET_TMPDIR")).parent().unwrap();
     let dir = target.join("fixtures");
     let img = dir.join(format!("{name}.img"));
@@ -51,7 +51,7 @@ fn fixture(name: &str) -> Option<PathBuf> {
         std::io::copy(&mut input, &mut std::fs::File::create(&tmp).unwrap()).unwrap();
         std::fs::rename(&tmp, &img).unwrap();
     }
-    Some(img)
+    img
 }
 
 fn manifest(name: &str) -> serde_json::Value {
@@ -65,9 +65,7 @@ fn open(path: &Path) -> Container {
 
 #[test]
 fn fletcher64_matches_block_zero() {
-    let Some(path) = fixture("plain-ci") else {
-        return;
-    };
+    let path = fixture("plain-ci");
     let mut block = std::fs::read(path).unwrap();
     block.truncate(4096);
     assert!(checksum::verify(&block));
@@ -78,7 +76,7 @@ fn fletcher64_matches_block_zero() {
 #[test]
 fn volumes_match_their_manifests() {
     for name in FIXTURES {
-        let Some(path) = fixture(name) else { continue };
+        let path = fixture(name);
         let volumes = open(&path).volumes().unwrap();
         let want = &manifest(name)["volume"];
         assert_eq!(volumes.len(), 1, "{name}");
@@ -100,9 +98,7 @@ fn volumes_match_their_manifests() {
 
 #[test]
 fn a_damaged_newest_checkpoint_falls_back_to_the_previous_one() {
-    let Some(path) = fixture("plain-ci") else {
-        return;
-    };
+    let path = fixture("plain-ci");
     let mut image = std::fs::read(&path).unwrap();
     let container = open(&path);
     let sb = container.superblock();
@@ -125,7 +121,12 @@ fn a_damaged_newest_checkpoint_falls_back_to_the_previous_one() {
     image[newest_addr as usize * 4096 + 200] ^= 1;
     let reopened = Container::open(Arc::new(MemDevice::new(image))).unwrap();
     assert_eq!(reopened.xid(), previous_xid);
-    assert_eq!(reopened.volumes().unwrap(), container.volumes().unwrap());
+    // The older checkpoint may predate the last unmount, so compare identity only.
+    let (old, new) = (
+        &reopened.volumes().unwrap()[0],
+        &container.volumes().unwrap()[0],
+    );
+    assert_eq!((&old.name, old.uuid), (&new.name, new.uuid));
 }
 
 /// Every catalog root resolves through the volume's object map to a block whose checksum
@@ -133,8 +134,9 @@ fn a_damaged_newest_checkpoint_falls_back_to_the_previous_one() {
 /// left alone until they can be decrypted (#5).
 #[test]
 fn catalog_roots_resolve_and_walk() {
+    let (mut encrypted, mut deepest) = (Vec::new(), 0);
     for name in FIXTURES {
-        let Some(path) = fixture(name) else { continue };
+        let path = fixture(name);
         let container = open(&path);
         let blocks = container.blocks().clone();
         for (_, sb) in container.volume_superblocks().unwrap() {
@@ -142,6 +144,7 @@ fn catalog_roots_resolve_and_walk() {
             let xid = container.xid();
             let root = omap.lookup(sb.root_tree_oid.get(), xid).unwrap().unwrap();
             if root.flags & VAL_ENCRYPTED != 0 {
+                encrypted.push(name);
                 continue;
             }
             let block = blocks.read(root.paddr, 4096, "catalog root").unwrap();
@@ -166,8 +169,14 @@ fn catalog_roots_resolve_and_walk() {
             }
             let info = tree.root().info().unwrap();
             assert_eq!(count, info.key_count.get(), "{name}");
+            deepest = deepest.max(tree.root().level());
         }
     }
+    assert_eq!(encrypted, ["enc-new", "enc-rolled"]);
+    assert!(
+        deepest >= 1,
+        "no fixture has a catalog deeper than one node"
+    );
 }
 
 #[test]
