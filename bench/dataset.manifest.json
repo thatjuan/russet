@@ -1,0 +1,10 @@
+{
+  "seq": {"files": 1, "bytes": 8589934592},
+  "small": {"files": 100000, "bytes": 409600000},
+  "tree": {"files": 500000, "bytes": 0},
+  "rand": {"files": 1, "bytes": 4294967296},
+  "comp/zlib": {"files": 60, "bytes": 1059692900},
+  "comp/lzvn": {"files": 60, "bytes": 1059692900},
+  "comp/lzfse": {"files": 60, "bytes": 1059692900},
+  "comp/lzbitmap": {"files": 60, "bytes": 1059692900}
+}
