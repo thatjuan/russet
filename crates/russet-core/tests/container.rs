@@ -99,7 +99,7 @@ fn a_damaged_newest_checkpoint_falls_back_to_the_previous_one() {
 
 /// Every catalog root resolves through the volume's object map to a block whose checksum
 /// verifies, and a cursor walks every record of the catalog. Encrypted catalog nodes are
-/// left alone until they can be decrypted (#5).
+/// left to `tests/unlock.rs`, which decrypts their roots.
 #[test]
 fn catalog_roots_resolve_and_walk() {
     let (mut encrypted, mut deepest) = (Vec::new(), 0);
