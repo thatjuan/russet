@@ -4,6 +4,7 @@
 
 pub mod btree;
 pub mod checkpoint;
+pub mod keybag;
 pub mod object;
 pub mod omap;
 pub mod superblock;

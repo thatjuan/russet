@@ -9,8 +9,12 @@ use super::ObjHeader;
 pub const APFS_MAGIC: u32 = u32::from_le_bytes(*b"APSB");
 
 pub const FS_UNENCRYPTED: u64 = 0x1;
+/// Every file is encrypted with the volume key.
+pub const FS_ONEKEY: u64 = 0x8;
 
 pub const INCOMPAT_CASE_INSENSITIVE: u64 = 0x01;
+/// The keys have been rolled at least once. Not by itself a reason to refuse.
+pub const INCOMPAT_ENC_ROLLED: u64 = 0x04;
 pub const INCOMPAT_NORMALIZATION_INSENSITIVE: u64 = 0x08;
 pub const INCOMPAT_SEALED_VOLUME: u64 = 0x20;
 

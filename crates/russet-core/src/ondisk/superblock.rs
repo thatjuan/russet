@@ -16,6 +16,9 @@ pub const XP_NONCONTIGUOUS: u32 = 0x8000_0000;
 pub const INCOMPAT_VERSION2: u64 = 0x0000_0002;
 pub const INCOMPAT_FUSION: u64 = 0x0000_0100;
 
+/// `nx_flags`: the container uses software cryptography.
+pub const NX_CRYPTO_SW: u64 = 0x4;
+
 /// A run of physical blocks (`prange_t`).
 #[derive(FromBytes, IntoBytes, KnownLayout, Immutable, Unaligned, Clone, Copy, Debug)]
 #[repr(C)]

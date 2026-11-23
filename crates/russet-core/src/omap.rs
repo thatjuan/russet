@@ -24,6 +24,7 @@ pub struct OmapEntry {
 /// An object map, read through its physical B-tree.
 pub struct Omap {
     tree: BTree,
+    flags: u32,
 }
 
 impl Omap {
@@ -43,7 +44,15 @@ impl Omap {
         if fixed != Some((KEY_LEN as u32, VAL_LEN as u32)) {
             return Err(corrupt("object map tree info", tree.root().addr()));
         }
-        Ok(Omap { tree })
+        Ok(Omap {
+            tree,
+            flags: omap.flags.get(),
+        })
+    }
+
+    /// `om_flags` (`ondisk::omap::OMAP_*`).
+    pub fn flags(&self) -> u32 {
+        self.flags
     }
 
     /// The entry for `oid` with the greatest xid not above `xid`, or `None` when there is
