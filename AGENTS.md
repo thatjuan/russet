@@ -57,6 +57,15 @@ curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profil
 ~/.cargo/bin/rustup toolchain install 1.98.1 --profile minimal -c clippy,rustfmt
 ```
 
+Fuzzing needs a nightly toolchain and `cargo-fuzz`:
+
+```sh
+~/.cargo/bin/rustup toolchain install nightly --profile minimal
+~/.cargo/bin/cargo install cargo-fuzz --locked
+```
+
+`fuzz/run.sh` runs the four codec targets in parallel, seeded with `fixtures/codecs/`: `cargo xtask spider -- fuzz/run.sh 600`. The rsync of the next `cargo xtask spider` deletes `fuzz/corpus/` there, so run nothing else against the branch while it fuzzes.
+
 ## Commits
 
 - Make small commits and push each one as soon as that piece works.
