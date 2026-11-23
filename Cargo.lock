@@ -521,6 +521,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a"
 
 [[package]]
+name = "lzfse_rust"
+version = "0.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5edeac3ec657925dececc672bdd58fa2212291886ddcb3e08aa46924c78340c6"
+
+[[package]]
 name = "memchr"
 version = "2.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -690,6 +696,13 @@ dependencies = [
 [[package]]
 name = "russet-codecs"
 version = "0.1.0"
+dependencies = [
+ "criterion",
+ "lzfse_rust",
+ "sha2",
+ "thiserror",
+ "zlib-rs",
+]
 
 [[package]]
 name = "russet-core"

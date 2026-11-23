@@ -1,0 +1,17 @@
+# vector  expected-length  expected-sha256  kind  origin
+zlib-1.bin 65536 98bef644df4e3c4f952ea9a553d97bab39b369d1da656aa853ebd3b3a0cf0904 compressible compressed.img:aa-zlib/text-200k#0
+zlib-2.bin 65536 36b5109e4727c61f24879c2e70c5dcb3ff3626051b3134b9132afbd4d1959e6a random sample:zlib/mixed.bin#1
+zlib-3.bin 8192 9b4d2491cfea576f9e9839a52f562a782f0b4ec759743ac68a6cf62dbb841ad5 final compressed.img:aa-zlib/text-200k#3
+zlib-4.bin 3072 169bc8ccb53423cbe8d8a1a7b93004a5905f5d04112baa698d2c81731452c37c inline compressed.img:aa-zlib/text-3k
+lzvn-1.bin 65536 98bef644df4e3c4f952ea9a553d97bab39b369d1da656aa853ebd3b3a0cf0904 compressible compressed.img:aa-lzvn/text-200k#0
+lzvn-2.bin 65536 36b5109e4727c61f24879c2e70c5dcb3ff3626051b3134b9132afbd4d1959e6a random sample:lzvn/mixed.bin#1
+lzvn-3.bin 8192 9b4d2491cfea576f9e9839a52f562a782f0b4ec759743ac68a6cf62dbb841ad5 final compressed.img:aa-lzvn/text-200k#3
+lzvn-4.bin 3072 169bc8ccb53423cbe8d8a1a7b93004a5905f5d04112baa698d2c81731452c37c inline compressed.img:aa-lzvn/text-3k
+lzfse-1.bin 65536 98bef644df4e3c4f952ea9a553d97bab39b369d1da656aa853ebd3b3a0cf0904 compressible compressed.img:aa-lzfse/text-200k#0
+lzfse-2.bin 65536 36b5109e4727c61f24879c2e70c5dcb3ff3626051b3134b9132afbd4d1959e6a random sample:lzfse/mixed.bin#1
+lzfse-3.bin 8192 9b4d2491cfea576f9e9839a52f562a782f0b4ec759743ac68a6cf62dbb841ad5 final compressed.img:aa-lzfse/text-200k#3
+lzfse-4.bin 3072 169bc8ccb53423cbe8d8a1a7b93004a5905f5d04112baa698d2c81731452c37c inline compressed.img:aa-lzfse/text-3k
+lzbitmap-1.bin 65536 98bef644df4e3c4f952ea9a553d97bab39b369d1da656aa853ebd3b3a0cf0904 compressible compressed.img:aa-lzbitmap/text-200k#0
+lzbitmap-2.bin 65536 36b5109e4727c61f24879c2e70c5dcb3ff3626051b3134b9132afbd4d1959e6a random sample:lzbitmap/mixed.bin#1
+lzbitmap-3.bin 8192 9b4d2491cfea576f9e9839a52f562a782f0b4ec759743ac68a6cf62dbb841ad5 final compressed.img:aa-lzbitmap/text-200k#3
+lzbitmap-4.bin 3072 169bc8ccb53423cbe8d8a1a7b93004a5905f5d04112baa698d2c81731452c37c inline compressed.img:aa-lzbitmap/text-3k
