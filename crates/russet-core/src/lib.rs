@@ -14,9 +14,11 @@
     )
 )]
 
+pub mod btree;
 pub mod checksum;
 pub mod device;
 pub mod gpt;
+pub mod omap;
 pub mod ondisk;
 
 pub use device::{BlockDevice, FileDevice, MemDevice};
