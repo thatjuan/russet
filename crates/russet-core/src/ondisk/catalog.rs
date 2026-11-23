@@ -1,0 +1,135 @@
+//! File-system records of the catalog: key header, inode, directory entry, extended
+//! attribute and data stream, with their extended fields, and the constants they use.
+
+use zerocopy::little_endian::{U16, U32, U64};
+use zerocopy::{FromBytes, Immutable, IntoBytes, KnownLayout, Unaligned};
+
+/// The low 60 bits of a key's first field: the object identifier.
+pub const OBJ_ID_MASK: u64 = 0x0fff_ffff_ffff_ffff;
+/// The record type sits in the top 4 bits.
+pub const OBJ_TYPE_SHIFT: u32 = 60;
+
+// Record types (`j_obj_types`).
+pub const TYPE_INODE: u8 = 3;
+pub const TYPE_XATTR: u8 = 4;
+pub const TYPE_SIBLING_LINK: u8 = 5;
+pub const TYPE_FILE_EXTENT: u8 = 8;
+pub const TYPE_DIR_REC: u8 = 9;
+pub const TYPE_SNAP_NAME: u8 = 11;
+
+pub const ROOT_DIR_INO_NUM: u64 = 2;
+
+/// Directory-entry name length (including its NUL) and hash in a hashed key.
+pub const DREC_LEN_MASK: u32 = 0x0000_03ff;
+pub const DREC_HASH_SHIFT: u32 = 10;
+/// The file-type bits of a directory entry's flags: a `DT_*` value.
+pub const DREC_TYPE_MASK: u16 = 0x000f;
+
+// Directory-entry file types; `mode >> 12` gives the same values.
+pub const DT_FIFO: u16 = 1;
+pub const DT_CHR: u16 = 2;
+pub const DT_DIR: u16 = 4;
+pub const DT_BLK: u16 = 6;
+pub const DT_REG: u16 = 8;
+pub const DT_LNK: u16 = 10;
+pub const DT_SOCK: u16 = 12;
+
+pub const S_IFMT: u16 = 0o170000;
+
+// Inode extended-field types (`INO_EXT_TYPE_*`).
+pub const INO_EXT_TYPE_NAME: u8 = 4;
+pub const INO_EXT_TYPE_DSTREAM: u8 = 8;
+pub const INO_EXT_TYPE_SPARSE_BYTES: u8 = 13;
+pub const INO_EXT_TYPE_RDEV: u8 = 14;
+
+pub const XATTR_DATA_STREAM: u16 = 0x0001;
+pub const XATTR_DATA_EMBEDDED: u16 = 0x0002;
+
+/// The extended attribute that holds a symlink's target.
+pub const SYMLINK_EA_NAME: &[u8] = b"com.apple.fs.symlink";
+
+/// The fixed part of an inode record's value (`j_inode_val_t`); extended fields follow.
+#[derive(FromBytes, IntoBytes, KnownLayout, Immutable, Unaligned, Clone, Copy, Debug)]
+#[repr(C)]
+pub struct InodeVal {
+    pub parent_id: U64,
+    /// Owner of the data stream's extents.
+    pub private_id: U64,
+    /// Nanoseconds since 1970, UTC.
+    pub create_time: U64,
+    pub mod_time: U64,
+    pub change_time: U64,
+    pub access_time: U64,
+    pub internal_flags: U64,
+    /// Entry count for a directory, link count otherwise.
+    pub nchildren_or_nlink: U32,
+    pub default_protection_class: U32,
+    pub write_generation_counter: U32,
+    pub bsd_flags: U32,
+    pub owner: U32,
+    pub group: U32,
+    pub mode: U16,
+    pub pad1: U16,
+    pub uncompressed_size: U64,
+}
+
+/// The fixed part of a directory entry's value (`j_drec_val_t`); extended fields follow.
+#[derive(FromBytes, IntoBytes, KnownLayout, Immutable, Unaligned, Clone, Copy, Debug)]
+#[repr(C)]
+pub struct DrecVal {
+    pub file_id: U64,
+    pub date_added: U64,
+    /// `DREC_TYPE_MASK` holds the file type.
+    pub flags: U16,
+}
+
+/// The header of an extended attribute's value (`j_xattr_val_t`); the data follows.
+#[derive(FromBytes, IntoBytes, KnownLayout, Immutable, Unaligned, Clone, Copy, Debug)]
+#[repr(C)]
+pub struct XattrVal {
+    pub flags: U16,
+    pub xdata_len: U16,
+}
+
+/// A data stream's sizes (`j_dstream_t`).
+#[derive(FromBytes, IntoBytes, KnownLayout, Immutable, Unaligned, Clone, Copy, Debug)]
+#[repr(C)]
+pub struct Dstream {
+    pub size: U64,
+    pub alloced_size: U64,
+    pub default_crypto_id: U64,
+    pub total_bytes_written: U64,
+    pub total_bytes_read: U64,
+}
+
+/// The count and total size of the extended fields after an inode or directory entry
+/// (`xf_blob_t`). An array of `XField` follows, then the data of each field in the same
+/// order, each padded to a multiple of eight bytes.
+#[derive(FromBytes, IntoBytes, KnownLayout, Immutable, Unaligned, Clone, Copy, Debug)]
+#[repr(C)]
+pub struct XfBlob {
+    pub num_exts: U16,
+    pub used_data: U16,
+}
+
+/// One extended field's type and size (`x_field_t`).
+#[derive(FromBytes, IntoBytes, KnownLayout, Immutable, Unaligned, Clone, Copy, Debug)]
+#[repr(C)]
+pub struct XField {
+    pub x_type: u8,
+    pub x_flags: u8,
+    pub x_size: U16,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sizes_match_the_reference() {
+        assert_eq!(size_of::<InodeVal>(), 92);
+        assert_eq!(size_of::<DrecVal>(), 18);
+        assert_eq!(size_of::<Dstream>(), 40);
+        assert_eq!(std::mem::offset_of!(InodeVal, mode), 80);
+    }
+}

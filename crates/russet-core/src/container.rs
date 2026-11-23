@@ -119,6 +119,16 @@ impl Container {
             .collect()
     }
 
+    /// The superblock of the volume at `index` in the volume list, `NotFound` when that
+    /// slot is empty or out of range.
+    pub fn volume_superblock_at(&self, index: usize) -> Result<Box<ApfsSuperblock>> {
+        let oid = self.sb.fs_oid.get(index).map(|oid| oid.get());
+        match oid {
+            Some(oid) if oid != 0 => self.volume_superblock(oid),
+            _ => Err(crate::Error::NotFound),
+        }
+    }
+
     fn volume_superblock(&self, oid: u64) -> Result<Box<ApfsSuperblock>> {
         let entry = self
             .omap

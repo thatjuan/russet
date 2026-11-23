@@ -15,15 +15,20 @@
 )]
 
 pub mod btree;
+pub mod catalog;
 pub mod checksum;
 pub mod container;
 pub mod device;
 pub mod gpt;
+pub mod names;
 pub mod omap;
 pub mod ondisk;
+pub mod volume;
 
+pub use catalog::{DirCursor, DirEntry, FileKind, Inode, InodeId};
 pub use container::{Container, VolumeInfo};
 pub use device::{BlockDevice, FileDevice, MemDevice};
+pub use volume::{Volume, VolumeKey};
 
 /// Every failure the library reports.
 #[derive(Debug, thiserror::Error)]
@@ -60,6 +65,9 @@ pub enum Unsupported {
     Fusion,
     #[error("unknown container incompatible features {0:#x}")]
     ContainerFeatures(u64),
+    /// A symlink target stored as a data stream; read once #7 reads streams.
+    #[error("symlink target stored as a data stream")]
+    StreamedSymlink,
 }
 
 pub type Result<T, E = Error> = std::result::Result<T, E>;
