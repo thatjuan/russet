@@ -188,19 +188,23 @@ def compression(root):
     ditto copies across volumes (within one volume it clones and compresses nothing).
     """
     with tempfile.TemporaryDirectory() as tmp:
-        src = f"{tmp}/src"
+        # zlib, lzvn, lzfse and lzbitmap leave random data of 200 KiB and more
+        # uncompressed, so those files would only add 21 MiB of plain data to the
+        # image. Only copy gets them; it stores them compressed (decmpfs type 10).
         for label, size in COMPRESSION_SIZES.items():
-            write(f"{src}/text-{label}", text_bytes(f"compression/text-{label}", size))
-            write(f"{src}/random-{label}", random_bytes(f"compression/random-{label}", size))
-        archive = f"{tmp}/s.aar"
-        subprocess.run(["aa", "archive", "-d", src, "-o", archive], check=True)
+            write(f"{tmp}/src/text-{label}", text_bytes(f"compression/text-{label}", size))
+            big = "copy-only" if size > 3 * KIB else "src"
+            write(f"{tmp}/{big}/random-{label}", random_bytes(f"compression/random-{label}", size))
+        for src in ("src", "copy-only"):
+            subprocess.run(["aa", "archive", "-d", f"{tmp}/{src}", "-o", f"{tmp}/{src}.aar"], check=True)
         for alg in COMPRESSION_ALGS:
             dst = f"{root}/aa-{alg}"
             os.makedirs(dst)
-            subprocess.run(
-                ["aa", "extract", "-i", archive, "-d", dst, "-afsc", alg, "-afsc-all"],
-                check=True,
-            )
+            for src in ("src", "copy-only") if alg == "copy" else ("src",):
+                subprocess.run(
+                    ["aa", "extract", "-i", f"{tmp}/{src}.aar", "-d", dst, "-afsc", alg, "-afsc-all"],
+                    check=True,
+                )
 
         tree = f"{tmp}/ditto"
         write(f"{tree}/text-200k", text_bytes("ditto/text-200k", 200 * KIB))

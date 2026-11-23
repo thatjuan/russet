@@ -48,14 +48,14 @@ The full matrix, in `plain-ci`:
 
 The small matrix has the same kinds with regular files of 0, 1 and 4097 bytes, 200 files in `bigdir/` and 10 levels in `deep/`.
 
-The compression matrix has one directory per algorithm, `aa-zlib`, `aa-lzvn`, `aa-lzfse`, `aa-lzbitmap` and `aa-copy`, each made by `aa extract -afsc <alg> -afsc-all` from one archive of six files: `text-` and `random-` at 3 KiB, 200 KiB and 5 MiB. A `ditto/` tree was copied from the boot volume with `ditto --hfsCompression`. The decmpfs types that resulted:
+The compression matrix has one directory per algorithm, `aa-zlib`, `aa-lzvn`, `aa-lzfse`, `aa-lzbitmap` and `aa-copy`, each made with `aa extract -afsc <alg> -afsc-all` from an archive of `text-` files at 3 KiB, 200 KiB and 5 MiB and a 3 KiB `random-` file. `aa-copy` also gets `random-200k` and `random-5m`. The other four algorithms leave random data of that size uncompressed, so in their directories those files would only add 21 MiB of plain data that `plain-ci` already covers. A `ditto/` tree was copied from the boot volume with `ditto --hfsCompression`. The decmpfs types that resulted:
 
 | Directory | 3 KiB files | `text-200k`, `text-5m` | `random-200k`, `random-5m` |
 |---|---|---|---|
-| `aa-zlib` | 3 | 4 | uncompressed |
-| `aa-lzvn` | 7 | 8 | uncompressed |
-| `aa-lzfse` | 11 | 12 | uncompressed |
-| `aa-lzbitmap` | 13 | 14 | uncompressed |
+| `aa-zlib` | 3 | 4 | |
+| `aa-lzvn` | 7 | 8 | |
+| `aa-lzfse` | 11 | 12 | |
+| `aa-lzbitmap` | 13 | 14 | |
 | `aa-copy` | 9 | 10 | 10 |
 
 In `ditto/`, `text-200k` and `sub/text-64k` have type 8 and `text-3k` was left uncompressed. The odd types hold the data inline in the `com.apple.decmpfs` attribute; the even types keep it in the resource fork.
