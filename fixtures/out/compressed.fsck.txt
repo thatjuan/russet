@@ -1,0 +1,17 @@
+** Checking the container superblock.
+   Checking the checkpoint with transaction ID 4.
+** Checking the space manager.
+** Checking the space manager free queue trees.
+** Checking the object map.
+** Checking volume /dev/rdisk13s1.
+** Checking the APFS volume superblock.
+   The volume Compressed was formatted by newfs_apfs (3288.41.1) and last modified by apfs_kext (3288.41.1).
+** Checking the object map.
+** Checking the snapshot metadata tree.
+** Checking the snapshot metadata.
+** Checking the fsroot tree.
+** Checking the extent ref tree.
+** Verifying volume object map space.
+** The volume /dev/rdisk13s1 with UUID 05928B12-9A46-4F19-96FA-0C91B0A42C9C appears to be OK.
+** Verifying allocated space.
+** The container /dev/rdisk13 appears to be OK.
