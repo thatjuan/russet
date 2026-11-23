@@ -16,11 +16,13 @@
 
 pub mod btree;
 pub mod checksum;
+pub mod container;
 pub mod device;
 pub mod gpt;
 pub mod omap;
 pub mod ondisk;
 
+pub use container::{Container, VolumeInfo};
 pub use device::{BlockDevice, FileDevice, MemDevice};
 
 /// Every failure the library reports.
