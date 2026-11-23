@@ -6,7 +6,7 @@ How `russet-core` compares and hashes file names (`crates/russet-core/src/names.
 
 A volume with `APFS_INCOMPAT_CASE_INSENSITIVE` (0x1) or `APFS_INCOMPAT_NORMALIZATION_INSENSITIVE` (0x8) keys its directory entries with `j_drec_hashed_key_t`: the 64-bit header, a 32-bit word with the name's length (including its NUL) in the low 10 bits and a 22-bit hash above them, then the NUL-terminated name. Any other volume uses `j_drec_key_t`, with a 16-bit length instead of the word.
 
-Every fixture has hashed keys: `plain-ci`, `gpt`, `compressed`, `enc-new` and `enc-rolled` are case-insensitive, and `plain-cs` is case-sensitive and normalisation-insensitive (macOS 27 sets 0x8 on case-sensitive volumes). No fixture has unhashed keys; that path is covered only by unit tests on hand-built keys.
+Every fixture has hashed keys: `plain-ci`, `gpt`, `compressed`, `enc-new` and `enc-rolled` are case-insensitive, and `plain-cs` is case-sensitive and normalisation-insensitive (macOS 27 sets 0x8 on case-sensitive volumes). No fixture has unhashed keys; for those only the key decoding and ordering are tested, on hand-built keys.
 
 | Volume flags | Rule | Two names are the same when |
 |---|---|---|
