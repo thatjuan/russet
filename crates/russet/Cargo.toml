@@ -8,6 +8,8 @@ description = "Reads APFS volumes on Linux"
 
 [dependencies]
 clap.workspace = true
+russet-core = { version = "0.1.0", path = "../russet-core" }
+serde_json = "1"
 
 [lints.clippy]
 all = { level = "warn", priority = -1 }

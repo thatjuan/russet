@@ -14,6 +14,17 @@
     )
 )]
 
+pub mod btree;
+pub mod checksum;
+pub mod container;
+pub mod device;
+pub mod gpt;
+pub mod omap;
+pub mod ondisk;
+
+pub use container::{Container, VolumeInfo};
+pub use device::{BlockDevice, FileDevice, MemDevice};
+
 /// Every failure the library reports.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -38,6 +49,22 @@ pub enum Error {
 /// A reason to refuse a container or volume, one variant per refusal in DESIGN.md
 /// "Errors and refusals". Variants arrive with the checks that detect them.
 #[derive(Debug, thiserror::Error)]
-pub enum Unsupported {}
+pub enum Unsupported {
+    #[error("not an APFS container (no NXSB magic at byte 32)")]
+    NotAContainer,
+    #[error("no valid checkpoint in the checkpoint descriptor area")]
+    NoValidCheckpoint,
+    #[error("the checkpoint descriptor area is not contiguous")]
+    NonContiguousCheckpoints,
+    #[error("Fusion containers are not supported")]
+    Fusion,
+    #[error("unknown container incompatible features {0:#x}")]
+    ContainerFeatures(u64),
+}
 
 pub type Result<T, E = Error> = std::result::Result<T, E>;
+
+/// Shorthand for `Error::Corrupt`.
+pub(crate) fn corrupt(what: &'static str, block: u64) -> Error {
+    Error::Corrupt { what, block }
+}

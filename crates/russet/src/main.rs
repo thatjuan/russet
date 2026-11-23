@@ -1,8 +1,11 @@
-//! The `russet` command line. Every subcommand is a stub for now.
+//! The `russet` command line. `info` works; the other subcommands are stubs for now.
 
+use std::path::PathBuf;
 use std::process::ExitCode;
+use std::sync::Arc;
 
 use clap::{Parser, Subcommand};
+use russet_core::{Container, Error, FileDevice, VolumeInfo, container::uuid_string};
 
 /// Reads APFS volumes on Linux, read-only.
 #[derive(Parser)]
@@ -15,7 +18,13 @@ struct Cli {
 #[derive(Subcommand)]
 enum Command {
     /// List a container's volumes and whether each can be mounted.
-    Info,
+    Info {
+        /// An image file, a block device or a partition.
+        device: PathBuf,
+        /// Print JSON instead of text.
+        #[arg(long)]
+        json: bool,
+    },
     /// Mount a volume read-only.
     #[cfg(target_os = "linux")]
     Mount,
@@ -25,11 +34,121 @@ enum Command {
 
 fn main() -> ExitCode {
     let name = match Cli::parse().command {
-        Command::Info => "info",
+        Command::Info { device, json } => return report(info(&device, json)),
         #[cfg(target_os = "linux")]
         Command::Mount => "mount",
         Command::Verify => "verify",
     };
     eprintln!("russet {name}: not implemented");
     ExitCode::FAILURE
+}
+
+/// Prints an error and maps it to the exit codes in DESIGN.md.
+fn report(result: Result<(), Error>) -> ExitCode {
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(err) => {
+            eprintln!("russet: {err}");
+            match err {
+                Error::Unsupported(_) => ExitCode::from(3),
+                _ => ExitCode::FAILURE,
+            }
+        }
+    }
+}
+
+fn info(path: &PathBuf, json: bool) -> Result<(), Error> {
+    let container = Container::open(Arc::new(FileDevice::open(path)?))?;
+    let volumes = container.volumes()?;
+    if json {
+        let volumes: Vec<_> = volumes.iter().map(volume_json).collect();
+        let out = serde_json::json!({
+            "container": {
+                "uuid": uuid_string(&container.uuid()),
+                "block_size": container.block_size(),
+                "block_count": container.block_count(),
+                "size": container.size(),
+                "xid": container.xid(),
+            },
+            "volumes": volumes,
+        });
+        println!("{out:#}");
+        return Ok(());
+    }
+    println!(
+        "container {}  block size {}  {} blocks ({} bytes)  xid {}",
+        uuid_string(&container.uuid()),
+        container.block_size(),
+        container.block_count(),
+        container.size(),
+        container.xid(),
+    );
+    for v in &volumes {
+        let case = if v.case_insensitive {
+            "case-insensitive"
+        } else {
+            "case-sensitive"
+        };
+        let crypt = if v.encrypted {
+            "encrypted"
+        } else {
+            "unencrypted"
+        };
+        let sealed = if v.sealed { "  sealed" } else { "" };
+        println!(
+            "volume {}  {:?}  {}  role {}  {case}  {crypt}{sealed}  {} files  {} snapshots  modified by {:?}",
+            v.index,
+            v.name,
+            uuid_string(&v.uuid),
+            role_name(v.role),
+            v.file_count,
+            v.snapshot_count,
+            v.last_modified_by,
+        );
+    }
+    Ok(())
+}
+
+fn volume_json(v: &VolumeInfo) -> serde_json::Value {
+    serde_json::json!({
+        "index": v.index,
+        "name": v.name,
+        "uuid": uuid_string(&v.uuid),
+        "role": v.role,
+        "role_name": role_name(v.role),
+        "case_insensitive": v.case_insensitive,
+        "normalization_insensitive": v.normalization_insensitive,
+        "sealed": v.sealed,
+        "encrypted": v.encrypted,
+        "incompatible_features": v.incompatible_features,
+        "fs_flags": v.fs_flags,
+        "file_count": v.file_count,
+        "allocated_blocks": v.allocated_blocks,
+        "snapshot_count": v.snapshot_count,
+        "last_modified_by": v.last_modified_by,
+    })
+}
+
+/// The name of a volume role. The low six bits are single-bit roles; above them is an
+/// enumeration in steps of 64.
+fn role_name(role: u16) -> String {
+    let name = match role {
+        0x0000 => "none",
+        0x0001 => "system",
+        0x0002 => "user",
+        0x0004 => "recovery",
+        0x0008 => "vm",
+        0x0010 => "preboot",
+        0x0020 => "installer",
+        0x0040 => "data",
+        0x0080 => "baseband",
+        0x00c0 => "update",
+        0x0100 => "xart",
+        0x0140 => "hardware",
+        0x0180 => "backup",
+        0x0240 => "enterprise",
+        0x02c0 => "prelogin",
+        other => return format!("{other:#06x}"),
+    };
+    name.to_owned()
 }
