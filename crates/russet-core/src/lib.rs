@@ -17,6 +17,7 @@
 pub mod checksum;
 pub mod device;
 pub mod gpt;
+pub mod ondisk;
 
 pub use device::{BlockDevice, FileDevice, MemDevice};
 
