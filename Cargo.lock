@@ -625,6 +625,7 @@ name = "russet"
 version = "0.1.0"
 dependencies = [
  "clap",
+ "flate2",
  "russet-core",
  "serde_json",
 ]
