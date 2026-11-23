@@ -1,6 +1,6 @@
 #!/bin/sh
 # Builds a directory of files that macOS compressed with each codec, for extract.py
-# when compressed.img is not at hand: `sample.sh DIR && extract.py DIR fixtures/codecs`.
+# when compressed.img is not at hand: see extract.py.
 # macOS only (aa). The files are mixed.bin (a compressible, a random and a short final
 # 64 KiB chunk) and small.txt (3000 bytes, stored inline).
 set -eu
