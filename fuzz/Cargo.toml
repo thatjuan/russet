@@ -1,0 +1,43 @@
+[package]
+name = "russet-codecs-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+russet-codecs = { path = "../crates/russet-codecs" }
+
+# Not part of the main workspace: cargo-fuzz builds it with nightly.
+[workspace]
+
+[[bin]]
+name = "decode_zlib"
+path = "fuzz_targets/decode_zlib.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "decode_lzvn"
+path = "fuzz_targets/decode_lzvn.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "decode_lzfse"
+path = "fuzz_targets/decode_lzfse.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "decode_lzbitmap"
+path = "fuzz_targets/decode_lzbitmap.rs"
+test = false
+doc = false
+bench = false

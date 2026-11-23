@@ -4,3 +4,4 @@ target/
 fixtures/out/*.img
 fixtures/out/*.dmg
 fixtures/out/*.raw
+fixtures/codecs/raw/
