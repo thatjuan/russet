@@ -7,7 +7,10 @@ repository.workspace = true
 
 [dependencies]
 aligned-vec = "0.6"
+caseless = "0.2"
+crc32c = "0.6"
 thiserror.workspace = true
+unicode-normalization = "0.1"
 zerocopy = { version = "0.8", features = ["derive"] }
 
 [lints]

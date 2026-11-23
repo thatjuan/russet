@@ -1,11 +1,13 @@
-//! The `russet` command line. `info` works; the other subcommands are stubs for now.
+//! The `russet` command line. `info` and `verify` work; `mount` is a stub for now.
 
-use std::path::PathBuf;
+mod verify;
+
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
 
 use clap::{Parser, Subcommand};
-use russet_core::{Container, Error, FileDevice, VolumeInfo, container::uuid_string};
+use russet_core::{Container, Error, FileDevice, Volume, VolumeInfo, container::uuid_string};
 
 /// Reads APFS volumes on Linux, read-only.
 #[derive(Parser)]
@@ -29,18 +31,32 @@ enum Command {
     #[cfg(target_os = "linux")]
     Mount,
     /// Read a whole volume and compare it with a fixture manifest.
-    Verify,
+    Verify {
+        /// An image file, a block device or a partition.
+        device: PathBuf,
+        /// The fixture manifest to compare with.
+        #[arg(long)]
+        manifest: PathBuf,
+        /// Read the passphrase from this file descriptor.
+        #[arg(long)]
+        passphrase_fd: Option<i32>,
+    },
 }
 
 fn main() -> ExitCode {
-    let name = match Cli::parse().command {
-        Command::Info { device, json } => return report(info(&device, json)),
+    match Cli::parse().command {
+        Command::Info { device, json } => report(info(&device, json)),
+        Command::Verify {
+            device,
+            manifest,
+            passphrase_fd,
+        } => verify(&device, &manifest, passphrase_fd),
         #[cfg(target_os = "linux")]
-        Command::Mount => "mount",
-        Command::Verify => "verify",
-    };
-    eprintln!("russet {name}: not implemented");
-    ExitCode::FAILURE
+        Command::Mount => {
+            eprintln!("russet mount: not implemented");
+            ExitCode::FAILURE
+        }
+    }
 }
 
 /// Prints an error and maps it to the exit codes in DESIGN.md.
@@ -51,13 +67,49 @@ fn report(result: Result<(), Error>) -> ExitCode {
             eprintln!("russet: {err}");
             match err {
                 Error::Unsupported(_) => ExitCode::from(3),
+                Error::Locked | Error::WrongSecret { .. } => ExitCode::from(4),
                 _ => ExitCode::FAILURE,
             }
         }
     }
 }
 
-fn info(path: &PathBuf, json: bool) -> Result<(), Error> {
+/// Compares the first volume of `device` with `manifest`; exits 1 on any difference.
+fn verify(device: &Path, manifest: &Path, passphrase_fd: Option<i32>) -> ExitCode {
+    let manifest: serde_json::Value = match std::fs::read(manifest)
+        .map_err(|e| e.to_string())
+        .and_then(|bytes| serde_json::from_slice(&bytes).map_err(|e| e.to_string()))
+    {
+        Ok(manifest) => manifest,
+        Err(err) => {
+            eprintln!("russet: manifest {}: {err}", manifest.display());
+            return ExitCode::from(2);
+        }
+    };
+    if passphrase_fd.is_some() {
+        // Unlocking arrives with #5.
+        eprintln!("russet: unlocking encrypted volumes is not implemented yet");
+        return ExitCode::from(4);
+    }
+    let result = (|| {
+        let container = Container::open(Arc::new(FileDevice::open(device)?))?;
+        let volume = Volume::open(Arc::new(container), 0, None)?;
+        verify::verify(&volume, &manifest)
+    })();
+    match result {
+        Ok(found) => {
+            println!("{found}");
+            if found.differences.is_empty() {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::FAILURE
+            }
+        }
+        Err(err) => report(Err(err)),
+    }
+}
+
+fn info(path: &Path, json: bool) -> Result<(), Error> {
     let container = Container::open(Arc::new(FileDevice::open(path)?))?;
     let volumes = container.volumes()?;
     if json {

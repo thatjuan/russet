@@ -362,6 +362,12 @@ pub struct Cursor<'t> {
 }
 
 impl Cursor<'_> {
+    /// The block address of the leaf the cursor is in, for error reports.
+    pub fn addr(&self) -> u64 {
+        let leaf = self.path.last().map(|(leaf, _)| leaf);
+        leaf.unwrap_or(&self.tree.root).addr
+    }
+
     /// The key and value under the cursor, or `None` before the first entry or past
     /// the last.
     pub fn entry(&self) -> Option<(&[u8], &[u8])> {
