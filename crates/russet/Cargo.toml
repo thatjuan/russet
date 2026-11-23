@@ -1,0 +1,13 @@
+[package]
+name = "russet"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Reads APFS volumes on Linux"
+
+[dependencies]
+clap.workspace = true
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
