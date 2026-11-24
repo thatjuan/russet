@@ -37,7 +37,7 @@ In the guest, `~/harness/` holds:
 | `attach.sh <image>` | Attach a raw image without mounting; print its container, such as `disk5` (volumes are `disk5s1` and on) |
 | `fsck.sh <device>` | `fsck_apfs -n -W -l`, with `-F` when the container holds an unlocked encrypted volume |
 | `mount.sh [-w] [-p <passphrase>] <volume> [<mount point>]` | Mount with stored owners, read-only unless `-w`, unlocking first with `-p`; print the mount point |
-| `manifest.py` | The fixtures' manifest walker, copied from `fixtures/manifest.py` |
+| `manifest.py` | The fixtures' manifest walker, `fixtures/manifest.py`, which `guest/manifest.py` links to |
 | `detach.sh <image>` | Unmount and detach an attached image |
 | `check.sh <image> <name> <offset> [<passphrase>]` | The guest's half of `roundtrip.sh`: attach, check, mount, manifest, detach |
 
@@ -45,7 +45,7 @@ A run of `vm.sh run` has root through `sudo`, so an experiment can mount read-wr
 
 ## Timings
 
-Measured from spider on 2026-11-24 with `plain-ci` (100 MiB), over four runs of `roundtrip.sh` for both VMs:
+Measured from spider on 2026-11-24 with `plain-ci` (100 MiB), over four runs of `roundtrip.sh` for both VMs (the shutdown over the last three):
 
 | Step | `russet-macos27` | `russet-macos26` |
 |---|---|---|
@@ -53,7 +53,7 @@ Measured from spider on 2026-11-24 with `plain-ci` (100 MiB), over four runs of 
 | Round trip: push, check, pull | 3 to 7 s | 5 to 7 s |
 | Shut down | 10 to 11 s | 8 to 9 s |
 
-One `roundtrip.sh` for both VMs takes about 80 s, most of it booting and shutting down. The very first round trip from spider took 15 s. Within one boot, the round trip is the cost per image, so batches of images per revert are what make thousands a day possible.
+One `roundtrip.sh` for both VMs takes about 80 s, most of it booting and shutting down; the round trip itself is the cost of each further image in the same boot. The very first round trip from spider took 15 s.
 
 ## How it reaches the VMs
 
