@@ -2,7 +2,7 @@
 
 On 2026-11-24 mainline is 7.4-rc4, stable 7.3.6, long-term 6.18.65 and 6.12.119 [K1]. "At v7.4-rc4" means we read that file at that tag. "Ref p. N" is a page of Apple's reference [A1]. "Inference" marks our own conclusion, "Unconfirmed" anything we could not check in a source we opened. We ran no benchmark; the only measurements of our own are byte counts read from the project's fixtures [F1].
 
-A plain `fuse` mount, which russet uses today, cannot make `umount` wait for the server's last commit; a `fuseblk` mount can, and it needs root and a change to fuser. `sync` does not reach a plain FUSE server before 7.4. On USB disks whose cache type the kernel cannot read, the block layer sends no cache flush at all.
+A plain `fuse` mount, which russet uses today, cannot make `umount` wait for the server's last commit; a `fuseblk` mount can, and it needs root and a fuser newer than release 0.19.0. `sync` does not reach a plain FUSE server before 7.4. On USB disks whose cache type the kernel cannot read, the block layer sends no cache flush at all.
 
 ## A. Crash safety and power loss
 
@@ -87,7 +87,7 @@ Evidence for the plain-mount gap: "umount(3) returns before op_destroy is even c
 - `FUSE_RELEASE` has been asynchronous on `fuseblk` since 6.18 [C3], and queued releases can be aborted before `FUSE_DESTROY`. A patch to drain them was posted in October 2025 [L2]; no such step is in `inode.c` or `dev.c` at v7.4-rc4 [K6]. Durability must not depend on `RELEASE`.
 - Where an administrator sets `fs.fuse.max_request_timeout`, a server slow to answer has its connection aborted [K11], so the final commit must be short.
 
-fuser 0.19.0 loses the guarantee as written: on `FUSE_DESTROY` its session loop replies first, leaves the loop, and runs `Filesystem::destroy` afterwards [U2]. libfuse runs the destroy handler and then replies [U1]. fuser's documentation says a mount it makes is neither `fuseblk` nor virtiofs, and it has a `syncfs` method but no `FUSE_HAS_SYNCFS` flag [U2]. russet's parent would make the mount and hand the descriptor over with `Session::from_fd`.
+fuser 0.19.0, the release in russet's `Cargo.lock`, loses the guarantee as written: on `FUSE_DESTROY` its session loop replies first, leaves the loop, and runs `Filesystem::destroy` afterwards [U2]. fuser's main branch, read on 2026-11-24, runs `destroy` before it replies, so a release after 0.19.0 should carry the fix. libfuse runs the destroy handler and then replies [U1]. fuser's documentation says a mount it makes is neither `fuseblk` nor virtiofs, and it has a `syncfs` method but no `FUSE_HAS_SYNCFS` flag [U2]. russet's parent would make the mount and hand the descriptor over with `Session::from_fd`.
 
 What the kernel delivers otherwise, at v7.4-rc4 [K7][K8]:
 
