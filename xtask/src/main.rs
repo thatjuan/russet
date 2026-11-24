@@ -64,7 +64,7 @@ fn check(root: &Path) -> bool {
         .all(|args| run(Command::new(&cargo).args(*args).current_dir(root)))
 }
 
-/// Mirrors the working tree to `~/build/apfs-linux/<branch>/` on spider, keeping the
+/// Mirrors the working tree to `~/build/russet/<branch>/` on spider, keeping the
 /// remote `target/` and the fuzzing state (`fuzz/run.sh`), then runs `command` there
 /// with `~/.cargo/bin` on `PATH`.
 fn spider(root: &Path, command: &[String]) -> bool {
@@ -72,7 +72,7 @@ fn spider(root: &Path, command: &[String]) -> bool {
         eprintln!("xtask: cannot read the current git branch");
         return false;
     };
-    let dir = format!("build/apfs-linux/{branch}");
+    let dir = format!("build/russet/{branch}");
     let source = format!("{}/", root.display());
     let dest = format!("{SPIDER}:{dir}/");
     let words: Vec<String> = command.iter().map(|arg| quote(arg)).collect();
