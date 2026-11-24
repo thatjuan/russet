@@ -3,7 +3,7 @@
 # the encrypted-extent experiment, for one variant image. Writes <name>.* into ~/out/:
 #
 #   unlock.txt               diskutil's answer to unlocking the volume
-#   fsck1.txt, fsck1.status  fsck_apfs -n -W -l -F on the unlocked container, before any write
+#   fsck1.txt, fsck1.status  fsck_apfs -n -W -l on the container, volume unlocked, before any write
 #   manifest1.json           the read-only walk (fixtures/manifest.py), or manifest1.err
 #   write.txt                what happened when macOS wrote: a mount read-write, a new
 #                            5000-byte file new.txt, and 4 bytes overwritten in place at the
@@ -27,10 +27,15 @@ vol=${container}s1
 diskutil apfs unlockVolume "$vol" -user disk -passphrase "$pass" -nomount >"$out/unlock.txt" 2>&1
 echo "exit $?" >>"$out/unlock.txt"
 
+# Unmounting relocks the volume, so every check and mount unlocks it first.
+unlock() { diskutil apfs unlockVolume "$vol" -user disk -passphrase "$pass" -nomount >/dev/null 2>&1 || true; }
+
 check() { # check <n>: fsck, then a read-only walk
+	unlock
 	"$h/fsck.sh" "$container" >"$out/fsck$1.txt" 2>&1
 	echo $? >"$out/fsck$1.status"
 	mkdir -p "$mnt"
+	unlock
 	if diskutil mount readOnly nobrowse -mountOptions owners -mountPoint "$mnt" "$vol" >"$out/mount$1.txt" 2>&1; then
 		python3 "$h/manifest.py" --image "$name" --root "$mnt" --device "$vol" --container-offset "$offset" \
 			--passphrase "$pass" -o "$out/manifest$1.json" 2>"$out/manifest$1.err" || true
@@ -42,6 +47,7 @@ check() { # check <n>: fsck, then a read-only walk
 
 check 1
 {
+	unlock
 	if diskutil mount nobrowse -mountOptions owners -mountPoint "$mnt" "$vol"; then
 		python3 - "$mnt" "$target" <<-'PY'
 			import fcntl, os, sys
