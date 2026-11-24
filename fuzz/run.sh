@@ -1,24 +1,58 @@
 #!/bin/sh
-# Runs the four decoder fuzz targets in parallel for SECONDS each (default 600), each
-# seeded with its codec's vectors from fixtures/codecs. Run on spider:
-#   cargo xtask spider -- fuzz/run.sh 600
+# Runs fuzz targets in parallel, each for SECONDS with JOBS (default 4) libFuzzer
+# workers, every input limited to 2 GiB and 10 seconds. With no target named it runs
+# all of them. Run on spider, usually through xtask:
+#   cargo xtask fuzz catalog_walk 3600
+#   cargo xtask spider -- fuzz/run.sh 600 decode_lzvn decode_zlib
+# corpus/<target> keeps what each run finds; the next rsync of xtask leaves it in place.
+# A crash, timeout or out-of-memory input lands in artifacts/<target>/ and the run goes
+# on; the script fails at the end if any target left one. Logs go to logs/<target>.log.
 set -eu
 cd "$(dirname "$0")"
-seconds=${1:-600}
+seconds=${1:?usage: run.sh SECONDS [TARGET...]}
+shift
+jobs=${JOBS:-4}
+[ $# -gt 0 ] || set -- $(cargo +nightly fuzz list)
 cargo +nightly fuzz build -O
+mkdir -p logs
+
+# seeds <target>: the read-only seed directories of a target.
+seeds() {
+    case $1 in
+    decode_*) echo "corpus/$1" ;; # seeded by copying, below
+    container_open) echo seeds/images ;;
+    catalog_walk) echo seeds/images seeds/catalog_walk ;;
+    *) echo "seeds/$1" ;;
+    esac
+}
+
 pids=""
-for codec in zlib lzvn lzfse lzbitmap; do
-    corpus=corpus/decode_$codec
-    mkdir -p "$corpus"
-    cp ../fixtures/codecs/"$codec"-*.bin "$corpus"/
-    if [ "$codec" = lzbitmap ]; then cp ../fixtures/codecs/libzbitmap/*.bin "$corpus"/; fi
-    cargo +nightly fuzz run -O "decode_$codec" "$corpus" -- \
-        -max_total_time="$seconds" -rss_limit_mb=2048 >"decode_$codec.log" 2>&1 &
+for target; do
+    mkdir -p "corpus/$target" "artifacts/$target"
+    case $target in
+    decode_*)
+        codec=${target#decode_}
+        cp ../fixtures/codecs/"$codec"-*.bin "corpus/$target"/
+        if [ "$codec" = lzbitmap ]; then cp ../fixtures/codecs/libzbitmap/*.bin "corpus/$target"/; fi
+        max_len=""
+        ;;
+    container_open | catalog_walk | unlock) max_len=-max_len=4194304 ;;
+    *) max_len="" ;;
+    esac
+    # shellcheck disable=SC2046 # seeds lists directories without spaces
+    cargo +nightly fuzz run -O "$target" "corpus/$target" $(seeds "$target") -- \
+        -max_total_time="$seconds" -fork="$jobs" -rss_limit_mb=2048 -malloc_limit_mb=2048 \
+        -timeout=10 $max_len -ignore_crashes=1 -ignore_timeouts=1 -ignore_ooms=1 \
+        -artifact_prefix="artifacts/$target/" >"logs/$target.log" 2>&1 &
     pids="$pids $!"
 done
+for pid in $pids; do wait "$pid" || true; done
+
 status=0
-for pid in $pids; do wait "$pid" || status=1; done
-for codec in zlib lzvn lzfse lzbitmap; do
-    echo "== decode_$codec"; tail -n 3 "decode_$codec.log"
+for target; do
+    found=$(find "artifacts/$target" -type f | wc -l)
+    echo "== $target: $found artifacts"
+    grep -E '^#[0-9]+' "logs/$target.log" | tail -n 1
+    [ "$found" -eq 0 ] || status=1
 done
 exit $status

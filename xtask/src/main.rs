@@ -7,6 +7,8 @@ use clap::{Parser, Subcommand};
 
 /// The build box. See AGENTS.md for how it is set up.
 const SPIDER: &str = "user@spider";
+/// What `fuzz/run.sh` keeps under `fuzz/` between runs on spider.
+const FUZZ_STATE: [&str; 4] = ["corpus", "artifacts", "coverage", "logs"];
 
 #[derive(Parser)]
 struct Cli {
@@ -24,6 +26,9 @@ enum Task {
         #[arg(last = true, required = true)]
         command: Vec<String>,
     },
+    /// Run one fuzz target on spider for `seconds` with `fuzz/run.sh`, e.g.
+    /// `cargo xtask fuzz catalog_walk 3600`.
+    Fuzz { target: String, seconds: u64 },
 }
 
 fn main() -> ExitCode {
@@ -31,6 +36,9 @@ fn main() -> ExitCode {
     let ok = match Cli::parse().command {
         Task::Check => check(&root),
         Task::Spider { command } => spider(&root, &command),
+        Task::Fuzz { target, seconds } => {
+            spider(&root, &["fuzz/run.sh".into(), seconds.to_string(), target])
+        }
     };
     if ok {
         ExitCode::SUCCESS
@@ -57,7 +65,8 @@ fn check(root: &Path) -> bool {
 }
 
 /// Mirrors the working tree to `~/build/apfs-linux/<branch>/` on spider, keeping the
-/// remote `target/`, then runs `command` there with `~/.cargo/bin` on `PATH`.
+/// remote `target/` and the fuzzing state (`fuzz/run.sh`), then runs `command` there
+/// with `~/.cargo/bin` on `PATH`.
 fn spider(root: &Path, command: &[String]) -> bool {
     let Some(branch) = current_branch(root) else {
         eprintln!("xtask: cannot read the current git branch");
@@ -76,6 +85,7 @@ fn spider(root: &Path, command: &[String]) -> bool {
     run(Command::new("ssh").args([SPIDER, "mkdir", "-p", &quote(&dir)]))
         && run(Command::new("rsync")
             .args(["-a", "--delete", "--exclude=target/", "--exclude=.git"])
+            .args(FUZZ_STATE.map(|dir| format!("--exclude=/fuzz/{dir}/")))
             .args([&source, &dest]))
         && run(Command::new("ssh").args([SPIDER, &remote]))
 }

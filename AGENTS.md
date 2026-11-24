@@ -64,7 +64,7 @@ Fuzzing needs a nightly toolchain and `cargo-fuzz`:
 ~/.cargo/bin/cargo install cargo-fuzz --locked
 ```
 
-`fuzz/run.sh` runs the four codec targets in parallel, seeded with `fixtures/codecs/`: `cargo xtask spider -- fuzz/run.sh 600`. The rsync of the next `cargo xtask spider` deletes `fuzz/corpus/` there, so run nothing else against the branch while it fuzzes.
+`cargo xtask fuzz <target> <seconds>` runs one target on spider with four workers; `fuzz/run.sh` runs several at once (`cargo xtask spider -- fuzz/run.sh 600 decode_lzvn gpt`). `fuzz/README.md` lists the targets. The rsync of `cargo xtask spider` leaves `fuzz/corpus/`, `fuzz/artifacts/` and the fuzz build in place, but it replaces the sources, so run nothing else against the branch while it fuzzes.
 
 ## Commits
 
