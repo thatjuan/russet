@@ -1,0 +1,76 @@
+# The space manager on large containers
+
+Every fixture is a container under 1.2 GiB with one chunk-info block. This page records how macOS 27.2.1 (26B131) lays out the space manager and the checkpoint rings from 1 GiB to 8 TiB, what a commit rewrites when the chunk-info blocks are several or sit behind address blocks, and what allocation zones held, and it recommends the shapes a read-write mount should accept at first. Formulas are fits to these observations, not rules from Apple. The experiment ran in the macOS 27 VM only, as issue 51 asks.
+
+The scripts are in [harness/experiments/scale/](../../harness/experiments/scale/), the summary in its `results/` folder.
+
+## Method
+
+`guest.py` formats sparse raw files with `newfs_apfs` (one plain volume, container at byte 0) and clones the backing file after each step:
+
+- `format`: 1 GiB, 20 GiB, 200 GiB, 2 TiB and 8 TiB, each with one 5,000-byte file written and the volume unmounted.
+- `cibs`: on 20 GiB, a small file; a 16 GiB file allocated with `F_PREALLOCATE`, so that later allocations reach the chunks of the second chunk-info block; a 1 MiB file; the big file deleted; unmount.
+- `fill`: on 4 GiB, files of 400 MiB until the volume is full, then every other one deleted, then unmount.
+- `end`: on 8 TiB, a preallocation of all but 64 GiB, then a 1 MiB file, then unmount.
+
+`analyze.py` reads every copy with `probe` and runs `russet info` and a read-only `russet mount` on each, checking the files' contents.
+
+## Structures at each size
+
+Block size 4096 throughout. `sm_blocks_per_chunk` is 32,768 (128 MiB), `sm_chunks_per_cib` 126 and `sm_cibs_per_cab` 507 at every size, `sm_flags` is `SM_FLAG_VERSIONED`, and the space manager is one block. Each checkpoint has one map block and four ephemeral objects at every size, including 8 TiB.
+
+| Size | Chunks | Chunk-info blocks | Address blocks | Internal pool | Pool bitmap ring (slots × blocks) | Descriptor ring | Data ring | Free-queue node limits (pool, main) |
+|---|---|---|---|---|---|---|---|---|
+| 40 MiB (fixtures) | 1 | 1 | 0 | 6 | 16 × 1 | 8 | 124 | 1, 3 |
+| 1 GiB | 8 | 1 | 0 | 27 | 16 × 1 | 16 | 992 | 1, 116 |
+| 1.2 GiB (`multi`) | 10 | 1 | 0 | 33 | 16 × 1 | 20 | 1,340 | 1, 139 |
+| 20 GiB | 160 | 2 | 0 | 486 | 16 × 1 | 128 | 12,304 | 1, 512 |
+| 200 GiB | 1,600 | 13 | 0 | 4,839 | 16 × 1 | 280 | 27,680 | 5, 512 |
+| 2 TiB | 16,384 | 131 | 0 | 49,545 | 16 × 2 | 280 | 27,836 | 44, 512 |
+| 8 TiB | 65,536 | 521 | 2 (507 and 14 chunk-info blocks) | 198,177 | 16 × 7 | 288 | 28,360 | 175, 512 |
+
+These fit every size above:
+
+- Chunk-info blocks = ⌈chunks / 126⌉, and address blocks = ⌈chunk-info blocks / 507⌉ when there are any.
+- Internal pool = 3 × (chunks + chunk-info blocks + address blocks): three pool blocks for each bitmap, chunk-info block and address block.
+- `sm_ip_bm_size_in_blocks` = ⌈internal pool / 32,768⌉, one bit per pool block, and the ring has 16 slots of that many blocks (`sm_ip_bm_block_count` = 16 × that).
+- Address blocks appear when the chunk-info addresses no longer fit in the space-manager block, not at 507 chunk-info blocks. The addresses start at `sm_dev[SD_MAIN].sm_addr_offset` (2,568 on small containers, 2,608 at 2 TiB, 2,816 at 8 TiB, growing with the pool-bitmap arrays before it), so a 4 KiB block has room for about 186 of them. At 8 TiB, 521 do not fit and the block lists the two address blocks instead. The threshold therefore lies between 131 chunk-info blocks (2 TiB, observed without) and about 186, roughly 2 to 2.9 TiB. The container-layer note's "above about 7.8 TiB" was taken from `sm_cibs_per_cab` and is wrong.
+- The main queue's node limit grows with the container and stops at 512; the pool queue's stays 1 up to 20 GiB and then grows. No simple formula fitted the two checkpoint rings, which grow quickly to 20 GiB and then barely. A writer never formats, so it reads these sizes from the superblock.
+
+## What a commit rewrites
+
+The main bitmap of a chunk with no allocation is absent (`ci_bitmap_addr` 0); macOS gives a chunk a bitmap block when it first allocates there. A commit writes a new bitmap block for every chunk whose bitmap changed, and a new copy of every chunk-info block that holds such a chunk, each in a fresh internal-pool block. Chunk-info blocks with no changed chunk keep their old block and xid.
+
+On 20 GiB:
+
+| Step | Chunk-info blocks rewritten | Chunks rewritten |
+|---|---|---|
+| First file | 0 | chunks 2 and 5 of block 0 |
+| 16 GiB preallocated | 0 and 1 | 130, across both |
+| 1 MiB file | 0 and 1 | chunk 2 of block 0 (metadata) and chunk 7 of block 1 (the data) |
+| Big file deleted | 0 only | chunk 2 of block 0: the freed 4,194,304 blocks went to the main queue with their bits set, so no other bitmap changed |
+| Unmount, three commits later | 0 only | chunk 2 of block 0. The main queue had been released (4,194,334 blocks down to 16) |
+
+On 8 TiB, every commit also rewrote address block 0, the one that lists a rewritten chunk-info block, and the space manager's address array with it. Address block 1 was never rewritten, since no chunk behind it changed. The 1 MiB file landed in chunk 433 (at 54 GiB) and the metadata in chunk 216 (at 27 GiB). Nothing reached the chunk-info blocks behind address block 1. Preallocating 7.9 TiB failed at once with `ENOSPC`, and at the 16 GiB preallocation's rate (32 s) reaching the end otherwise would take hours, so a write near the end was not made.
+
+## Allocation zones
+
+All sixteen allocation-zone records were zero in every copy of every run: at every size, through a fill of the 4 GiB volume from empty to `ENOSPC` in steps of 400 MiB, after deleting half of it, and after unmount. On that fill, data went to the lowest free blocks and each new file followed the last one; the new metadata of each step (8 to 10 objects) sat in the pool area at the start and directly after the data the step wrote. Experiments on these sizes show nothing that sets the zones; a writer should refuse a container whose zone records are not all zero.
+
+## The reader
+
+`russet info` opened all 27 copies, and a read-only `russet mount` read back every file the guest wrote, with the right contents, on 1 GiB to 8 TiB, including the file behind the second chunk-info block of 20 GiB and the file at 54 GiB of the 8 TiB container. No reader issue was found.
+
+## What a read-write mount should accept at first
+
+Recommended, as the shapes a writer can be tested on before others:
+
+1. One chunk-info block, no address block, a one-block pool bitmap, all zone records zero, no tier-2 device: containers up to 15.75 GiB (126 chunks). The writer rewrites at most one chunk-info block per commit, as on every fixture.
+2. Next, once tested: several chunk-info blocks listed directly in the space manager, with a one-block pool bitmap. By the fits above the pool bitmap stays one block while the pool is under 32,768 blocks, about 10,800 chunks or 1.3 TiB, below the address-block threshold. A commit then rewrites each chunk-info block that holds a changed chunk, into a new pool block, and updates its address in the space manager. This covers the stage 1 exit gate's 1 TiB image.
+3. Refused until exercised: address blocks (from somewhere between 2 and 2.9 TiB), pool bitmaps of more than one block (above about 1.3 TiB), non-zero allocation zones, and any tier-2 device.
+
+WRITE-DESIGN.md "What a read-write mount accepts" names these shapes in this pull request.
+
+## Fixtures
+
+A compressed specimen of the 20 GiB container is about 93 MB with gzip, because gzip reads the image's holes as zeros, which is more than the few megabytes the fixtures allow. The script regenerates the specimens instead: `harness/locked.sh harness/experiments/scale/run.sh` makes all of them in under half an hour, and the `format 20g` and `cibs` jobs of `guest.py` make the 20 GiB ones.

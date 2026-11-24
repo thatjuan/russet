@@ -1,0 +1,103 @@
+Formatted sizes
+
+1g: blocks 262144, desc_blocks 16, data_blocks 992, ip_blocks 27, ip_bm_blocks 16, ip_bm_size 1, chunks 8, cibs 1, cabs 0, spaceman_size 4096, map_blocks 1, node_limits [1, 116, 0], ephemeral [('spaceman', 4096), ('nx_reaper', 4096), ('btree', 4096), ('btree', 4096)], zones [], flags 1
+20g: blocks 5242880, desc_blocks 128, data_blocks 12304, ip_blocks 486, ip_bm_blocks 16, ip_bm_size 1, chunks 160, cibs 2, cabs 0, spaceman_size 4096, map_blocks 1, node_limits [1, 512, 0], ephemeral [('spaceman', 4096), ('nx_reaper', 4096), ('btree', 4096), ('btree', 4096)], zones [], flags 1
+200g: blocks 52428800, desc_blocks 280, data_blocks 27680, ip_blocks 4839, ip_bm_blocks 16, ip_bm_size 1, chunks 1600, cibs 13, cabs 0, spaceman_size 4096, map_blocks 1, node_limits [5, 512, 0], ephemeral [('spaceman', 4096), ('nx_reaper', 4096), ('btree', 4096), ('btree', 4096)], zones [], flags 1
+2t: blocks 536870912, desc_blocks 280, data_blocks 27836, ip_blocks 49545, ip_bm_blocks 32, ip_bm_size 2, chunks 16384, cibs 131, cabs 0, spaceman_size 4096, map_blocks 1, node_limits [44, 512, 0], ephemeral [('spaceman', 4096), ('nx_reaper', 4096), ('btree', 4096), ('btree', 4096)], zones [], flags 1
+8t: blocks 2147483648, desc_blocks 288, data_blocks 28360, ip_blocks 198177, ip_bm_blocks 112, ip_bm_size 7, chunks 65536, cibs 521, cabs 2, spaceman_size 4096, map_blocks 1, node_limits [175, 512, 0], ephemeral [('spaceman', 4096), ('nx_reaper', 4096), ('btree', 4096), ('btree', 4096)], zones [], flags 1
+geometry: blocks_per_chunk 32768, chunks_per_cib 126, cibs_per_cab 507
+
+20 GiB, two chunk-info blocks
+
+cib-0: xid 3, free 5229926, cibs rewritten [(0, 12455)], cabs rewritten [] of 0, chunks rewritten [(0, 2), (0, 5)] (2), chunks with a bitmap 4, queues [('ip', 3), ('main', 9)], zones all zero
+cib-1: xid 4, free 1035614, cibs rewritten [(0, 12458), (1, 12581)], cabs rewritten [] of 0, chunks rewritten [(0, 2), (0, 5), (0, 6), (0, 7), (0, 8), (0, 9), (0, 10), (0, 11), (0, 12), (0, 13), (0, 14), (0, 15)] ... (130), chunks with a bitmap 132, queues [('ip', 7), ('main', 16)], zones all zero
+cib-2: xid 5, free 1035351, cibs rewritten [(0, 12592), (1, 12590)], cabs rewritten [] of 0, chunks rewritten [(0, 2), (1, 7)] (2), chunks with a bitmap 132, queues [('ip', 11), ('main', 23)], zones all zero
+cib-3: xid 6, free 1035344, cibs rewritten [(0, 12594)], cabs rewritten [] of 0, chunks rewritten [(0, 2)] (1), chunks with a bitmap 132, queues [('ip', 13), ('main', 4194334)], zones all zero
+cib-4: xid 9, free 5229660, cibs rewritten [(0, 12733)], cabs rewritten [] of 0, chunks rewritten [(0, 2)] (1), chunks with a bitmap 132, queues [('ip', 152), ('main', 16)], zones all zero
+
+4 GiB fill
+
+fill-00: xid 2, free 1044290, cibs rewritten [(0, 4179)], cabs rewritten [] of 0, chunks rewritten [(0, 0)] (1), chunks with a bitmap 1, queues [('ip', 2), ('main', 2)], zones all zero
+fill-01: xid 3, free 941882, cibs rewritten [(0, 4181)], cabs rewritten [] of 0, chunks rewritten [(0, 0), (0, 1), (0, 2), (0, 3)] (4), chunks with a bitmap 4, queues [('ip', 4), ('main', 9)], zones all zero, landed {'data': [4163, 106687, 102406], 'objects': [4181, 106693, 8]}
+fill-02: xid 4, free 839475, cibs rewritten [(0, 4186)], cabs rewritten [] of 0, chunks rewritten [(0, 3), (0, 4), (0, 5), (0, 6)] (4), chunks with a bitmap 7, queues [('ip', 6), ('main', 16)], zones all zero, landed {'data': [4164, 209094, 102405], 'objects': [4186, 209100, 8]}
+fill-03: xid 5, free 737068, cibs rewritten [(0, 4191)], cabs rewritten [] of 0, chunks rewritten [(0, 6), (0, 7), (0, 8), (0, 9)] (4), chunks with a bitmap 10, queues [('ip', 8), ('main', 23)], zones all zero, landed {'data': [4165, 311501, 102405], 'objects': [4191, 311507, 8]}
+fill-04: xid 6, free 634661, cibs rewritten [(0, 4196)], cabs rewritten [] of 0, chunks rewritten [(0, 9), (0, 10), (0, 11), (0, 12)] (4), chunks with a bitmap 13, queues [('ip', 10), ('main', 30)], zones all zero, landed {'data': [4166, 413908, 102405], 'objects': [4196, 413914, 8]}
+fill-05: xid 7, free 532254, cibs rewritten [(0, 4201)], cabs rewritten [] of 0, chunks rewritten [(0, 12), (0, 13), (0, 14), (0, 15)] (4), chunks with a bitmap 16, queues [('ip', 12), ('main', 37)], zones all zero, landed {'data': [4167, 516315, 102405], 'objects': [4201, 516321, 8]}
+fill-06: xid 8, free 429847, cibs rewritten [(0, 4206)], cabs rewritten [] of 0, chunks rewritten [(0, 15), (0, 16), (0, 17), (0, 18)] (4), chunks with a bitmap 19, queues [('ip', 14), ('main', 44)], zones all zero, landed {'data': [4168, 618722, 102405], 'objects': [4206, 618728, 8]}
+fill-07: xid 9, free 327440, cibs rewritten [(0, 4211)], cabs rewritten [] of 0, chunks rewritten [(0, 18), (0, 19), (0, 20), (0, 21), (0, 22)] (5), chunks with a bitmap 23, queues [('ip', 16), ('main', 51)], zones all zero, landed {'data': [4169, 721129, 102406], 'objects': [4211, 721135, 8]}
+fill-08: xid 10, free 225033, cibs rewritten [(0, 4217)], cabs rewritten [] of 0, chunks rewritten [(0, 22), (0, 23), (0, 24), (0, 25)] (4), chunks with a bitmap 26, queues [('ip', 18), ('main', 58)], zones all zero, landed {'data': [4170, 823536, 102405], 'objects': [4217, 823542, 8]}
+fill-09: xid 11, free 122624, cibs rewritten [(0, 4222)], cabs rewritten [] of 0, chunks rewritten [(0, 25), (0, 26), (0, 27), (0, 28)] (4), chunks with a bitmap 29, queues [('ip', 20), ('main', 65)], zones all zero, landed {'data': [4171, 925943, 102405], 'objects': [4222, 925951, 10]}
+fill-10: xid 12, free 20215, cibs rewritten [(0, 4227)], cabs rewritten [] of 0, chunks rewritten [(0, 28), (0, 29), (0, 30), (0, 31)] (4), chunks with a bitmap 32, queues [('ip', 22), ('main', 74)], zones all zero, landed {'data': [4172, 1028352, 102405], 'objects': [4227, 1028360, 10]}
+fill-11: xid 13, free 9966, cibs rewritten [(0, 4232)], cabs rewritten [] of 0, chunks rewritten [(0, 31)] (1), chunks with a bitmap 32, queues [('ip', 24), ('main', 83)], zones all zero, landed {'data': [4173, 1035529, 7170], 'objects': [4232, 1038609, 10]}
+fill-del: xid 19, free 522040, cibs rewritten [(0, 4270)], cabs rewritten [] of 0, chunks rewritten [(0, 25), (0, 26), (0, 27), (0, 28), (0, 31)] (5), chunks with a bitmap 32, queues [('ip', 66), ('main', 10249)], zones all zero, landed {'data': [4161, 1038601, 3103], 'objects': [4234, 1038620, 25]}
+fill-end: xid 21, free 522026, cibs rewritten [(0, 4185)], cabs rewritten [] of 0, chunks rewritten [(0, 12)] (1), chunks with a bitmap 32, queues [('ip', 65), ('main', 10261)], zones all zero, landed {'data': [4164, 317652, 9], 'objects': [4177, 413919, 14]}
+
+8 TiB, near the end
+
+end-1: xid 2, free 2147256700, cibs rewritten [(1, 29293)], cabs rewritten [(0, 29292)] of 2, chunks rewritten [(1, 90)] (1), chunks with a bitmap 9, queues [('ip', 2), ('main', 2)], zones all zero
+end-2: xid 3, free 2147256437, cibs rewritten [(1, 29298), (3, 29296)], cabs rewritten [(0, 29295)] of 2, chunks rewritten [(1, 90), (3, 55)] (2), chunks with a bitmap 10, queues [('ip', 6), ('main', 9)], zones all zero
+end-3: xid 5, free 2147256424, cibs rewritten [(1, 29306)], cabs rewritten [(0, 29305)] of 2, chunks rewritten [(1, 90)] (1), chunks with a bitmap 10, queues [('ip', 14), ('main', 19)], zones all zero
+
+Reader
+
+cib-0: info ok, files {'a': 'ok'}
+cib-1: info ok, files {'a': 'ok'}
+cib-2: info ok, files {'a': 'ok', 'b': 'ok'}
+cib-3: info ok, files {'a': 'ok', 'b': 'ok'}
+cib-4: info ok, files {'a': 'ok', 'b': 'ok'}
+end-1: info ok, files {}
+end-2: info ok, files {'tail': 'ok'}
+end-3: info ok, files {'tail': 'ok'}
+fill-00: info ok, files {}
+fill-01: info ok, files {}
+fill-02: info ok, files {}
+fill-03: info ok, files {}
+fill-04: info ok, files {}
+fill-05: info ok, files {}
+fill-06: info ok, files {}
+fill-07: info ok, files {}
+fill-08: info ok, files {}
+fill-09: info ok, files {}
+fill-10: info ok, files {}
+fill-11: info ok, files {}
+fill-del: info ok, files {}
+fill-end: info ok, files {}
+fmt-1g: info ok, files {'small': 'ok'}
+fmt-200g: info ok, files {'small': 'ok'}
+fmt-20g: info ok, files {'small': 'ok'}
+fmt-2t: info ok, files {'small': 'ok'}
+fmt-8t: info ok, files {'small': 'ok'}
+
+Steps (job, step, seconds, error, note)
+
+format	write-1g	0.1		
+format	unmount-1g	10.4		
+format	write-20g	0.1		
+format	unmount-20g	0.3		
+format	write-200g	0.0		
+format	unmount-200g	0.2		
+format	write-2t	0.1		
+format	unmount-2t	0.2		
+format	write-8t	0.0		
+format	unmount-8t	0.2		
+cibs	small-0	0.1		
+cibs	prealloc	31.8		17179869184
+cibs	small-2	0.3		
+cibs	delete-big	0.1		(None, None)
+cibs	unmount	0.4		
+fill	fill-01	0.6		
+fill	fill-02	1.0		
+fill	fill-03	0.9		
+fill	fill-04	0.9		
+fill	fill-05	0.6		
+fill	fill-06	0.9		
+fill	fill-07	0.8		
+fill	fill-08	1.0		
+fill	fill-09	0.7		
+fill	fill-10	0.7		
+fill	fill-11	0.1	ENOSPC	
+fill	delete-odd	0.1		
+fill	unmount	0.4		
+end	prealloc	0.0	ENOSPC	
+end	write	0.1		
+end	unmount	0.2		
