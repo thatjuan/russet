@@ -242,6 +242,9 @@ pub fn full(container: &Container, keys: &[(usize, VolumeKey)]) -> Report {
         let msg = format!("the container object map maps {oid:#x}, which is no volume");
         findings.add(Invariant::Mappings, Some(record.paddr), Some(oid), msg);
     }
+    if space.as_ref().is_some_and(|s| s.zones_set) {
+        notes.push("allocation zones are set: the checker does not read them".into());
+    }
     match (&space, snapshots) {
         (Some(space), false) => reconcile(space, refs, &mut findings),
         (_, true) => notes.push("a volume has snapshots: allocation was not reconciled".into()),

@@ -15,7 +15,7 @@ use crate::ondisk::snapshot::{SFQ_MAIN, SpacemanFreeQueue, SpacemanHead};
 use crate::ondisk::spaceman::{
     CI_COUNT_MASK, ChunkInfo, ChunkInfoBlock, CibAddrBlock, FreeQueueKey, SFQ_IP,
     SPACEMAN_TAIL_OFFSET, SpacemanTail, TYPE_CHUNK_INFO_BLOCK, TYPE_CIB_ADDR_BLOCK,
-    TYPE_SPACEMAN_FREE_QUEUE,
+    TYPE_SPACEMAN_FREE_QUEUE, ZONES_LEN, ZONES_OFFSET,
 };
 use crate::ondisk::superblock::XP_NONCONTIGUOUS;
 
@@ -35,6 +35,8 @@ pub(crate) struct Space {
     /// Allocated runs of the main device, from the chunk bitmaps.
     pub allocated: Vec<(u64, u64)>,
     pub main_queue: Vec<QueueEntry>,
+    /// Whether any allocation-zone record is set, which the checker does not read.
+    pub zones_set: bool,
 }
 
 fn fixed(what: &'static str) -> Owner {
@@ -253,9 +255,13 @@ pub(crate) fn read(
         );
     }
 
+    let zones_set = buf
+        .get(ZONES_OFFSET..ZONES_OFFSET.saturating_add(ZONES_LEN))
+        .is_some_and(|z| z.iter().any(|&b| b != 0));
     Some(Space {
         allocated,
         main_queue,
+        zones_set,
     })
 }
 

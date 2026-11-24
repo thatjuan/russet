@@ -36,6 +36,12 @@ pub struct SpacemanTail {
 /// Where `SpacemanTail` starts in the space manager.
 pub const SPACEMAN_TAIL_OFFSET: usize = 320;
 
+/// The allocation-zone records (`sm_datazone`): two devices of eight zones, 136 bytes
+/// each, from byte 344. macOS left them zero on every container tested
+/// (docs/format/space-manager-scale.md).
+pub const ZONES_OFFSET: usize = 344;
+pub const ZONES_LEN: usize = 2 * 8 * 136;
+
 /// The head of a chunk-info block (`chunk_info_block_t`); `chunk_info_count` entries
 /// follow.
 #[derive(FromBytes, IntoBytes, KnownLayout, Immutable, Unaligned, Clone, Copy, Debug)]
