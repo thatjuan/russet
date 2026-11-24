@@ -183,8 +183,8 @@ We conclude: copy the whole block, change the documented fields in the table, ad
 1. In what order does macOS write and flush a checkpoint, and is block 0 written at every commit or only at unmount? Answered for macOS 27 and 26 in [docs/format/commit.md](../../../docs/format/commit.md).
 2. When may a free-queue entry be released: once its xid is below the current one, or later? What forces release on the main queue, and what does `sfq_tree_node_limit` bound? Answered for macOS 27 and 26 in [docs/format/free-queues.md](../../../docs/format/free-queues.md), except what macOS does at the node limit.
 3. What does `SM_FLAG_VERSIONED` change, and what are `ci_xid` and the internal-pool bitmap's xid used for at mount?
-4. When do allocation zones become non-zero, and must a writer honour or update them?
-5. How do several chunk-info blocks and an address block change the internal pool, and how is `sm_ip_block_count` sized (6 for one chunk, 33 for ten)?
+4. When do allocation zones become non-zero, and must a writer honour or update them? Never, in any run of [docs/format/space-manager-scale.md](../../../docs/format/space-manager-scale.md) on macOS 27, up to 8 TiB and a full 4 GiB volume; a writer refuses non-zero zones.
+5. How do several chunk-info blocks and an address block change the internal pool, and how is `sm_ip_block_count` sized (6 for one chunk, 33 for ten)? Answered for macOS 27 in [docs/format/space-manager-scale.md](../../../docs/format/space-manager-scale.md): the pool is 3 × (chunks + chunk-info blocks + address blocks).
 6. Under snapshots, which mappings and blocks must be kept, and how are `om_most_recent_snap` and the snapshot tree maintained on each write?
 7. Which operations add reaper work, and what must a mounting writer do with a non-idle reaper?
 8. What are the six fields past offset 1056 of the volume superblock, and does `fsck_apfs` check them?

@@ -43,7 +43,7 @@ Rule 1 is enforced twice: by the allocator, and by a guard on the device that kn
 - Cleanly unmounted: block 0 matches the newest checkpoint. The reaper is idle.
 - Last written by a macOS release on the tested list (read from `apfs_modified_by`), or by russet.
 - No feature bit, record kind or flag the writer does not implement, anywhere the writer looks.
-- A contiguous checkpoint area, and a space manager within the shapes the writer has been tested on (see experiment 5).
+- A contiguous checkpoint area, and a space manager of a tested shape ([docs/format/space-manager-scale.md](format/space-manager-scale.md)): first, one chunk-info block, no address block, a one-block internal-pool bitmap, every allocation-zone record zero and no tier-2 device, which is every container up to 15.75 GiB; then, once tested, several chunk-info blocks listed directly in the space manager with a one-block pool bitmap, up to about 1.3 TiB. Address blocks and pool bitmaps of more than one block are refused until exercised.
 - Free space above a floor that covers the largest commit (starting value: 64 MiB or 2% of the container, whichever is larger).
 - A device nobody else holds.
 
