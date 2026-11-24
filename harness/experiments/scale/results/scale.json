@@ -1,0 +1,2228 @@
+{
+ "formats": {
+  "1g": {
+   "blocks": 262144,
+   "desc_blocks": 16,
+   "data_blocks": 992,
+   "desc_base": 1,
+   "data_base": 17,
+   "ip_blocks": 27,
+   "ip_base": 1025,
+   "ip_bm_blocks": 16,
+   "ip_bm_size": 1,
+   "ip_bm_base": 1009,
+   "blocks_per_chunk": 32768,
+   "chunks_per_cib": 126,
+   "cibs_per_cab": 507,
+   "chunks": 8,
+   "cibs": 1,
+   "cabs": 0,
+   "spaceman_size": 4096,
+   "struct_size": 2520,
+   "node_limits": [
+    1,
+    116,
+    0
+   ],
+   "zones": [],
+   "ephemeral": [
+    [
+     "spaceman",
+     4096
+    ],
+    [
+     "nx_reaper",
+     4096
+    ],
+    [
+     "btree",
+     4096
+    ],
+    [
+     "btree",
+     4096
+    ]
+   ],
+   "map_blocks": 1,
+   "free": 261060,
+   "flags": 1
+  },
+  "20g": {
+   "blocks": 5242880,
+   "desc_blocks": 128,
+   "data_blocks": 12304,
+   "desc_base": 1,
+   "data_base": 129,
+   "ip_blocks": 486,
+   "ip_base": 12449,
+   "ip_bm_blocks": 16,
+   "ip_bm_size": 1,
+   "ip_bm_base": 12433,
+   "blocks_per_chunk": 32768,
+   "chunks_per_cib": 126,
+   "cibs_per_cab": 507,
+   "chunks": 160,
+   "cibs": 2,
+   "cabs": 0,
+   "spaceman_size": 4096,
+   "struct_size": 2520,
+   "node_limits": [
+    1,
+    512,
+    0
+   ],
+   "zones": [],
+   "ephemeral": [
+    [
+     "spaceman",
+     4096
+    ],
+    [
+     "nx_reaper",
+     4096
+    ],
+    [
+     "btree",
+     4096
+    ],
+    [
+     "btree",
+     4096
+    ]
+   ],
+   "map_blocks": 1,
+   "free": 5229913,
+   "flags": 1
+  },
+  "200g": {
+   "blocks": 52428800,
+   "desc_blocks": 280,
+   "data_blocks": 27680,
+   "desc_base": 1,
+   "data_base": 281,
+   "ip_blocks": 4839,
+   "ip_base": 27977,
+   "ip_bm_blocks": 16,
+   "ip_bm_size": 1,
+   "ip_bm_base": 27961,
+   "blocks_per_chunk": 32768,
+   "chunks_per_cib": 126,
+   "cibs_per_cab": 507,
+   "chunks": 1600,
+   "cibs": 13,
+   "cabs": 0,
+   "spaceman_size": 4096,
+   "struct_size": 2520,
+   "node_limits": [
+    5,
+    512,
+    0
+   ],
+   "zones": [],
+   "ephemeral": [
+    [
+     "spaceman",
+     4096
+    ],
+    [
+     "nx_reaper",
+     4096
+    ],
+    [
+     "btree",
+     4096
+    ],
+    [
+     "btree",
+     4096
+    ]
+   ],
+   "map_blocks": 1,
+   "free": 52395952,
+   "flags": 1
+  },
+  "2t": {
+   "blocks": 536870912,
+   "desc_blocks": 280,
+   "data_blocks": 27836,
+   "desc_base": 1,
+   "data_base": 281,
+   "ip_blocks": 49545,
+   "ip_base": 28149,
+   "ip_bm_blocks": 32,
+   "ip_bm_size": 2,
+   "ip_bm_base": 28117,
+   "blocks_per_chunk": 32768,
+   "chunks_per_cib": 126,
+   "cibs_per_cab": 507,
+   "chunks": 16384,
+   "cibs": 131,
+   "cabs": 0,
+   "spaceman_size": 4096,
+   "struct_size": 2520,
+   "node_limits": [
+    44,
+    512,
+    0
+   ],
+   "zones": [],
+   "ephemeral": [
+    [
+     "spaceman",
+     4096
+    ],
+    [
+     "nx_reaper",
+     4096
+    ],
+    [
+     "btree",
+     4096
+    ],
+    [
+     "btree",
+     4096
+    ]
+   ],
+   "map_blocks": 1,
+   "free": 536793186,
+   "flags": 1
+  },
+  "8t": {
+   "blocks": 2147483648,
+   "desc_blocks": 288,
+   "data_blocks": 28360,
+   "desc_base": 1,
+   "data_base": 289,
+   "ip_blocks": 198177,
+   "ip_base": 28761,
+   "ip_bm_blocks": 112,
+   "ip_bm_size": 7,
+   "ip_bm_base": 28649,
+   "blocks_per_chunk": 32768,
+   "chunks_per_cib": 126,
+   "cibs_per_cab": 507,
+   "chunks": 65536,
+   "cibs": 521,
+   "cabs": 2,
+   "spaceman_size": 4096,
+   "struct_size": 2520,
+   "node_limits": [
+    175,
+    512,
+    0
+   ],
+   "zones": [],
+   "ephemeral": [
+    [
+     "spaceman",
+     4096
+    ],
+    [
+     "nx_reaper",
+     4096
+    ],
+    [
+     "btree",
+     4096
+    ],
+    [
+     "btree",
+     4096
+    ]
+   ],
+   "map_blocks": 1,
+   "free": 2147256678,
+   "flags": 1
+  }
+ },
+ "cibs": [
+  {
+   "copy": "cib-0",
+   "xid": 3,
+   "free": 5229926,
+   "cibs_rewritten": [
+    [
+     0,
+     12455
+    ]
+   ],
+   "cabs_rewritten": [],
+   "cabs": 0,
+   "chunks_rewritten": [
+    [
+     0,
+     2
+    ],
+    [
+     0,
+     5
+    ]
+   ],
+   "chunk_addrs": [
+    65536,
+    163840
+   ],
+   "chunks_with_bitmap": 4,
+   "zones": [],
+   "queues": [
+    [
+     "ip",
+     3
+    ],
+    [
+     "main",
+     9
+    ]
+   ]
+  },
+  {
+   "copy": "cib-1",
+   "xid": 4,
+   "free": 1035614,
+   "cibs_rewritten": [
+    [
+     0,
+     12458
+    ],
+    [
+     1,
+     12581
+    ]
+   ],
+   "cabs_rewritten": [],
+   "cabs": 0,
+   "chunks_rewritten": [
+    [
+     0,
+     2
+    ],
+    [
+     0,
+     5
+    ],
+    [
+     0,
+     6
+    ],
+    [
+     0,
+     7
+    ],
+    [
+     0,
+     8
+    ],
+    [
+     0,
+     9
+    ],
+    [
+     0,
+     10
+    ],
+    [
+     0,
+     11
+    ],
+    [
+     0,
+     12
+    ],
+    [
+     0,
+     13
+    ],
+    [
+     0,
+     14
+    ],
+    [
+     0,
+     15
+    ],
+    [
+     0,
+     16
+    ],
+    [
+     0,
+     17
+    ],
+    [
+     0,
+     18
+    ],
+    [
+     0,
+     19
+    ],
+    [
+     0,
+     20
+    ],
+    [
+     0,
+     21
+    ],
+    [
+     0,
+     22
+    ],
+    [
+     0,
+     23
+    ],
+    [
+     0,
+     24
+    ],
+    [
+     0,
+     25
+    ],
+    [
+     0,
+     26
+    ],
+    [
+     0,
+     27
+    ],
+    [
+     0,
+     28
+    ],
+    [
+     0,
+     29
+    ],
+    [
+     0,
+     30
+    ],
+    [
+     0,
+     31
+    ],
+    [
+     0,
+     32
+    ],
+    [
+     0,
+     33
+    ],
+    [
+     0,
+     34
+    ],
+    [
+     0,
+     35
+    ],
+    [
+     0,
+     36
+    ],
+    [
+     0,
+     37
+    ],
+    [
+     0,
+     38
+    ],
+    [
+     0,
+     39
+    ],
+    [
+     0,
+     40
+    ],
+    [
+     0,
+     41
+    ],
+    [
+     0,
+     42
+    ],
+    [
+     0,
+     43
+    ],
+    [
+     0,
+     44
+    ],
+    [
+     0,
+     45
+    ],
+    [
+     0,
+     46
+    ],
+    [
+     0,
+     47
+    ],
+    [
+     0,
+     48
+    ],
+    [
+     0,
+     49
+    ],
+    [
+     0,
+     50
+    ],
+    [
+     0,
+     51
+    ],
+    [
+     0,
+     52
+    ],
+    [
+     0,
+     53
+    ],
+    [
+     0,
+     54
+    ],
+    [
+     0,
+     55
+    ],
+    [
+     0,
+     56
+    ],
+    [
+     0,
+     57
+    ],
+    [
+     0,
+     58
+    ],
+    [
+     0,
+     59
+    ],
+    [
+     0,
+     60
+    ],
+    [
+     0,
+     61
+    ],
+    [
+     0,
+     62
+    ],
+    [
+     0,
+     63
+    ],
+    [
+     0,
+     64
+    ],
+    [
+     0,
+     65
+    ],
+    [
+     0,
+     66
+    ],
+    [
+     0,
+     67
+    ],
+    [
+     0,
+     68
+    ],
+    [
+     0,
+     69
+    ],
+    [
+     0,
+     70
+    ],
+    [
+     0,
+     71
+    ],
+    [
+     0,
+     72
+    ],
+    [
+     0,
+     73
+    ],
+    [
+     0,
+     74
+    ],
+    [
+     0,
+     75
+    ],
+    [
+     0,
+     76
+    ],
+    [
+     0,
+     77
+    ],
+    [
+     0,
+     78
+    ],
+    [
+     0,
+     79
+    ],
+    [
+     0,
+     80
+    ],
+    [
+     0,
+     81
+    ],
+    [
+     0,
+     82
+    ],
+    [
+     0,
+     83
+    ],
+    [
+     0,
+     84
+    ],
+    [
+     0,
+     85
+    ],
+    [
+     0,
+     86
+    ],
+    [
+     0,
+     87
+    ],
+    [
+     0,
+     88
+    ],
+    [
+     0,
+     89
+    ],
+    [
+     0,
+     90
+    ],
+    [
+     0,
+     91
+    ],
+    [
+     0,
+     92
+    ],
+    [
+     0,
+     93
+    ],
+    [
+     0,
+     94
+    ],
+    [
+     0,
+     95
+    ],
+    [
+     0,
+     96
+    ],
+    [
+     0,
+     97
+    ],
+    [
+     0,
+     98
+    ],
+    [
+     0,
+     99
+    ],
+    [
+     0,
+     100
+    ],
+    [
+     0,
+     101
+    ],
+    [
+     0,
+     102
+    ],
+    [
+     0,
+     103
+    ],
+    [
+     0,
+     104
+    ],
+    [
+     0,
+     105
+    ],
+    [
+     0,
+     106
+    ],
+    [
+     0,
+     107
+    ],
+    [
+     0,
+     108
+    ],
+    [
+     0,
+     109
+    ],
+    [
+     0,
+     110
+    ],
+    [
+     0,
+     111
+    ],
+    [
+     0,
+     112
+    ],
+    [
+     0,
+     113
+    ],
+    [
+     0,
+     114
+    ],
+    [
+     0,
+     115
+    ],
+    [
+     0,
+     116
+    ],
+    [
+     0,
+     117
+    ],
+    [
+     0,
+     118
+    ],
+    [
+     0,
+     119
+    ],
+    [
+     0,
+     120
+    ],
+    [
+     0,
+     121
+    ],
+    [
+     0,
+     122
+    ],
+    [
+     0,
+     123
+    ],
+    [
+     0,
+     124
+    ],
+    [
+     0,
+     125
+    ],
+    [
+     1,
+     0
+    ],
+    [
+     1,
+     1
+    ],
+    [
+     1,
+     2
+    ],
+    [
+     1,
+     3
+    ],
+    [
+     1,
+     4
+    ],
+    [
+     1,
+     5
+    ],
+    [
+     1,
+     6
+    ],
+    [
+     1,
+     7
+    ]
+   ],
+   "chunk_addrs": [
+    65536,
+    163840,
+    196608,
+    229376,
+    262144,
+    294912,
+    327680,
+    360448,
+    393216,
+    425984,
+    458752,
+    491520,
+    524288,
+    557056,
+    589824,
+    622592,
+    655360,
+    688128,
+    720896,
+    753664,
+    786432,
+    819200,
+    851968,
+    884736,
+    917504,
+    950272,
+    983040,
+    1015808,
+    1048576,
+    1081344,
+    1114112,
+    1146880,
+    1179648,
+    1212416,
+    1245184,
+    1277952,
+    1310720,
+    1343488,
+    1376256,
+    1409024,
+    1441792,
+    1474560,
+    1507328,
+    1540096,
+    1572864,
+    1605632,
+    1638400,
+    1671168,
+    1703936,
+    1736704,
+    1769472,
+    1802240,
+    1835008,
+    1867776,
+    1900544,
+    1933312,
+    1966080,
+    1998848,
+    2031616,
+    2064384,
+    2097152,
+    2129920,
+    2162688,
+    2195456,
+    2228224,
+    2260992,
+    2293760,
+    2326528,
+    2359296,
+    2392064,
+    2424832,
+    2457600,
+    2490368,
+    2523136,
+    2555904,
+    2588672,
+    2621440,
+    2654208,
+    2686976,
+    2719744,
+    2752512,
+    2785280,
+    2818048,
+    2850816,
+    2883584,
+    2916352,
+    2949120,
+    2981888,
+    3014656,
+    3047424,
+    3080192,
+    3112960,
+    3145728,
+    3178496,
+    3211264,
+    3244032,
+    3276800,
+    3309568,
+    3342336,
+    3375104,
+    3407872,
+    3440640,
+    3473408,
+    3506176,
+    3538944,
+    3571712,
+    3604480,
+    3637248,
+    3670016,
+    3702784,
+    3735552,
+    3768320,
+    3801088,
+    3833856,
+    3866624,
+    3899392,
+    3932160,
+    3964928,
+    3997696,
+    4030464,
+    4063232,
+    4096000,
+    4128768,
+    4161536,
+    4194304,
+    4227072,
+    4259840,
+    4292608,
+    4325376,
+    4358144
+   ],
+   "chunks_with_bitmap": 132,
+   "zones": [],
+   "queues": [
+    [
+     "ip",
+     7
+    ],
+    [
+     "main",
+     16
+    ]
+   ]
+  },
+  {
+   "copy": "cib-2",
+   "xid": 5,
+   "free": 1035351,
+   "cibs_rewritten": [
+    [
+     0,
+     12592
+    ],
+    [
+     1,
+     12590
+    ]
+   ],
+   "cabs_rewritten": [],
+   "cabs": 0,
+   "chunks_rewritten": [
+    [
+     0,
+     2
+    ],
+    [
+     1,
+     7
+    ]
+   ],
+   "chunk_addrs": [
+    65536,
+    4358144
+   ],
+   "chunks_with_bitmap": 132,
+   "zones": [],
+   "queues": [
+    [
+     "ip",
+     11
+    ],
+    [
+     "main",
+     23
+    ]
+   ]
+  },
+  {
+   "copy": "cib-3",
+   "xid": 6,
+   "free": 1035344,
+   "cibs_rewritten": [
+    [
+     0,
+     12594
+    ]
+   ],
+   "cabs_rewritten": [],
+   "cabs": 0,
+   "chunks_rewritten": [
+    [
+     0,
+     2
+    ]
+   ],
+   "chunk_addrs": [
+    65536
+   ],
+   "chunks_with_bitmap": 132,
+   "zones": [],
+   "queues": [
+    [
+     "ip",
+     13
+    ],
+    [
+     "main",
+     4194334
+    ]
+   ]
+  },
+  {
+   "copy": "cib-4",
+   "xid": 9,
+   "free": 5229660,
+   "cibs_rewritten": [
+    [
+     0,
+     12733
+    ]
+   ],
+   "cabs_rewritten": [],
+   "cabs": 0,
+   "chunks_rewritten": [
+    [
+     0,
+     2
+    ]
+   ],
+   "chunk_addrs": [
+    65536
+   ],
+   "chunks_with_bitmap": 132,
+   "zones": [],
+   "queues": [
+    [
+     "ip",
+     152
+    ],
+    [
+     "main",
+     16
+    ]
+   ]
+  }
+ ],
+ "fill": [
+  {
+   "copy": "fill-00",
+   "xid": 2,
+   "free": 1044290,
+   "cibs_rewritten": [
+    [
+     0,
+     4179
+    ]
+   ],
+   "cabs_rewritten": [],
+   "cabs": 0,
+   "chunks_rewritten": [
+    [
+     0,
+     0
+    ]
+   ],
+   "chunk_addrs": [
+    0
+   ],
+   "chunks_with_bitmap": 1,
+   "zones": [],
+   "queues": [
+    [
+     "ip",
+     2
+    ],
+    [
+     "main",
+     2
+    ]
+   ]
+  },
+  {
+   "copy": "fill-01",
+   "xid": 3,
+   "free": 941882,
+   "cibs_rewritten": [
+    [
+     0,
+     4181
+    ]
+   ],
+   "cabs_rewritten": [],
+   "cabs": 0,
+   "chunks_rewritten": [
+    [
+     0,
+     0
+    ],
+    [
+     0,
+     1
+    ],
+    [
+     0,
+     2
+    ],
+    [
+     0,
+     3
+    ]
+   ],
+   "chunk_addrs": [
+    0,
+    32768,
+    65536,
+    98304
+   ],
+   "chunks_with_bitmap": 4,
+   "zones": [],
+   "queues": [
+    [
+     "ip",
+     4
+    ],
+    [
+     "main",
+     9
+    ]
+   ],
+   "landed": {
+    "data": [
+     4163,
+     106687,
+     102406
+    ],
+    "objects": [
+     4181,
+     106693,
+     8
+    ]
+   }
+  },
+  {
+   "copy": "fill-02",
+   "xid": 4,
+   "free": 839475,
+   "cibs_rewritten": [
+    [
+     0,
+     4186
+    ]
+   ],
+   "cabs_rewritten": [],
+   "cabs": 0,
+   "chunks_rewritten": [
+    [
+     0,
+     3
+    ],
+    [
+     0,
+     4
+    ],
+    [
+     0,
+     5
+    ],
+    [
+     0,
+     6
+    ]
+   ],
+   "chunk_addrs": [
+    98304,
+    131072,
+    163840,
+    196608
+   ],
+   "chunks_with_bitmap": 7,
+   "zones": [],
+   "queues": [
+    [
+     "ip",
+     6
+    ],
+    [
+     "main",
+     16
+    ]
+   ],
+   "landed": {
+    "data": [
+     4164,
+     209094,
+     102405
+    ],
+    "objects": [
+     4186,
+     209100,
+     8
+    ]
+   }
+  },
+  {
+   "copy": "fill-03",
+   "xid": 5,
+   "free": 737068,
+   "cibs_rewritten": [
+    [
+     0,
+     4191
+    ]
+   ],
+   "cabs_rewritten": [],
+   "cabs": 0,
+   "chunks_rewritten": [
+    [
+     0,
+     6
+    ],
+    [
+     0,
+     7
+    ],
+    [
+     0,
+     8
+    ],
+    [
+     0,
+     9
+    ]
+   ],
+   "chunk_addrs": [
+    196608,
+    229376,
+    262144,
+    294912
+   ],
+   "chunks_with_bitmap": 10,
+   "zones": [],
+   "queues": [
+    [
+     "ip",
+     8
+    ],
+    [
+     "main",
+     23
+    ]
+   ],
+   "landed": {
+    "data": [
+     4165,
+     311501,
+     102405
+    ],
+    "objects": [
+     4191,
+     311507,
+     8
+    ]
+   }
+  },
+  {
+   "copy": "fill-04",
+   "xid": 6,
+   "free": 634661,
+   "cibs_rewritten": [
+    [
+     0,
+     4196
+    ]
+   ],
+   "cabs_rewritten": [],
+   "cabs": 0,
+   "chunks_rewritten": [
+    [
+     0,
+     9
+    ],
+    [
+     0,
+     10
+    ],
+    [
+     0,
+     11
+    ],
+    [
+     0,
+     12
+    ]
+   ],
+   "chunk_addrs": [
+    294912,
+    327680,
+    360448,
+    393216
+   ],
+   "chunks_with_bitmap": 13,
+   "zones": [],
+   "queues": [
+    [
+     "ip",
+     10
+    ],
+    [
+     "main",
+     30
+    ]
+   ],
+   "landed": {
+    "data": [
+     4166,
+     413908,
+     102405
+    ],
+    "objects": [
+     4196,
+     413914,
+     8
+    ]
+   }
+  },
+  {
+   "copy": "fill-05",
+   "xid": 7,
+   "free": 532254,
+   "cibs_rewritten": [
+    [
+     0,
+     4201
+    ]
+   ],
+   "cabs_rewritten": [],
+   "cabs": 0,
+   "chunks_rewritten": [
+    [
+     0,
+     12
+    ],
+    [
+     0,
+     13
+    ],
+    [
+     0,
+     14
+    ],
+    [
+     0,
+     15
+    ]
+   ],
+   "chunk_addrs": [
+    393216,
+    425984,
+    458752,
+    491520
+   ],
+   "chunks_with_bitmap": 16,
+   "zones": [],
+   "queues": [
+    [
+     "ip",
+     12
+    ],
+    [
+     "main",
+     37
+    ]
+   ],
+   "landed": {
+    "data": [
+     4167,
+     516315,
+     102405
+    ],
+    "objects": [
+     4201,
+     516321,
+     8
+    ]
+   }
+  },
+  {
+   "copy": "fill-06",
+   "xid": 8,
+   "free": 429847,
+   "cibs_rewritten": [
+    [
+     0,
+     4206
+    ]
+   ],
+   "cabs_rewritten": [],
+   "cabs": 0,
+   "chunks_rewritten": [
+    [
+     0,
+     15
+    ],
+    [
+     0,
+     16
+    ],
+    [
+     0,
+     17
+    ],
+    [
+     0,
+     18
+    ]
+   ],
+   "chunk_addrs": [
+    491520,
+    524288,
+    557056,
+    589824
+   ],
+   "chunks_with_bitmap": 19,
+   "zones": [],
+   "queues": [
+    [
+     "ip",
+     14
+    ],
+    [
+     "main",
+     44
+    ]
+   ],
+   "landed": {
+    "data": [
+     4168,
+     618722,
+     102405
+    ],
+    "objects": [
+     4206,
+     618728,
+     8
+    ]
+   }
+  },
+  {
+   "copy": "fill-07",
+   "xid": 9,
+   "free": 327440,
+   "cibs_rewritten": [
+    [
+     0,
+     4211
+    ]
+   ],
+   "cabs_rewritten": [],
+   "cabs": 0,
+   "chunks_rewritten": [
+    [
+     0,
+     18
+    ],
+    [
+     0,
+     19
+    ],
+    [
+     0,
+     20
+    ],
+    [
+     0,
+     21
+    ],
+    [
+     0,
+     22
+    ]
+   ],
+   "chunk_addrs": [
+    589824,
+    622592,
+    655360,
+    688128,
+    720896
+   ],
+   "chunks_with_bitmap": 23,
+   "zones": [],
+   "queues": [
+    [
+     "ip",
+     16
+    ],
+    [
+     "main",
+     51
+    ]
+   ],
+   "landed": {
+    "data": [
+     4169,
+     721129,
+     102406
+    ],
+    "objects": [
+     4211,
+     721135,
+     8
+    ]
+   }
+  },
+  {
+   "copy": "fill-08",
+   "xid": 10,
+   "free": 225033,
+   "cibs_rewritten": [
+    [
+     0,
+     4217
+    ]
+   ],
+   "cabs_rewritten": [],
+   "cabs": 0,
+   "chunks_rewritten": [
+    [
+     0,
+     22
+    ],
+    [
+     0,
+     23
+    ],
+    [
+     0,
+     24
+    ],
+    [
+     0,
+     25
+    ]
+   ],
+   "chunk_addrs": [
+    720896,
+    753664,
+    786432,
+    819200
+   ],
+   "chunks_with_bitmap": 26,
+   "zones": [],
+   "queues": [
+    [
+     "ip",
+     18
+    ],
+    [
+     "main",
+     58
+    ]
+   ],
+   "landed": {
+    "data": [
+     4170,
+     823536,
+     102405
+    ],
+    "objects": [
+     4217,
+     823542,
+     8
+    ]
+   }
+  },
+  {
+   "copy": "fill-09",
+   "xid": 11,
+   "free": 122624,
+   "cibs_rewritten": [
+    [
+     0,
+     4222
+    ]
+   ],
+   "cabs_rewritten": [],
+   "cabs": 0,
+   "chunks_rewritten": [
+    [
+     0,
+     25
+    ],
+    [
+     0,
+     26
+    ],
+    [
+     0,
+     27
+    ],
+    [
+     0,
+     28
+    ]
+   ],
+   "chunk_addrs": [
+    819200,
+    851968,
+    884736,
+    917504
+   ],
+   "chunks_with_bitmap": 29,
+   "zones": [],
+   "queues": [
+    [
+     "ip",
+     20
+    ],
+    [
+     "main",
+     65
+    ]
+   ],
+   "landed": {
+    "data": [
+     4171,
+     925943,
+     102405
+    ],
+    "objects": [
+     4222,
+     925951,
+     10
+    ]
+   }
+  },
+  {
+   "copy": "fill-10",
+   "xid": 12,
+   "free": 20215,
+   "cibs_rewritten": [
+    [
+     0,
+     4227
+    ]
+   ],
+   "cabs_rewritten": [],
+   "cabs": 0,
+   "chunks_rewritten": [
+    [
+     0,
+     28
+    ],
+    [
+     0,
+     29
+    ],
+    [
+     0,
+     30
+    ],
+    [
+     0,
+     31
+    ]
+   ],
+   "chunk_addrs": [
+    917504,
+    950272,
+    983040,
+    1015808
+   ],
+   "chunks_with_bitmap": 32,
+   "zones": [],
+   "queues": [
+    [
+     "ip",
+     22
+    ],
+    [
+     "main",
+     74
+    ]
+   ],
+   "landed": {
+    "data": [
+     4172,
+     1028352,
+     102405
+    ],
+    "objects": [
+     4227,
+     1028360,
+     10
+    ]
+   }
+  },
+  {
+   "copy": "fill-11",
+   "xid": 13,
+   "free": 9966,
+   "cibs_rewritten": [
+    [
+     0,
+     4232
+    ]
+   ],
+   "cabs_rewritten": [],
+   "cabs": 0,
+   "chunks_rewritten": [
+    [
+     0,
+     31
+    ]
+   ],
+   "chunk_addrs": [
+    1015808
+   ],
+   "chunks_with_bitmap": 32,
+   "zones": [],
+   "queues": [
+    [
+     "ip",
+     24
+    ],
+    [
+     "main",
+     83
+    ]
+   ],
+   "landed": {
+    "data": [
+     4173,
+     1035529,
+     7170
+    ],
+    "objects": [
+     4232,
+     1038609,
+     10
+    ]
+   }
+  },
+  {
+   "copy": "fill-del",
+   "xid": 19,
+   "free": 522040,
+   "cibs_rewritten": [
+    [
+     0,
+     4270
+    ]
+   ],
+   "cabs_rewritten": [],
+   "cabs": 0,
+   "chunks_rewritten": [
+    [
+     0,
+     25
+    ],
+    [
+     0,
+     26
+    ],
+    [
+     0,
+     27
+    ],
+    [
+     0,
+     28
+    ],
+    [
+     0,
+     31
+    ]
+   ],
+   "chunk_addrs": [
+    819200,
+    851968,
+    884736,
+    917504,
+    1015808
+   ],
+   "chunks_with_bitmap": 32,
+   "zones": [],
+   "queues": [
+    [
+     "ip",
+     66
+    ],
+    [
+     "main",
+     10249
+    ]
+   ],
+   "landed": {
+    "data": [
+     4161,
+     1038601,
+     3103
+    ],
+    "objects": [
+     4234,
+     1038620,
+     25
+    ]
+   }
+  },
+  {
+   "copy": "fill-end",
+   "xid": 21,
+   "free": 522026,
+   "cibs_rewritten": [
+    [
+     0,
+     4185
+    ]
+   ],
+   "cabs_rewritten": [],
+   "cabs": 0,
+   "chunks_rewritten": [
+    [
+     0,
+     12
+    ]
+   ],
+   "chunk_addrs": [
+    393216
+   ],
+   "chunks_with_bitmap": 32,
+   "zones": [],
+   "queues": [
+    [
+     "ip",
+     65
+    ],
+    [
+     "main",
+     10261
+    ]
+   ],
+   "landed": {
+    "data": [
+     4164,
+     317652,
+     9
+    ],
+    "objects": [
+     4177,
+     413919,
+     14
+    ]
+   }
+  }
+ ],
+ "end": [
+  {
+   "copy": "end-1",
+   "xid": 2,
+   "free": 2147256700,
+   "cibs_rewritten": [
+    [
+     1,
+     29293
+    ]
+   ],
+   "cabs_rewritten": [
+    [
+     0,
+     29292
+    ]
+   ],
+   "cabs": 2,
+   "chunks_rewritten": [
+    [
+     1,
+     90
+    ]
+   ],
+   "chunk_addrs": [
+    7077888
+   ],
+   "chunks_with_bitmap": 9,
+   "zones": [],
+   "queues": [
+    [
+     "ip",
+     2
+    ],
+    [
+     "main",
+     2
+    ]
+   ]
+  },
+  {
+   "copy": "end-2",
+   "xid": 3,
+   "free": 2147256437,
+   "cibs_rewritten": [
+    [
+     1,
+     29298
+    ],
+    [
+     3,
+     29296
+    ]
+   ],
+   "cabs_rewritten": [
+    [
+     0,
+     29295
+    ]
+   ],
+   "cabs": 2,
+   "chunks_rewritten": [
+    [
+     1,
+     90
+    ],
+    [
+     3,
+     55
+    ]
+   ],
+   "chunk_addrs": [
+    7077888,
+    14188544
+   ],
+   "chunks_with_bitmap": 10,
+   "zones": [],
+   "queues": [
+    [
+     "ip",
+     6
+    ],
+    [
+     "main",
+     9
+    ]
+   ]
+  },
+  {
+   "copy": "end-3",
+   "xid": 5,
+   "free": 2147256424,
+   "cibs_rewritten": [
+    [
+     1,
+     29306
+    ]
+   ],
+   "cabs_rewritten": [
+    [
+     0,
+     29305
+    ]
+   ],
+   "cabs": 2,
+   "chunks_rewritten": [
+    [
+     1,
+     90
+    ]
+   ],
+   "chunk_addrs": [
+    7077888
+   ],
+   "chunks_with_bitmap": 10,
+   "zones": [],
+   "queues": [
+    [
+     "ip",
+     14
+    ],
+    [
+     "main",
+     19
+    ]
+   ]
+  }
+ ],
+ "read": {
+  "cib-0": {
+   "info": "ok",
+   "files": {
+    "a": "ok"
+   }
+  },
+  "cib-1": {
+   "info": "ok",
+   "files": {
+    "a": "ok"
+   }
+  },
+  "cib-2": {
+   "info": "ok",
+   "files": {
+    "a": "ok",
+    "b": "ok"
+   }
+  },
+  "cib-3": {
+   "info": "ok",
+   "files": {
+    "a": "ok",
+    "b": "ok"
+   }
+  },
+  "cib-4": {
+   "info": "ok",
+   "files": {
+    "a": "ok",
+    "b": "ok"
+   }
+  },
+  "end-1": {
+   "info": "ok",
+   "files": {}
+  },
+  "end-2": {
+   "info": "ok",
+   "files": {
+    "tail": "ok"
+   }
+  },
+  "end-3": {
+   "info": "ok",
+   "files": {
+    "tail": "ok"
+   }
+  },
+  "fill-00": {
+   "info": "ok",
+   "files": {}
+  },
+  "fill-01": {
+   "info": "ok",
+   "files": {}
+  },
+  "fill-02": {
+   "info": "ok",
+   "files": {}
+  },
+  "fill-03": {
+   "info": "ok",
+   "files": {}
+  },
+  "fill-04": {
+   "info": "ok",
+   "files": {}
+  },
+  "fill-05": {
+   "info": "ok",
+   "files": {}
+  },
+  "fill-06": {
+   "info": "ok",
+   "files": {}
+  },
+  "fill-07": {
+   "info": "ok",
+   "files": {}
+  },
+  "fill-08": {
+   "info": "ok",
+   "files": {}
+  },
+  "fill-09": {
+   "info": "ok",
+   "files": {}
+  },
+  "fill-10": {
+   "info": "ok",
+   "files": {}
+  },
+  "fill-11": {
+   "info": "ok",
+   "files": {}
+  },
+  "fill-del": {
+   "info": "ok",
+   "files": {}
+  },
+  "fill-end": {
+   "info": "ok",
+   "files": {}
+  },
+  "fmt-1g": {
+   "info": "ok",
+   "files": {
+    "small": "ok"
+   }
+  },
+  "fmt-200g": {
+   "info": "ok",
+   "files": {
+    "small": "ok"
+   }
+  },
+  "fmt-20g": {
+   "info": "ok",
+   "files": {
+    "small": "ok"
+   }
+  },
+  "fmt-2t": {
+   "info": "ok",
+   "files": {
+    "small": "ok"
+   }
+  },
+  "fmt-8t": {
+   "info": "ok",
+   "files": {
+    "small": "ok"
+   }
+  }
+ },
+ "end_geometry": {
+  "blocks": 2147483648,
+  "desc_blocks": 288,
+  "data_blocks": 28360,
+  "desc_base": 1,
+  "data_base": 289,
+  "ip_blocks": 198177,
+  "ip_base": 28761,
+  "ip_bm_blocks": 112,
+  "ip_bm_size": 7,
+  "ip_bm_base": 28649,
+  "blocks_per_chunk": 32768,
+  "chunks_per_cib": 126,
+  "cibs_per_cab": 507,
+  "chunks": 65536,
+  "cibs": 521,
+  "cabs": 2,
+  "spaceman_size": 4096,
+  "struct_size": 2520,
+  "node_limits": [
+   175,
+   512,
+   0
+  ],
+  "zones": [],
+  "ephemeral": [
+   [
+    "spaceman",
+    4096
+   ],
+   [
+    "nx_reaper",
+    4096
+   ],
+   [
+    "btree",
+    4096
+   ],
+   [
+    "btree",
+    4096
+   ]
+  ],
+  "map_blocks": 1,
+  "free": 2147256700,
+  "flags": 1
+ },
+ "steps": [
+  "format\twrite-1g\t0.1\t\t",
+  "format\tunmount-1g\t10.4\t\t",
+  "format\twrite-20g\t0.1\t\t",
+  "format\tunmount-20g\t0.3\t\t",
+  "format\twrite-200g\t0.0\t\t",
+  "format\tunmount-200g\t0.2\t\t",
+  "format\twrite-2t\t0.1\t\t",
+  "format\tunmount-2t\t0.2\t\t",
+  "format\twrite-8t\t0.0\t\t",
+  "format\tunmount-8t\t0.2\t\t",
+  "cibs\tsmall-0\t0.1\t\t",
+  "cibs\tprealloc\t31.8\t\t17179869184",
+  "cibs\tsmall-2\t0.3\t\t",
+  "cibs\tdelete-big\t0.1\t\t(None, None)",
+  "cibs\tunmount\t0.4\t\t",
+  "fill\tfill-01\t0.6\t\t",
+  "fill\tfill-02\t1.0\t\t",
+  "fill\tfill-03\t0.9\t\t",
+  "fill\tfill-04\t0.9\t\t",
+  "fill\tfill-05\t0.6\t\t",
+  "fill\tfill-06\t0.9\t\t",
+  "fill\tfill-07\t0.8\t\t",
+  "fill\tfill-08\t1.0\t\t",
+  "fill\tfill-09\t0.7\t\t",
+  "fill\tfill-10\t0.7\t\t",
+  "fill\tfill-11\t0.1\tENOSPC\t",
+  "fill\tdelete-odd\t0.1\t\t",
+  "fill\tunmount\t0.4\t\t",
+  "end\tprealloc\t0.0\tENOSPC\t",
+  "end\twrite\t0.1\t\t",
+  "end\tunmount\t0.2\t\t"
+ ]
+}
