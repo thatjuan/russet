@@ -16,9 +16,11 @@ In:
 - Extended attributes, resource forks, hard links, symlinks, sparse files, clones, case-insensitive and normalisation-insensitive names.
 - Sealed system volumes, read without hash verification.
 
-Out: writes of any kind, Fusion drives, institutional and iCloud recovery keys, encrypted disk-image wrappers (`encrcdsa`, sparsebundles), hash verification of sealed volumes, a kernel module, desktop auto-mount.
+Out: Fusion drives, institutional and iCloud recovery keys, encrypted disk-image wrappers (`encrcdsa`, sparsebundles), hash verification of sealed volumes, a kernel module, desktop auto-mount.
 
 Volumes the driver cannot read are refused with the reason; see [Errors and refusals](#errors-and-refusals).
+
+Writing is designed separately, in [docs/WRITE-DESIGN.md](docs/WRITE-DESIGN.md): an explicit read-write mount, built in steps from create-only upwards, each proven against macOS before the next. Until it is built, every mount is read-only.
 
 ## Keeping the code MIT
 
@@ -33,6 +35,15 @@ Every other Linux reader that unlocks a volume is under a copyleft licence. None
 - libzbitmap, under its MIT option.
 - go-apfs-v2 (MIT), hashcat's APFS module and `apfs2hashcat.py` (MIT), libarchive (BSD-2-Clause, for the zlib resource-fork layout).
 - go-apfs (Apache-2.0): read for facts, do not port.
+
+**May be read for facts only, never ported or pasted**
+
+- go-apfs-v2's image writer. Its README says the writer began as a study of a GPL tool; the rest of go-apfs-v2 stays portable under MIT.
+- Apple's XNU source (APSL-2.0), for how the kernel treats a volume.
+- The message strings in macOS's `fsck_apfs` binary, as a list of what that tool checks.
+- J. T. Sylve's "APFS Internals" prose series.
+
+A fact from these is written up in our own prose in `docs/format/`, and code is written from that page.
 
 **Must not be opened, fetched, searched or quoted by anyone writing code here**
 
