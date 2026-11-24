@@ -26,8 +26,10 @@ fsck() { "$here/fsck.sh" "$container" >"$out/$name.$1.txt" || { cat "$out/$name.
 manifest() {
 	local mnt
 	mnt=$("$here/mount.sh" "$volume")
-	python3 "$here/manifest.py" --image "$name" --root "$mnt" --device "$volume" \
-		--container-offset "$offset" -o "$out/$name.$1.json"
+	# As root: after a read-write mount macOS keeps .fseventsd readable by root only.
+	# shellcheck disable=SC2024 # the manifest goes to our own home folder
+	sudo python3 "$here/manifest.py" --image "$name" --root "$mnt" --device "$volume" \
+		--container-offset "$offset" -o /dev/stdout >"$out/$name.$1.json"
 	diskutil unmount "$mnt" >/dev/null
 }
 

@@ -133,17 +133,22 @@ fn config(root: &Path, step: Step, linux_ops: usize, macos_ops: usize) -> Result
             .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned())
             .unwrap_or_default()
     };
-    let dirty = if git(&["status", "--porcelain"]).is_empty() {
-        ""
+    // A copy without .git, as on spider after `cargo xtask spider`, takes the commit from
+    // RUSSET_COMMIT.
+    let head = git(&["rev-parse", "--short", "HEAD"]);
+    let commit = if head.is_empty() {
+        std::env::var("RUSSET_COMMIT").unwrap_or_else(|_| "unknown".into())
+    } else if git(&["status", "--porcelain"]).is_empty() {
+        head
     } else {
-        "-dirty"
+        format!("{head}-dirty")
     };
     Ok(Config {
         root: root.to_path_buf(),
         step,
         linux_ops,
         macos_ops,
-        commit: format!("{}{dirty}", git(&["rev-parse", "--short", "HEAD"])),
+        commit,
         russet,
     })
 }
