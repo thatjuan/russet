@@ -3,7 +3,7 @@
 sparse raw files with one plain volume, formatted with newfs_apfs, attached from a backing
 file. Every copy is a clone (`cp -c`), so it costs only the blocks it holds.
 
-  format <size>...  for each size (mkfile syntax, such as 20g or 8t): format, mount, write
+  format <size>...  for each size (gigabytes or terabytes, such as 20g or 8t): format, mount, write
                     one small file, F_FULLFSYNC, unmount; copy fmt-<size>.img
   cibs              on 20 GiB: write a small file (copy cib-0); preallocate a 16 GiB file
                     with F_PREALLOCATE, so that later allocations land in chunks served by
@@ -36,7 +36,9 @@ def sh(*args):
 class Image:
     def __init__(self, run, name, size):
         self.backing = os.path.join(run, f"{name}.backing")
-        sh("mkfile", "-n", size, self.backing)
+        # A sparse file of the size; mkfile has no suffix for terabytes.
+        with open(self.backing, "wb") as f:
+            f.truncate(int(size[:-1]) << {"g": 30, "t": 40}[size[-1]])
         self.store = sh("hdiutil", "attach", "-nobrowse", "-nomount", "-imagekey",
                         "diskimage-class=CRawDiskImage", self.backing).split()[0][5:]
         sh("sudo", "newfs_apfs", "-v", "Vol", f"/dev/{self.store}")
