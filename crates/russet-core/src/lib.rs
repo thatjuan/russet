@@ -48,7 +48,7 @@ pub enum Error {
     #[error("corrupt {what} at block {block}")]
     Corrupt { what: &'static str, block: u64 },
     /// The container or volume uses something this version refuses to read.
-    #[error("unsupported: {0}")]
+    #[error(transparent)]
     Unsupported(#[from] Unsupported),
     /// The volume is encrypted and has not been unlocked.
     #[error("volume is locked")]
