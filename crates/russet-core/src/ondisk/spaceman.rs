@@ -8,7 +8,7 @@ use zerocopy::{FromBytes, Immutable, IntoBytes, KnownLayout, Unaligned};
 use super::ObjHeader;
 
 pub const TYPE_CHUNK_INFO_BLOCK: u32 = 0x07;
-pub const TYPE_CIB_ADDR_BLOCK: u32 = 0x08;
+pub const TYPE_CIB_ADDR_BLOCK: u32 = 0x06;
 /// The subtype of a free-queue tree's nodes.
 pub const TYPE_SPACEMAN_FREE_QUEUE: u32 = 0x09;
 pub const TYPE_REAPER: u32 = 0x11;
