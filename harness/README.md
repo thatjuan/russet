@@ -48,7 +48,7 @@ In the guest, `~/harness/` holds:
 | Script | Does |
 |---|---|
 | `attach.sh <image>` | Attach a raw image without mounting; print its container, such as `disk5` (volumes are `disk5s1` and on) |
-| `fsck.sh <device>` | `fsck_apfs -n -W -l`, with `-F` when the container holds an unlocked encrypted volume |
+| `fsck.sh <device>` | `fsck_apfs -n -W -l`; an encrypted volume is checked only while it is unlocked, and never with `-F`, which breaks the check |
 | `mount.sh [-w] [-p <passphrase>] <volume> [<mount point>]` | Mount with stored owners, read-only unless `-w`, unlocking first with `-p`; print the mount point |
 | `manifest.py` | The fixtures' manifest walker, `fixtures/manifest.py`, which `guest/manifest.py` links to |
 | `detach.sh <image>` | Unmount and detach an attached image |
