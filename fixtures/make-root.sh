@@ -3,6 +3,8 @@
 #
 #   sudo fixtures/make-root.sh all | <name>...
 #
+# snapshots and enc-snap fail on a stock Mac, even as root; see README.md.
+#
 # It touches nothing but the images it creates. Each image is a file in a
 # temporary directory, attached without mounting under /Volumes, filled,
 # snapshotted with fs_snapshot_create(2) on that image's own volume, detached,
@@ -33,9 +35,11 @@ fill() { as_user python3 "$here/content.py" "$@"; }
 
 unlock() { diskutil apfs unlockVolume "$1" -user disk -passphrase "$2" -nomount >/dev/null; }
 
-# snapshot <mount point> <name>: snapshot the volume mounted there. The kernel may
-# also want a snapshot entitlement, which python3 lacks; Apple's apfs_systemsnapshot
-# has one, so it is the fallback. Either way only that one volume is touched.
+# snapshot <mount point> <name>: snapshot the volume mounted there. The kernel also
+# wants a snapshot entitlement, which python3 lacks; Apple's apfs_systemsnapshot has
+# one, so it is the fallback, but it refuses while the authenticated root volume is
+# on. On a stock Mac both fail even as root; README.md, "Snapshots", lists the
+# routes. Either way only that one volume is touched.
 snapshot() {
 	python3 - "$1" "$2" <<-'EOF' && return 0
 		import ctypes, os, sys
@@ -45,7 +49,11 @@ snapshot() {
 		    sys.exit(f"fs_snapshot_create {sys.argv[2]}: {os.strerror(ctypes.get_errno())}")
 	EOF
 	/System/Library/Filesystems/apfs.fs/Contents/Resources/apfs_systemsnapshot -s "$2" -v "$1" >&2 ||
-		fail "could not create snapshot $2 (run with sudo)"
+		if [[ $EUID == 0 ]]; then
+			fail "could not create snapshot $2: root is not enough here (see fixtures/README.md, Snapshots)"
+		else
+			fail "could not create snapshot $2 (run with sudo)"
+		fi
 }
 
 # walk <json> <mount point> <volume> [manifest.py options]: write a manifest, and stop

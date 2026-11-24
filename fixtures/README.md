@@ -11,8 +11,8 @@ Raw APFS images made on macOS 27.2.1 (26B131), each with a manifest of what it h
 | `enc-rolled` | 40 MiB | 0 | `EncRolled`, encrypted after it was filled | `test-passphrase-2` | small matrix, plus `marker.txt` |
 | `compressed` | 100 MiB | 0 | `Compressed`, case-insensitive | | compression matrix |
 | `multi` | 1.2 GiB, sparse | 0 | `MultiCI`, `MultiCS` (case-sensitive) and `MultiEnc` (encrypted when created), indexes 0 to 2 | `test-passphrase-3` for `MultiEnc` | small matrix in each, plus `Case.txt` and `case.txt` in `MultiCS` and `marker.txt` in `MultiEnc` |
-| `snapshots` | 60 MiB | 0 | `Snapshots`, case-insensitive | | snapshots `snap-a` and `snap-b`; see below |
-| `enc-snap` | 40 MiB | 0 | `EncSnap`, encrypted when created | `test-passphrase-4` | small matrix in `a/` with `a/marker.txt`, snapshot `snap-1`, then edit step 1 |
+| `snapshots` (not made yet) | 60 MiB | 0 | `Snapshots`, case-insensitive | | snapshots `snap-a` and `snap-b`; see below |
+| `enc-snap` (not made yet) | 40 MiB | 0 | `EncSnap`, encrypted when created | `test-passphrase-4` | small matrix in `a/` with `a/marker.txt`, snapshot `snap-1`, then edit step 1 |
 
 Every encrypted volume unlocks as the "disk" user: `diskutil apfs unlockVolume <volume> -user disk -passphrase <passphrase>`.
 
@@ -34,7 +34,7 @@ sudo fixtures/make-root.sh all          # snapshots, multi and enc-snap
 fixtures/make-root.sh multi             # multi needs no root
 ```
 
-Root is needed only to create snapshots with `fs_snapshot_create(2)` (falling back to Apple's `apfs_systemsnapshot`) and to mount them with `mount_apfs -s`. The script writes file contents as the user behind `sudo`, so stored owners match the other images, and gives its outputs in `out/` back to that user. It touches nothing but the images it creates: no `tmutil`, no change to the Mac's own disks or settings. It follows the same steps and checks as `make.sh`, with `fsck_apfs` passing every volume. Volume groups are left out on purpose; trying one as a normal user left `storagekitd` holding the image open (research note 05, section 4).
+Root is needed only to create snapshots with `fs_snapshot_create(2)` (falling back to Apple's `apfs_systemsnapshot`) and to mount them with `mount_apfs -s`. On a stock Mac root is not enough, so `snapshots` and `enc-snap` are not in `out/` yet; see [Snapshots](#snapshots). The script writes file contents as the user behind `sudo`, so stored owners match the other images, and gives its outputs in `out/` back to that user. It touches nothing but the images it creates: no `tmutil`, no change to the Mac's own disks or settings. It follows the same steps and checks as `make.sh`, with `fsck_apfs` passing every volume. Volume groups are left out on purpose; trying one as a normal user left `storagekitd` holding the image open (research note 05, section 4).
 
 UUIDs and timestamps differ on every run, so a regenerated image is a new image; commit its manifest and fsck output with it. File contents come from `random.Random(<path>)` and do not change.
 
@@ -99,6 +99,29 @@ The live volume of `snapshots` and `enc-snap` has the manifest `<image>.manifest
 4. Edit step 2: rewrite the first 4 KiB of `a/files/size-4097` again, delete `b/deep`, add `c/new` (10,000 bytes).
 
 So `a/files/size-4097` has a different first block in `snap-a`, `snap-b` and the live volume.
+
+`enc-snap` holds the small matrix and `marker.txt` in `a/`, then `snap-1`, then edit step 1.
+
+### Why they are not made yet
+
+`sudo fixtures/make-root.sh snapshots enc-snap` on macOS 27.2.1 (26B131) built and filled the first image, then failed at `snap-a` and detached everything:
+
+```
+fs_snapshot_create snap-a: Operation not permitted
+Attempting creation of snapshot snap-a on volume: /tmp/russet-fixtures.1N7Jb7/mnt/rw
+fs_snapshot_create: Operation not permitted
+fs_snapshot_create failed on /tmp/russet-fixtures.1N7Jb7/mnt/rw
+```
+
+`fs_snapshot_create(2)` needs root and an entitlement. Apple grants the public one, `com.apple.developer.vfs.snapshot`, only on request through Developer Technical Support, and so far only to backup apps. Its tools with the private `com.apple.private.vfs.snapshot` (`apfs.util`, `fsck_apfs`, `asr`) have no verb that creates a snapshot. `apfs_systemsnapshot` has a snapshot entitlement, but its usage says "ARV must be disabled before this tool can be used" (the authenticated root volume), and it fails as shown, as root and as a user. `tmutil localsnapshot` is ruled out on this Mac, because it snapshots the Mac's own volumes.
+
+Routes, none of them tried:
+
+- **A throwaway macOS VM on main-mac with SIP and ARV off.** Create a VM, boot it into recoveryOS, run `csrutil disable` and `csrutil authenticated-root disable`, then copy `fixtures/` in and run `sudo fixtures/make-root.sh snapshots enc-snap`, so that `apfs_systemsnapshot` can take over, and copy `out/` back. This needs a VMPal VM that can boot into recoveryOS, and someone to type the admin password there, about an hour in all. It would give snapshots made by Apple's own driver. Whether `apfs_systemsnapshot` accepts a volume other than the system volume once ARV is off is unconfirmed. If it does not, the same VM can also run an ad-hoc signed helper with the entitlement after `nvram boot-args="amfi_get_out_of_my_way=1"`, which is also unconfirmed.
+- **The entitlement from Apple.** Ask Developer Technical Support to grant `com.apple.developer.vfs.snapshot` to Juan's team, then sign a small helper that calls `fs_snapshot_create`. It needs no system changes, but Apple reviews each request closely and approves backup apps, so a refusal is likely, and the wait is days to weeks.
+- **Linux on spider.** Build the linux-apfs-rw kernel module and apfsprogs there, as programs only and without reading their files (AGENTS.md allows this on spider), and have apfsprogs take the snapshots of an image made and filled on the Mac. Then check the result with `fsck_apfs` on the Mac and write the manifests there. No person is needed, as `sudo` on spider asks no password. Whether both build for kernel 7.3 is unknown, and the snapshots would be written by another implementation rather than by Apple's, which makes them a weaker reference.
+
+Every route still needs `mount_apfs -s` on a Mac to walk the snapshots for their manifests. That step has not run yet either, and `mount_apfs` carries no snapshot entitlement, so it may need the VM as well.
 
 ## multi
 
