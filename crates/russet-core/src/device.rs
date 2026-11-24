@@ -61,13 +61,22 @@ pub trait BlockDevice: Send + Sync {
     }
 }
 
-/// An image file or block device, read with `pread`. It counts its reads and bytes.
+/// An image file or block device, read with `pread`. Reads of `DIRECT_MIN` bytes or more
+/// use `O_DIRECT` where the file system allows it, so the kernel does not cache a large
+/// file's bytes a second time beside the mount's own pages. Smaller reads (metadata
+/// nodes, small files, random 4 KiB reads) go through the device's page cache, whose
+/// read-ahead brings in the neighbouring blocks those reads usually want next. It counts
+/// its reads and bytes.
 pub struct FileDevice {
-    file: File,
+    buffered: File,
+    direct: Option<File>,
     len: u64,
     reads: AtomicU64,
     bytes: AtomicU64,
 }
+
+/// The smallest read that bypasses the page cache.
+pub const DIRECT_MIN: usize = 128 << 10;
 
 /// What a `FileDevice` has read so far.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -77,42 +86,41 @@ pub struct DeviceStats {
 }
 
 impl FileDevice {
-    /// Opens `path` read-only. On Linux it tries `O_DIRECT` first, so the kernel does not
-    /// cache the device's bytes a second time, and falls back to buffered reads when the
-    /// file system refuses that flag (`EINVAL` on open or on the first read).
+    /// Opens `path` read-only, twice on Linux: once buffered and once with `O_DIRECT`,
+    /// which is left out when the file system refuses that flag (`EINVAL` on open or on
+    /// the first read).
     pub fn open(path: impl AsRef<Path>) -> io::Result<Self> {
         let path = path.as_ref();
+        let buffered = File::open(path)?;
+        // Seeking to the end gives the size of block devices too, where metadata says 0.
+        let len = (&buffered).seek(SeekFrom::End(0))?;
         #[cfg(target_os = "linux")]
-        match Self::open_direct(path) {
-            Err(err) if err.raw_os_error() == Some(libc::EINVAL) => {}
-            other => return other,
-        }
-        Self::from_file(File::open(path)?)
+        let direct = match Self::open_direct(path, len) {
+            Err(err) if err.raw_os_error() == Some(libc::EINVAL) => None,
+            other => Some(other?),
+        };
+        #[cfg(not(target_os = "linux"))]
+        let direct = None;
+        Ok(Self {
+            buffered,
+            direct,
+            len,
+            reads: AtomicU64::new(0),
+            bytes: AtomicU64::new(0),
+        })
     }
 
     #[cfg(target_os = "linux")]
-    fn open_direct(path: &Path) -> io::Result<Self> {
+    fn open_direct(path: &Path, len: u64) -> io::Result<File> {
         use std::os::unix::fs::OpenOptionsExt;
         let file = std::fs::OpenOptions::new()
             .read(true)
             .custom_flags(libc::O_DIRECT)
             .open(path)?;
-        let dev = Self::from_file(file)?;
-        if dev.len >= ALIGN_U64 {
-            dev.read_at(0, &mut AlignedBuf::zeroed(ALIGN))?;
+        if len >= ALIGN_U64 {
+            file.read_exact_at(&mut AlignedBuf::zeroed(ALIGN), 0)?;
         }
-        Ok(dev)
-    }
-
-    fn from_file(file: File) -> io::Result<Self> {
-        // Seeking to the end gives the size of block devices too, where metadata says 0.
-        let len = (&file).seek(SeekFrom::End(0))?;
-        Ok(Self {
-            file,
-            len,
-            reads: AtomicU64::new(0),
-            bytes: AtomicU64::new(0),
-        })
+        Ok(file)
     }
 
     pub fn stats(&self) -> DeviceStats {
@@ -127,7 +135,11 @@ impl BlockDevice for FileDevice {
     fn read_at(&self, offset: u64, buf: &mut [u8]) -> io::Result<()> {
         self.reads.fetch_add(1, Ordering::Relaxed);
         self.bytes.fetch_add(buf.len() as u64, Ordering::Relaxed);
-        self.file.read_exact_at(buf, offset)
+        let file = match &self.direct {
+            Some(direct) if buf.len() >= DIRECT_MIN => direct,
+            _ => &self.buffered,
+        };
+        file.read_exact_at(buf, offset)
     }
     fn len(&self) -> u64 {
         self.len
