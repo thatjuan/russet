@@ -239,9 +239,9 @@ Extended attributes are exposed under their own names (`com.apple.quarantine`), 
 | Feature | Kernel | Use |
 |---|---|---|
 | Multi-threaded `/dev/fuse`, 1 MiB requests | 6.12 baseline | Always |
-| FUSE over io_uring | 6.14, with `fs.fuse.enable_uring=1` | Evaluated late in the plan; `fuser` does not implement it today |
+| FUSE over io_uring | 6.14, with the `fuse` module's `enable_uring` parameter on | Not used: on 7.3 it lost 6–27% on sequential, compressed and random reads even with reads handed to a pool, up to 58% without, and gained only on the directory walk ([results](bench/results/2026-11-23-uring.md)); the prototype is on the branch `thatjuan/issue-16-uring-prototype` |
 | Large folios | 7.4 | Automatic in the kernel; the server only has to allow large requests |
-| Zero copy over io_uring | 7.3, root only | Not planned |
+| Zero copy over io_uring | 7.3, root only | Not planned: it needs the io_uring transport |
 | Passthrough | 6.9 | Not used: it serves only regular backing files and cannot decrypt |
 
 ### After start-up

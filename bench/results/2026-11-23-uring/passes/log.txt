@@ -1,0 +1,400 @@
+02:29:55 russet devfuse1 plain W1 run 1: {"bytes": 8589934592, "bw_mib_s": 4227.03818321228, "iops": 4227.038184, "p50_us": 113.152, "p99_us": 1187.84}
+02:29:57 russet devfuse1 plain W1 run 2: {"bytes": 8589934592, "bw_mib_s": 4481.4004373550415, "iops": 4481.400438, "p50_us": 100.864, "p99_us": 1171.456}
+02:30:00 russet devfuse1 plain W1 run 3: {"bytes": 8589934592, "bw_mib_s": 4298.006295204163, "iops": 4298.006296, "p50_us": 118.272, "p99_us": 1138.688}
+02:30:02 russet devfuse1 plain W2 run 1: {"files": 100000, "bytes": 409600000}
+02:30:03 russet devfuse1 plain W2 run 2: {"files": 100000, "bytes": 409600000}
+02:30:05 russet devfuse1 plain W2 run 3: {"files": 100000, "bytes": 409600000}
+02:30:08 russet devfuse1 plain W3 run 1: {"entries": 500000}
+02:30:10 russet devfuse1 plain W3 run 2: {"entries": 500000}
+02:30:13 russet devfuse1 plain W3 run 3: {"entries": 500000}
+02:30:14 russet devfuse1 plain W4-zlib run 1: {"files": 60, "bytes": 1059692900}
+02:30:15 russet devfuse1 plain W4-zlib run 2: {"files": 60, "bytes": 1059692900}
+02:30:15 russet devfuse1 plain W4-zlib run 3: {"files": 60, "bytes": 1059692900}
+02:30:16 russet devfuse1 plain W4-lzvn run 1: {"files": 60, "bytes": 1059692900}
+02:30:16 russet devfuse1 plain W4-lzvn run 2: {"files": 60, "bytes": 1059692900}
+02:30:17 russet devfuse1 plain W4-lzvn run 3: {"files": 60, "bytes": 1059692900}
+02:30:17 russet devfuse1 plain W4-lzfse run 1: {"files": 60, "bytes": 1059692900}
+02:30:17 russet devfuse1 plain W4-lzfse run 2: {"files": 60, "bytes": 1059692900}
+02:30:18 russet devfuse1 plain W4-lzfse run 3: {"files": 60, "bytes": 1059692900}
+02:30:18 russet devfuse1 plain W4-lzbitmap run 1: {"files": 60, "bytes": 1059692900}
+02:30:19 russet devfuse1 plain W4-lzbitmap run 2: {"files": 60, "bytes": 1059692900}
+02:30:19 russet devfuse1 plain W4-lzbitmap run 3: {"files": 60, "bytes": 1059692900}
+02:30:31 russet devfuse1 plain W5 run 1: {"bytes": 4294967296, "bw_mib_s": 361.61384296417236, "iops": 92573.143816, "p50_us": 23.424, "p99_us": 242.688}
+02:30:43 russet devfuse1 plain W5 run 2: {"bytes": 4294967296, "bw_mib_s": 364.08888816833496, "iops": 93206.755556, "p50_us": 23.68, "p99_us": 242.688}
+02:30:55 russet devfuse1 plain W5 run 3: {"bytes": 4294967296, "bw_mib_s": 362.8632173538208, "iops": 92892.9837, "p50_us": 23.936, "p99_us": 242.688}
+02:30:55 wrote /home/user/uring-eval/out/devfuse1-plain.json
+02:30:59 russet devfuse1 enc W1 run 1: {"bytes": 8589934592, "bw_mib_s": 3867.799810409546, "iops": 3867.799811, "p50_us": 128.512, "p99_us": 1269.76}
+02:31:01 russet devfuse1 enc W1 run 2: {"bytes": 8589934592, "bw_mib_s": 3899.0956678390503, "iops": 3899.095669, "p50_us": 129.536, "p99_us": 1302.528}
+02:31:04 russet devfuse1 enc W1 run 3: {"bytes": 8589934592, "bw_mib_s": 3953.667953491211, "iops": 3953.667954, "p50_us": 128.512, "p99_us": 1269.76}
+02:31:06 russet devfuse1 enc W2 run 1: {"files": 100000, "bytes": 409600000}
+02:31:08 russet devfuse1 enc W2 run 2: {"files": 100000, "bytes": 409600000}
+02:31:09 russet devfuse1 enc W2 run 3: {"files": 100000, "bytes": 409600000}
+02:31:12 russet devfuse1 enc W3 run 1: {"entries": 500000}
+02:31:15 russet devfuse1 enc W3 run 2: {"entries": 500000}
+02:31:18 russet devfuse1 enc W3 run 3: {"entries": 500000}
+02:31:19 russet devfuse1 enc W4-zlib run 1: {"files": 60, "bytes": 1059692900}
+02:31:19 russet devfuse1 enc W4-zlib run 2: {"files": 60, "bytes": 1059692900}
+02:31:20 russet devfuse1 enc W4-zlib run 3: {"files": 60, "bytes": 1059692900}
+02:31:20 russet devfuse1 enc W4-lzvn run 1: {"files": 60, "bytes": 1059692900}
+02:31:21 russet devfuse1 enc W4-lzvn run 2: {"files": 60, "bytes": 1059692900}
+02:31:21 russet devfuse1 enc W4-lzvn run 3: {"files": 60, "bytes": 1059692900}
+02:31:22 russet devfuse1 enc W4-lzfse run 1: {"files": 60, "bytes": 1059692900}
+02:31:22 russet devfuse1 enc W4-lzfse run 2: {"files": 60, "bytes": 1059692900}
+02:31:23 russet devfuse1 enc W4-lzfse run 3: {"files": 60, "bytes": 1059692900}
+02:31:23 russet devfuse1 enc W4-lzbitmap run 1: {"files": 60, "bytes": 1059692900}
+02:31:24 russet devfuse1 enc W4-lzbitmap run 2: {"files": 60, "bytes": 1059692900}
+02:31:24 russet devfuse1 enc W4-lzbitmap run 3: {"files": 60, "bytes": 1059692900}
+02:31:36 russet devfuse1 enc W5 run 1: {"bytes": 4294967296, "bw_mib_s": 360.4047508239746, "iops": 92263.616366, "p50_us": 23.68, "p99_us": 244.736}
+02:31:48 russet devfuse1 enc W5 run 2: {"bytes": 4294967296, "bw_mib_s": 359.64527130126953, "iops": 92069.189569, "p50_us": 24.448, "p99_us": 244.736}
+02:32:01 russet devfuse1 enc W5 run 3: {"bytes": 4294967296, "bw_mib_s": 360.2145805358887, "iops": 92214.932724, "p50_us": 24.192, "p99_us": 244.736}
+02:32:01 wrote /home/user/uring-eval/out/devfuse1-enc.json
+02:32:03 russet devfuse-pool1 plain W1 run 1: {"bytes": 8589934592, "bw_mib_s": 4423.326133728027, "iops": 4423.326134, "p50_us": 107.008, "p99_us": 1204.224}
+02:32:06 russet devfuse-pool1 plain W1 run 2: {"bytes": 8589934592, "bw_mib_s": 4444.926749229431, "iops": 4444.92675, "p50_us": 87.552, "p99_us": 1187.84}
+02:32:09 russet devfuse-pool1 plain W1 run 3: {"bytes": 8589934592, "bw_mib_s": 4336.68607711792, "iops": 4336.686077, "p50_us": 109.056, "p99_us": 1236.992}
+02:32:11 russet devfuse-pool1 plain W2 run 1: {"files": 100000, "bytes": 409600000}
+02:32:12 russet devfuse-pool1 plain W2 run 2: {"files": 100000, "bytes": 409600000}
+02:32:14 russet devfuse-pool1 plain W2 run 3: {"files": 100000, "bytes": 409600000}
+02:32:17 russet devfuse-pool1 plain W3 run 1: {"entries": 500000}
+02:32:20 russet devfuse-pool1 plain W3 run 2: {"entries": 500000}
+02:32:22 russet devfuse-pool1 plain W3 run 3: {"entries": 500000}
+02:32:23 russet devfuse-pool1 plain W4-zlib run 1: {"files": 60, "bytes": 1059692900}
+02:32:24 russet devfuse-pool1 plain W4-zlib run 2: {"files": 60, "bytes": 1059692900}
+02:32:24 russet devfuse-pool1 plain W4-zlib run 3: {"files": 60, "bytes": 1059692900}
+02:32:25 russet devfuse-pool1 plain W4-lzvn run 1: {"files": 60, "bytes": 1059692900}
+02:32:25 russet devfuse-pool1 plain W4-lzvn run 2: {"files": 60, "bytes": 1059692900}
+02:32:25 russet devfuse-pool1 plain W4-lzvn run 3: {"files": 60, "bytes": 1059692900}
+02:32:26 russet devfuse-pool1 plain W4-lzfse run 1: {"files": 60, "bytes": 1059692900}
+02:32:26 russet devfuse-pool1 plain W4-lzfse run 2: {"files": 60, "bytes": 1059692900}
+02:32:27 russet devfuse-pool1 plain W4-lzfse run 3: {"files": 60, "bytes": 1059692900}
+02:32:27 russet devfuse-pool1 plain W4-lzbitmap run 1: {"files": 60, "bytes": 1059692900}
+02:32:28 russet devfuse-pool1 plain W4-lzbitmap run 2: {"files": 60, "bytes": 1059692900}
+02:32:28 russet devfuse-pool1 plain W4-lzbitmap run 3: {"files": 60, "bytes": 1059692900}
+02:32:41 russet devfuse-pool1 plain W5 run 1: {"bytes": 4294967296, "bw_mib_s": 331.09692001342773, "iops": 84760.811575, "p50_us": 29.824, "p99_us": 246.784}
+02:32:56 russet devfuse-pool1 plain W5 run 2: {"bytes": 4294967296, "bw_mib_s": 297.263952255249, "iops": 76099.571812, "p50_us": 29.312, "p99_us": 244.736}
+02:33:11 russet devfuse-pool1 plain W5 run 3: {"bytes": 4294967296, "bw_mib_s": 284.109037399292, "iops": 72731.913713, "p50_us": 30.592, "p99_us": 246.784}
+02:33:11 wrote /home/user/uring-eval/out/devfuse-pool1-plain.json
+02:33:16 russet devfuse-pool1 enc W1 run 1: {"bytes": 8589934592, "bw_mib_s": 2515.9705152511597, "iops": 2515.970516, "p50_us": 114.176, "p99_us": 1449.984}
+02:33:19 russet devfuse-pool1 enc W1 run 2: {"bytes": 8589934592, "bw_mib_s": 3304.558289527893, "iops": 3304.55829, "p50_us": 115.2, "p99_us": 1335.296}
+02:33:22 russet devfuse-pool1 enc W1 run 3: {"bytes": 8589934592, "bw_mib_s": 3509.8543272018433, "iops": 3509.854327, "p50_us": 72.192, "p99_us": 1335.296}
+02:33:24 russet devfuse-pool1 enc W2 run 1: {"files": 100000, "bytes": 409600000}
+02:33:26 russet devfuse-pool1 enc W2 run 2: {"files": 100000, "bytes": 409600000}
+02:33:28 russet devfuse-pool1 enc W2 run 3: {"files": 100000, "bytes": 409600000}
+02:33:31 russet devfuse-pool1 enc W3 run 1: {"entries": 500000}
+02:33:34 russet devfuse-pool1 enc W3 run 2: {"entries": 500000}
+02:33:38 russet devfuse-pool1 enc W3 run 3: {"entries": 500000}
+02:33:39 russet devfuse-pool1 enc W4-zlib run 1: {"files": 60, "bytes": 1059692900}
+02:33:39 russet devfuse-pool1 enc W4-zlib run 2: {"files": 60, "bytes": 1059692900}
+02:33:40 russet devfuse-pool1 enc W4-zlib run 3: {"files": 60, "bytes": 1059692900}
+02:33:41 russet devfuse-pool1 enc W4-lzvn run 1: {"files": 60, "bytes": 1059692900}
+02:33:41 russet devfuse-pool1 enc W4-lzvn run 2: {"files": 60, "bytes": 1059692900}
+02:33:42 russet devfuse-pool1 enc W4-lzvn run 3: {"files": 60, "bytes": 1059692900}
+02:33:42 russet devfuse-pool1 enc W4-lzfse run 1: {"files": 60, "bytes": 1059692900}
+02:33:43 russet devfuse-pool1 enc W4-lzfse run 2: {"files": 60, "bytes": 1059692900}
+02:33:43 russet devfuse-pool1 enc W4-lzfse run 3: {"files": 60, "bytes": 1059692900}
+02:33:44 russet devfuse-pool1 enc W4-lzbitmap run 1: {"files": 60, "bytes": 1059692900}
+02:33:44 russet devfuse-pool1 enc W4-lzbitmap run 2: {"files": 60, "bytes": 1059692900}
+02:33:45 russet devfuse-pool1 enc W4-lzbitmap run 3: {"files": 60, "bytes": 1059692900}
+02:33:59 russet devfuse-pool1 enc W5 run 1: {"bytes": 4294967296, "bw_mib_s": 310.20902729034424, "iops": 79413.511057, "p50_us": 30.08, "p99_us": 244.736}
+02:34:13 russet devfuse-pool1 enc W5 run 2: {"bytes": 4294967296, "bw_mib_s": 316.0737705230713, "iops": 80914.885408, "p50_us": 31.104, "p99_us": 246.784}
+02:34:27 russet devfuse-pool1 enc W5 run 3: {"bytes": 4294967296, "bw_mib_s": 309.92736053466797, "iops": 79341.404358, "p50_us": 30.08, "p99_us": 246.784}
+02:34:27 wrote /home/user/uring-eval/out/devfuse-pool1-enc.json
+02:34:33 russet uring1 plain W1 run 1: {"bytes": 8589934592, "bw_mib_s": 1678.6885242462158, "iops": 1678.688525, "p50_us": 96.768, "p99_us": 4292.608}
+02:34:39 russet uring1 plain W1 run 2: {"bytes": 8589934592, "bw_mib_s": 1723.5430250167847, "iops": 1723.543025, "p50_us": 104.96, "p99_us": 4227.072}
+02:34:44 russet uring1 plain W1 run 3: {"bytes": 8589934592, "bw_mib_s": 1852.555404663086, "iops": 1852.555405, "p50_us": 95.744, "p99_us": 4112.384}
+02:34:46 russet uring1 plain W2 run 1: {"files": 100000, "bytes": 409600000}
+02:34:48 russet uring1 plain W2 run 2: {"files": 100000, "bytes": 409600000}
+02:34:49 russet uring1 plain W2 run 3: {"files": 100000, "bytes": 409600000}
+02:34:52 russet uring1 plain W3 run 1: {"entries": 500000}
+02:34:55 russet uring1 plain W3 run 2: {"entries": 500000}
+02:34:58 russet uring1 plain W3 run 3: {"entries": 500000}
+02:34:59 russet uring1 plain W4-zlib run 1: {"files": 60, "bytes": 1059692900}
+02:34:59 russet uring1 plain W4-zlib run 2: {"files": 60, "bytes": 1059692900}
+02:35:00 russet uring1 plain W4-zlib run 3: {"files": 60, "bytes": 1059692900}
+02:35:00 russet uring1 plain W4-lzvn run 1: {"files": 60, "bytes": 1059692900}
+02:35:01 russet uring1 plain W4-lzvn run 2: {"files": 60, "bytes": 1059692900}
+02:35:01 russet uring1 plain W4-lzvn run 3: {"files": 60, "bytes": 1059692900}
+02:35:02 russet uring1 plain W4-lzfse run 1: {"files": 60, "bytes": 1059692900}
+02:35:02 russet uring1 plain W4-lzfse run 2: {"files": 60, "bytes": 1059692900}
+02:35:03 russet uring1 plain W4-lzfse run 3: {"files": 60, "bytes": 1059692900}
+02:35:04 russet uring1 plain W4-lzbitmap run 1: {"files": 60, "bytes": 1059692900}
+02:35:04 russet uring1 plain W4-lzbitmap run 2: {"files": 60, "bytes": 1059692900}
+02:35:05 russet uring1 plain W4-lzbitmap run 3: {"files": 60, "bytes": 1059692900}
+02:35:21 russet uring1 plain W5 run 1: {"bytes": 4294967296, "bw_mib_s": 268.3965663909912, "iops": 68709.521001, "p50_us": 136.192, "p99_us": 452.608}
+02:35:37 russet uring1 plain W5 run 2: {"bytes": 4294967296, "bw_mib_s": 256.6576852798462, "iops": 65704.367442, "p50_us": 136.192, "p99_us": 528.384}
+02:35:54 russet uring1 plain W5 run 3: {"bytes": 4294967296, "bw_mib_s": 263.76456928253174, "iops": 67523.729796, "p50_us": 138.24, "p99_us": 464.896}
+02:35:54 wrote /home/user/uring-eval/out/uring1-plain.json
+02:36:00 russet uring1 enc W1 run 1: {"bytes": 8589934592, "bw_mib_s": 1626.042079925537, "iops": 1626.04208, "p50_us": 84.48, "p99_us": 4685.824}
+02:36:06 russet uring1 enc W1 run 2: {"bytes": 8589934592, "bw_mib_s": 1635.1297397613525, "iops": 1635.129741, "p50_us": 89.6, "p99_us": 4554.752}
+02:36:11 russet uring1 enc W1 run 3: {"bytes": 8589934592, "bw_mib_s": 1654.2810983657837, "iops": 1654.281099, "p50_us": 85.504, "p99_us": 4620.288}
+02:36:13 russet uring1 enc W2 run 1: {"files": 100000, "bytes": 409600000}
+02:36:15 russet uring1 enc W2 run 2: {"files": 100000, "bytes": 409600000}
+02:36:17 russet uring1 enc W2 run 3: {"files": 100000, "bytes": 409600000}
+02:36:19 russet uring1 enc W3 run 1: {"entries": 500000}
+02:36:22 russet uring1 enc W3 run 2: {"entries": 500000}
+02:36:25 russet uring1 enc W3 run 3: {"entries": 500000}
+02:36:26 russet uring1 enc W4-zlib run 1: {"files": 60, "bytes": 1059692900}
+02:36:27 russet uring1 enc W4-zlib run 2: {"files": 60, "bytes": 1059692900}
+02:36:27 russet uring1 enc W4-zlib run 3: {"files": 60, "bytes": 1059692900}
+02:36:28 russet uring1 enc W4-lzvn run 1: {"files": 60, "bytes": 1059692900}
+02:36:28 russet uring1 enc W4-lzvn run 2: {"files": 60, "bytes": 1059692900}
+02:36:29 russet uring1 enc W4-lzvn run 3: {"files": 60, "bytes": 1059692900}
+02:36:30 russet uring1 enc W4-lzfse run 1: {"files": 60, "bytes": 1059692900}
+02:36:30 russet uring1 enc W4-lzfse run 2: {"files": 60, "bytes": 1059692900}
+02:36:31 russet uring1 enc W4-lzfse run 3: {"files": 60, "bytes": 1059692900}
+02:36:31 russet uring1 enc W4-lzbitmap run 1: {"files": 60, "bytes": 1059692900}
+02:36:32 russet uring1 enc W4-lzbitmap run 2: {"files": 60, "bytes": 1059692900}
+02:36:33 russet uring1 enc W4-lzbitmap run 3: {"files": 60, "bytes": 1059692900}
+02:36:49 russet uring1 enc W5 run 1: {"bytes": 4294967296, "bw_mib_s": 262.64828395843506, "iops": 67237.960885, "p50_us": 140.288, "p99_us": 456.704}
+02:37:06 russet uring1 enc W5 run 2: {"bytes": 4294967296, "bw_mib_s": 252.41880798339844, "iops": 64619.214889, "p50_us": 136.192, "p99_us": 569.344}
+02:37:22 russet uring1 enc W5 run 3: {"bytes": 4294967296, "bw_mib_s": 260.1460781097412, "iops": 66597.395999, "p50_us": 138.24, "p99_us": 473.088}
+02:37:22 wrote /home/user/uring-eval/out/uring1-enc.json
+02:37:26 russet uring-pool1 plain W1 run 1: {"bytes": 8589934592, "bw_mib_s": 3727.024567604065, "iops": 3727.024568, "p50_us": 100.864, "p99_us": 1761.28}
+02:37:29 russet uring-pool1 plain W1 run 2: {"bytes": 8589934592, "bw_mib_s": 3749.1990842819214, "iops": 3749.199085, "p50_us": 69.12, "p99_us": 1712.128}
+02:37:32 russet uring-pool1 plain W1 run 3: {"bytes": 8589934592, "bw_mib_s": 3769.9033584594727, "iops": 3769.903359, "p50_us": 68.096, "p99_us": 1630.208}
+02:37:34 russet uring-pool1 plain W2 run 1: {"files": 100000, "bytes": 409600000}
+02:37:35 russet uring-pool1 plain W2 run 2: {"files": 100000, "bytes": 409600000}
+02:37:37 russet uring-pool1 plain W2 run 3: {"files": 100000, "bytes": 409600000}
+02:37:40 russet uring-pool1 plain W3 run 1: {"entries": 500000}
+02:37:43 russet uring-pool1 plain W3 run 2: {"entries": 500000}
+02:37:45 russet uring-pool1 plain W3 run 3: {"entries": 500000}
+02:37:46 russet uring-pool1 plain W4-zlib run 1: {"files": 60, "bytes": 1059692900}
+02:37:47 russet uring-pool1 plain W4-zlib run 2: {"files": 60, "bytes": 1059692900}
+02:37:47 russet uring-pool1 plain W4-zlib run 3: {"files": 60, "bytes": 1059692900}
+02:37:48 russet uring-pool1 plain W4-lzvn run 1: {"files": 60, "bytes": 1059692900}
+02:37:49 russet uring-pool1 plain W4-lzvn run 2: {"files": 60, "bytes": 1059692900}
+02:37:49 russet uring-pool1 plain W4-lzvn run 3: {"files": 60, "bytes": 1059692900}
+02:37:50 russet uring-pool1 plain W4-lzfse run 1: {"files": 60, "bytes": 1059692900}
+02:37:50 russet uring-pool1 plain W4-lzfse run 2: {"files": 60, "bytes": 1059692900}
+02:37:51 russet uring-pool1 plain W4-lzfse run 3: {"files": 60, "bytes": 1059692900}
+02:37:51 russet uring-pool1 plain W4-lzbitmap run 1: {"files": 60, "bytes": 1059692900}
+02:37:52 russet uring-pool1 plain W4-lzbitmap run 2: {"files": 60, "bytes": 1059692900}
+02:37:52 russet uring-pool1 plain W4-lzbitmap run 3: {"files": 60, "bytes": 1059692900}
+02:38:06 russet uring-pool1 plain W5 run 1: {"bytes": 4294967296, "bw_mib_s": 304.15088653564453, "iops": 77862.627163, "p50_us": 35.072, "p99_us": 248.832}
+02:38:21 russet uring-pool1 plain W5 run 2: {"bytes": 4294967296, "bw_mib_s": 305.2388401031494, "iops": 78141.143155, "p50_us": 33.536, "p99_us": 248.832}
+02:38:35 russet uring-pool1 plain W5 run 3: {"bytes": 4294967296, "bw_mib_s": 303.42988300323486, "iops": 77678.050226, "p50_us": 32.64, "p99_us": 248.832}
+02:38:35 wrote /home/user/uring-eval/out/uring-pool1-plain.json
+02:38:39 russet uring-pool1 enc W1 run 1: {"bytes": 8589934592, "bw_mib_s": 3143.514965057373, "iops": 3143.514965, "p50_us": 71.168, "p99_us": 1859.584}
+02:38:42 russet uring-pool1 enc W1 run 2: {"bytes": 8589934592, "bw_mib_s": 3190.0311517715454, "iops": 3190.031153, "p50_us": 120.32, "p99_us": 1662.976}
+02:38:46 russet uring-pool1 enc W1 run 3: {"bytes": 8589934592, "bw_mib_s": 3190.0311517715454, "iops": 3190.031153, "p50_us": 69.12, "p99_us": 1974.272}
+02:38:48 russet uring-pool1 enc W2 run 1: {"files": 100000, "bytes": 409600000}
+02:38:50 russet uring-pool1 enc W2 run 2: {"files": 100000, "bytes": 409600000}
+02:38:52 russet uring-pool1 enc W2 run 3: {"files": 100000, "bytes": 409600000}
+02:38:55 russet uring-pool1 enc W3 run 1: {"entries": 500000}
+02:38:58 russet uring-pool1 enc W3 run 2: {"entries": 500000}
+02:39:01 russet uring-pool1 enc W3 run 3: {"entries": 500000}
+02:39:02 russet uring-pool1 enc W4-zlib run 1: {"files": 60, "bytes": 1059692900}
+02:39:03 russet uring-pool1 enc W4-zlib run 2: {"files": 60, "bytes": 1059692900}
+02:39:03 russet uring-pool1 enc W4-zlib run 3: {"files": 60, "bytes": 1059692900}
+02:39:04 russet uring-pool1 enc W4-lzvn run 1: {"files": 60, "bytes": 1059692900}
+02:39:05 russet uring-pool1 enc W4-lzvn run 2: {"files": 60, "bytes": 1059692900}
+02:39:05 russet uring-pool1 enc W4-lzvn run 3: {"files": 60, "bytes": 1059692900}
+02:39:06 russet uring-pool1 enc W4-lzfse run 1: {"files": 60, "bytes": 1059692900}
+02:39:07 russet uring-pool1 enc W4-lzfse run 2: {"files": 60, "bytes": 1059692900}
+02:39:07 russet uring-pool1 enc W4-lzfse run 3: {"files": 60, "bytes": 1059692900}
+02:39:08 russet uring-pool1 enc W4-lzbitmap run 1: {"files": 60, "bytes": 1059692900}
+02:39:09 russet uring-pool1 enc W4-lzbitmap run 2: {"files": 60, "bytes": 1059692900}
+02:39:09 russet uring-pool1 enc W4-lzbitmap run 3: {"files": 60, "bytes": 1059692900}
+02:39:24 russet uring-pool1 enc W5 run 1: {"bytes": 4294967296, "bw_mib_s": 299.3495569229126, "iops": 76633.486808, "p50_us": 34.048, "p99_us": 248.832}
+02:39:40 russet uring-pool1 enc W5 run 2: {"bytes": 4294967296, "bw_mib_s": 273.44949531555176, "iops": 70003.070966, "p50_us": 35.584, "p99_us": 248.832}
+02:39:55 russet uring-pool1 enc W5 run 3: {"bytes": 4294967296, "bw_mib_s": 280.9906015396118, "iops": 71933.594018, "p50_us": 33.536, "p99_us": 246.784}
+02:39:55 wrote /home/user/uring-eval/out/uring-pool1-enc.json
+02:39:59 russet devfuse2 plain W1 run 1: {"bytes": 8589934592, "bw_mib_s": 3064.7212867736816, "iops": 3064.721287, "p50_us": 122.368, "p99_us": 1417.216}
+02:40:03 russet devfuse2 plain W1 run 2: {"bytes": 8589934592, "bw_mib_s": 3221.392056465149, "iops": 3221.392057, "p50_us": 112.128, "p99_us": 1220.608}
+02:40:06 russet devfuse2 plain W1 run 3: {"bytes": 8589934592, "bw_mib_s": 3797.867407798767, "iops": 3797.867408, "p50_us": 112.128, "p99_us": 1236.992}
+02:40:08 russet devfuse2 plain W2 run 1: {"files": 100000, "bytes": 409600000}
+02:40:10 russet devfuse2 plain W2 run 2: {"files": 100000, "bytes": 409600000}
+02:40:12 russet devfuse2 plain W2 run 3: {"files": 100000, "bytes": 409600000}
+02:40:15 russet devfuse2 plain W3 run 1: {"entries": 500000}
+02:40:18 russet devfuse2 plain W3 run 2: {"entries": 500000}
+02:40:22 russet devfuse2 plain W3 run 3: {"entries": 500000}
+02:40:23 russet devfuse2 plain W4-zlib run 1: {"files": 60, "bytes": 1059692900}
+02:40:23 russet devfuse2 plain W4-zlib run 2: {"files": 60, "bytes": 1059692900}
+02:40:24 russet devfuse2 plain W4-zlib run 3: {"files": 60, "bytes": 1059692900}
+02:40:24 russet devfuse2 plain W4-lzvn run 1: {"files": 60, "bytes": 1059692900}
+02:40:24 russet devfuse2 plain W4-lzvn run 2: {"files": 60, "bytes": 1059692900}
+02:40:25 russet devfuse2 plain W4-lzvn run 3: {"files": 60, "bytes": 1059692900}
+02:40:26 russet devfuse2 plain W4-lzfse run 1: {"files": 60, "bytes": 1059692900}
+02:40:26 russet devfuse2 plain W4-lzfse run 2: {"files": 60, "bytes": 1059692900}
+02:40:26 russet devfuse2 plain W4-lzfse run 3: {"files": 60, "bytes": 1059692900}
+02:40:27 russet devfuse2 plain W4-lzbitmap run 1: {"files": 60, "bytes": 1059692900}
+02:40:28 russet devfuse2 plain W4-lzbitmap run 2: {"files": 60, "bytes": 1059692900}
+02:40:28 russet devfuse2 plain W4-lzbitmap run 3: {"files": 60, "bytes": 1059692900}
+02:40:41 russet devfuse2 plain W5 run 1: {"bytes": 4294967296, "bw_mib_s": 326.6087226867676, "iops": 83611.833187, "p50_us": 24.192, "p99_us": 244.736}
+02:40:55 russet devfuse2 plain W5 run 2: {"bytes": 4294967296, "bw_mib_s": 330.856219291687, "iops": 84699.192246, "p50_us": 23.68, "p99_us": 242.688}
+02:41:08 russet devfuse2 plain W5 run 3: {"bytes": 4294967296, "bw_mib_s": 325.6479558944702, "iops": 83365.876928, "p50_us": 23.936, "p99_us": 242.688}
+02:41:08 wrote /home/user/uring-eval/out/devfuse2-plain.json
+02:41:12 russet devfuse2 enc W1 run 1: {"bytes": 8589934592, "bw_mib_s": 2953.1362648010254, "iops": 2953.136265, "p50_us": 134.144, "p99_us": 1417.216}
+02:41:15 russet devfuse2 enc W1 run 2: {"bytes": 8589934592, "bw_mib_s": 3569.4989099502563, "iops": 3569.498911, "p50_us": 129.536, "p99_us": 1318.912}
+02:41:19 russet devfuse2 enc W1 run 3: {"bytes": 8589934592, "bw_mib_s": 3675.190668106079, "iops": 3675.190668, "p50_us": 102.912, "p99_us": 1318.912}
+02:41:21 russet devfuse2 enc W2 run 1: {"files": 100000, "bytes": 409600000}
+02:41:22 russet devfuse2 enc W2 run 2: {"files": 100000, "bytes": 409600000}
+02:41:24 russet devfuse2 enc W2 run 3: {"files": 100000, "bytes": 409600000}
+02:41:27 russet devfuse2 enc W3 run 1: {"entries": 500000}
+02:41:31 russet devfuse2 enc W3 run 2: {"entries": 500000}
+02:41:34 russet devfuse2 enc W3 run 3: {"entries": 500000}
+02:41:35 russet devfuse2 enc W4-zlib run 1: {"files": 60, "bytes": 1059692900}
+02:41:35 russet devfuse2 enc W4-zlib run 2: {"files": 60, "bytes": 1059692900}
+02:41:36 russet devfuse2 enc W4-zlib run 3: {"files": 60, "bytes": 1059692900}
+02:41:36 russet devfuse2 enc W4-lzvn run 1: {"files": 60, "bytes": 1059692900}
+02:41:37 russet devfuse2 enc W4-lzvn run 2: {"files": 60, "bytes": 1059692900}
+02:41:37 russet devfuse2 enc W4-lzvn run 3: {"files": 60, "bytes": 1059692900}
+02:41:38 russet devfuse2 enc W4-lzfse run 1: {"files": 60, "bytes": 1059692900}
+02:41:38 russet devfuse2 enc W4-lzfse run 2: {"files": 60, "bytes": 1059692900}
+02:41:39 russet devfuse2 enc W4-lzfse run 3: {"files": 60, "bytes": 1059692900}
+02:41:39 russet devfuse2 enc W4-lzbitmap run 1: {"files": 60, "bytes": 1059692900}
+02:41:40 russet devfuse2 enc W4-lzbitmap run 2: {"files": 60, "bytes": 1059692900}
+02:41:40 russet devfuse2 enc W4-lzbitmap run 3: {"files": 60, "bytes": 1059692900}
+02:41:52 russet devfuse2 enc W5 run 1: {"bytes": 4294967296, "bw_mib_s": 360.91285514831543, "iops": 92393.691074, "p50_us": 24.192, "p99_us": 240.64}
+02:42:04 russet devfuse2 enc W5 run 2: {"bytes": 4294967296, "bw_mib_s": 360.3096408843994, "iops": 92239.268121, "p50_us": 24.448, "p99_us": 242.688}
+02:42:16 russet devfuse2 enc W5 run 3: {"bytes": 4294967296, "bw_mib_s": 361.04010486602783, "iops": 92426.267078, "p50_us": 24.192, "p99_us": 242.688}
+02:42:16 wrote /home/user/uring-eval/out/devfuse2-enc.json
+02:42:19 russet devfuse-pool2 plain W1 run 1: {"bytes": 8589934592, "bw_mib_s": 4461.873638153076, "iops": 4461.873638, "p50_us": 103.936, "p99_us": 1204.224}
+02:42:22 russet devfuse-pool2 plain W1 run 2: {"bytes": 8589934592, "bw_mib_s": 4224.858173370361, "iops": 4224.858174, "p50_us": 113.152, "p99_us": 1286.144}
+02:42:25 russet devfuse-pool2 plain W1 run 3: {"bytes": 8589934592, "bw_mib_s": 4325.237591743469, "iops": 4325.237592, "p50_us": 102.912, "p99_us": 1171.456}
+02:42:27 russet devfuse-pool2 plain W2 run 1: {"files": 100000, "bytes": 409600000}
+02:42:28 russet devfuse-pool2 plain W2 run 2: {"files": 100000, "bytes": 409600000}
+02:42:30 russet devfuse-pool2 plain W2 run 3: {"files": 100000, "bytes": 409600000}
+02:42:33 russet devfuse-pool2 plain W3 run 1: {"entries": 500000}
+02:42:35 russet devfuse-pool2 plain W3 run 2: {"entries": 500000}
+02:42:38 russet devfuse-pool2 plain W3 run 3: {"entries": 500000}
+02:42:39 russet devfuse-pool2 plain W4-zlib run 1: {"files": 60, "bytes": 1059692900}
+02:42:40 russet devfuse-pool2 plain W4-zlib run 2: {"files": 60, "bytes": 1059692900}
+02:42:40 russet devfuse-pool2 plain W4-zlib run 3: {"files": 60, "bytes": 1059692900}
+02:42:41 russet devfuse-pool2 plain W4-lzvn run 1: {"files": 60, "bytes": 1059692900}
+02:42:41 russet devfuse-pool2 plain W4-lzvn run 2: {"files": 60, "bytes": 1059692900}
+02:42:42 russet devfuse-pool2 plain W4-lzvn run 3: {"files": 60, "bytes": 1059692900}
+02:42:42 russet devfuse-pool2 plain W4-lzfse run 1: {"files": 60, "bytes": 1059692900}
+02:42:42 russet devfuse-pool2 plain W4-lzfse run 2: {"files": 60, "bytes": 1059692900}
+02:42:43 russet devfuse-pool2 plain W4-lzfse run 3: {"files": 60, "bytes": 1059692900}
+02:42:43 russet devfuse-pool2 plain W4-lzbitmap run 1: {"files": 60, "bytes": 1059692900}
+02:42:44 russet devfuse-pool2 plain W4-lzbitmap run 2: {"files": 60, "bytes": 1059692900}
+02:42:44 russet devfuse-pool2 plain W4-lzbitmap run 3: {"files": 60, "bytes": 1059692900}
+02:42:57 russet devfuse-pool2 plain W5 run 1: {"bytes": 4294967296, "bw_mib_s": 344.57810974121094, "iops": 88211.996298, "p50_us": 29.312, "p99_us": 246.784}
+02:43:10 russet devfuse-pool2 plain W5 run 2: {"bytes": 4294967296, "bw_mib_s": 327.23495960235596, "iops": 83772.149876, "p50_us": 29.568, "p99_us": 244.736}
+02:43:26 russet devfuse-pool2 plain W5 run 3: {"bytes": 4294967296, "bw_mib_s": 284.68167877197266, "iops": 72878.509869, "p50_us": 29.824, "p99_us": 244.736}
+02:43:26 wrote /home/user/uring-eval/out/devfuse-pool2-plain.json
+02:43:31 russet devfuse-pool2 enc W1 run 1: {"bytes": 8589934592, "bw_mib_s": 2997.438711166382, "iops": 2997.438712, "p50_us": 112.128, "p99_us": 1433.6}
+02:43:35 russet devfuse-pool2 enc W1 run 2: {"bytes": 8589934592, "bw_mib_s": 3023.994092941284, "iops": 3023.994094, "p50_us": 116.224, "p99_us": 1433.6}
+02:43:38 russet devfuse-pool2 enc W1 run 3: {"bytes": 8589934592, "bw_mib_s": 3162.934362411499, "iops": 3162.934363, "p50_us": 108.032, "p99_us": 1384.448}
+02:43:40 russet devfuse-pool2 enc W2 run 1: {"files": 100000, "bytes": 409600000}
+02:43:42 russet devfuse-pool2 enc W2 run 2: {"files": 100000, "bytes": 409600000}
+02:43:44 russet devfuse-pool2 enc W2 run 3: {"files": 100000, "bytes": 409600000}
+02:43:48 russet devfuse-pool2 enc W3 run 1: {"entries": 500000}
+02:43:51 russet devfuse-pool2 enc W3 run 2: {"entries": 500000}
+02:43:55 russet devfuse-pool2 enc W3 run 3: {"entries": 500000}
+02:43:56 russet devfuse-pool2 enc W4-zlib run 1: {"files": 60, "bytes": 1059692900}
+02:43:56 russet devfuse-pool2 enc W4-zlib run 2: {"files": 60, "bytes": 1059692900}
+02:43:57 russet devfuse-pool2 enc W4-zlib run 3: {"files": 60, "bytes": 1059692900}
+02:43:57 russet devfuse-pool2 enc W4-lzvn run 1: {"files": 60, "bytes": 1059692900}
+02:43:58 russet devfuse-pool2 enc W4-lzvn run 2: {"files": 60, "bytes": 1059692900}
+02:43:58 russet devfuse-pool2 enc W4-lzvn run 3: {"files": 60, "bytes": 1059692900}
+02:43:59 russet devfuse-pool2 enc W4-lzfse run 1: {"files": 60, "bytes": 1059692900}
+02:43:59 russet devfuse-pool2 enc W4-lzfse run 2: {"files": 60, "bytes": 1059692900}
+02:44:00 russet devfuse-pool2 enc W4-lzfse run 3: {"files": 60, "bytes": 1059692900}
+02:44:01 russet devfuse-pool2 enc W4-lzbitmap run 1: {"files": 60, "bytes": 1059692900}
+02:44:01 russet devfuse-pool2 enc W4-lzbitmap run 2: {"files": 60, "bytes": 1059692900}
+02:44:02 russet devfuse-pool2 enc W4-lzbitmap run 3: {"files": 60, "bytes": 1059692900}
+02:44:16 russet devfuse-pool2 enc W5 run 1: {"bytes": 4294967296, "bw_mib_s": 307.76166439056396, "iops": 78786.98625, "p50_us": 30.336, "p99_us": 246.784}
+02:44:30 russet devfuse-pool2 enc W5 run 2: {"bytes": 4294967296, "bw_mib_s": 315.02845668792725, "iops": 80647.285033, "p50_us": 29.568, "p99_us": 244.736}
+02:44:44 russet devfuse-pool2 enc W5 run 3: {"bytes": 4294967296, "bw_mib_s": 311.1752634048462, "iops": 79660.867583, "p50_us": 29.568, "p99_us": 244.736}
+02:44:44 wrote /home/user/uring-eval/out/devfuse-pool2-enc.json
+02:44:50 russet uring2 plain W1 run 1: {"bytes": 8589934592, "bw_mib_s": 1540.1391229629517, "iops": 1540.139124, "p50_us": 103.936, "p99_us": 4358.144}
+02:44:56 russet uring2 plain W1 run 2: {"bytes": 8589934592, "bw_mib_s": 1684.2105255126953, "iops": 1684.210526, "p50_us": 94.72, "p99_us": 4292.608}
+02:45:02 russet uring2 plain W1 run 3: {"bytes": 8589934592, "bw_mib_s": 1549.7540664672852, "iops": 1549.754067, "p50_us": 107.008, "p99_us": 4292.608}
+02:45:04 russet uring2 plain W2 run 1: {"files": 100000, "bytes": 409600000}
+02:45:07 russet uring2 plain W2 run 2: {"files": 100000, "bytes": 409600000}
+02:45:09 russet uring2 plain W2 run 3: {"files": 100000, "bytes": 409600000}
+02:45:11 russet uring2 plain W3 run 1: {"entries": 500000}
+02:45:14 russet uring2 plain W3 run 2: {"entries": 500000}
+02:45:17 russet uring2 plain W3 run 3: {"entries": 500000}
+02:45:18 russet uring2 plain W4-zlib run 1: {"files": 60, "bytes": 1059692900}
+02:45:18 russet uring2 plain W4-zlib run 2: {"files": 60, "bytes": 1059692900}
+02:45:19 russet uring2 plain W4-zlib run 3: {"files": 60, "bytes": 1059692900}
+02:45:20 russet uring2 plain W4-lzvn run 1: {"files": 60, "bytes": 1059692900}
+02:45:20 russet uring2 plain W4-lzvn run 2: {"files": 60, "bytes": 1059692900}
+02:45:21 russet uring2 plain W4-lzvn run 3: {"files": 60, "bytes": 1059692900}
+02:45:21 russet uring2 plain W4-lzfse run 1: {"files": 60, "bytes": 1059692900}
+02:45:22 russet uring2 plain W4-lzfse run 2: {"files": 60, "bytes": 1059692900}
+02:45:23 russet uring2 plain W4-lzfse run 3: {"files": 60, "bytes": 1059692900}
+02:45:23 russet uring2 plain W4-lzbitmap run 1: {"files": 60, "bytes": 1059692900}
+02:45:24 russet uring2 plain W4-lzbitmap run 2: {"files": 60, "bytes": 1059692900}
+02:45:25 russet uring2 plain W4-lzbitmap run 3: {"files": 60, "bytes": 1059692900}
+02:45:43 russet uring2 plain W5 run 1: {"bytes": 4294967296, "bw_mib_s": 234.03039646148682, "iops": 59911.781511, "p50_us": 136.192, "p99_us": 514.048}
+02:46:01 russet uring2 plain W5 run 2: {"bytes": 4294967296, "bw_mib_s": 234.2579345703125, "iops": 59970.031456, "p50_us": 136.192, "p99_us": 569.344}
+02:46:20 russet uring2 plain W5 run 3: {"bytes": 4294967296, "bw_mib_s": 232.8198709487915, "iops": 59601.887114, "p50_us": 136.192, "p99_us": 528.384}
+02:46:20 wrote /home/user/uring-eval/out/uring2-plain.json
+02:46:26 russet uring2 enc W1 run 1: {"bytes": 8589934592, "bw_mib_s": 1649.617398262024, "iops": 1649.617398, "p50_us": 86.528, "p99_us": 4816.896}
+02:46:31 russet uring2 enc W1 run 2: {"bytes": 8589934592, "bw_mib_s": 1629.6001586914062, "iops": 1629.600159, "p50_us": 83.456, "p99_us": 4685.824}
+02:46:37 russet uring2 enc W1 run 3: {"bytes": 8589934592, "bw_mib_s": 1635.7827472686768, "iops": 1635.782748, "p50_us": 84.48, "p99_us": 4620.288}
+02:46:39 russet uring2 enc W2 run 1: {"files": 100000, "bytes": 409600000}
+02:46:41 russet uring2 enc W2 run 2: {"files": 100000, "bytes": 409600000}
+02:46:43 russet uring2 enc W2 run 3: {"files": 100000, "bytes": 409600000}
+02:46:45 russet uring2 enc W3 run 1: {"entries": 500000}
+02:46:48 russet uring2 enc W3 run 2: {"entries": 500000}
+02:46:51 russet uring2 enc W3 run 3: {"entries": 500000}
+02:46:52 russet uring2 enc W4-zlib run 1: {"files": 60, "bytes": 1059692900}
+02:46:52 russet uring2 enc W4-zlib run 2: {"files": 60, "bytes": 1059692900}
+02:46:53 russet uring2 enc W4-zlib run 3: {"files": 60, "bytes": 1059692900}
+02:46:54 russet uring2 enc W4-lzvn run 1: {"files": 60, "bytes": 1059692900}
+02:46:54 russet uring2 enc W4-lzvn run 2: {"files": 60, "bytes": 1059692900}
+02:46:55 russet uring2 enc W4-lzvn run 3: {"files": 60, "bytes": 1059692900}
+02:46:55 russet uring2 enc W4-lzfse run 1: {"files": 60, "bytes": 1059692900}
+02:46:56 russet uring2 enc W4-lzfse run 2: {"files": 60, "bytes": 1059692900}
+02:46:56 russet uring2 enc W4-lzfse run 3: {"files": 60, "bytes": 1059692900}
+02:46:57 russet uring2 enc W4-lzbitmap run 1: {"files": 60, "bytes": 1059692900}
+02:46:58 russet uring2 enc W4-lzbitmap run 2: {"files": 60, "bytes": 1059692900}
+02:46:58 russet uring2 enc W4-lzbitmap run 3: {"files": 60, "bytes": 1059692900}
+02:47:14 russet uring2 enc W5 run 1: {"bytes": 4294967296, "bw_mib_s": 268.6606321334839, "iops": 68777.121868, "p50_us": 138.24, "p99_us": 448.512}
+02:47:31 russet uring2 enc W5 run 2: {"bytes": 4294967296, "bw_mib_s": 264.90751457214355, "iops": 67816.323891, "p50_us": 136.192, "p99_us": 460.8}
+02:47:48 russet uring2 enc W5 run 3: {"bytes": 4294967296, "bw_mib_s": 253.4183006286621, "iops": 64875.085071, "p50_us": 138.24, "p99_us": 577.536}
+02:47:48 wrote /home/user/uring-eval/out/uring2-enc.json
+02:47:51 russet uring-pool2 plain W1 run 1: {"bytes": 8589934592, "bw_mib_s": 3644.128113746643, "iops": 3644.128114, "p50_us": 74.24, "p99_us": 1892.352}
+02:47:54 russet uring-pool2 plain W1 run 2: {"bytes": 8589934592, "bw_mib_s": 3773.376323699951, "iops": 3773.376324, "p50_us": 67.072, "p99_us": 1728.512}
+02:47:57 russet uring-pool2 plain W1 run 3: {"bytes": 8589934592, "bw_mib_s": 3819.114218711853, "iops": 3819.114219, "p50_us": 112.128, "p99_us": 1581.056}
+02:47:59 russet uring-pool2 plain W2 run 1: {"files": 100000, "bytes": 409600000}
+02:48:01 russet uring-pool2 plain W2 run 2: {"files": 100000, "bytes": 409600000}
+02:48:03 russet uring-pool2 plain W2 run 3: {"files": 100000, "bytes": 409600000}
+02:48:05 russet uring-pool2 plain W3 run 1: {"entries": 500000}
+02:48:08 russet uring-pool2 plain W3 run 2: {"entries": 500000}
+02:48:11 russet uring-pool2 plain W3 run 3: {"entries": 500000}
+02:48:12 russet uring-pool2 plain W4-zlib run 1: {"files": 60, "bytes": 1059692900}
+02:48:12 russet uring-pool2 plain W4-zlib run 2: {"files": 60, "bytes": 1059692900}
+02:48:13 russet uring-pool2 plain W4-zlib run 3: {"files": 60, "bytes": 1059692900}
+02:48:13 russet uring-pool2 plain W4-lzvn run 1: {"files": 60, "bytes": 1059692900}
+02:48:14 russet uring-pool2 plain W4-lzvn run 2: {"files": 60, "bytes": 1059692900}
+02:48:14 russet uring-pool2 plain W4-lzvn run 3: {"files": 60, "bytes": 1059692900}
+02:48:15 russet uring-pool2 plain W4-lzfse run 1: {"files": 60, "bytes": 1059692900}
+02:48:15 russet uring-pool2 plain W4-lzfse run 2: {"files": 60, "bytes": 1059692900}
+02:48:16 russet uring-pool2 plain W4-lzfse run 3: {"files": 60, "bytes": 1059692900}
+02:48:16 russet uring-pool2 plain W4-lzbitmap run 1: {"files": 60, "bytes": 1059692900}
+02:48:17 russet uring-pool2 plain W4-lzbitmap run 2: {"files": 60, "bytes": 1059692900}
+02:48:17 russet uring-pool2 plain W4-lzbitmap run 3: {"files": 60, "bytes": 1059692900}
+02:48:30 russet uring-pool2 plain W5 run 1: {"bytes": 4294967296, "bw_mib_s": 332.8457660675049, "iops": 85208.516171, "p50_us": 34.56, "p99_us": 248.832}
+02:48:45 russet uring-pool2 plain W5 run 2: {"bytes": 4294967296, "bw_mib_s": 306.2429904937744, "iops": 78398.205607, "p50_us": 34.048, "p99_us": 248.832}
+02:48:59 russet uring-pool2 plain W5 run 3: {"bytes": 4294967296, "bw_mib_s": 306.42627334594727, "iops": 78445.126057, "p50_us": 33.536, "p99_us": 248.832}
+02:48:59 wrote /home/user/uring-eval/out/uring-pool2-plain.json
+02:49:03 russet uring-pool2 enc W1 run 1: {"bytes": 8589934592, "bw_mib_s": 3136.294027328491, "iops": 3136.294028, "p50_us": 109.056, "p99_us": 1925.12}
+02:49:06 russet uring-pool2 enc W1 run 2: {"bytes": 8589934592, "bw_mib_s": 3078.5419006347656, "iops": 3078.541902, "p50_us": 86.528, "p99_us": 1990.656}
+02:49:10 russet uring-pool2 enc W1 run 3: {"bytes": 8589934592, "bw_mib_s": 3407.6539096832275, "iops": 3407.65391, "p50_us": 118.272, "p99_us": 1597.44}
+02:49:12 russet uring-pool2 enc W2 run 1: {"files": 100000, "bytes": 409600000}
+02:49:14 russet uring-pool2 enc W2 run 2: {"files": 100000, "bytes": 409600000}
+02:49:16 russet uring-pool2 enc W2 run 3: {"files": 100000, "bytes": 409600000}
+02:49:18 russet uring-pool2 enc W3 run 1: {"entries": 500000}
+02:49:21 russet uring-pool2 enc W3 run 2: {"entries": 500000}
+02:49:24 russet uring-pool2 enc W3 run 3: {"entries": 500000}
+02:49:25 russet uring-pool2 enc W4-zlib run 1: {"files": 60, "bytes": 1059692900}
+02:49:26 russet uring-pool2 enc W4-zlib run 2: {"files": 60, "bytes": 1059692900}
+02:49:26 russet uring-pool2 enc W4-zlib run 3: {"files": 60, "bytes": 1059692900}
+02:49:27 russet uring-pool2 enc W4-lzvn run 1: {"files": 60, "bytes": 1059692900}
+02:49:27 russet uring-pool2 enc W4-lzvn run 2: {"files": 60, "bytes": 1059692900}
+02:49:28 russet uring-pool2 enc W4-lzvn run 3: {"files": 60, "bytes": 1059692900}
+02:49:28 russet uring-pool2 enc W4-lzfse run 1: {"files": 60, "bytes": 1059692900}
+02:49:29 russet uring-pool2 enc W4-lzfse run 2: {"files": 60, "bytes": 1059692900}
+02:49:30 russet uring-pool2 enc W4-lzfse run 3: {"files": 60, "bytes": 1059692900}
+02:49:30 russet uring-pool2 enc W4-lzbitmap run 1: {"files": 60, "bytes": 1059692900}
+02:49:31 russet uring-pool2 enc W4-lzbitmap run 2: {"files": 60, "bytes": 1059692900}
+02:49:31 russet uring-pool2 enc W4-lzbitmap run 3: {"files": 60, "bytes": 1059692900}
+02:49:45 russet uring-pool2 enc W5 run 1: {"bytes": 4294967296, "bw_mib_s": 323.1303243637085, "iops": 82721.363206, "p50_us": 33.536, "p99_us": 246.784}
+02:49:59 russet uring-pool2 enc W5 run 2: {"bytes": 4294967296, "bw_mib_s": 304.7845821380615, "iops": 78024.85304, "p50_us": 33.536, "p99_us": 248.832}
+02:50:14 russet uring-pool2 enc W5 run 3: {"bytes": 4294967296, "bw_mib_s": 301.6644563674927, "iops": 77226.101046, "p50_us": 34.56, "p99_us": 248.832}
+02:50:14 wrote /home/user/uring-eval/out/uring-pool2-enc.json
