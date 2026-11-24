@@ -1,5 +1,5 @@
-//! Catalog reader tests against the unencrypted fixture images. The encrypted ones need
-//! catalog decryption of #26.
+//! Catalog reader tests against the fixture images. The encrypted ones are unlocked
+//! with the passphrase from their manifest.
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -13,22 +13,35 @@ use std::cmp::Ordering;
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use common::fixture;
+use common::{fixture, manifest};
 use russet_core::catalog::{DrecKey, compare_keys, split_key};
 use russet_core::ondisk::catalog::{DREC_HASH_SHIFT, TYPE_DIR_REC, TYPE_INODE};
 use russet_core::{
     BlockDevice, Container, DirCursor, Error, FileDevice, FileKind, InodeId, MemDevice, Volume,
-    checksum, names,
+    VolumeKey, checksum, names, unlock,
 };
 
 const PLAIN: [&str; 4] = ["plain-ci", "plain-cs", "gpt", "compressed"];
+const ENCRYPTED: [&str; 2] = ["enc-new", "enc-rolled"];
 
 fn open_dev(dev: Arc<dyn BlockDevice>) -> Volume {
     Volume::open(Arc::new(Container::open(dev).unwrap()), 0, None).unwrap()
 }
 
+fn container(name: &str) -> Arc<Container> {
+    let dev = FileDevice::open(fixture(name)).unwrap();
+    Arc::new(Container::open(Arc::new(dev)).unwrap())
+}
+
+/// Opens volume 0 of fixture `name`, unlocking it with its manifest's passphrase when
+/// the volume is encrypted.
 fn open(name: &str) -> Volume {
-    open_dev(Arc::new(FileDevice::open(fixture(name)).unwrap()))
+    let container = container(name);
+    let key = manifest(name)["volume"]["passphrase"].as_str().map(|p| {
+        let sb = container.volume_superblock_at(0).unwrap();
+        unlock(&container, &sb, p.as_bytes(), None).unwrap()
+    });
+    Volume::open(container, 0, key).unwrap()
 }
 
 /// Follows `path` from the root.
@@ -52,7 +65,7 @@ fn records(v: &Volume) -> Vec<(Vec<u8>, Vec<u8>)> {
 
 #[test]
 fn the_comparator_agrees_with_the_order_in_fixture_leaves() {
-    for name in PLAIN {
+    for name in PLAIN.into_iter().chain(ENCRYPTED) {
         let v = open(name);
         let cmp = compare_keys(v.name_rule());
         let records = records(&v);
@@ -88,7 +101,8 @@ fn stored_name_hashes_match_ours() {
 #[test]
 fn cafe_is_found_by_both_spellings() {
     let (nfc, nfd) = ("caf\u{e9}", "cafe\u{301}");
-    for name in PLAIN.into_iter().filter(|&n| n != "compressed") {
+    let names = PLAIN.into_iter().chain(ENCRYPTED);
+    for name in names.filter(|&n| n != "compressed") {
         let v = open(name);
         for dir in ["unicode/nfc", "unicode/nfd"] {
             let dir = resolve(&v, dir).unwrap();
@@ -97,6 +111,16 @@ fn cafe_is_found_by_both_spellings() {
             assert_eq!(a, b, "{name}");
         }
     }
+}
+
+#[test]
+fn an_encrypted_volume_needs_its_key() {
+    let err = Volume::open(container("enc-new"), 0, None).err();
+    assert!(matches!(err, Some(Error::Locked)), "{err:?}");
+    // A wrong key decrypts the catalog root to bytes that fail the checksum.
+    let wrong = Some(VolumeKey::from_bytes([7; 32]));
+    let err = Volume::open(container("enc-new"), 0, wrong).err();
+    assert!(matches!(err, Some(Error::Corrupt { .. })), "{err:?}");
 }
 
 #[test]

@@ -15,6 +15,7 @@ use crate::ondisk::catalog::{
     DREC_HASH_SHIFT, ROOT_DIR_INO_NUM, SYMLINK_EA_NAME, TYPE_DIR_REC, TYPE_INODE, TYPE_XATTR,
     XATTR_DATA_EMBEDDED, XattrVal,
 };
+use crate::ondisk::omap::VAL_ENCRYPTED;
 use crate::ondisk::volume::{
     FS_UNENCRYPTED, INCOMPAT_CASE_INSENSITIVE, INCOMPAT_NORMALIZATION_INSENSITIVE,
 };
@@ -30,27 +31,38 @@ pub struct Volume {
 
 impl Volume {
     /// Opens volume `index` of `container` at the container's checkpoint. An encrypted
-    /// volume needs its key; without one it is `Locked`.
+    /// volume needs its key, from `crypto::unlock`; without one it is `Locked`.
     pub fn open(container: Arc<Container>, index: usize, key: Option<VolumeKey>) -> Result<Volume> {
         let sb = container.volume_superblock_at(index)?;
-        if sb.fs_flags.get() & FS_UNENCRYPTED == 0 {
-            let Some(_key) = key else {
-                return Err(Error::Locked);
-            };
-            return Err(Error::Locked); // decrypting catalog nodes arrives with #26
-        }
+        let encrypted = sb.fs_flags.get() & FS_UNENCRYPTED == 0;
         let blocks = container.blocks().clone();
+        // Catalog nodes of an encrypted volume are read through the volume key.
+        let catalog_blocks = match (encrypted, &key) {
+            (false, _) => blocks.clone(),
+            (true, Some(key)) => blocks.decrypted(key.xts()),
+            (true, None) => return Err(Error::Locked),
+        };
         let omap_addr = sb.omap_oid.get();
-        let omap = Omap::open(blocks.clone(), omap_addr)?;
+        let omap = Omap::open(blocks, omap_addr)?;
         let xid = container.xid();
+        // Every node is encrypted on an encrypted volume and none on a plain one; a
+        // mismatch would decrypt plaintext or hand ciphertext to the node decoder.
         let resolve = move |oid| {
-            let entry = omap.lookup(oid, xid)?;
-            entry
-                .map(|e| e.paddr)
-                .ok_or(corrupt("catalog node mapping", omap_addr))
+            let entry = omap
+                .lookup(oid, xid)?
+                .ok_or(corrupt("catalog node mapping", omap_addr))?;
+            if (entry.flags & VAL_ENCRYPTED != 0) != encrypted {
+                return Err(corrupt("catalog node encryption flag", entry.paddr));
+            }
+            Ok(entry.paddr)
         };
         let rule = name_rule(&sb);
-        let catalog = BTree::open(blocks, sb.root_tree_oid.get(), compare_keys(rule), resolve)?;
+        let catalog = BTree::open(
+            catalog_blocks,
+            sb.root_tree_oid.get(),
+            compare_keys(rule),
+            resolve,
+        )?;
         Ok(Volume { sb, rule, catalog })
     }
 
