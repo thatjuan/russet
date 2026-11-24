@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/logo/logo-russet-dark.svg">
+    <img src="assets/logo/logo-russet-outlined.svg" alt="russet" width="320">
+  </picture>
+</p>
+
 # apfs-linux
 
 russet (working name) reads APFS volumes on Linux, read-only, including software-encrypted volumes unlocked with a password or a personal recovery key. It is a FUSE server on top of a Rust library, licensed MIT, and still in development.
