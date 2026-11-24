@@ -53,15 +53,28 @@ enum Command {
 
 fn main() -> ExitCode {
     match Cli::parse().command {
-        Command::Info { device, json } => report(info(&device, json)),
+        Command::Info { device, json } => {
+            default_sigpipe();
+            report(info(&device, json))
+        }
         Command::Verify {
             device,
             manifest,
             select,
-        } => verify(&device, &manifest, &select),
+        } => {
+            default_sigpipe();
+            verify(&device, &manifest, &select)
+        }
         #[cfg(target_os = "linux")]
         Command::Mount(args) => mount::mount(args),
     }
+}
+
+/// Rust ignores SIGPIPE, which turns `russet info | head` into a panic; the printing
+/// commands take the default and end quietly. The server keeps ignoring it.
+fn default_sigpipe() {
+    // SAFETY: no other thread exists yet, and SIG_DFL is a valid disposition.
+    unsafe { libc::signal(libc::SIGPIPE, libc::SIG_DFL) };
 }
 
 /// Prints an error and exits with its code.
