@@ -12,6 +12,8 @@ cd "$(dirname "$0")"
 seconds=${1:?usage: run.sh SECONDS [TARGET...]}
 shift
 jobs=${JOBS:-4}
+# One rayon thread per worker: the workers already fill the machine.
+export RAYON_NUM_THREADS=1
 [ $# -gt 0 ] || set -- $(cargo +nightly fuzz list)
 cargo +nightly fuzz build -O
 mkdir -p logs

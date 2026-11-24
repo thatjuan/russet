@@ -311,7 +311,7 @@ Exit codes: 2 for usage, among them a volume or snapshot that is not found, 3 fo
 
 **Checks.** `russet verify` against each manifest runs in `cargo test` on Linux and macOS. On spider, a script mounts each fixture and compares the mounted tree with the same manifest, which tests the FUSE layer. Unit tests cover each decoder with hand-built bytes.
 
-**Fuzzing.** `cargo fuzz` targets for container open, node decoding, each record type, the keybag and DER parser, each codec and the compression index. A custom mutator recomputes the Fletcher-64 checksum after each mutation so that inputs get past the first check. Fixtures seed the corpus. Fuzzing runs on spider; any panic or hang is a bug.
+**Fuzzing.** `cargo fuzz` targets for container open, node decoding, each record type, the catalog walk, the keybag and DER parser, unlock, the compression index, the GPT and each codec ([fuzz/README.md](fuzz/README.md)). A custom mutator recomputes the Fletcher-64 checksum of each block after half of the mutations so that inputs get past the first check. A build with `cfg(fuzzing)` reads an encrypted volume opened with the all-zero key as plaintext and runs one PBKDF2 round, so that mutations reach the encrypted catalog and the unlock path. Tiny images and pieces cut from fixtures seed the corpus. Fuzzing runs on spider; any panic, hang or runaway allocation is a bug, and its minimised input stays in `cargo test` as a regression test.
 
 **Real volumes.** Generated fixtures all come from macOS 27. Larger images from other macOS versions, Time Machine disks and donated drives are kept outside the repository, on spider under `/srv/russet/images`, and run through `verify` by hand.
 
