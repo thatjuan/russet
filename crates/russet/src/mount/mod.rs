@@ -423,21 +423,39 @@ fn open_and_mount(
 /// limits to its default whatever the server negotiates. It must follow the FUSE
 /// handshake, which would clamp it again, and it needs root; without root it prints how.
 fn raise_read_ahead(mountpoint: &Path) {
-    let Ok(st) = nix::sys::stat::stat(mountpoint) else {
+    let Some(dev) = std::fs::read_to_string("/proc/self/mountinfo")
+        .ok()
+        .and_then(|info| mount_device(&info, mountpoint))
+    else {
         return;
     };
-    let dev = st.st_dev;
-    let path = format!(
-        "/sys/class/bdi/{}:{}/read_ahead_kb",
-        nix::sys::stat::major(dev),
-        nix::sys::stat::minor(dev)
-    );
+    let path = format!("/sys/class/bdi/{dev}/read_ahead_kb");
     match std::fs::write(&path, READ_AHEAD_KB.to_string()) {
         Ok(()) => debug!("read-ahead {READ_AHEAD_KB} KiB"),
         Err(_) => eprintln!(
             "russet: hint: sequential reads are faster after `echo {READ_AHEAD_KB} | sudo tee {path}`"
         ),
     }
+}
+
+/// The `major:minor` of the newest mount on `mountpoint`, from the text of
+/// `/proc/self/mountinfo`. It is read there because `stat` on the mount point would wait
+/// for this server to answer.
+fn mount_device(mountinfo: &str, mountpoint: &Path) -> Option<String> {
+    // The mount point is the fifth field, with space, tab, newline and backslash escaped
+    // as octal.
+    let escaped = mountpoint
+        .to_str()?
+        .replace('\\', "\\134")
+        .replace(' ', "\\040")
+        .replace('\t', "\\011")
+        .replace('\n', "\\012");
+    mountinfo.lines().rev().find_map(|line| {
+        let mut fields = line.split(' ');
+        let dev = fields.nth(2)?;
+        let point = fields.nth(1)?;
+        (point == escaped).then(|| dev.to_owned())
+    })
 }
 
 /// Detaches a background server from the terminal and from the directory it started in.
@@ -477,5 +495,17 @@ mod tests {
         assert_eq!(parse_uuid("EBC6C064-0000-11AA-AA11-00306543ECAC"), Ok(want));
         assert_eq!(parse_uuid("ebc6c064000011aaaa1100306543ecac"), Ok(want));
         assert!(parse_uuid("EBC6C064").is_err());
+    }
+
+    #[test]
+    fn the_newest_mount_on_a_point_gives_the_device() {
+        let info = "\
+22 1 259:2 / / rw - ext4 /dev/md0 rw
+40 22 0:61 / /mnt/a\\040b rw - fuse.russet x ro
+41 22 0:62 / /mnt/a\\040b rw - fuse.russet y ro
+";
+        let point = Path::new("/mnt/a b");
+        assert_eq!(mount_device(info, point).as_deref(), Some("0:62"));
+        assert_eq!(mount_device(info, Path::new("/mnt")), None);
     }
 }
