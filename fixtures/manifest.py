@@ -7,11 +7,14 @@
 Mount the volume read-only with the "owners" option first, so that uid and gid
 are the stored values and nothing changes while it is walked. Each entry records
 what macOS reports through stat, readlink, listxattr and getxattr; file hashes are
-of the content as read (decompressed). Standard library only; macOS only.
+of the content as read (decompressed). Each entry also records what looking its name
+up in its other case and in its other normalisation form finds. Standard library
+only; macOS only.
 """
 
 import argparse
 import ctypes
+import functools
 import hashlib
 import json
 import os
@@ -19,6 +22,7 @@ import plistlib
 import stat
 import struct
 import subprocess
+import unicodedata
 
 XATTR_NOFOLLOW = 0x0001
 XATTR_SHOWCOMPRESSION = 0x0020
@@ -32,6 +36,12 @@ _libc.getxattr.argtypes = [
     ctypes.c_uint32, ctypes.c_int,
 ]
 _libc.getxattr.restype = ctypes.c_ssize_t
+_libc.lstat.argtypes = [ctypes.c_char_p, ctypes.c_void_p]
+
+# struct stat on 64-bit macOS: four struct timespec (atime, mtime, ctime, birthtime)
+# from byte 32, each two int64; st_flags is a uint32 at byte 116.
+STAT_SIZE = 144
+TIMES_OFFSET = 32
 
 
 def _check(n, path):
@@ -75,6 +85,59 @@ def decmpfs_type(path):
     return kind
 
 
+def times_ns(path, st):
+    """atime, mtime, ctime and birthtime in nanoseconds. os.lstat gives birthtime only
+    as a float, so read struct stat itself; mtime must agree with os.lstat."""
+    buf = ctypes.create_string_buffer(STAT_SIZE)
+    _check(_libc.lstat(os.fsencode(path), buf), path)
+    fields = struct.unpack_from("<8q", buf.raw, TIMES_OFFSET)
+    times = [sec * 1_000_000_000 + nsec for sec, nsec in zip(fields[::2], fields[1::2])]
+    if times[1] != st.st_mtime_ns:
+        raise ValueError(f"{path}: struct stat layout mismatch")
+    return times
+
+
+def other_case(name):
+    """The name in upper case, or in lower case if it is upper case already; None if
+    neither differs. russet-model computes the same."""
+    upper = name.upper()
+    other = upper if upper != name else name.lower()
+    return other if other != name else None
+
+
+def other_form(name):
+    """The name in NFD, or in NFC if it is NFD already; None if neither differs."""
+    nfd = unicodedata.normalize("NFD", name)
+    other = nfd if nfd != name else unicodedata.normalize("NFC", name)
+    return other if other != name else None
+
+
+@functools.cache
+def names_by_inode(directory):
+    """Each inode in a directory and the names that link to it there."""
+    names = {}
+    for name in sorted(os.listdir(directory)):
+        names.setdefault(os.lstat(os.path.join(directory, name)).st_ino, []).append(name)
+    return names
+
+
+def lookup(root, rel, variant):
+    """What the name `variant` finds in the directory of `rel`: the stored name of the
+    entry, or None. Two names of one inode in one directory are told apart by
+    comparing them with `variant` after NFD and case folding."""
+    if variant is None:
+        return None
+    directory = os.path.join(root, os.path.dirname(rel))
+    try:
+        ino = os.lstat(os.path.join(directory, variant)).st_ino
+    except FileNotFoundError:
+        return {"name": variant, "found": None}
+    names = names_by_inode(directory)[ino]
+    fold = lambda n: unicodedata.normalize("NFD", n).casefold()
+    found = next((n for n in names if fold(n) == fold(variant)), names[0])
+    return {"name": variant, "found": found}
+
+
 def sha256_file(path):
     h = hashlib.sha256()
     with open(path, "rb") as f:
@@ -95,6 +158,8 @@ def entry(root, rel):
         value = getxattr(path, name)
         if value is not None:
             xattrs[name] = {"size": len(value), "sha256": hashlib.sha256(value).hexdigest()}
+    atime, mtime, ctime, btime = times_ns(path, st)
+    name = os.path.basename(rel)
     return {
         "path": rel,
         "type": kind,
@@ -105,11 +170,17 @@ def entry(root, rel):
         "inode": st.st_ino,
         # Files: data length. Symlinks: target length. Directories and FIFOs: null.
         "size": st.st_size if kind in ("file", "symlink") else None,
-        "mtime_ns": st.st_mtime_ns,
+        "mtime_ns": mtime,
+        "atime_ns": atime,
+        "ctime_ns": ctime,
+        "btime_ns": btime,
+        "flags": st.st_flags,
         "sha256": sha256_file(path) if kind == "file" else None,
         "symlink_target": target,
         "decmpfs_type": decmpfs_type(path) if kind == "file" else None,
         "xattrs": xattrs,
+        "other_case": lookup(root, rel, other_case(name)),
+        "other_form": lookup(root, rel, other_form(name)),
     }
 
 

@@ -2,7 +2,8 @@
 //! a copy of its starting image and its crash states built from the log.
 //!
 //! A saved log is `MAGIC` followed by its operations in order: a write is `b'W'`, the
-//! offset and the length as little-endian `u64`, then the bytes; a flush is `b'F'`.
+//! offset and the length as little-endian `u64`, then the bytes; a flush is `b'F'`; a
+//! returned `fsync` is `b'S'` and the workload position as a little-endian `u64`.
 
 use std::io::{self, Read, Write};
 use std::sync::{Mutex, PoisonError};
@@ -13,12 +14,22 @@ use russet_core::{BlockDevice, WritableDevice};
 const MAGIC: &[u8; 8] = b"rslog\0\0\x01";
 const WRITE: u8 = b'W';
 const FLUSH: u8 = b'F';
+const SYNCED: u8 = b'S';
 
 /// One thing a writer did to a device.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Op {
-    Write { offset: u64, data: Vec<u8> },
+    Write {
+        offset: u64,
+        data: Vec<u8>,
+    },
     Flush,
+    /// The `fsync` at position `op` of the workload (a sequence of `russet_model::Op`)
+    /// returned here: what it covered must survive any crash after this point. It
+    /// reaches no device.
+    Synced {
+        op: u64,
+    },
 }
 
 impl Op {
@@ -31,6 +42,7 @@ impl Op {
                 dev.write_at(*offset, &buf)
             }
             Op::Flush => dev.flush(),
+            Op::Synced { .. } => Ok(()),
         }
     }
 }
@@ -59,6 +71,10 @@ impl Log {
                     out.write_all(data)?;
                 }
                 Op::Flush => out.write_all(&[FLUSH])?,
+                Op::Synced { op } => {
+                    out.write_all(&[SYNCED])?;
+                    out.write_all(&op.to_le_bytes())?;
+                }
             }
         }
         out.flush()
@@ -90,6 +106,9 @@ impl Log {
                         ops.push(Op::Write { offset, data });
                     }
                     [FLUSH] => ops.push(Op::Flush),
+                    [SYNCED] => ops.push(Op::Synced {
+                        op: read_u64(&mut input)?,
+                    }),
                     _ => return Err(bad("unknown operation")),
                 },
             }
@@ -117,6 +136,12 @@ impl<D: WritableDevice> RecordingDevice<D> {
             inner,
             log: Mutex::new(Log::default()),
         }
+    }
+
+    /// Records that the `fsync` at position `op` of the workload has returned, after
+    /// every write and flush logged so far.
+    pub fn mark_synced(&self, op: u64) {
+        self.lock().ops.push(Op::Synced { op });
     }
 
     /// A copy of the log so far.
@@ -190,6 +215,7 @@ mod tests {
             dev.write_at(at, &buf).unwrap();
             if i % 17 == 0 {
                 dev.flush().unwrap();
+                dev.mark_synced(i);
             }
         }
         // A refused write is not logged.
@@ -197,6 +223,8 @@ mod tests {
 
         let (end, log) = dev.into_parts();
         assert_eq!(log.ops.iter().filter(|op| **op == Op::Flush).count(), 12);
+        let at = log.ops.iter().position(|op| *op == Op::Synced { op: 187 });
+        assert_eq!(at.and_then(|i| log.ops.get(i - 1)), Some(&Op::Flush));
         let mut saved = Vec::new();
         log.save(&mut saved).unwrap();
         let loaded = Log::load(saved.as_slice()).unwrap();

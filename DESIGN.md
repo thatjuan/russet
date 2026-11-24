@@ -69,6 +69,7 @@ One Cargo workspace.
 | `russet-core` | library | Block device access, on-disk types, checksums, checkpoints, object maps, B-trees, the catalog, file data mapping, caches, keybags and unlock, AES-XTS, transparent compression. No FUSE types. Builds on Linux and macOS. |
 | `russet-codecs` | library | LZVN, LZFSE and LZBITMAP decoders and a zlib wrapper. Bytes in, bytes out; no knowledge of the file system. |
 | `russet-write` | library | The writer, built step by step from [docs/WRITE-DESIGN.md](docs/WRITE-DESIGN.md). So far, the device layers it writes through: the guard, the recording device and the dry-run device. Nothing in the read-only path depends on it. |
+| `russet-model` | library, test support | The expected contents of a volume after a sequence of operations, the one-line operation language and its seeded generator, and manifests read and written as `fixtures/manifest.py` writes them. It does not depend on the writer, and keeps only `clippy::all`, as the binaries do. |
 | `russet` | binary | The command line and the FUSE server. Linux only. |
 | `xtask` | binary, not shipped | Developer commands: fixture checks, running tests on spider, benchmarks. |
 

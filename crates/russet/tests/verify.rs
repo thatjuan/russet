@@ -105,6 +105,9 @@ fn verify_reports_a_difference() {
     let mut manifest = common::manifest("plain-cs");
     let entries = manifest["entries"].as_array_mut().unwrap();
     entries[0]["mode"] = 0o600.into();
+    entries[0]["btime_ns"] = 1.into();
+    // `Case.txt` and `case.txt` are two files here: in upper case neither is found.
+    entries[0]["other_case"]["found"] = "case.txt".into();
     entries.pop();
     let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join("plain-cs.changed.json");
     std::fs::write(&path, manifest.to_string()).unwrap();
@@ -114,6 +117,11 @@ fn verify_reports_a_difference() {
     assert_eq!(out.status.code(), Some(1));
     assert!(
         stdout.contains("Case.txt: mode: manifest 384, volume 420;"),
+        "{stdout}"
+    );
+    assert!(stdout.contains("btime_ns: manifest 1,"), "{stdout}");
+    assert!(
+        stdout.contains(r#"other_case: manifest {"found":"case.txt","name":"CASE.TXT"}, volume {"found":null,"name":"CASE.TXT"};"#),
         "{stdout}"
     );
     assert!(stdout.contains("not in the manifest"), "{stdout}");

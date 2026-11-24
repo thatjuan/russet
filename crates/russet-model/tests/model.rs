@@ -1,0 +1,227 @@
+//! The model against the fixture manifests, and the generator against the model.
+
+use std::collections::BTreeMap;
+use std::path::Path;
+
+use russet_core::names::NameRule;
+use russet_model::ops::{generate, generate_from};
+use russet_model::{Errno, Model, Op, Step};
+
+fn manifests() -> Vec<(String, String)> {
+    let out = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/out");
+    let mut found: Vec<_> = std::fs::read_dir(&out)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.to_string_lossy().ends_with(".manifest.json"))
+        .map(|p| {
+            let name = p.file_name().unwrap().to_string_lossy().into_owned();
+            (name, std::fs::read_to_string(&p).unwrap())
+        })
+        .collect();
+    found.sort();
+    assert!(found.len() >= 9, "{found:?}");
+    found
+}
+
+/// Asserts two manifests are the same text, naming the first line that differs.
+fn same(have: &str, want: &str, what: &str) {
+    if let Some((h, w)) = have.lines().zip(want.lines()).find(|(h, w)| h != w) {
+        panic!("{what}: first difference:\n{h}\n{w}");
+    }
+    assert_eq!(have.lines().count(), want.lines().count(), "{what}");
+    assert!(have == want, "{what}: line endings differ");
+}
+
+#[test]
+fn every_fixture_manifest_round_trips_byte_for_byte() {
+    for (name, text) in manifests() {
+        let model = Model::from_manifest(&text, Step::A).unwrap();
+        same(&model.to_manifest(), &text, &name);
+    }
+}
+
+#[test]
+fn the_same_seed_gives_the_same_sequence() {
+    let lines = |seed| {
+        generate(seed, Step::D, 500)
+            .iter()
+            .map(Op::to_line)
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    assert_eq!(lines(42), lines(42));
+    assert_ne!(lines(42), lines(43));
+    // Pinned, so a change in the generator or a platform difference shows: the Mac and
+    // spider must both give this.
+    let digest = russet_model::content::sha256_hex(lines(42).as_bytes());
+    assert_eq!(
+        digest,
+        "9f35d44bbf7d1b76bd31181837a2493b1d70008c9cf8547e89acc87cb18e8005"
+    );
+}
+
+/// Applies `ops` to `model`, checking each line parses back to its op, and counts the
+/// results.
+fn run(model: &mut Model, ops: &[Op]) -> BTreeMap<String, usize> {
+    let mut results = BTreeMap::new();
+    for op in ops {
+        assert_eq!(&Op::parse(&op.to_line()).unwrap(), op);
+        let result = match model.apply(op) {
+            Ok(()) => "ok".to_owned(),
+            Err(errno) => format!("{errno:?}"),
+        };
+        *results.entry(result).or_default() += 1;
+    }
+    // The state is one a manifest can hold, and reads back to itself.
+    let text = model.to_manifest();
+    let again = Model::from_manifest(&text, model.step()).unwrap();
+    same(&again.to_manifest(), &text, "a generated state");
+    results
+}
+
+#[test]
+fn generated_sequences_apply_without_panicking() {
+    let mut total: BTreeMap<String, usize> = BTreeMap::new();
+    for step in [Step::A, Step::B, Step::C, Step::D] {
+        for seed in 0..25 {
+            let mut model = Model::new(NameRule::CaseInsensitive, step);
+            for (k, n) in run(&mut model, &generate(seed, step, 200)) {
+                *total.entry(k).or_default() += n;
+            }
+        }
+    }
+    let (_, plain) = manifests()
+        .into_iter()
+        .find(|(n, _)| n == "plain-cs.manifest.json")
+        .unwrap();
+    for step in [Step::A, Step::C, Step::D] {
+        let start = Model::from_manifest(&plain, step).unwrap();
+        for seed in 0..5 {
+            let mut model = start.clone();
+            run(&mut model, &generate_from(&start, seed, 200));
+        }
+    }
+    // The generator reaches success and the boundaries' errors alike.
+    for result in [
+        "ok",
+        "EEXIST",
+        "ENAMETOOLONG",
+        "EPERM",
+        "E2BIG",
+        "ENOTEMPTY",
+    ] {
+        assert!(
+            total.get(result).copied().unwrap_or(0) > 0,
+            "no {result}: {total:?}"
+        );
+    }
+}
+
+/// Applies `line`s (ops as text) and returns each result.
+fn apply_all(model: &mut Model, ops: &[&str]) -> Vec<Result<(), Errno>> {
+    ops.iter()
+        .map(|line| model.apply(&Op::parse(line).unwrap()))
+        .collect()
+}
+
+#[test]
+fn names_collide_by_the_volumes_rule() {
+    let ops = [
+        r#"{"op":"create","path":"Café","mode":420}"#,
+        r#"{"op":"create","path":"café","mode":420}"#,
+    ];
+    let mut ci = Model::new(NameRule::CaseInsensitive, Step::A);
+    assert_eq!(apply_all(&mut ci, &ops), [Ok(()), Err(Errno::EEXIST)]);
+    let mut cs = Model::new(NameRule::NormalizationInsensitive, Step::A);
+    assert_eq!(apply_all(&mut cs, &ops), [Ok(()), Ok(())]);
+    let long = format!(
+        r#"{{"op":"mkdir","path":"{}","mode":493}}"#,
+        "n".repeat(256)
+    );
+    assert_eq!(apply_all(&mut cs, &[&long]), [Err(Errno::ENAMETOOLONG)]);
+}
+
+#[test]
+fn step_a_changes_only_what_the_session_created() {
+    let mut m = Model::new(NameRule::CaseInsensitive, Step::A);
+    let setup = [
+        r#"{"op":"mkdir","path":"d","mode":493}"#,
+        r#"{"op":"create","path":"d/f","mode":420}"#,
+        r#"{"op":"write","path":"d/f","offset":4095,"len":2,"seed":1}"#,
+        r#"{"op":"remount"}"#,
+    ];
+    assert!(apply_all(&mut m, &setup).iter().all(Result::is_ok));
+    let after = [
+        r#"{"op":"write","path":"d/f","offset":0,"len":1,"seed":2}"#,
+        r#"{"op":"unlink","path":"d/f"}"#,
+        r#"{"op":"rename","from":"d/f","to":"g"}"#,
+        r#"{"op":"create","path":"d/new","mode":420}"#,
+        r#"{"op":"rename","from":"d/new","to":"d/f"}"#,
+        r#"{"op":"rename","from":"d/new","to":"newer"}"#,
+        r#"{"op":"setxattr","path":"newer","name":"user.a","len":3805,"seed":3}"#,
+        r#"{"op":"rmdir","path":"d"}"#,
+        r#"{"op":"link","from":"newer","to":"l"}"#,
+    ];
+    use Errno::*;
+    assert_eq!(
+        apply_all(&mut m, &after),
+        [
+            Err(EPERM),
+            Err(EPERM),
+            Err(EPERM),
+            Ok(()),
+            Err(EPERM),
+            Ok(()),
+            Err(E2BIG),
+            Err(EPERM),
+            Err(EPERM)
+        ]
+    );
+    let f = m.resolve("d/f").unwrap();
+    assert_eq!(m.node(f).unwrap().kind, {
+        let mut c = russet_model::content::Content::empty();
+        c.changes.push(russet_model::content::Change::Write {
+            offset: 4095,
+            len: 2,
+            seed: 1,
+        });
+        russet_model::Kind::File(c)
+    });
+}
+
+#[test]
+fn rename_follows_posix() {
+    let mut m = Model::new(NameRule::CaseInsensitive, Step::D);
+    let ops = [
+        r#"{"op":"mkdir","path":"a","mode":493}"#,
+        r#"{"op":"mkdir","path":"a/b","mode":493}"#,
+        r#"{"op":"create","path":"f","mode":420}"#,
+        r#"{"op":"rename","from":"a","to":"a/b/c"}"#,
+        r#"{"op":"rename","from":"f","to":"a"}"#,
+        r#"{"op":"rename","from":"a/b","to":"f"}"#,
+        r#"{"op":"rename","from":"a/b","to":"A/B"}"#,
+        r#"{"op":"mkdir","path":"e","mode":493}"#,
+        r#"{"op":"rename","from":"e","to":"a"}"#,
+        r#"{"op":"rename","from":"a","to":"e"}"#,
+        r#"{"op":"rmdir","path":"a"}"#,
+    ];
+    use Errno::*;
+    assert_eq!(
+        apply_all(&mut m, &ops),
+        [
+            Ok(()),
+            Ok(()),
+            Ok(()),
+            Err(EINVAL),
+            Err(EISDIR),
+            Err(ENOTDIR),
+            Ok(()),
+            Ok(()),
+            Err(ENOTEMPTY),
+            Ok(()),
+            Err(ENOENT)
+        ]
+    );
+    let paths: Vec<_> = m.paths().into_iter().map(|(p, _)| p).collect();
+    assert_eq!(paths, ["e", "e/b", "f"]);
+}

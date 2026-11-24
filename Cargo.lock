@@ -1082,6 +1082,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "russet-model"
+version = "0.1.0"
+dependencies = [
+ "russet-core",
+ "serde",
+ "serde_json",
+ "sha2",
+ "unicode-normalization",
+]
+
+[[package]]
 name = "russet-write"
 version = "0.1.0"
 dependencies = [
