@@ -1,6 +1,7 @@
 //! `russet verify`: walk a volume through the library and compare it with a fixture
 //! manifest (see `fixtures/README.md`): metadata, the SHA-256 of each file's content and
-//! each attribute's size and SHA-256, and each compressed file's decmpfs type.
+//! each attribute's size and SHA-256, each compressed file's decmpfs type, and what a
+//! lookup of each name in its other case and normalisation form finds.
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -21,6 +22,8 @@ const UNKNOWN_OWNER: u32 = 99;
 
 /// What the walk found at one path.
 struct Found {
+    /// The directory the entry was found in.
+    parent: InodeId,
     inode: Inode,
     target: Option<Vec<u8>>,
 }
@@ -103,7 +106,15 @@ fn walk(
         if inode.kind == FileKind::Dir {
             walk(volume, entry.id, prefix, found)?;
         }
-        found.insert(prefix.clone(), Found { inode, target });
+        let parent = dir;
+        found.insert(
+            prefix.clone(),
+            Found {
+                parent,
+                inode,
+                target,
+            },
+        );
         prefix.truncate(len);
     }
     Ok(())
@@ -144,6 +155,20 @@ fn compare(
     check("nlink", &want["nlink"], inode.nlink.into());
     check("inode", &want["inode"], inode.id.0.into());
     check("mtime_ns", &want["mtime_ns"], inode.mtime_ns.into());
+    // Fields that manifests written before they were added do not have.
+    let entry = want.as_object();
+    let mut check_present = |field: &str, have: Value| {
+        if let Some(want) = entry.and_then(|e| e.get(field)) {
+            check(field, want, have);
+        }
+    };
+    check_present("atime_ns", inode.atime_ns.into());
+    check_present("ctime_ns", inode.ctime_ns.into());
+    check_present("btime_ns", inode.crtime_ns.into());
+    check_present("flags", inode.bsd_flags.into());
+    for field in ["other_case", "other_form"] {
+        check_present(field, lookup(volume, have.parent, &want[field]));
+    }
     let target = have.target.as_deref().map(String::from_utf8_lossy);
     check("symlink_target", &want["symlink_target"], target.into());
 
@@ -162,6 +187,22 @@ fn compare(
     if !diff.is_empty() {
         report.differences.push(format!("{path}:{diff}"));
     }
+}
+
+/// What looking up the spelling the manifest names (`{"name": ..}`) in `dir` finds, in
+/// the manifest's form: `{"name": .., "found": <stored name or null>}`, or `null` when
+/// the manifest has no spelling to try.
+fn lookup(volume: &Volume, dir: InodeId, want: &Value) -> Value {
+    let Some(name) = want["name"].as_str() else {
+        return Value::Null;
+    };
+    let found: Value = match volume.lookup(dir, name.as_bytes()) {
+        Ok(entry) => entry
+            .map(|e| String::from_utf8_lossy(&e.name).into_owned())
+            .into(),
+        Err(err) => format!("error: {err}").into(),
+    };
+    json!({ "name": name, "found": found })
 }
 
 /// Each attribute's size and SHA-256, as the manifest records them.
