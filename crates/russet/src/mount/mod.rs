@@ -10,7 +10,7 @@ mod fs;
 
 use std::fs::File;
 use std::io::{Read, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -28,6 +28,10 @@ use crate::secret::{Secret, read_key_file};
 
 /// Worker threads when `--threads` is not given: one per CPU, at most this many.
 const MAX_DEFAULT_THREADS: usize = 16;
+/// The mount's read-ahead window in KiB. The kernel starts a FUSE mount at 128 KiB, which
+/// keeps one 1 MiB request in flight; 4 MiB keeps four, enough to reach the device's
+/// sequential speed (`bench/results/2026-11-23-russet.md`).
+const READ_AHEAD_KB: u32 = 4096;
 
 #[derive(Args)]
 pub struct MountArgs {
@@ -405,6 +409,7 @@ fn open_and_mount(
         code: 1,
         message: format!("cannot mount on {}: {err}", mountpoint.display()),
     })?;
+    raise_read_ahead(&mountpoint);
     info!(
         "mounted {} on {} with {threads} threads and {} MiB of caches",
         args.device.display(),
@@ -412,6 +417,27 @@ fn open_and_mount(
         args.cache_mb
     );
     Ok((session, volume))
+}
+
+/// Sets the read-ahead window of the mount's backing-device info, which the kernel
+/// limits to its default whatever the server negotiates. It must follow the FUSE
+/// handshake, which would clamp it again, and it needs root; without root it prints how.
+fn raise_read_ahead(mountpoint: &Path) {
+    let Ok(st) = nix::sys::stat::stat(mountpoint) else {
+        return;
+    };
+    let dev = st.st_dev;
+    let path = format!(
+        "/sys/class/bdi/{}:{}/read_ahead_kb",
+        nix::sys::stat::major(dev),
+        nix::sys::stat::minor(dev)
+    );
+    match std::fs::write(&path, READ_AHEAD_KB.to_string()) {
+        Ok(()) => debug!("read-ahead {READ_AHEAD_KB} KiB"),
+        Err(_) => eprintln!(
+            "russet: hint: sequential reads are faster after `echo {READ_AHEAD_KB} | sudo tee {path}`"
+        ),
+    }
 }
 
 /// Detaches a background server from the terminal and from the directory it started in.
