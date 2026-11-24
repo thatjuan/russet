@@ -847,6 +847,11 @@ impl Volume {
         self.rule
     }
 
+    /// The volume's object map.
+    pub fn omap(&self) -> &Omap {
+        &self.omap
+    }
+
     /// The catalog tree, ordered by `catalog::compare_keys`.
     pub fn catalog(&self) -> &BTree {
         &self.catalog

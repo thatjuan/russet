@@ -216,6 +216,14 @@ impl Container {
     /// The free blocks of the main device, from the space manager of the checkpoint: its
     /// free count plus the blocks in its free queue, which macOS also counts as free.
     pub fn free_blocks(&self) -> Result<u64> {
+        let head = self.space_manager()?;
+        let [main, _] = &head.devices;
+        let queued = head.free_queues.get(SFQ_MAIN).map_or(0, |q| q.count.get());
+        Ok(main.free_count.get().saturating_add(queued))
+    }
+
+    /// The start of the checkpoint's space manager, up to its free queues.
+    pub fn space_manager(&self) -> Result<SpacemanHead> {
         let (addr, size) = self
             .spaceman
             .ok_or(corrupt("space manager mapping", self.sb.spaceman_oid.get()))?;
@@ -228,9 +236,7 @@ impl Container {
         if !checksum::verify(&buf) || head.header.kind() != TYPE_SPACEMAN {
             return Err(corrupt("space manager", addr));
         }
-        let [main, _] = &head.devices;
-        let queued = head.free_queues.get(SFQ_MAIN).map_or(0, |q| q.count.get());
-        Ok(main.free_count.get().saturating_add(queued))
+        Ok(*head)
     }
 }
 
