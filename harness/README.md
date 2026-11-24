@@ -19,6 +19,18 @@ harness/roundtrip.sh fixtures/out/plain-ci.img.gz fixtures/out/plain-ci.manifest
 
 This runs one image through `russet-macos27` and then `russet-macos26`. For each, it reverts the VM to `clean`, pushes the image, attaches it without mounting, runs `fsck_apfs -n -W -l`, mounts the first volume read-only with owners on, writes a manifest with `fixtures/manifest.py`, detaches, pulls the manifest and fsck output into `target/harness/<vm>/`, shuts the VM down, and compares the manifest with the expected one. `compare.py` ignores what macOS adds by itself (the header's macOS version, and anything under `.fseventsd`) and lists every other difference. Name VMs after the manifest to use only those.
 
+### One run at a time
+
+Every run reverts the VMs, so two runs at once break each other. A run therefore holds the harness lock: an `flock` on `~/.russet-harness.lock` on spider, taken directly there and through an SSH session to spider from any other host, so runs from spider, main-mac and jmbp all queue on the same lock. `roundtrip.sh` takes it for its whole run. A bare `vm.sh` call takes it for that one call, unless the script running it already holds it. An experiment made of several `vm.sh` calls runs under `locked.sh`, so that nothing else gets in between:
+
+```sh
+harness/locked.sh [--wait SECONDS] <command...>
+```
+
+A run that finds the lock held prints who holds it (host, pid, start time and command) and waits, by default up to an hour (`--wait`, or `RUSSET_HARNESS_WAIT` for the other scripts; 0 fails at once). It exits 3 if the lock is still held when the wait ends.
+
+A lock cannot go stale. The kernel drops an `flock` when the last process holding it exits, however it exits, and an SSH session that loses its client ends and drops it too. The lock lasts as long as any process of the run: a child that outlives a killed script, such as an `ssh` to a guest, keeps it, since it may still be using the VM. The file only names the last holder. To see whether a lock is really held, run `flock -n ~/.russet-harness.lock true` on spider.
+
 The pieces, for experiments that need other steps:
 
 | Command | Does |
@@ -29,6 +41,7 @@ The pieces, for experiments that need other steps:
 | `vm.sh push <vm> <image>` | Copy a file into `~/images/` in the guest, keeping its holes; prints the guest path |
 | `vm.sh pull <vm> <guest path> [<dir>]` | Copy a file or folder out of the guest, keeping holes |
 | `vm.sh run <vm> <command...>` | Run a command as `russet` in the guest; each argument stays one argument |
+| `locked.sh [--wait SECONDS] <command...>` | Run a command under the harness lock |
 
 In the guest, `~/harness/` holds:
 
