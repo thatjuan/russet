@@ -25,7 +25,9 @@ const PLAIN: [&str; 4] = ["plain-ci", "plain-cs", "gpt", "compressed"];
 const ENCRYPTED: [&str; 2] = ["enc-new", "enc-rolled"];
 
 fn open_dev(dev: Arc<dyn BlockDevice>) -> Volume {
-    Volume::open(Arc::new(Container::open(dev).unwrap()), 0, None).unwrap()
+    let container = Arc::new(Container::open(dev).unwrap());
+    let volume = common::first_volume(&container);
+    Volume::open(container, &volume, None, None).unwrap()
 }
 
 fn container(name: &str) -> Arc<Container> {
@@ -41,7 +43,8 @@ fn open(name: &str) -> Volume {
         let sb = container.volume_superblock_at(0).unwrap();
         unlock(&container, &sb, p.as_bytes(), None).unwrap()
     });
-    Volume::open(container, 0, key).unwrap()
+    let volume = common::first_volume(&container);
+    Volume::open(container, &volume, key, None).unwrap()
 }
 
 /// Follows `path` from the root.
@@ -115,11 +118,13 @@ fn cafe_is_found_by_both_spellings() {
 
 #[test]
 fn an_encrypted_volume_needs_its_key() {
-    let err = Volume::open(container("enc-new"), 0, None).err();
+    let enc = container("enc-new");
+    let volume = common::first_volume(&enc);
+    let err = Volume::open(Arc::clone(&enc), &volume, None, None).err();
     assert!(matches!(err, Some(Error::Locked)), "{err:?}");
     // A wrong key decrypts the catalog root to bytes that fail the checksum.
     let wrong = Some(VolumeKey::from_bytes([7; 32]));
-    let err = Volume::open(container("enc-new"), 0, wrong).err();
+    let err = Volume::open(enc, &volume, wrong, None).err();
     assert!(matches!(err, Some(Error::Corrupt { .. })), "{err:?}");
 }
 

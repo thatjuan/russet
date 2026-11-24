@@ -12,6 +12,7 @@ use crate::catalog::{
     DirCursor, DirEntry, DrecKey, Inode, InodeId, compare_keys, decode_drec, decode_inode,
     hashed_drec_key, key_header, named_key, plain_key, split_key,
 };
+use crate::container::{feature_refusal, read_volume_superblock};
 use crate::crypto::Xts;
 use crate::data::{self, Extent, Layout, Mapping, StreamId};
 use crate::decmpfs::{self, ChunkRef, Payload};
@@ -30,7 +31,8 @@ use crate::ondisk::volume::{
     FS_UNENCRYPTED, INCOMPAT_CASE_INSENSITIVE, INCOMPAT_NORMALIZATION_INSENSITIVE,
     INCOMPAT_SEALED_VOLUME,
 };
-use crate::{Container, Error, Result, Unsupported, VolumeKey, corrupt};
+use crate::snapshot::{self, SnapshotInfo, SnapshotSelector};
+use crate::{Container, Error, Result, Unsupported, VolumeInfo, VolumeKey, corrupt};
 
 thread_local! {
     /// Each thread's list of the mappings under one read, reused so that reading
@@ -55,7 +57,11 @@ const FILE_SHARD: u64 = 2 * MAX_WHOLE_EXTENTS;
 /// A volume opened for reading. Every call takes `&self`, and the volume can be shared
 /// between threads.
 pub struct Volume {
+    container: Arc<Container>,
+    /// The superblock read from: the live one, or the one saved for the snapshot.
     sb: Box<ApfsSuperblock>,
+    /// The live volume's snapshot metadata tree.
+    snapshots: Option<BTree>,
     rule: NameRule,
     blocks: Blocks,
     catalog: BTree,
@@ -155,23 +161,55 @@ struct Window {
     extents: Vec<Extent>,
 }
 
+/// What a volume's space looks like, for `statfs`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StatFs {
+    pub block_size: u32,
+    /// Blocks in the container, which its volumes share.
+    pub blocks: u64,
+    /// Free blocks of the container.
+    pub free_blocks: u64,
+    /// Blocks this volume uses.
+    pub used_blocks: u64,
+    /// Files, directories, symlinks and other objects in the volume.
+    pub files: u64,
+}
+
+/// The notice `Volume::notice` gives for a sealed volume.
+pub const SEALED_NOTICE: &str = "hashes of sealed volumes are not verified";
+
 impl Volume {
-    /// Opens volume `index` of `container` at the container's checkpoint, with caches of
-    /// the default size. An encrypted volume needs its key, from `crypto::unlock`;
-    /// without one it is `Locked`.
-    pub fn open(container: Arc<Container>, index: usize, key: Option<VolumeKey>) -> Result<Volume> {
-        Self::open_sized(container, index, key, CacheSizes::default())
+    /// Opens `volume` of `container`, from `Container::find_volume` or `volumes`, with
+    /// caches of the default size. With `snapshot` it opens that snapshot, read-only like
+    /// everything here, at the snapshot's xid. An encrypted volume needs its key, from
+    /// `crypto::unlock`; without one it is `Locked`. Every refusal that can be judged
+    /// before reading files is raised here.
+    pub fn open(
+        container: Arc<Container>,
+        volume: &VolumeInfo,
+        key: Option<VolumeKey>,
+        snapshot: Option<&SnapshotSelector>,
+    ) -> Result<Volume> {
+        Self::open_sized(container, volume, key, snapshot, CacheSizes::default())
     }
 
     /// `open`, with caches of `sizes`.
     pub fn open_sized(
         container: Arc<Container>,
-        index: usize,
+        volume: &VolumeInfo,
         key: Option<VolumeKey>,
+        snapshot: Option<&SnapshotSelector>,
         sizes: CacheSizes,
     ) -> Result<Volume> {
-        let sb = container.volume_superblock_at(index)?;
-        let encrypted = sb.fs_flags.get() & FS_UNENCRYPTED == 0;
+        let live = container.volume_superblock_at(volume.index)?;
+        if live.uuid != volume.uuid {
+            return Err(Error::NotFound);
+        }
+        let encryption = crate::crypto::encryption_state(&container, &live)?;
+        if let Some(refusal) = feature_refusal(&live).or_else(|| encryption.refusal()) {
+            return Err(refusal.into());
+        }
+        let encrypted = live.fs_flags.get() & FS_UNENCRYPTED == 0;
         let blocks = container.blocks().clone();
         // Catalog nodes of an encrypted volume are read through the volume key.
         let catalog_blocks = match (encrypted, &key) {
@@ -179,11 +217,29 @@ impl Volume {
             (true, Some(key)) => blocks.decrypted(key.xts()),
             (true, None) => return Err(Error::Locked),
         };
-        let omap_addr = sb.omap_oid.get();
+        // The live volume's object map keeps the versions its snapshots need.
+        let omap_addr = live.omap_oid.get();
         let nodes = node_cache(sizes.node_bytes);
         let omap = Omap::open(blocks.clone(), omap_addr, nodes.clone(), sizes.translations)?;
         let omap = Arc::new(omap);
-        let xid = container.xid();
+        let snapshots = snapshot::tree(&blocks, nodes.clone(), &omap, container.xid(), &live)?;
+        let (sb, xid) = match snapshot {
+            None => (live, container.xid()),
+            Some(selector) => {
+                let found = snapshot::find(&snapshot::list(snapshots.as_ref())?, selector)?;
+                if found.dataless {
+                    return Err(Unsupported::DatalessSnapshot.into());
+                }
+                let sb = read_volume_superblock(&blocks, found.superblock)?;
+                if sb.uuid != live.uuid {
+                    return Err(corrupt("snapshot superblock UUID", found.superblock));
+                }
+                if let Some(refusal) = feature_refusal(&sb) {
+                    return Err(refusal.into());
+                }
+                (sb, found.xid)
+            }
+        };
         let catalog_omap = Arc::clone(&omap);
         // Every node is encrypted on an encrypted volume and none on a plain one; a
         // mismatch would decrypt plaintext or hand ciphertext to the node decoder.
@@ -237,7 +293,9 @@ impl Volume {
             .min(MAX_WHOLE_EXTENTS);
         let whole_extents = whole.checked_div(size_of::<Extent>() as u64).unwrap_or(0) as usize;
         Ok(Volume {
+            container,
             sb,
+            snapshots,
             rule,
             blocks,
             catalog,
@@ -260,6 +318,37 @@ impl Volume {
             translations: self.omap.stats(),
             files: self.files.stats(),
         }
+    }
+
+    /// The volume's snapshots, oldest first; the same at a snapshot as on the live volume.
+    pub fn snapshots(&self) -> Result<Vec<SnapshotInfo>> {
+        snapshot::list(self.snapshots.as_ref())
+    }
+
+    /// Space and file counts: the container's size and free blocks, and this volume's
+    /// used blocks and objects, as of the snapshot when one is open.
+    pub fn statfs(&self) -> Result<StatFs> {
+        let sb = &self.sb;
+        let files = [
+            sb.num_files.get(),
+            sb.num_directories.get(),
+            sb.num_symlinks.get(),
+            sb.num_other_fsobjects.get(),
+        ];
+        Ok(StatFs {
+            block_size: self.container.block_size(),
+            blocks: self.container.block_count(),
+            free_blocks: self.container.free_blocks()?,
+            used_blocks: sb.alloc_count.get(),
+            files: files.into_iter().fold(0, u64::saturating_add),
+        })
+    }
+
+    /// A notice to print once when the volume is opened: on a sealed volume, that its
+    /// hashes are not verified.
+    pub fn notice(&self) -> Option<&'static str> {
+        let sealed = self.sb.incompatible_features.get() & INCOMPAT_SEALED_VOLUME != 0;
+        sealed.then_some(SEALED_NOTICE)
     }
 
     pub fn root(&self) -> InodeId {

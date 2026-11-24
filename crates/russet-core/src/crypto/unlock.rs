@@ -41,6 +41,18 @@ pub enum EncryptionState {
     InTransition,
 }
 
+impl EncryptionState {
+    /// The refusal this state calls for, `None` when the volume can be opened.
+    pub fn refusal(&self) -> Option<Unsupported> {
+        match self {
+            EncryptionState::Unencrypted | EncryptionState::Software { .. } => None,
+            EncryptionState::HardwareBound => Some(Unsupported::HardwareBound),
+            EncryptionState::PerFileKeys => Some(Unsupported::PerFileKeys),
+            EncryptionState::InTransition => Some(Unsupported::EncryptionInTransition),
+        }
+    }
+}
+
 /// One crypto user of a volume: an entry of its volume keybag.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UnlockRecord {
@@ -136,14 +148,9 @@ pub fn unlock(
 ) -> Result<VolumeKey> {
     let keys = match classify(container, volume)? {
         Classified::Software(keys) => keys,
-        Classified::Other(EncryptionState::Unencrypted) => return Err(Error::NotFound),
-        Classified::Other(EncryptionState::HardwareBound) => {
-            return Err(Unsupported::HardwareBound.into());
+        Classified::Other(state) => {
+            return Err(state.refusal().map_or(Error::NotFound, Error::from));
         }
-        Classified::Other(EncryptionState::PerFileKeys) => {
-            return Err(Unsupported::PerFileKeys.into());
-        }
-        Classified::Other(_) => return Err(Unsupported::InTransition.into()),
     };
     let candidates: Vec<&KeyBlob> = keys
         .records

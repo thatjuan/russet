@@ -8,6 +8,7 @@ pub mod checkpoint;
 pub mod keybag;
 pub mod object;
 pub mod omap;
+pub mod snapshot;
 pub mod superblock;
 pub mod volume;
 

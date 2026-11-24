@@ -22,7 +22,8 @@ fn open(name: &str, sizes: CacheSizes) -> Volume {
         let sb = container.volume_superblock_at(0).unwrap();
         unlock(&container, &sb, p.as_bytes(), None).unwrap()
     });
-    Volume::open_sized(container, 0, key, sizes).unwrap()
+    let volume = common::first_volume(&container);
+    Volume::open_sized(container, &volume, key, None, sizes).unwrap()
 }
 
 /// One line per entry under `dir`: its path, attributes, content digest and attributes.

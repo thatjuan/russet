@@ -507,10 +507,23 @@ impl Filesystem for RussetFs {
         }
     }
 
-    /// Only the block size until snapshots and space accounting arrive (#11).
+    /// The container's blocks and free blocks, and the volume's object count; nothing
+    /// is free to create on a read-only mount, so no inodes are free.
     fn statfs(&self, _req: &Request, _ino: INodeNo, reply: ReplyStatfs) {
         self.count();
-        reply.statfs(0, 0, 0, 0, 0, self.block_size, 255, self.block_size);
+        match self.volume.statfs() {
+            Ok(fs) => reply.statfs(
+                fs.blocks,
+                fs.free_blocks,
+                fs.free_blocks,
+                fs.files,
+                0,
+                fs.block_size,
+                255,
+                fs.block_size,
+            ),
+            Err(err) => reply.error(self.errno(&err)),
+        }
     }
 
     // Nothing writes: every request that would is refused as on a read-only mount.

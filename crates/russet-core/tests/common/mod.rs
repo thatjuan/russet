@@ -38,3 +38,8 @@ pub fn manifest(name: &str) -> serde_json::Value {
     let path = workspace().join(format!("fixtures/out/{name}.manifest.json"));
     serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap()
 }
+
+/// The first volume of `container`.
+pub fn first_volume(container: &russet_core::Container) -> russet_core::VolumeInfo {
+    container.volumes().unwrap().remove(0)
+}

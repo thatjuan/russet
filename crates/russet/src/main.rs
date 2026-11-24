@@ -2,6 +2,7 @@
 
 #[cfg(target_os = "linux")]
 mod mount;
+mod open;
 mod secret;
 mod verify;
 
@@ -11,9 +12,11 @@ use std::sync::Arc;
 
 use clap::{Parser, Subcommand};
 use russet_core::{
-    Container, EncryptionState, Error, FileDevice, RecordKind, UnlockRecord, Unsupported, Volume,
-    VolumeInfo, container::uuid_string, unlock,
+    Container, EncryptionState, Error, FileDevice, RecordKind, SnapshotInfo, UnlockRecord, Volume,
+    VolumeInfo, container::uuid_string,
 };
+
+use open::{Failure, Unlock, VolumeArgs, choose_snapshot, choose_volume, given_secret, volume_key};
 
 /// Reads APFS volumes on Linux, read-only.
 #[derive(Parser)]
@@ -43,9 +46,8 @@ enum Command {
         /// The fixture manifest to compare with.
         #[arg(long)]
         manifest: PathBuf,
-        /// Read the passphrase from this file descriptor.
-        #[arg(long)]
-        passphrase_fd: Option<i32>,
+        #[command(flatten)]
+        select: VolumeArgs,
     },
 }
 
@@ -55,8 +57,8 @@ fn main() -> ExitCode {
         Command::Verify {
             device,
             manifest,
-            passphrase_fd,
-        } => verify(&device, &manifest, passphrase_fd),
+            select,
+        } => verify(&device, &manifest, &select),
         #[cfg(target_os = "linux")]
         Command::Mount(args) => mount::mount(args),
     }
@@ -66,48 +68,41 @@ fn main() -> ExitCode {
 fn report(result: Result<(), Error>) -> ExitCode {
     match result {
         Ok(()) => ExitCode::SUCCESS,
-        Err(err) => {
-            eprintln!("russet: {err}");
-            ExitCode::from(exit_code(&err))
-        }
+        Err(err) => fail(err.into()),
     }
 }
 
-/// The exit code for an error, as DESIGN.md "Errors and refusals" lists them.
-fn exit_code(err: &Error) -> u8 {
-    match err {
-        Error::Unsupported(Unsupported::HardwareBound) => 5,
-        Error::Unsupported(_) => 3,
-        Error::WrongSecret { .. } | Error::Locked => 4,
-        _ => 1,
-    }
+fn fail(failure: Failure) -> ExitCode {
+    eprintln!("russet: {}", failure.message);
+    ExitCode::from(failure.code)
 }
 
-/// Compares the first volume of `device` with `manifest`, unlocking it with the
-/// passphrase read from `passphrase_fd`; exits 1 on any difference.
-fn verify(device: &Path, manifest: &Path, passphrase_fd: Option<i32>) -> ExitCode {
+/// Compares the chosen volume or snapshot of `device` with `manifest`; exits 1 on any
+/// difference. It never prompts: an encrypted volume needs a secret option.
+fn verify(device: &Path, manifest: &Path, select: &VolumeArgs) -> ExitCode {
     let manifest: serde_json::Value = match std::fs::read(manifest)
         .map_err(|e| e.to_string())
         .and_then(|bytes| serde_json::from_slice(&bytes).map_err(|e| e.to_string()))
     {
         Ok(manifest) => manifest,
         Err(err) => {
-            eprintln!("russet: manifest {}: {err}", manifest.display());
-            return ExitCode::from(2);
+            return fail(Failure::usage(format!(
+                "manifest {}: {err}",
+                manifest.display()
+            )));
         }
     };
     let result = (|| {
         let container = Arc::new(Container::open(Arc::new(FileDevice::open(device)?))?);
-        let key = match passphrase_fd {
-            Some(fd) => {
-                let secret = secret::Secret::from_fd(fd)?;
-                let sb = container.volume_superblock_at(0)?;
-                Some(unlock(&container, &sb, secret.as_bytes(), None)?)
-            }
-            None => None,
-        };
-        let volume = Volume::open(container, 0, key)?;
-        verify::verify(&volume, &manifest)
+        let volume = choose_volume(&container, select.volume.as_deref())?;
+        let snapshot = choose_snapshot(&container, &volume, select.snapshot.as_deref())?;
+        let secret = given_secret(&select.secret, &volume)?.unwrap_or(Unlock::None);
+        let key = volume_key(&container, &volume, secret, select.user)?;
+        let volume = Volume::open(container, &volume, key, snapshot.as_ref())?;
+        if let Some(notice) = volume.notice() {
+            eprintln!("russet: notice: {notice}");
+        }
+        Ok::<_, Failure>(verify::verify(&volume, &manifest)?)
     })();
     match result {
         Ok(found) => {
@@ -118,15 +113,23 @@ fn verify(device: &Path, manifest: &Path, passphrase_fd: Option<i32>) -> ExitCod
                 ExitCode::FAILURE
             }
         }
-        Err(err) => report(Err(err)),
+        Err(failure) => fail(failure),
     }
 }
 
 fn info(path: &Path, json: bool) -> Result<(), Error> {
     let container = Container::open(Arc::new(FileDevice::open(path)?))?;
     let volumes = container.volumes()?;
+    let snapshots = volumes
+        .iter()
+        .map(|v| container.snapshots(v))
+        .collect::<Result<Vec<_>, _>>()?;
     if json {
-        let volumes: Vec<_> = volumes.iter().map(volume_json).collect();
+        let volumes: Vec<_> = volumes
+            .iter()
+            .zip(&snapshots)
+            .map(|(v, s)| volume_json(v, s))
+            .collect();
         let out = serde_json::json!({
             "container": {
                 "uuid": uuid_string(&container.uuid()),
@@ -148,7 +151,7 @@ fn info(path: &Path, json: bool) -> Result<(), Error> {
         container.size(),
         container.xid(),
     );
-    for v in &volumes {
+    for (v, snapshots) in volumes.iter().zip(&snapshots) {
         let case = if v.case_insensitive {
             "case-insensitive"
         } else {
@@ -166,6 +169,9 @@ fn info(path: &Path, json: bool) -> Result<(), Error> {
             v.snapshot_count,
             v.last_modified_by,
         );
+        if let Some(refusal) = &v.refusal {
+            println!("  cannot be mounted: {refusal}");
+        }
         for r in records(&v.encryption) {
             println!(
                 "  unlock record {}  {}  {} iterations",
@@ -174,11 +180,20 @@ fn info(path: &Path, json: bool) -> Result<(), Error> {
                 r.iterations
             );
         }
+        for s in snapshots {
+            let dataless = if s.dataless { "  dataless" } else { "" };
+            println!(
+                "  snapshot {:?}  xid {}  created {}{dataless}",
+                s.name,
+                s.xid,
+                utc(s.created_ns)
+            );
+        }
     }
     Ok(())
 }
 
-fn volume_json(v: &VolumeInfo) -> serde_json::Value {
+fn volume_json(v: &VolumeInfo, snapshots: &[SnapshotInfo]) -> serde_json::Value {
     serde_json::json!({
         "index": v.index,
         "name": v.name,
@@ -200,6 +215,13 @@ fn volume_json(v: &VolumeInfo) -> serde_json::Value {
         "file_count": v.file_count,
         "allocated_blocks": v.allocated_blocks,
         "snapshot_count": v.snapshot_count,
+        "snapshots": snapshots.iter().map(|s| serde_json::json!({
+            "name": s.name,
+            "xid": s.xid,
+            "created_ns": s.created_ns,
+            "dataless": s.dataless,
+        })).collect::<Vec<_>>(),
+        "refusal": v.refusal.as_ref().map(ToString::to_string),
         "last_modified_by": v.last_modified_by,
     })
 }
@@ -254,4 +276,31 @@ fn role_name(role: u16) -> String {
         other => return format!("{other:#06x}"),
     };
     name.to_owned()
+}
+
+/// Nanoseconds since 1970 as a UTC date and time, `2026-11-23 19:53:04`.
+fn utc(ns: u64) -> String {
+    let secs = ns / 1_000_000_000;
+    let (days, rest) = (secs / 86_400, secs % 86_400);
+    // Days to a proleptic Gregorian date, counting 400-year eras from 0000-03-01.
+    let z = days + 719_468;
+    let (era, doe) = (z / 146_097, z % 146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + u64::from(month <= 2);
+    let (h, m, s) = (rest / 3600, rest / 60 % 60, rest % 60);
+    format!("{year:04}-{month:02}-{day:02} {h:02}:{m:02}:{s:02}")
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn utc_formats_dates_around_leap_days() {
+        assert_eq!(super::utc(0), "1970-01-01 00:00:00");
+        assert_eq!(super::utc(951_782_400_000_000_000), "2000-02-29 00:00:00");
+        assert_eq!(super::utc(2_223_331_199_000_000_000), "2040-06-14 23:59:59");
+    }
 }

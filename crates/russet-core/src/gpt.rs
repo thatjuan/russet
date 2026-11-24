@@ -44,7 +44,7 @@ fn apfs_partition_offset(dev: &dyn BlockDevice) -> Result<Option<u64>> {
         le::<4>(header, 80),
         le::<4>(header, 84),
     ) else {
-        return Err(Unsupported::NotAContainer.into());
+        return Err(Unsupported::NotApfs.into());
     };
     let entries_lba = u64::from_le_bytes(entries_lba);
     let count = u64::from(u32::from_le_bytes(count));
@@ -58,10 +58,10 @@ fn apfs_partition_offset(dev: &dyn BlockDevice) -> Result<Option<u64>> {
         .and_then(|(len, start)| start.checked_add(len));
     let span = table_end.and_then(|end| end.checked_next_multiple_of(ALIGN as u64));
     let (Some(table_start), Some(table_end), Some(span)) = (table_start, table_end, span) else {
-        return Err(Unsupported::NotAContainer.into());
+        return Err(Unsupported::NotApfs.into());
     };
     if entry_size < 48 || span > MAX_TABLE_BYTES || span > dev.len() {
-        return Err(Unsupported::NotAContainer.into());
+        return Err(Unsupported::NotApfs.into());
     }
     let mut table = AlignedBuf::zeroed(span as usize); // span <= MAX_TABLE_BYTES
     dev.read_at(0, &mut table)?;
@@ -74,10 +74,10 @@ fn apfs_partition_offset(dev: &dyn BlockDevice) -> Result<Option<u64>> {
         if entry.get(..16) == Some(&APFS_TYPE[..]) {
             let first_lba = le::<8>(entry, 32).map(u64::from_le_bytes);
             let offset = first_lba.and_then(|lba| lba.checked_mul(SECTOR));
-            return offset.map(Some).ok_or(Unsupported::NotAContainer.into());
+            return offset.map(Some).ok_or(Unsupported::NotApfs.into());
         }
     }
-    Err(Unsupported::NotAContainer.into())
+    Err(Unsupported::NotApfs.into())
 }
 
 /// The `N` bytes at `at`, if there are that many.

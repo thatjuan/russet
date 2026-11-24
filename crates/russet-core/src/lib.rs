@@ -27,15 +27,17 @@ pub mod gpt;
 pub mod names;
 pub mod omap;
 pub mod ondisk;
+pub mod snapshot;
 pub mod volume;
 
 pub use cache::{CacheSizes, CacheStats, VolumeCacheStats};
 pub use catalog::{DirCursor, DirEntry, FileKind, Inode, InodeId};
-pub use container::{Container, VolumeInfo};
+pub use container::{Container, VolumeInfo, VolumeSelector};
 pub use crypto::{EncryptionState, RecordKind, UnlockRecord, VolumeKey, unlock};
 pub use data::{Mapping, StreamId};
 pub use device::{BlockDevice, DeviceStats, FileDevice, MemDevice};
-pub use volume::Volume;
+pub use snapshot::{SnapshotInfo, SnapshotSelector};
+pub use volume::{StatFs, Volume};
 
 /// Every failure the library reports.
 #[derive(Debug, thiserror::Error)]
@@ -59,28 +61,43 @@ pub enum Error {
     NotFound,
 }
 
-/// A reason to refuse a container or volume, one variant per refusal in DESIGN.md
-/// "Errors and refusals". Variants arrive with the checks that detect them.
-#[derive(Debug, thiserror::Error)]
+/// A reason to refuse a container, a volume or a snapshot, one variant per refusal in
+/// DESIGN.md "Errors and refusals". Each message says what a person can do about it.
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum Unsupported {
-    #[error("not an APFS container (no NXSB magic at byte 32)")]
-    NotAContainer,
-    #[error("no valid checkpoint in the checkpoint descriptor area")]
+    #[error("not an APFS container: no NXSB magic at byte 32 and no APFS partition in a GPT")]
+    NotApfs,
+    #[error("no complete checkpoint in the container; run fsck_apfs on a Mac")]
     NoValidCheckpoint,
-    #[error("the checkpoint descriptor area is not contiguous")]
-    NonContiguousCheckpoints,
-    #[error("Fusion containers are not supported")]
+    #[error("the checkpoint area is not contiguous, which this version cannot read")]
+    NonContiguousCheckpoint,
+    #[error("Fusion containers are not supported; read the volume on a Mac")]
     Fusion,
-    #[error("unknown container incompatible features {0:#x}")]
-    ContainerFeatures(u64),
-    #[error("the volume's keys are bound to the Secure Enclave of the Mac that made it")]
+    #[error("the container uses incompatible features {0:#x} this version does not know")]
+    UnknownContainerFeature(u64),
+    #[error("the volume uses incompatible features {0:#x} this version does not know")]
+    UnknownVolumeFeature(u64),
+    #[error("the volume is from a restore that did not finish; restore it again on a Mac")]
+    IncompleteRestore,
+    #[error(
+        "this volume's keys are held by the Secure Enclave of the Mac that created it and \
+         cannot be unlocked on another machine"
+    )]
     HardwareBound,
-    #[error("the volume uses per-file keys")]
+    #[error("the volume encrypts each file with its own key, which this version cannot unlock")]
     PerFileKeys,
-    #[error("encryption, decryption or key rolling is in progress on the volume")]
-    InTransition,
-    /// A compressed file of a decmpfs type this reader does not decode.
-    #[error("compression type {0}")]
+    #[error(
+        "encryption, decryption or key rolling is in progress on the volume; let it finish \
+         on a Mac"
+    )]
+    EncryptionInTransition,
+    #[error("the snapshot is dataless: its file data is no longer on the disk")]
+    DatalessSnapshot,
+    #[error("two volumes are called {0:?}; choose one by index")]
+    AmbiguousName(String),
+    /// A compressed file of a decmpfs type this reader does not decode; raised at read
+    /// time, for that file only.
+    #[error("compression type {0} is not supported")]
     CompressionType(u32),
     /// An attribute too large for `Volume::xattr`; `Volume::xattr_read` reads it.
     #[error("extended attribute of {0} bytes is too large to read whole")]
