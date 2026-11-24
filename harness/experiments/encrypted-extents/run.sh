@@ -48,7 +48,8 @@ block=$("$encpatch" "$var/base.img" "$pass" list |
 "$encpatch" "$var/D.img" "$pass" flag /sparse/8m-hole 0 on
 # E: a GPT disk with one APFS partition from sector 2048 holding the container unchanged.
 truncate -s 48M "$var/E.img"
-sgdisk -q -n 1:2048:+40M -t 1:7C3457EF-0000-11AA-AA11-00306543ECAC "$var/E.img"
+# Not -q: with it, sgdisk 1.0 writes no partition.
+sgdisk -n 1:2048:+40M -t 1:7C3457EF-0000-11AA-AA11-00306543ECAC "$var/E.img" >/dev/null
 dd if="$var/base.img" of="$var/E.img" bs=1M seek=1 conv=notrunc,sparse status=none
 
 # variant, patched path, container offset in bytes
