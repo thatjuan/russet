@@ -1,0 +1,118 @@
+#!/usr/bin/env python3
+"""Apply a sequence of russet-model operations to a mounted volume on macOS.
+
+    apply-ops.py <mount point> <ops.jsonl>
+
+Each line of ops.jsonl is one `russet_model::Op` (`Op::to_line`). Paths are relative to
+the mount point; nothing follows a final symlink. File and attribute contents are
+`content::data(seed, len)`, regenerated here. Prints one line per op: `ok`, or the errno
+name the call raised. `remount` is skipped. Standard library only; macOS only.
+"""
+
+import ctypes
+import errno
+import json
+import os
+import sys
+
+GOLDEN = 0x9E3779B97F4A7C15
+MASK = (1 << 64) - 1
+XATTR_NOFOLLOW = 0x0001
+
+_libc = ctypes.CDLL(None, use_errno=True)
+_libc.setxattr.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_void_p, ctypes.c_size_t, ctypes.c_uint32, ctypes.c_int]
+_libc.removexattr.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_int]
+
+
+def splitmix64(x):
+    x = (x + GOLDEN) & MASK
+    x = ((x ^ (x >> 30)) * 0xBF58476D1CE4E5B9) & MASK
+    x = ((x ^ (x >> 27)) * 0x94D049BB133111EB) & MASK
+    return x ^ (x >> 31)
+
+
+def data(seed, length):
+    """russet_model::content::data."""
+    out = bytearray()
+    word = 0
+    while len(out) < length:
+        word = (word + 1) & MASK
+        block = splitmix64(seed ^ ((word * GOLDEN) & MASK))
+        out += block.to_bytes(8, "little")[: min(8, length - len(out))]
+    return bytes(out)
+
+
+def check(rc, path):
+    if rc != 0:
+        e = ctypes.get_errno()
+        raise OSError(e, os.strerror(e), path)
+
+
+def apply(root, op):
+    p = lambda key: os.path.join(root, op[key])
+    kind = op["op"]
+    if kind == "create":
+        os.close(os.open(p("path"), os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, op["mode"]))
+    elif kind == "mkdir":
+        os.mkdir(p("path"), op["mode"])
+    elif kind == "symlink":
+        os.symlink(op["target"], p("path"))
+    elif kind in ("write", "truncate"):
+        fd = os.open(p("path"), os.O_WRONLY | os.O_NOFOLLOW)
+        try:
+            if kind == "write":
+                os.pwrite(fd, data(op["seed"], op["len"]), op["offset"])
+            else:
+                os.ftruncate(fd, op["size"])
+        finally:
+            os.close(fd)
+    elif kind == "setxattr":
+        value = data(op["seed"], op["len"])
+        check(_libc.setxattr(os.fsencode(p("path")), op["name"].encode(), value, len(value), 0, XATTR_NOFOLLOW), op["path"])
+    elif kind == "removexattr":
+        check(_libc.removexattr(os.fsencode(p("path")), op["name"].encode(), XATTR_NOFOLLOW), op["path"])
+    elif kind == "chmod":
+        os.chmod(p("path"), op["mode"], follow_symlinks=False)
+    elif kind == "utimens":
+        os.utime(p("path"), ns=(op["atime_ns"], op["mtime_ns"]), follow_symlinks=False)
+    elif kind == "rename":
+        os.rename(p("from"), p("to"))
+    elif kind == "unlink":
+        os.unlink(p("path"))
+    elif kind == "rmdir":
+        os.rmdir(p("path"))
+    elif kind == "link":
+        os.link(p("from"), p("to"), follow_symlinks=False)
+    elif kind == "fsync":
+        fd = os.open(p("path"), os.O_RDONLY | os.O_NOFOLLOW)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+    elif kind == "commit":
+        os.sync()
+    elif kind == "remount":
+        return "skipped"
+    else:
+        raise ValueError(f"unknown op {kind}")
+    return "ok"
+
+
+def main():
+    if len(sys.argv) != 3:
+        sys.exit(__doc__.strip().splitlines()[2].strip())
+    root = sys.argv[1]
+    os.umask(0)
+    with open(sys.argv[2]) as f:
+        for line in f:
+            if not line.strip():
+                continue
+            try:
+                result = apply(root, json.loads(line))
+            except OSError as e:
+                result = errno.errorcode.get(e.errno, str(e.errno))
+            print(result, flush=True)
+
+
+if __name__ == "__main__":
+    main()

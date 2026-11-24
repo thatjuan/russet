@@ -1,0 +1,337 @@
+//! One chain: a template image taken through round trip after round trip, each round
+//! starting from the image and model the last one left.
+
+use std::fs::File;
+use std::io::{Read, Seek, SeekFrom, Write};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::Arc;
+use std::time::Instant;
+
+use russet_core::{Container, FileDevice, check};
+use russet_model::content::splitmix64;
+use russet_model::ops::generate_from;
+use russet_model::{Model, Step};
+use serde_json::{Value, json};
+
+use crate::compare::differences;
+use crate::vm::Vm;
+use crate::writer::Writer;
+
+/// What every round of a run shares.
+pub struct Config {
+    pub root: PathBuf,
+    pub step: Step,
+    pub linux_ops: usize,
+    pub macos_ops: usize,
+    /// The russet commit, recorded with every verdict.
+    pub commit: String,
+    /// The `russet` binary, for `russet verify`.
+    pub russet: PathBuf,
+}
+
+/// Where a chain starts and what it does: enough to run it again exactly.
+#[derive(Clone, Debug)]
+pub struct Plan {
+    pub release: String,
+    pub template: String,
+    pub chain: u64,
+    pub seed: u64,
+    /// The round whose expected manifest gets a planted fault, if any.
+    pub plant: Option<u64>,
+}
+
+impl Plan {
+    /// The seeds of round `k`: one for the Linux side, one for macOS.
+    pub fn seeds(&self, k: u64) -> (u64, u64) {
+        let base = splitmix64(self.seed ^ k.wrapping_mul(0x9e37_79b9_7f4a_7c15));
+        (splitmix64(base), splitmix64(base ^ 1))
+    }
+}
+
+/// A chain under way.
+pub struct Chain<'a> {
+    cfg: &'a Config,
+    plan: Plan,
+    dir: PathBuf,
+    image: PathBuf,
+    model: Model,
+    offset: u64,
+}
+
+impl<'a> Chain<'a> {
+    /// Unpacks the template into `dir` and builds its model from the template's manifest.
+    pub fn start(cfg: &'a Config, plan: Plan, dir: PathBuf) -> Result<Chain<'a>, String> {
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let out = cfg.root.join("fixtures/out");
+        let image = dir.join(format!("{}.img", plan.template));
+        unpack(&out.join(format!("{}.img.gz", plan.template)), &image)?;
+        let text = std::fs::read_to_string(out.join(format!("{}.manifest.json", plan.template)))
+            .map_err(|e| e.to_string())?;
+        let model = Model::from_manifest(&text, cfg.step).map_err(|e| e.to_string())?;
+        let offset = model.header.container_offset;
+        Ok(Chain {
+            cfg,
+            plan,
+            dir,
+            image,
+            model,
+            offset,
+        })
+    }
+
+    /// Runs round `k` and returns its verdict line. A failed round leaves the chain in no
+    /// known state; the caller ends it there.
+    pub fn round(&mut self, k: u64, vm: &Vm, writer: &mut dyn Writer) -> Value {
+        let started = Instant::now();
+        let (linux_seed, macos_seed) = self.plan.seeds(k);
+        let mut failures = Vec::new();
+        let mut macos = Value::Null;
+        let result = self.round_inner(
+            k,
+            vm,
+            writer,
+            linux_seed,
+            macos_seed,
+            &mut failures,
+            &mut macos,
+        );
+        if let Err(e) = result {
+            failures.push(e);
+        }
+        let failed = !failures.is_empty();
+        json!({
+            "release": self.plan.release,
+            "vm": vm.name,
+            "macos": macos,
+            "commit": self.cfg.commit,
+            "template": self.plan.template,
+            "chain": self.plan.chain,
+            "chain_seed": self.plan.seed,
+            "round": k,
+            "linux_seed": linux_seed,
+            "macos_seed": macos_seed,
+            "step": format!("{:?}", self.cfg.step),
+            "linux_ops": self.cfg.linux_ops,
+            "macos_ops": self.cfg.macos_ops,
+            "plant": self.plan.plant,
+            "verdict": if failed { "fail" } else { "pass" },
+            "failures": failures,
+            "image": if failed { Value::from(self.image.to_string_lossy().into_owned()) } else { Value::Null },
+            "seconds": (started.elapsed().as_secs_f64() * 10.0).round() / 10.0,
+        })
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn round_inner(
+        &mut self,
+        k: u64,
+        vm: &Vm,
+        writer: &mut dyn Writer,
+        linux_seed: u64,
+        macos_seed: u64,
+        failures: &mut Vec<String>,
+        macos: &mut Value,
+    ) -> Result<(), String> {
+        // 1. On Linux: the writer's operations, the checker, the expected manifest.
+        let ops = generate_from(&self.model, linux_seed, self.cfg.linux_ops);
+        for (op, result) in writer.apply(&self.image, &ops)? {
+            let modelled = self.model.apply(&op);
+            if modelled != result {
+                failures.push(format!(
+                    "linux {op}: the writer answered {result:?}, the model {modelled:?}"
+                ));
+            }
+        }
+        failures.extend(checker(&self.image, "before macOS"));
+        let mut expected: Value =
+            serde_json::from_str(&self.model.to_manifest()).map_err(|e| e.to_string())?;
+        if self.plan.plant == Some(k) {
+            plant(&mut expected);
+        }
+
+        // 2. To the VM, with the macOS operations, generated as on any volume macOS writes.
+        let mut free = self.model.clone();
+        free.set_step(Step::D);
+        let mac_ops = generate_from(&free, macos_seed, self.cfg.macos_ops);
+        let name = format!("{}-c{}-r{k}", self.plan.release, self.plan.chain);
+        let ops_file = self.dir.join(format!("{name}.ops.jsonl"));
+        let lines: String = mac_ops.iter().map(|op| op.to_line() + "\n").collect();
+        std::fs::write(&ops_file, lines).map_err(|e| e.to_string())?;
+        let guest_image = vm.push(&self.image)?;
+        let guest_ops = vm.push(&ops_file)?;
+
+        // 3 and 4. In the VM.
+        let offset = self.offset.to_string();
+        let ran = vm.run(&[
+            "harness/roundtrip-guest.sh",
+            &guest_image,
+            &name,
+            &offset,
+            &guest_ops,
+        ]);
+        for suffix in [
+            "fsck1.txt",
+            "manifest1.json",
+            "ops-results.txt",
+            "fsck2.txt",
+            "manifest2.json",
+        ] {
+            let _ = vm.pull(&format!("out/{name}.{suffix}"), &self.dir);
+        }
+        let pulled = vm.pull(&guest_image, &self.dir);
+        let _ = vm.run(&["rm", "-f", &guest_image, &guest_ops]);
+        ran.map_err(|e| format!("in the VM: {e}"))?;
+        pulled?;
+        let read = |suffix: &str| {
+            std::fs::read_to_string(self.dir.join(format!("{name}.{suffix}")))
+                .map_err(|e| e.to_string())
+        };
+        let first: Value =
+            serde_json::from_str(&read("manifest1.json")?).map_err(|e| e.to_string())?;
+        *macos = first["macos"].clone();
+        for d in differences(&expected, &first) {
+            failures.push(format!("macOS read: {d}"));
+        }
+
+        // 5. Back on Linux: russet reads what macOS wrote, and checks it.
+        let second = self.dir.join(format!("{name}.manifest2.json"));
+        let verify = Command::new(&self.cfg.russet)
+            .args(["verify", "--manifest"])
+            .arg(&second)
+            .arg(&self.image)
+            .output()
+            .map_err(|e| format!("russet verify: {e}"))?;
+        if !verify.status.success() {
+            let out = String::from_utf8_lossy(&verify.stdout);
+            failures.extend(out.lines().take(20).map(|l| format!("russet verify: {l}")));
+        }
+        failures.extend(checker(&self.image, "after macOS"));
+        self.model = Model::from_manifest(&read("manifest2.json")?, self.cfg.step)
+            .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    /// Removes the chain's files, once it has passed.
+    pub fn clean(self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+/// The full checker's findings on `image`, as failures.
+fn checker(image: &Path, when: &str) -> Vec<String> {
+    let container = match FileDevice::open(image)
+        .map_err(|e| e.to_string())
+        .and_then(|d| Container::open(Arc::new(d)).map_err(|e| e.to_string()))
+    {
+        Ok(c) => c,
+        Err(e) => return vec![format!("check {when}: {e}")],
+    };
+    let report = check::full(&container, &[]);
+    report
+        .findings
+        .iter()
+        .map(|f| format!("check {when}: {f}"))
+        .collect()
+}
+
+/// Tells the model a file holds other content: the first file with a known hash gets a
+/// different one. A round with this must fail.
+fn plant(expected: &mut Value) {
+    if let Some(entry) = expected["entries"].as_array_mut().and_then(|e| {
+        e.iter_mut()
+            .find(|e| e["type"] == "file" && e["sha256"].is_string())
+    }) {
+        entry["sha256"] = Value::from("0".repeat(64));
+    }
+}
+
+/// Gunzips `gz` into `out`, leaving zero-filled megabytes as holes.
+pub fn unpack(gz: &Path, out: &Path) -> Result<(), String> {
+    let mut input =
+        flate2::read::GzDecoder::new(File::open(gz).map_err(|e| format!("{}: {e}", gz.display()))?);
+    let mut file = File::create(out).map_err(|e| e.to_string())?;
+    let mut buf = vec![0u8; 1 << 20];
+    let mut len = 0u64;
+    loop {
+        let mut filled = 0;
+        while filled < buf.len() {
+            match input.read(&mut buf[filled..]).map_err(|e| e.to_string())? {
+                0 => break,
+                n => filled += n,
+            }
+        }
+        if filled == 0 {
+            break;
+        }
+        let chunk = &buf[..filled];
+        if chunk.iter().all(|&b| b == 0) {
+            file.seek(SeekFrom::Current(filled as i64))
+                .map_err(|e| e.to_string())?;
+        } else {
+            file.write_all(chunk).map_err(|e| e.to_string())?;
+        }
+        len += filled as u64;
+    }
+    file.set_len(len).map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn template(name: &str) -> (Model, Value) {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join(format!("../../fixtures/out/{name}.manifest.json"));
+        let text = std::fs::read_to_string(path).unwrap();
+        (
+            Model::from_manifest(&text, Step::A).unwrap(),
+            serde_json::from_str(&text).unwrap(),
+        )
+    }
+
+    /// Round one compares the template's own model with what macOS reads of the
+    /// untouched image, which is the template's manifest: nothing may differ, and a
+    /// planted fault must.
+    #[test]
+    fn a_template_matches_itself_and_a_planted_fault_does_not() {
+        for name in ["plain-ci", "plain-cs", "gpt"] {
+            let (model, manifest) = template(name);
+            let mut expected: Value = serde_json::from_str(&model.to_manifest()).unwrap();
+            assert_eq!(
+                differences(&expected, &manifest),
+                Vec::<String>::new(),
+                "{name}"
+            );
+            plant(&mut expected);
+            let found = differences(&expected, &manifest);
+            assert!(
+                found.len() == 1 && found[0].contains("sha256"),
+                "{name}: {found:?}"
+            );
+        }
+    }
+
+    /// apply-ops.py regenerates write and attribute contents as the model does.
+    #[test]
+    fn the_guest_writes_the_bytes_the_model_expects() {
+        let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../guest/apply-ops.py");
+        let code = format!(
+            "import runpy, sys; m = runpy.run_path({:?}); sys.stdout.write(m['data'](12345, 1000).hex() + m['data'](2**63 + 7, 13).hex())",
+            script.to_string_lossy()
+        );
+        let out = Command::new("python3")
+            .args(["-I", "-c", &code])
+            .output()
+            .unwrap();
+        let mut want = russet_model::content::data(12345, 1000);
+        want.extend(russet_model::content::data((1 << 63) + 7, 13));
+        let want: String = want.iter().map(|b| format!("{b:02x}")).collect();
+        assert_eq!(
+            String::from_utf8_lossy(&out.stdout),
+            want,
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+}
