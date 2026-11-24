@@ -1005,6 +1005,7 @@ dependencies = [
  "libc",
  "log",
  "nix",
+ "rayon",
  "rpassword",
  "russet-core",
  "serde_json",
