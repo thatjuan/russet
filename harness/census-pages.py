@@ -5,8 +5,8 @@
 
 Reads target/harness/census/<vm>/<op>/census.json for russet-macos27 and russet-macos26
 and writes, for each op, the records and fields macOS changed. Changes that the noop
-census (a mount and an unmount, nothing else) also shows are set apart as the cost of
-mounting. A page keeps the text above its "## What macOS wrote" heading when it exists
+census (a mount and an unmount, nothing else) also shows, field for field apart from
+addresses, xids and times, are set apart as the cost of mounting. A page keeps the text above its "## What macOS wrote" heading when it exists
 already, so the hand-written comparison with the write-path note survives a rerun.
 
 Fields that hold addresses, xids, checksums or times are named without their values,
@@ -75,12 +75,6 @@ def signature(change):
     return (change["section"], change["change"], record_name(change), tuple(fields))
 
 
-def shape(change):
-    """A change by section, kind, record and the names of its fields only."""
-    return (change["section"], change["change"], record_name(change),
-            tuple(f["name"] for f in change["fields"]))
-
-
 def load(vm, op):
     path = RESULTS / vm / op / "census.json"
     return json.loads(path.read_text())["changes"] if path.exists() else None
@@ -100,9 +94,9 @@ def section_for(vm, op, noop):
     changes = load(vm, op)
     if changes is None:
         return f"### {VMS[vm]}\n\nNo census: the run failed or was not made.\n"
-    noise = {shape(c) for c in (noop or [])} if op != "noop" else set()
-    own = [c for c in changes if shape(c) not in noise]
-    shared = [c for c in changes if shape(c) in noise]
+    noise = {signature(c) for c in (noop or [])} if op != "noop" else set()
+    own = [c for c in changes if signature(c) not in noise]
+    shared = [c for c in changes if signature(c) in noise]
     text = [f"### {VMS[vm]}\n", rows(own) if own else "Nothing beyond what mounting writes.", ""]
     if shared:
         names = ", ".join(sorted({f"{c['section']} {record_name(c)}" for c in shared}))

@@ -19,6 +19,15 @@ harness/roundtrip.sh fixtures/out/plain-ci.img.gz fixtures/out/plain-ci.manifest
 
 This runs one image through `russet-macos27` and then `russet-macos26`. For each, it reverts the VM to `clean`, pushes the image, attaches it without mounting, runs `fsck_apfs -n -W -l`, mounts the first volume read-only with owners on, writes a manifest with `fixtures/manifest.py`, detaches, pulls the manifest and fsck output into `target/harness/<vm>/`, shuts the VM down, and compares the manifest with the expected one. `compare.py` ignores what macOS adds by itself (the header's macOS version, and anything under `.fseventsd`) and lists every other difference. Name VMs after the manifest to use only those.
 
+### The census
+
+```sh
+harness/census.sh [<op>...]
+harness/census-pages.py [<op>...]
+```
+
+`census.sh` performs each operation `guest/census-op.sh` lists on macOS (all of them when none is named), in `russet-macos27` and then `russet-macos26` (`RUSSET_CENSUS_VMS`), under the lock. For each, the guest makes a fresh 40 MiB raw image formatted by `newfs_apfs`, lays down a small baseline, and copies the image once the baseline is unmounted. It then mounts the image again, performs the operation, unmounts and copies it again, and checks both copies with `fsck_apfs -n`. Back on this host, `russet census` compares the two states. Results go to `target/harness/census/<vm>/<op>/`. `census-pages.py` turns them into [docs/format/census/](../docs/format/census/README.md), keeping each page's hand-written comparison with the write-path note. All 18 operations on both VMs took 14 minutes on 2026-11-24, most of it booting and shutting down.
+
 ### One run at a time
 
 Every run reverts the VMs, so two runs at once break each other. A run therefore holds the harness lock: an `flock` on `~/.russet-harness.lock` on spider, taken directly there and through an SSH session to spider from any other host, so runs from spider, main-mac and jmbp all queue on the same lock. `roundtrip.sh` takes it for its whole run. A bare `vm.sh` call takes it for that one call, unless the script running it already holds it. An experiment made of several `vm.sh` calls runs under `locked.sh`, so that nothing else gets in between:
