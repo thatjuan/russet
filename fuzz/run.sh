@@ -14,8 +14,12 @@ shift
 jobs=${JOBS:-4}
 # One rayon thread per worker: the workers already fill the machine.
 export RAYON_NUM_THREADS=1
+# No sanitizer by default: the parsing crates forbid unsafe code, and ASan's allocator
+# made the whole-image targets ten times slower. -rss_limit_mb still catches runaway
+# memory. SANITIZER=address brings it back.
+sanitizer=${SANITIZER:-none}
 [ $# -gt 0 ] || set -- $(cargo +nightly fuzz list)
-cargo +nightly fuzz build -O
+cargo +nightly fuzz build -O -s "$sanitizer"
 mkdir -p logs
 
 # seeds <target>: the read-only seed directories of a target.
@@ -42,7 +46,7 @@ for target; do
     *) max_len="" ;;
     esac
     # shellcheck disable=SC2046 # seeds lists directories without spaces
-    cargo +nightly fuzz run -O "$target" "corpus/$target" $(seeds "$target") -- \
+    cargo +nightly fuzz run -O -s "$sanitizer" "$target" "corpus/$target" $(seeds "$target") -- \
         -max_total_time="$seconds" -fork="$jobs" -rss_limit_mb=2048 -malloc_limit_mb=2048 \
         -timeout=10 $max_len -ignore_crashes=1 -ignore_timeouts=1 -ignore_ooms=1 \
         -artifact_prefix="artifacts/$target/" >"logs/$target.log" 2>&1 &
