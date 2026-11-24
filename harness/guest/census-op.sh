@@ -12,8 +12,9 @@
 #   a/dir/              empty
 #   b/                  empty
 #
-# Every <op> acts on that baseline; `ops` lists them. Commands run through sudo, since the
-# volume's root belongs to root.
+# Every <op> acts on that baseline; `ops` lists them. Three add to it first: unlink-linked
+# gives a/file a second link, b/twin; write-cloned makes a/clone, a clone of a/file. Commands
+# run through sudo, since the volume's root belongs to root.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 
@@ -34,7 +35,10 @@ ops() {
 		utimens        touch -t 200001020304.05 a/file (atime and mtime)
 		rename-within  mv a/file a/renamed
 		rename-across  mv a/file b/file
+		rename-over    mv a/file a/empty (replacing it)
 		unlink         rm a/file
+		unlink-linked  rm a/file, which has a second link, b/twin
+		write-cloned   1 byte at offset 0 of a/clone, a clone of a/file
 		rmdir          rmdir a/dir
 		link           ln a/file b/hardlink
 	OPS
@@ -65,7 +69,9 @@ perform() {
 	utimens) sudo env TZ=UTC touch -t 200001020304.05 "$m/a/file" ;;
 	rename-within) sudo mv "$m/a/file" "$m/a/renamed" ;;
 	rename-across) sudo mv "$m/a/file" "$m/b/file" ;;
-	unlink) sudo rm "$m/a/file" ;;
+	rename-over) sudo mv -f "$m/a/file" "$m/a/empty" ;;
+	unlink | unlink-linked) sudo rm "$m/a/file" ;;
+	write-cloned) bytes 1 | sudo dd of="$m/a/clone" conv=notrunc status=none ;;
 	rmdir) sudo rmdir "$m/a/dir" ;;
 	link) sudo ln "$m/a/file" "$m/b/hardlink" ;;
 	esac
@@ -81,6 +87,10 @@ baseline() {
 		: > a/empty
 		ln -s file a/link
 		xattr -w user.x v a/file' _ "$m"
+	case $op in
+	unlink-linked) sudo ln "$m/a/file" "$m/b/twin" ;;
+	write-cloned) sudo cp -c "$m/a/file" "$m/a/clone" ;;
+	esac
 }
 
 out=$HOME/census/$op
