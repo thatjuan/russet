@@ -1,0 +1,24 @@
+[package]
+name = "russet-probe"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Reads checkpoint and space-manager state out of APFS images for the write experiments"
+publish = false
+
+[[bin]]
+name = "probe"
+path = "src/main.rs"
+
+[dependencies]
+russet-core = { version = "0.1.0", path = "../../crates/russet-core" }
+serde_json = "1"
+zerocopy = "0.8"
+
+# A test tool, not a parser the mount relies on: the binaries' lint set.
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }

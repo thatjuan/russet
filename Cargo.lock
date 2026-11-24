@@ -1094,6 +1094,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "russet-probe"
+version = "0.1.0"
+dependencies = [
+ "russet-core",
+ "serde_json",
+ "zerocopy",
+]
+
+[[package]]
 name = "russet-write"
 version = "0.1.0"
 dependencies = [
