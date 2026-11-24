@@ -1,15 +1,21 @@
 //! `russet verify`: walk a volume through the library and compare it with a fixture
-//! manifest (see `fixtures/README.md`). This part checks metadata; content hashes,
-//! attributes and compressed files are counted as not yet checked until #7 and #9.
+//! manifest (see `fixtures/README.md`): metadata, the SHA-256 of each file's content and
+//! each attribute's size and SHA-256. Compressed files are counted as not yet checked
+//! until #9.
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
+use russet_core::device::AlignedBuf;
 use russet_core::{FileKind, Inode, InodeId, Result, Volume};
-use serde_json::Value;
+use serde_json::{Map, Value, json};
+use sha2::{Digest, Sha256};
 
-/// `UF_COMPRESSED`: the file's data is in a decmpfs attribute or its resource fork.
-const UF_COMPRESSED: u32 = 0x20;
+/// Stored attributes that macOS's `listxattr`, which wrote the manifests, does not list:
+/// the ACL macOS keeps on some directories (seen on `.fseventsd` in `enc-new`).
+const UNLISTED_XATTRS: &[&[u8]] = &[b"com.apple.system.Security"];
+/// File content and attributes are read in steps of this many bytes.
+const STEP: usize = 1 << 20;
 /// macOS's "unknown" owner. macOS shows files it owns as owned by whoever looks, so the
 /// manifest records the generating user instead.
 const UNKNOWN_OWNER: u32 = 99;
@@ -20,14 +26,13 @@ struct Found {
     target: Option<Vec<u8>>,
 }
 
-/// The outcome of a comparison: one line per difference, and the counts of entries
-/// whose content, attributes or compressed size are left for later issues.
+/// The outcome of a comparison: one line per difference, the number of entries
+/// compared, and the number of compressed files whose size, content and attributes are
+/// left for #9.
 #[derive(Default)]
 pub struct Report {
     pub differences: Vec<String>,
     pub checked: usize,
-    pub content_unchecked: usize,
-    pub xattrs_unchecked: usize,
     pub compressed_unchecked: usize,
 }
 
@@ -38,12 +43,9 @@ impl std::fmt::Display for Report {
         }
         write!(
             f,
-            "{} entries checked, {} differences; not yet checked: {} content hashes, \
-             {} attribute sets, {} compressed file sizes",
+            "{} entries checked, {} differences; not yet checked: {} compressed files",
             self.checked,
             self.differences.len(),
-            self.content_unchecked,
-            self.xattrs_unchecked,
             self.compressed_unchecked,
         )
     }
@@ -55,6 +57,7 @@ pub fn verify(volume: &Volume, manifest: &Value) -> Result<Report> {
     walk(volume, volume.root(), &mut Vec::new(), &mut found)?;
 
     let mut report = Report::default();
+    let mut buf = AlignedBuf::zeroed(STEP);
     let entries = manifest["entries"]
         .as_array()
         .map_or(&[][..], Vec::as_slice);
@@ -65,7 +68,7 @@ pub fn verify(volume: &Volume, manifest: &Value) -> Result<Report> {
             continue;
         };
         report.checked += 1;
-        compare(path, want, &have, &mut report);
+        compare(volume, path, want, &have, &mut buf, &mut report);
     }
     for path in found.keys() {
         let path = String::from_utf8_lossy(path);
@@ -108,7 +111,14 @@ fn walk(
     Ok(())
 }
 
-fn compare(path: &str, want: &Value, have: &Found, report: &mut Report) {
+fn compare(
+    volume: &Volume,
+    path: &str,
+    want: &Value,
+    have: &Found,
+    buf: &mut [u8],
+    report: &mut Report,
+) {
     let inode = &have.inode;
     let mut diff = String::new();
     let mut check = |field: &str, want: &Value, have: Value| {
@@ -139,19 +149,61 @@ fn compare(path: &str, want: &Value, have: &Found, report: &mut Report) {
     let target = have.target.as_deref().map(String::from_utf8_lossy);
     check("symlink_target", &want["symlink_target"], target.into());
 
-    let compressed = inode.bsd_flags & UF_COMPRESSED != 0;
-    if inode.kind == FileKind::File {
-        if compressed {
-            report.compressed_unchecked += 1;
-        } else {
+    if inode.is_compressed() {
+        report.compressed_unchecked += 1;
+    } else {
+        if inode.kind == FileKind::File {
             check("size", &want["size"], inode.size.into());
+            let content = hash(buf, |offset, buf| volume.read(inode.id, offset, buf));
+            check("sha256", &want["sha256"], content.into());
         }
-        report.content_unchecked += 1;
-    }
-    if want["xattrs"].as_object().is_some_and(|x| !x.is_empty()) {
-        report.xattrs_unchecked += 1;
+        check("xattrs", &want["xattrs"], xattrs(volume, inode.id, buf));
     }
     if !diff.is_empty() {
         report.differences.push(format!("{path}:{diff}"));
     }
+}
+
+/// Each attribute's size and SHA-256, as the manifest records them.
+fn xattrs(volume: &Volume, id: InodeId, buf: &mut [u8]) -> Value {
+    let names = match volume.xattr_names(id) {
+        Ok(names) => names,
+        Err(err) => return format!("error: {err}").into(),
+    };
+    let mut out = Map::new();
+    for name in names
+        .iter()
+        .filter(|n| !UNLISTED_XATTRS.contains(&n.as_slice()))
+    {
+        let mut size = 0u64;
+        let sha256 = hash(buf, |offset, buf| {
+            let n = volume.xattr_read(id, name, offset, buf)?;
+            size += n as u64;
+            Ok(n)
+        });
+        let entry = json!({ "size": size, "sha256": sha256 });
+        out.insert(String::from_utf8_lossy(name).into_owned(), entry);
+    }
+    out.into()
+}
+
+/// The hex SHA-256 of what `read` returns from offset 0 on, read through `buf`, or the
+/// error that stopped it.
+fn hash(buf: &mut [u8], mut read: impl FnMut(u64, &mut [u8]) -> Result<usize>) -> String {
+    let mut sha = Sha256::new();
+    let mut offset = 0u64;
+    loop {
+        match read(offset, buf) {
+            Ok(0) => break,
+            Ok(n) => {
+                sha.update(&buf[..n]);
+                offset += n as u64;
+            }
+            Err(err) => return format!("error: {err}"),
+        }
+    }
+    sha.finalize().iter().fold(String::new(), |mut hex, b| {
+        let _ = write!(hex, "{b:02x}");
+        hex
+    })
 }
