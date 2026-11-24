@@ -137,25 +137,33 @@ pub(crate) fn read(
         .get(tail.ip_bitmap_offset.get() as usize..)
         .and_then(|b| b.first_chunk::<2>())
         .map(|b| u64::from(u16::from_le_bytes(*b)));
+    // The bitmap is `ip_bm_size_in_blocks` blocks from that slot, one bit per pool
+    // block; on containers above about 1.3 TiB it is more than one block
+    // (docs/format/space-manager-scale.md).
+    let bm_size = u64::from(head.ip_bm_size_in_blocks.get());
     let mut pool_bits = BTreeSet::new();
-    match slot.filter(|&s| s < ip_bm_blocks) {
-        Some(slot) => match container.blocks().read(
-            ip_bm_base.saturating_add(slot),
-            container.block_size() as usize,
-            "internal-pool bitmap",
-        ) {
-            Ok(bm) => pool_bits.extend(
-                (0..ip_blocks)
-                    .filter(|&i| bit(&bm, i))
-                    .map(|i| ip_base.saturating_add(i)),
-            ),
-            Err(err) => findings.add(
-                Invariant::Objects,
-                None,
-                None,
-                format!("internal-pool bitmap: {err}"),
-            ),
-        },
+    match slot.filter(|&s| s.saturating_add(bm_size) <= ip_bm_blocks && bm_size != 0) {
+        Some(slot) => {
+            let len = usize::try_from(bm_size.saturating_mul(u64::from(container.block_size())))
+                .unwrap_or(0);
+            match container.blocks().read(
+                ip_bm_base.saturating_add(slot),
+                len,
+                "internal-pool bitmap",
+            ) {
+                Ok(bm) => pool_bits.extend(
+                    (0..ip_blocks)
+                        .filter(|&i| bit(&bm, i))
+                        .map(|i| ip_base.saturating_add(i)),
+                ),
+                Err(err) => findings.add(
+                    Invariant::Objects,
+                    None,
+                    None,
+                    format!("internal-pool bitmap: {err}"),
+                ),
+            }
+        }
         None => findings.add(
             Invariant::Counts,
             Some(sm_addr),
