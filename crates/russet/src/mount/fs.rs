@@ -32,14 +32,15 @@ const MAX_REQUEST: u32 = 1 << 20;
 const MAX_BACKGROUND: u16 = 64;
 const CONGESTION_THRESHOLD: u16 = 48;
 /// The capabilities asked for at init, each with the name it is logged under.
-const CAPABILITIES: [(&str, InitFlags); 7] = [
+/// `FUSE_READDIRPLUS_AUTO` is left out: with it the kernel lists most of a large
+/// directory with plain readdir and then looks up each name.
+const CAPABILITIES: [(&str, InitFlags); 6] = [
     ("async reads", InitFlags::FUSE_ASYNC_READ),
     (
         "parallel directory operations",
         InitFlags::FUSE_PARALLEL_DIROPS,
     ),
     ("readdirplus", InitFlags::FUSE_DO_READDIRPLUS),
-    ("automatic readdirplus", InitFlags::FUSE_READDIRPLUS_AUTO),
     ("symlink caching", InitFlags::FUSE_CACHE_SYMLINKS),
     ("no-open support", InitFlags::FUSE_NO_OPEN_SUPPORT),
     ("no-opendir support", InitFlags::FUSE_NO_OPENDIR_SUPPORT),
