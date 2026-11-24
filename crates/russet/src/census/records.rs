@@ -74,11 +74,11 @@ pub struct Record {
 pub type Records = BTreeMap<Vec<u8>, Record>;
 
 // Record types the census names that the reader does not need (`j_obj_types`).
-const TYPE_EXTENT: u8 = 1;
+const TYPE_EXTENT: u8 = 2;
+const TYPE_DSTREAM_ID: u8 = 6;
 const TYPE_CRYPTO_STATE: u8 = 7;
-const TYPE_DSTREAM_ID: u8 = 10;
+const TYPE_DIR_STATS: u8 = 10;
 const TYPE_SIBLING_MAP: u8 = 12;
-const TYPE_DIR_STATS: u8 = 13;
 /// The low 60 bits of a physical extent's `len_and_kind`: its length in blocks.
 const PEXT_LEN_MASK: u64 = 0x0fff_ffff_ffff_ffff;
 
@@ -295,34 +295,34 @@ fn extent_refs(container: &Container, volume: &Volume) -> Result<Records> {
         Ok,
     )?;
     tree.scan(&key_header(0, 0), |key, val, _| {
-        let Some((paddr, kind, _)) = split_key(key) else {
-            return Ok(true);
-        };
-        let record = if kind == TYPE_EXTENT {
-            let len_and_kind = le_u64(val);
-            let fields = Fields::from([
-                ("len".into(), (len_and_kind & PEXT_LEN_MASK).to_string()),
-                ("kind".into(), (len_and_kind >> 60).to_string()),
-                (
-                    "owning_obj_id".into(),
-                    le_u64(val.get(8..).unwrap_or_default()).to_string(),
-                ),
-                (
-                    "refcnt".into(),
-                    (le_u32(val.get(16..).unwrap_or_default()) as i32).to_string(),
-                ),
-            ]);
-            Record {
-                label: format!("phys {paddr}"),
-                fields,
-            }
-        } else {
-            raw(format!("type {kind} {paddr}"), val)
-        };
-        records.insert(sort_key(key), record);
+        records.insert(sort_key(key), extent_ref_record(key, val));
         Ok(true)
     })?;
     Ok(records)
+}
+
+/// Names a record of the extent-reference tree and decodes a physical extent's value:
+/// its length in blocks, kind, owner and reference count.
+fn extent_ref_record(key: &[u8], val: &[u8]) -> Record {
+    let Some((paddr, kind, _)) = split_key(key) else {
+        return raw(format!("key {}", hex(key)), val);
+    };
+    if kind != TYPE_EXTENT {
+        return raw(format!("type {kind} {paddr}"), val);
+    }
+    let len_and_kind = le_u64(val);
+    let owner = le_u64(val.get(8..).unwrap_or_default());
+    let refcnt = le_u32(val.get(16..).unwrap_or_default()) as i32;
+    let fields = Fields::from([
+        ("len".into(), (len_and_kind & PEXT_LEN_MASK).to_string()),
+        ("kind".into(), (len_and_kind >> 60).to_string()),
+        ("owning_obj_id".into(), owner.to_string()),
+        ("refcnt".into(), refcnt.to_string()),
+    ]);
+    Record {
+        label: format!("phys {paddr}"),
+        fields,
+    }
 }
 
 /// A key of the catalog or the extent-reference tree, rearranged so that byte order
@@ -365,4 +365,38 @@ fn le_u32(bytes: &[u8]) -> u32 {
     let n = bytes.len().min(4);
     b[..n].copy_from_slice(&bytes[..n]);
     u32::from_le_bytes(b)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Records as macOS 27 wrote them for a one-block file, from the census of `write-1`.
+    #[test]
+    fn physical_extents_and_stream_ids_decode() {
+        let key = key_header(176, TYPE_EXTENT);
+        let val = [
+            0x01, 0, 0, 0, 0, 0, 0, 0x10, 0x16, 0, 0, 0, 0, 0, 0, 0, 0x01, 0, 0, 0,
+        ];
+        let record = extent_ref_record(&key, &val);
+        assert_eq!(record.label, "phys 176");
+        let field = |name: &str| record.fields[name].as_str();
+        assert_eq!(
+            [
+                field("len"),
+                field("kind"),
+                field("owning_obj_id"),
+                field("refcnt")
+            ],
+            ["1", "1", "22", "1"]
+        );
+
+        let record = catalog_record(
+            &key_header(0x16, TYPE_DSTREAM_ID),
+            &[1, 0, 0, 0],
+            NameRule::Exact,
+        );
+        assert_eq!(record.label, "dstream 0x16");
+        assert_eq!(record.fields["refcnt"], "1");
+    }
 }
