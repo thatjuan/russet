@@ -78,7 +78,8 @@ def preallocate(path, length):
         # fstore_t: fst_flags, fst_posmode, fst_offset, fst_length, fst_bytesalloc
         F_ALLOCATEALL, F_PEOFPOSMODE = 0x4, 3
         store = struct.pack("IiqqQ", F_ALLOCATEALL, F_PEOFPOSMODE, 0, length, 0)
-        got = fcntl.fcntl(fd, fcntl.F_PREALLOCATE, store)
+        # Python's fcntl module does not always name F_PREALLOCATE (42 in <sys/fcntl.h>).
+        got = fcntl.fcntl(fd, getattr(fcntl, "F_PREALLOCATE", 42), store)
         allocated = struct.unpack("IiqqQ", got)[4]
         os.ftruncate(fd, allocated)
         fcntl.fcntl(fd, fcntl.F_FULLFSYNC)
