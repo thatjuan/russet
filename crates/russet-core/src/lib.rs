@@ -37,7 +37,7 @@ pub use catalog::{DirCursor, DirEntry, FileKind, Inode, InodeId};
 pub use container::{Container, VolumeInfo, VolumeSelector};
 pub use crypto::{EncryptionState, RecordKind, UnlockRecord, VolumeKey, unlock};
 pub use data::{Mapping, StreamId};
-pub use device::{BlockDevice, DeviceStats, FileDevice, MemDevice};
+pub use device::{BlockDevice, DeviceStats, FileDevice, MemDevice, WritableDevice};
 pub use snapshot::{SnapshotInfo, SnapshotSelector};
 pub use volume::{StatFs, Volume};
 

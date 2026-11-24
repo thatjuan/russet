@@ -1,14 +1,14 @@
-//! Block access: the `BlockDevice` trait, its file and in-memory implementations, a view
-//! that starts at an offset (a partition), one that decrypts what it reads, and `Blocks`,
-//! which reads and checks objects.
+//! Block access: the `BlockDevice` trait and `WritableDevice` beside it, their file and
+//! in-memory implementations, a view that starts at an offset (a partition), one that
+//! decrypts what it reads, and `Blocks`, which reads and checks objects.
 
 use std::fs::File;
 use std::io::{self, Seek, SeekFrom};
 use std::ops::{Deref, DerefMut};
 use std::os::unix::fs::FileExt;
 use std::path::Path;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, PoisonError, RwLock};
 
 use aligned_vec::{AVec, ConstAlign};
 
@@ -61,18 +61,98 @@ pub trait BlockDevice: Send + Sync {
     }
 }
 
+/// A device the writer can change. Writes follow the contract of reads: `offset` and the
+/// length of `buf` are multiples of 4096, `buf` is 4096-aligned, and the range lies
+/// inside the device ([`check_write`]). An implementation backed by a medium treats a
+/// failed write or flush as fatal: every later write and flush returns an error.
+pub trait WritableDevice: BlockDevice {
+    /// Writes all of `buf` at `offset`. It is durable only after a later `flush`.
+    fn write_at(&self, offset: u64, buf: &[u8]) -> io::Result<()>;
+    /// Returns once every write that has returned is on stable storage.
+    fn flush(&self) -> io::Result<()>;
+}
+
+/// Checks a write against the contract of [`WritableDevice::write_at`] on a device of
+/// `len` bytes.
+pub fn check_write(offset: u64, buf: &[u8], len: u64) -> io::Result<()> {
+    let size = buf.len() as u64;
+    if !offset.is_multiple_of(ALIGN_U64)
+        || !size.is_multiple_of(ALIGN_U64)
+        || !buf.as_ptr().addr().is_multiple_of(ALIGN)
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("unaligned write of {size} bytes at {offset}"),
+        ));
+    }
+    if offset.checked_add(size).is_none_or(|end| end > len) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("write of {size} bytes at {offset} passes the end of the device ({len})"),
+        ));
+    }
+    Ok(())
+}
+
+/// How a [`FileDevice`] was opened: read-only, the default, or with [`ReadWrite`].
+pub trait Mode: Send + Sync {
+    const WRITABLE: bool;
+}
+
+/// A [`FileDevice`] opened by [`FileDevice::open`], which has no way to write.
+pub struct ReadOnly;
+impl Mode for ReadOnly {
+    const WRITABLE: bool = false;
+}
+
+/// A [`FileDevice`] opened by [`FileDevice::open_rw`]: whether it has failed, and what it
+/// has written.
+#[derive(Default)]
+pub struct ReadWrite {
+    failed: AtomicBool,
+    writes: AtomicU64,
+    bytes: AtomicU64,
+    flushes: AtomicU64,
+}
+impl Mode for ReadWrite {
+    const WRITABLE: bool = true;
+}
+
+impl ReadWrite {
+    /// Runs `op` unless the device has failed, and marks it failed if `op` does.
+    fn run(&self, op: impl FnOnce() -> io::Result<()>) -> io::Result<()> {
+        if self.failed.load(Ordering::Acquire) {
+            return Err(io::Error::other(
+                "the device failed earlier and accepts no more writes",
+            ));
+        }
+        op().inspect_err(|_| self.failed.store(true, Ordering::Release))
+    }
+}
+
+/// What a `FileDevice` opened read-write has written so far.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct WriteStats {
+    pub writes: u64,
+    pub bytes: u64,
+    pub flushes: u64,
+}
+
 /// An image file or block device, read with `pread`. Reads of `DIRECT_MIN` bytes or more
 /// use `O_DIRECT` where the file system allows it, so the kernel does not cache a large
 /// file's bytes a second time beside the mount's own pages. Smaller reads (metadata
 /// nodes, small files, random 4 KiB reads) go through the device's page cache, whose
 /// read-ahead brings in the neighbouring blocks those reads usually want next. It counts
 /// its reads and bytes.
-pub struct FileDevice {
+///
+/// `FileDevice::open_rw` gives a `FileDevice<ReadWrite>`, the only kind that writes.
+pub struct FileDevice<M: Mode = ReadOnly> {
     buffered: File,
     direct: Option<File>,
     len: u64,
     reads: AtomicU64,
     bytes: AtomicU64,
+    mode: M,
 }
 
 /// The smallest read that bypasses the page cache.
@@ -87,40 +167,121 @@ pub struct DeviceStats {
 
 impl FileDevice {
     /// Opens `path` read-only, twice on Linux: once buffered and once with `O_DIRECT`,
-    /// which is left out when the file system refuses that flag (`EINVAL` on open or on
-    /// the first read).
+    /// which is left out when the file system refuses that flag.
     pub fn open(path: impl AsRef<Path>) -> io::Result<Self> {
+        Self::open_with(path.as_ref(), File::open(path.as_ref())?, ReadOnly)
+    }
+}
+
+impl FileDevice<ReadWrite> {
+    /// Opens `path` read-write, held exclusively: a block device with `O_EXCL`, which
+    /// the kernel refuses while it is mounted or held by another exclusive opener, and
+    /// an image file with an exclusive `flock`, which a second `open_rw` fails to take,
+    /// from this process or another, until this device is dropped. Writes use `O_DIRECT`
+    /// where the file system allows it, as large reads do; `flush` is `fdatasync`.
+    pub fn open_rw(path: impl AsRef<Path>) -> io::Result<Self> {
         let path = path.as_ref();
-        let buffered = File::open(path)?;
+        let buffered = Self::open_exclusive(path)?;
+        Self::open_with(path, buffered, ReadWrite::default())
+    }
+
+    #[cfg(target_os = "linux")]
+    fn open_exclusive(path: &Path) -> io::Result<File> {
+        use std::os::unix::fs::{FileTypeExt, OpenOptionsExt};
+        let mut options = std::fs::OpenOptions::new();
+        options.read(true).write(true);
+        if std::fs::metadata(path)?.file_type().is_block_device() {
+            options.custom_flags(libc::O_EXCL);
+            return options.open(path).map_err(|err| match err.raw_os_error() {
+                Some(libc::EBUSY) => held(path),
+                _ => err,
+            });
+        }
+        Self::lock(path, options.open(path)?)
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    fn open_exclusive(path: &Path) -> io::Result<File> {
+        let file = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(path)?;
+        Self::lock(path, file)
+    }
+
+    fn lock(path: &Path, file: File) -> io::Result<File> {
+        match file.try_lock() {
+            Ok(()) => Ok(file),
+            Err(std::fs::TryLockError::WouldBlock) => Err(held(path)),
+            Err(std::fs::TryLockError::Error(err)) => Err(err),
+        }
+    }
+
+    pub fn write_stats(&self) -> WriteStats {
+        WriteStats {
+            writes: self.mode.writes.load(Ordering::Relaxed),
+            bytes: self.mode.bytes.load(Ordering::Relaxed),
+            flushes: self.mode.flushes.load(Ordering::Relaxed),
+        }
+    }
+
+    /// The descriptor writes go through: the `O_DIRECT` one where there is one.
+    fn writer(&self) -> &File {
+        self.direct.as_ref().unwrap_or(&self.buffered)
+    }
+}
+
+/// The error of an `open_rw` on something another writer holds.
+fn held(path: &Path) -> io::Error {
+    io::Error::new(
+        io::ErrorKind::ResourceBusy,
+        format!("{} is held by another writer", path.display()),
+    )
+}
+
+impl<M: Mode> FileDevice<M> {
+    /// Builds the device around `buffered`, already opened from `path` in the mode's
+    /// way, adding the `O_DIRECT` descriptor on Linux.
+    fn open_with(path: &Path, buffered: File, mode: M) -> io::Result<Self> {
         // Seeking to the end gives the size of block devices too, where metadata says 0.
         let len = (&buffered).seek(SeekFrom::End(0))?;
-        #[cfg(target_os = "linux")]
-        let direct = match Self::open_direct(path, len) {
-            Err(err) if err.raw_os_error() == Some(libc::EINVAL) => None,
-            other => Some(other?),
-        };
-        #[cfg(not(target_os = "linux"))]
-        let direct = None;
+        let direct = Self::open_direct(path, len)?;
         Ok(Self {
             buffered,
             direct,
             len,
             reads: AtomicU64::new(0),
             bytes: AtomicU64::new(0),
+            mode,
         })
     }
 
+    /// Opens `path` again with `O_DIRECT`, writable in a writable mode. `None` when the
+    /// file system refuses that flag (`EINVAL` on open or on the first read).
     #[cfg(target_os = "linux")]
-    fn open_direct(path: &Path, len: u64) -> io::Result<File> {
+    fn open_direct(path: &Path, len: u64) -> io::Result<Option<File>> {
         use std::os::unix::fs::OpenOptionsExt;
-        let file = std::fs::OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_DIRECT)
-            .open(path)?;
-        if len >= ALIGN_U64 {
-            file.read_exact_at(&mut AlignedBuf::zeroed(ALIGN), 0)?;
+        let probe = || -> io::Result<File> {
+            let file = std::fs::OpenOptions::new()
+                .read(true)
+                .write(M::WRITABLE)
+                .custom_flags(libc::O_DIRECT)
+                .open(path)?;
+            if len >= ALIGN_U64 {
+                file.read_exact_at(&mut AlignedBuf::zeroed(ALIGN), 0)?;
+            }
+            Ok(file)
+        };
+        match probe() {
+            Err(err) if err.raw_os_error() == Some(libc::EINVAL) => Ok(None),
+            other => other.map(Some),
         }
-        Ok(file)
+    }
+
+    /// Only Linux has `O_DIRECT`.
+    #[cfg(not(target_os = "linux"))]
+    fn open_direct(_path: &Path, _len: u64) -> io::Result<Option<File>> {
+        Ok(None)
     }
 
     pub fn stats(&self) -> DeviceStats {
@@ -131,7 +292,7 @@ impl FileDevice {
     }
 }
 
-impl BlockDevice for FileDevice {
+impl<M: Mode> BlockDevice for FileDevice<M> {
     fn read_at(&self, offset: u64, buf: &mut [u8]) -> io::Result<()> {
         self.reads.fetch_add(1, Ordering::Relaxed);
         self.bytes.fetch_add(buf.len() as u64, Ordering::Relaxed);
@@ -146,26 +307,74 @@ impl BlockDevice for FileDevice {
     }
 }
 
-/// A whole image held in memory, for tests and fuzzing.
-pub struct MemDevice(Arc<[u8]>);
+impl WritableDevice for FileDevice<ReadWrite> {
+    fn write_at(&self, offset: u64, buf: &[u8]) -> io::Result<()> {
+        self.mode.run(|| {
+            check_write(offset, buf, self.len)?;
+            self.writer().write_all_at(buf, offset)?;
+            self.mode.writes.fetch_add(1, Ordering::Relaxed);
+            self.mode
+                .bytes
+                .fetch_add(buf.len() as u64, Ordering::Relaxed);
+            Ok(())
+        })
+    }
+    fn flush(&self) -> io::Result<()> {
+        self.mode.run(|| {
+            self.writer().sync_data()?;
+            self.mode.flushes.fetch_add(1, Ordering::Relaxed);
+            Ok(())
+        })
+    }
+}
+
+/// A whole image held in memory, for tests and fuzzing. It can be written, under the
+/// same contract as a file, and its bytes taken back with `to_vec`.
+pub struct MemDevice(RwLock<Vec<u8>>);
 
 impl MemDevice {
-    pub fn new(bytes: impl Into<Arc<[u8]>>) -> Self {
-        Self(bytes.into())
+    pub fn new(bytes: impl Into<Vec<u8>>) -> Self {
+        Self(RwLock::new(bytes.into()))
+    }
+
+    /// A copy of the image as it is now.
+    pub fn to_vec(&self) -> Vec<u8> {
+        self.bytes().clone()
+    }
+
+    fn bytes(&self) -> std::sync::RwLockReadGuard<'_, Vec<u8>> {
+        self.0.read().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
 impl BlockDevice for MemDevice {
     fn read_at(&self, offset: u64, buf: &mut [u8]) -> io::Result<()> {
+        let bytes = self.bytes();
         let src = usize::try_from(offset)
             .ok()
-            .and_then(|start| self.0.get(start..start.checked_add(buf.len())?))
+            .and_then(|start| bytes.get(start..start.checked_add(buf.len())?))
             .ok_or(io::ErrorKind::UnexpectedEof)?;
         buf.copy_from_slice(src);
         Ok(())
     }
     fn len(&self) -> u64 {
-        self.0.len() as u64
+        self.bytes().len() as u64
+    }
+}
+
+impl WritableDevice for MemDevice {
+    fn write_at(&self, offset: u64, buf: &[u8]) -> io::Result<()> {
+        let mut bytes = self.0.write().unwrap_or_else(PoisonError::into_inner);
+        check_write(offset, buf, bytes.len() as u64)?;
+        let dst = usize::try_from(offset)
+            .ok()
+            .and_then(|start| bytes.get_mut(start..start.checked_add(buf.len())?))
+            .ok_or(io::ErrorKind::UnexpectedEof)?;
+        dst.copy_from_slice(buf);
+        Ok(())
+    }
+    fn flush(&self) -> io::Result<()> {
+        Ok(())
     }
 }
 
@@ -323,6 +532,24 @@ mod tests {
         let mut buf = AlignedBuf::zeroed(ALIGN);
         dev.read_at(ALIGN_U64, &mut buf).unwrap();
         assert_eq!(&buf[..], &bytes[512 + ALIGN..512 + 2 * ALIGN]);
+    }
+
+    #[test]
+    fn mem_device_writes_under_the_read_contract() {
+        let dev = MemDevice::new(vec![0u8; 4 * ALIGN]);
+        let mut block = AlignedBuf::zeroed(ALIGN);
+        block.fill(7);
+        dev.write_at(ALIGN_U64, &block).unwrap();
+        let mut back = AlignedBuf::zeroed(2 * ALIGN);
+        dev.read_at(0, &mut back).unwrap();
+        assert!(back[..ALIGN].iter().all(|&b| b == 0));
+        assert!(back[ALIGN..].iter().all(|&b| b == 7));
+
+        let unaligned = dev.write_at(512, &block).unwrap_err();
+        assert_eq!(unaligned.kind(), io::ErrorKind::InvalidInput);
+        assert!(dev.write_at(4 * ALIGN_U64, &block).is_err());
+        assert!(dev.write_at(0, &block[..512]).is_err());
+        assert_eq!(dev.len(), 4 * ALIGN_U64);
     }
 
     #[test]
