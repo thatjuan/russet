@@ -1048,6 +1048,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "russet-accept"
+version = "0.1.0"
+dependencies = [
+ "russet-core",
+ "russet-write",
+ "zerocopy",
+]
+
+[[package]]
 name = "russet-codecs"
 version = "0.1.0"
 dependencies = [

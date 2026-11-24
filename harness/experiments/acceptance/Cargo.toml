@@ -1,0 +1,24 @@
+[package]
+name = "russet-accept"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Hand-built create-only transactions for the acceptance experiment; not the writer"
+publish = false
+
+[[bin]]
+name = "accept"
+path = "src/main.rs"
+
+[dependencies]
+russet-core = { version = "0.1.0", path = "../../../crates/russet-core" }
+russet-write = { version = "0.1.0", path = "../../../crates/russet-write" }
+zerocopy = "0.8"
+
+# An experiment, not a parser the mount relies on: the binaries' lint set.
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
