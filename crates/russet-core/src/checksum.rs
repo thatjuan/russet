@@ -70,7 +70,10 @@ mod tests {
             *b = state as u8;
         }
         for len in [0, 4, 4092, 4096, 65528, bytes.len()] {
-            assert_eq!(fletcher64(&bytes[..len]), fletcher64_per_word(&bytes[..len]));
+            assert_eq!(
+                fletcher64(&bytes[..len]),
+                fletcher64_per_word(&bytes[..len])
+            );
         }
         let ones = vec![0xff; 65536];
         assert_eq!(fletcher64(&ones), fletcher64_per_word(&ones));

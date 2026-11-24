@@ -695,7 +695,9 @@ pub(crate) mod tests {
     #[test]
     fn a_child_shared_by_every_entry_ends_the_scan() {
         let index = |child: u64| -> Vec<_> {
-            (0..100).map(|i| (key(i), child.to_le_bytes().to_vec())).collect()
+            (0..100)
+                .map(|i| (key(i), child.to_le_bytes().to_vec()))
+                .collect()
         };
         let leaf: Vec<_> = (0..100).map(|i| (key(i), vec![i as u8; 16])).collect();
         let mut image = vec![0u8; 4096];
