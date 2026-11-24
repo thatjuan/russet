@@ -1,0 +1,31 @@
+# Census of macOS's writes
+
+What macOS 27.2.1 (26B131) and 26.6.2 (25G83) write for each operation, record by record and field by field. This is the reference russet's writer is compared with (`russet census --compare`). Made on 2026-11-24 with `harness/census.sh` and written by `harness/census-pages.py`.
+
+Each operation starts from the same baseline in a fresh 40 MiB container formatted by `newfs_apfs`: `a/file` ("hello\n", attribute `user.x`), `a/empty`, `a/link`, `a/dir/`, `b/`, and `.fseventsd/no_log`, which keeps macOS from logging events on the volume. The image is copied after the baseline is unmounted and again after the operation. `fsck_apfs -n` passed every copy, and `russet census` lists what differs between the two. [noop](noop.md) mounts and unmounts with no operation, and the other pages set apart what it also shows. Each page opens with how it compares with section 2 of the [write-path note](../../../research/notes/write/03-filesystem-layer.md#2-records-per-operation).
+
+For every operation, macOS 26 wrote the same records and fields as macOS 27, with the same values apart from addresses, xids and times.
+
+| Operation | What it does | Differs from the note |
+|---|---|---|
+| [noop](noop.md) | `mount and unmount, nothing else` | `modified_by` is stamped at every mount |
+| [create](create.md) | `: > a/new` |  |
+| [mkdir](mkdir.md) | `mkdir a/newdir` |  |
+| [symlink](symlink.md) | `ln -s file a/newlink` |  |
+| [write-1](write-1.md) | `1 byte at offset 0 of a/empty` | the write counter moves per call |
+| [write-4k](write-4k.md) | `4096 bytes at offset 0 of a/empty` | the write counter moves per call |
+| [write-1m](write-1m.md) | `1 MiB at offset 0 of a/empty` |  |
+| [truncate](truncate.md) | `truncate a/file to 2 bytes` | the extent stays for a cut inside the last block |
+| [setxattr-small](setxattr-small.md) | `user.small = "s" on a/file (embedded)` |  |
+| [setxattr-large](setxattr-large.md) | `user.large = 8 KiB on a/file (a data stream)` | flag 0x10; no stream-id record; the private directory changes |
+| [removexattr](removexattr.md) | `remove user.x from a/file` |  |
+| [chmod](chmod.md) | `chmod 600 a/file` | the write counter stays |
+| [utimens](utimens.md) | `touch -t 200001020304.05 a/file (atime and mtime)` | the write counter stays; the creation time follows the mtime |
+| [rename-within](rename-within.md) | `mv a/file a/renamed` |  |
+| [rename-across](rename-across.md) | `mv a/file b/file` |  |
+| [rename-over](rename-over.md) | `mv a/file a/empty (replacing it)` | the target's entry is rewritten in place; the private directory changes |
+| [unlink](unlink.md) | `rm a/file` | the freed block is queued |
+| [unlink-linked](unlink-linked.md) | `rm a/file, which has a second link, b/twin` | |
+| [rmdir](rmdir.md) | `rmdir a/dir` |  |
+| [link](link.md) | `ln a/file b/hardlink` |  |
+| [write-cloned](write-cloned.md) | `1 byte at offset 0 of a/clone, a clone of a/file` | no physical extent is re-counted; the new extent's owner is the inode |
