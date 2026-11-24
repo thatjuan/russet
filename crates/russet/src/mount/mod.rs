@@ -65,6 +65,16 @@ pub struct MountArgs {
     /// Stay in the foreground and log to standard error.
     #[arg(long)]
     foreground: bool,
+    /// How requests reach the server: `/dev/fuse`, or io_uring queues where the kernel
+    /// offers them (`fs.fuse.enable_uring=1`), falling back to `/dev/fuse` otherwise.
+    #[arg(long, value_enum, default_value_t = Transport::DevFuse)]
+    transport: Transport,
+}
+
+#[derive(Clone, Copy, PartialEq, ValueEnum)]
+enum Transport {
+    DevFuse,
+    Uring,
 }
 
 /// Where an encrypted volume's secret comes from; the terminal when none is given.
@@ -125,7 +135,12 @@ enum Unlock {
 pub fn mount(args: MountArgs) -> ExitCode {
     harden();
     let level = if args.foreground { "info" } else { "warn" };
-    let level = format!("{level},fuser=error");
+    // fuser's warnings are noise, except the one saying io_uring fell back to /dev/fuse.
+    let fuser = match args.transport {
+        Transport::DevFuse => "error",
+        Transport::Uring => "warn",
+    };
+    let level = format!("{level},fuser={fuser}");
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or(level)).init();
     // Signals are blocked before any thread starts, so that every thread inherits the
     // mask and only the signal thread sees them.
@@ -411,6 +426,8 @@ fn open_and_mount(
     };
     config.n_threads = Some(threads);
     config.clone_fd = true;
+    // One ring per worker thread, each serving its share of the per-CPU queues.
+    config.io_uring = args.transport == Transport::Uring;
     let volume = Arc::new(volume);
     let fs = fs::RussetFs::new(Arc::clone(&volume), owner, block_size);
     let session = Session::new(fs, &mountpoint, &config).map_err(|err| Failure {
