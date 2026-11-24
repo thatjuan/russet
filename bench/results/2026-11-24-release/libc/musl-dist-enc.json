@@ -1,0 +1,103 @@
+{
+ "label": "russet musl-dist enc",
+ "kernel": "7.3.0-10-generic",
+ "host": "spider",
+ "cpu": "AMD Ryzen 9 9955HX 16-Core Processor",
+ "cpus": 32,
+ "device": "/dev/loop4p1: loop on /srv/russet/bench/bench-enc.img (direct I/O 1), on CT1000E100SSD8",
+ "mount": "/mnt/russet-bench",
+ "remount": "umount /mnt/russet-bench 2>/dev/null; while pgrep -x russet >/dev/null; do sleep 0.1; done\n    echo 3 > /proc/sys/vm/drop_caches; /home/user/bench-17/after/russet-0.1.0-x86_64-unknown-linux-musl/russet mount /dev/loop4p1 /mnt/russet-bench --passphrase-file /tmp/tmp.Afc9hfSWNA ",
+ "driver": "russet",
+ "runs": [
+  {
+   "workload": "W2",
+   "run": 1,
+   "wall_s": 1.378799,
+   "reader_user_s": 0.04,
+   "reader_sys_s": 0.75,
+   "driver_cpu_s": 2.25,
+   "files": 100000,
+   "bytes": 409600000
+  },
+  {
+   "workload": "W2",
+   "run": 2,
+   "wall_s": 1.275271,
+   "reader_user_s": 0.04,
+   "reader_sys_s": 0.61,
+   "driver_cpu_s": 1.31,
+   "files": 100000,
+   "bytes": 409600000
+  },
+  {
+   "workload": "W2",
+   "run": 3,
+   "wall_s": 1.39183,
+   "reader_user_s": 0.03,
+   "reader_sys_s": 0.74,
+   "driver_cpu_s": 2.1,
+   "files": 100000,
+   "bytes": 409600000
+  },
+  {
+   "workload": "W4-zlib",
+   "run": 1,
+   "wall_s": 0.380558,
+   "reader_user_s": 0.0,
+   "reader_sys_s": 0.73,
+   "driver_cpu_s": 3.65,
+   "files": 60,
+   "bytes": 1059692900
+  },
+  {
+   "workload": "W4-zlib",
+   "run": 2,
+   "wall_s": 0.344492,
+   "reader_user_s": 0.0,
+   "reader_sys_s": 0.67,
+   "driver_cpu_s": 3.19,
+   "files": 60,
+   "bytes": 1059692900
+  },
+  {
+   "workload": "W4-zlib",
+   "run": 3,
+   "wall_s": 0.357032,
+   "reader_user_s": 0.0,
+   "reader_sys_s": 0.7,
+   "driver_cpu_s": 3.41,
+   "files": 60,
+   "bytes": 1059692900
+  },
+  {
+   "workload": "W4-lzvn",
+   "run": 1,
+   "wall_s": 0.38853,
+   "reader_user_s": 0.01,
+   "reader_sys_s": 0.87,
+   "driver_cpu_s": 6.14,
+   "files": 60,
+   "bytes": 1059692900
+  },
+  {
+   "workload": "W4-lzvn",
+   "run": 2,
+   "wall_s": 0.400314,
+   "reader_user_s": 0.01,
+   "reader_sys_s": 0.81,
+   "driver_cpu_s": 6.26,
+   "files": 60,
+   "bytes": 1059692900
+  },
+  {
+   "workload": "W4-lzvn",
+   "run": 3,
+   "wall_s": 0.371917,
+   "reader_user_s": 0.0,
+   "reader_sys_s": 0.78,
+   "driver_cpu_s": 5.89,
+   "files": 60,
+   "bytes": 1059692900
+  }
+ ]
+}

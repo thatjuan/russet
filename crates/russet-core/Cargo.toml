@@ -36,3 +36,7 @@ serde_json = "1"
 [[bench]]
 name = "xts"
 harness = false
+
+[[bench]]
+name = "crc32c"
+harness = false

@@ -53,15 +53,28 @@ enum Command {
 
 fn main() -> ExitCode {
     match Cli::parse().command {
-        Command::Info { device, json } => report(info(&device, json)),
+        Command::Info { device, json } => {
+            default_sigpipe();
+            report(info(&device, json))
+        }
         Command::Verify {
             device,
             manifest,
             select,
-        } => verify(&device, &manifest, &select),
+        } => {
+            default_sigpipe();
+            verify(&device, &manifest, &select)
+        }
         #[cfg(target_os = "linux")]
         Command::Mount(args) => mount::mount(args),
     }
+}
+
+/// Rust ignores SIGPIPE, which turns `russet info | head` into a panic; the printing
+/// commands take the default and end quietly. The server keeps ignoring it.
+fn default_sigpipe() {
+    // SAFETY: no other thread exists yet, and SIG_DFL is a valid disposition.
+    unsafe { libc::signal(libc::SIGPIPE, libc::SIG_DFL) };
 }
 
 /// Prints an error and exits with its code.
@@ -297,6 +310,34 @@ fn utc(ns: u64) -> String {
 
 #[cfg(test)]
 mod tests {
+    use clap::CommandFactory;
+
+    /// Each subcommand's section of `docs/man/russet.1.md` lists exactly its options.
+    #[test]
+    fn the_man_page_lists_every_option() {
+        let page = include_str!("../../../docs/man/russet.1.md");
+        for command in super::Cli::command().get_subcommands() {
+            let mut declared: Vec<&str> = command
+                .get_arguments()
+                .filter_map(|arg| arg.get_long())
+                .filter(|long| !["help", "version"].contains(long))
+                .collect();
+            let heading = format!("## russet {}\n", command.get_name());
+            let section = page
+                .split_once(heading.as_str())
+                .map(|(_, rest)| rest.split("\n## ").next().unwrap_or(rest))
+                .unwrap_or_else(|| panic!("no section {heading:?}"));
+            let mut documented: Vec<&str> = section
+                .lines()
+                .filter_map(|line| line.strip_prefix("| `--"))
+                .filter_map(|rest| rest.split([' ', '`']).next())
+                .collect();
+            declared.sort_unstable();
+            documented.sort_unstable();
+            assert_eq!(documented, declared, "options of {}", command.get_name());
+        }
+    }
+
     #[test]
     fn utc_formats_dates_around_leap_days() {
         assert_eq!(super::utc(0), "1970-01-01 00:00:00");
