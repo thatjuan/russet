@@ -8,7 +8,18 @@
 use rayon::prelude::*;
 use russet_codecs::Codec;
 
+use std::cell::RefCell;
+
+use crate::device::{ALIGN, AlignedBuf};
 use crate::{Result, Unsupported, corrupt};
+
+const ALIGN_U64: u64 = ALIGN as u64;
+
+thread_local! {
+    /// Each thread's buffer for the compressed bytes of one request, grown to the
+    /// largest span it has read.
+    static SPAN: RefCell<AlignedBuf> = RefCell::new(AlignedBuf::zeroed(0));
+}
 
 /// Uncompressed bytes per chunk; only a file's last chunk is shorter.
 pub(crate) const CHUNK: u64 = 64 << 10;
@@ -258,45 +269,61 @@ pub(crate) fn read_chunks(
     let (Some(head), Some(tail)) = (wanted.first(), wanted.last()) else {
         return Err(bad());
     };
-    // Each chunk is at most MAX_CHUNK_LEN, so this is bounded by the request.
+    // The span is read as whole 4 KiB pages into an aligned buffer, so that the device
+    // read lands in it directly. Each chunk is at most MAX_CHUNK_LEN, so the span is
+    // bounded by the request.
+    let skew = head.fork_offset % ALIGN_U64;
+    let start = head.fork_offset.saturating_sub(skew);
     let span_len =
         usize::try_from(tail.end().saturating_sub(head.fork_offset)).map_err(|_| bad())?;
-    let mut compressed = vec![0u8; span_len];
-    read_exact(read, head.fork_offset, &mut compressed, at)?;
+    let lead = skew as usize; // < ALIGN
+    let wanted_len = span_len.checked_add(lead).ok_or_else(bad)?;
+    let staged_len = wanted_len.checked_next_multiple_of(ALIGN).ok_or_else(bad)?;
+    SPAN.with_borrow_mut(|staged| {
+        if staged.len() < staged_len {
+            *staged = AlignedBuf::zeroed(staged_len);
+        }
+        let staged = staged.get_mut(..staged_len).ok_or_else(bad)?;
+        // Short only where the fork ends inside the last page.
+        if read(start, staged)? < wanted_len {
+            return Err(corrupt("compressed file's resource fork", at));
+        }
+        let compressed = staged.get(lead..wanted_len).ok_or_else(bad)?;
 
-    // Pair each chunk's compressed bytes with its part of `buf`.
-    let mut jobs = Vec::with_capacity(wanted.len());
-    let (mut rest, mut pos) = (buf, offset);
-    for (i, chunk) in (first..).zip(wanted) {
-        let chunk_start = i.saturating_mul(CHUNK);
-        let chunk_len = size.saturating_sub(chunk_start).min(CHUNK) as usize; // <= 64 KiB
-        let skip = pos.saturating_sub(chunk_start) as usize; // < 64 KiB
-        let take = chunk_len.saturating_sub(skip).min(rest.len());
-        let (part, after) = rest.split_at_mut(take);
-        let from = usize::try_from(chunk.fork_offset.saturating_sub(head.fork_offset))
-            .map_err(|_| bad())?;
-        let src = from
-            .checked_add(chunk.len as usize)
-            .and_then(|to| compressed.get(from..to))
-            .ok_or_else(bad)?;
-        jobs.push((src, part, skip, chunk_len));
-        (rest, pos) = (after, pos.saturating_add(take as u64));
-    }
-    jobs.into_par_iter()
-        .try_for_each(|(src, part, skip, chunk_len)| {
-            if part.len() == chunk_len {
-                return decode_chunk(codec, src, part, at);
-            }
-            let mut scratch = vec![0u8; CHUNK_USIZE];
-            let whole = scratch.get_mut(..chunk_len).ok_or_else(bad)?;
-            decode_chunk(codec, src, whole, at)?;
-            let wanted = skip
-                .checked_add(part.len())
-                .and_then(|to| whole.get(skip..to))
+        // Pair each chunk's compressed bytes with its part of `buf`.
+        let mut jobs = Vec::with_capacity(wanted.len());
+        let (mut rest, mut pos) = (buf, offset);
+        for (i, chunk) in (first..).zip(wanted) {
+            let chunk_start = i.saturating_mul(CHUNK);
+            let chunk_len = size.saturating_sub(chunk_start).min(CHUNK) as usize; // <= 64 KiB
+            let skip = pos.saturating_sub(chunk_start) as usize; // < 64 KiB
+            let take = chunk_len.saturating_sub(skip).min(rest.len());
+            let (part, after) = rest.split_at_mut(take);
+            let from = usize::try_from(chunk.fork_offset.saturating_sub(head.fork_offset))
+                .map_err(|_| bad())?;
+            let src = from
+                .checked_add(chunk.len as usize)
+                .and_then(|to| compressed.get(from..to))
                 .ok_or_else(bad)?;
-            part.copy_from_slice(wanted);
-            Ok(())
-        })
+            jobs.push((src, part, skip, chunk_len));
+            (rest, pos) = (after, pos.saturating_add(take as u64));
+        }
+        jobs.into_par_iter()
+            .try_for_each(|(src, part, skip, chunk_len)| {
+                if part.len() == chunk_len {
+                    return decode_chunk(codec, src, part, at);
+                }
+                let mut scratch = vec![0u8; CHUNK_USIZE];
+                let whole = scratch.get_mut(..chunk_len).ok_or_else(bad)?;
+                decode_chunk(codec, src, whole, at)?;
+                let wanted = skip
+                    .checked_add(part.len())
+                    .and_then(|to| whole.get(skip..to))
+                    .ok_or_else(bad)?;
+                part.copy_from_slice(wanted);
+                Ok(())
+            })
+    })
 }
 
 /// Decodes one chunk into `dst`, which is exactly as long as the chunk's uncompressed
