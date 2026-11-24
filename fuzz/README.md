@@ -42,7 +42,7 @@ cargo xtask spider -- env JOBS=8 fuzz/run.sh 600 unlock gpt  # 8 workers each
 cargo xtask spider -- fuzz/coverage.sh                   # coverage of each corpus
 ```
 
-Each input may use 2 GiB and 10 seconds. `run.sh` keeps going after a crash, timeout or out-of-memory report, saves the input in `artifacts/<target>/` and fails at the end if any target left one. What a run finds stays in `corpus/<target>/` on spider for the next run. Logs are in `logs/`.
+Each input may use 2 GiB and 10 seconds. The builds have no sanitizer: russet-core and russet-codecs forbid unsafe code, and AddressSanitizer's allocator made the whole-image targets ten times slower (`SANITIZER=address` brings it back). Every worker runs one rayon thread. `run.sh` keeps going after a crash, timeout or out-of-memory report, saves the input in `artifacts/<target>/` and fails at the end if any target left one. What a run finds stays in `corpus/<target>/` on spider for the next run. Logs are in `logs/`.
 
 For a failure: `cargo +nightly fuzz tmin <target> <artifact>` minimises it, then fix the bug and commit the minimised input as `crates/russet-core/tests/regress/<target>/<bug>`.
 
