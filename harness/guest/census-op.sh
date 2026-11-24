@@ -1,0 +1,114 @@
+#!/bin/bash
+# census-op.sh <op>: the guest's half of census.sh. Makes a fresh 40 MiB raw image, formats
+# it with newfs_apfs, mounts it read-write and lays down the baseline below, unmounts and
+# keeps a copy (before.img); then mounts it again, performs <op>, unmounts and keeps that
+# (after.img). Both, and fsck_apfs output for each, go in ~/census/<op>/.
+#
+# The baseline, under the volume root:
+#   .fseventsd/no_log   so that macOS keeps no event log on the volume
+#   a/file              "hello\n", with attribute user.x = "v"
+#   a/empty             no data
+#   a/link -> file
+#   a/dir/              empty
+#   b/                  empty
+#
+# Every <op> acts on that baseline; `ops` lists them. Commands run through sudo, since the
+# volume's root belongs to root.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+
+ops() {
+	cat <<-OPS
+		noop           mount and unmount, nothing else
+		create         : > a/new
+		mkdir          mkdir a/newdir
+		symlink        ln -s file a/newlink
+		write-1        1 byte at offset 0 of a/empty
+		write-4k       4096 bytes at offset 0 of a/empty
+		write-1m       1 MiB at offset 0 of a/empty
+		truncate       truncate a/file to 2 bytes
+		setxattr-small user.small = "s" on a/file (embedded)
+		setxattr-large user.large = 8 KiB on a/file (a data stream)
+		removexattr    remove user.x from a/file
+		chmod          chmod 600 a/file
+		utimens        touch -t 200001020304.05 a/file (atime and mtime)
+		rename-within  mv a/file a/renamed
+		rename-across  mv a/file b/file
+		unlink         rm a/file
+		rmdir          rmdir a/dir
+		link           ln a/file b/hardlink
+	OPS
+}
+
+[[ $# -eq 1 ]] || { echo "usage: census-op.sh <op>, one of:" >&2; ops >&2; exit 2; }
+op=$1
+ops | awk '{ print $1 }' | grep -qx -- "$op" || { echo "census-op.sh: unknown op $op" >&2; ops >&2; exit 2; }
+
+# Random bytes for writes, so nothing compresses them.
+bytes() { head -c "$1" /dev/urandom; }
+
+perform() {
+	local m=$1
+	case $op in
+	noop) ;;
+	create) sudo sh -c ': > "$1/a/new"' _ "$m" ;;
+	mkdir) sudo mkdir "$m/a/newdir" ;;
+	symlink) sudo ln -s file "$m/a/newlink" ;;
+	write-1) bytes 1 | sudo dd of="$m/a/empty" conv=notrunc status=none ;;
+	write-4k) bytes 4096 | sudo dd of="$m/a/empty" conv=notrunc status=none ;;
+	write-1m) bytes 1048576 | sudo dd of="$m/a/empty" bs=1048576 conv=notrunc status=none ;;
+	truncate) sudo /usr/bin/python3 -c 'import os, sys; os.truncate(sys.argv[1], 2)' "$m/a/file" ;;
+	setxattr-small) sudo xattr -w user.small s "$m/a/file" ;;
+	setxattr-large) sudo xattr -wx user.large "$(bytes 8192 | xxd -p | tr -d '\n')" "$m/a/file" ;;
+	removexattr) sudo xattr -d user.x "$m/a/file" ;;
+	chmod) sudo chmod 600 "$m/a/file" ;;
+	utimens) sudo env TZ=UTC touch -t 200001020304.05 "$m/a/file" ;;
+	rename-within) sudo mv "$m/a/file" "$m/a/renamed" ;;
+	rename-across) sudo mv "$m/a/file" "$m/b/file" ;;
+	unlink) sudo rm "$m/a/file" ;;
+	rmdir) sudo rmdir "$m/a/dir" ;;
+	link) sudo ln "$m/a/file" "$m/b/hardlink" ;;
+	esac
+}
+
+baseline() {
+	local m=$1
+	sudo sh -c '
+		cd "$1"
+		mkdir -p .fseventsd a/dir b
+		: > .fseventsd/no_log
+		printf "hello\n" > a/file
+		: > a/empty
+		ln -s file a/link
+		xattr -w user.x v a/file' _ "$m"
+}
+
+out=$HOME/census/$op
+rm -rf "$out"
+mkdir -p "$out"
+image=$out/image.img
+trap '"$here/detach.sh" "$image"' EXIT
+
+# A sparse raw file, formatted whole, so the container starts at byte 0.
+truncate -s 40m "$image" 2>/dev/null || mkfile -n 40m "$image"
+disk=$(hdiutil attach -nobrowse -nomount -imagekey diskimage-class=CRawDiskImage "$image" 2> >(grep -v 'is deprecated' >&2) | awk 'NR == 1 { print $1 }')
+sudo newfs_apfs -v Census "$disk" >/dev/null
+"$here/detach.sh" "$image"
+
+# step <name> <function>: mount, run the function on the mount point, unmount, keep a copy.
+step() {
+	local container mnt
+	container=$("$here/attach.sh" "$image")
+	mnt=$("$here/mount.sh" -w "${container}s1")
+	"$2" "$mnt"
+	sync
+	"$here/detach.sh" "$image"
+	cp -c "$image" "$out/$1.img"
+	container=$("$here/attach.sh" "$image")
+	"$here/fsck.sh" "$container" >"$out/$1.fsck.txt" 2>&1 || { cat "$out/$1.fsck.txt" >&2; exit 1; }
+	"$here/detach.sh" "$image"
+}
+step before baseline
+step after perform
+rm "$image"
+echo "$out"
