@@ -1,9 +1,8 @@
 #!/bin/bash
 # check.sh <image> <name> <container offset> [<passphrase>]: the guest's half of a round trip.
 # Attach the image, unlock its first volume when given a passphrase, check it with fsck.sh,
-# mount that volume read-only, walk it with
-# manifest.py and detach, also after a failure. Writes out/<name>.fsck.txt and
-# out/<name>.manifest.json under the home folder.
+# mount that volume read-only, walk it with manifest.py and detach, also after a failure.
+# Writes out/<name>.fsck.txt and out/<name>.manifest.json under the home folder.
 set -euo pipefail
 [[ $# -eq 3 || $# -eq 4 ]] || { echo "usage: check.sh <image> <name> <container offset> [<passphrase>]" >&2; exit 2; }
 image=$1 name=$2 offset=$3 passphrase=${4:-}
