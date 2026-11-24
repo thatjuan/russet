@@ -67,7 +67,10 @@ pub struct RussetFs {
 }
 
 /// Requests served, logged on `SIGUSR1` for the cache test in `tests/mount/run.sh`.
+/// Attribute requests are counted apart: the kernel never caches attributes, and
+/// `ls -l` asks for each file's list.
 pub static REQUESTS: AtomicU64 = AtomicU64::new(0);
+pub static XATTR_REQUESTS: AtomicU64 = AtomicU64::new(0);
 
 impl RussetFs {
     pub fn new(volume: Volume, owner: Option<(u32, u32)>, block_size: u32) -> Self {
@@ -473,7 +476,7 @@ impl Filesystem for RussetFs {
     }
 
     fn getxattr(&self, _req: &Request, ino: INodeNo, name: &OsStr, size: u32, reply: ReplyXattr) {
-        self.count();
+        XATTR_REQUESTS.fetch_add(1, Ordering::Relaxed);
         match self.volume.xattr(inode_id(ino), name.as_bytes()) {
             Ok(Some(value)) => reply_sized(reply, size, &value),
             Ok(None) => reply.error(Errno::ENODATA),
@@ -485,7 +488,7 @@ impl Filesystem for RussetFs {
     }
 
     fn listxattr(&self, _req: &Request, ino: INodeNo, size: u32, reply: ReplyXattr) {
-        self.count();
+        XATTR_REQUESTS.fetch_add(1, Ordering::Relaxed);
         match self.volume.xattr_names(inode_id(ino)) {
             Ok(names) => {
                 let list: Vec<u8> = names

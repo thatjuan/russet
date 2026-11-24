@@ -285,7 +285,11 @@ fn serve(
             loop {
                 match signals.wait() {
                     Ok(Signal::SIGUSR1) => {
-                        info!("{} requests served", fs::REQUESTS.load(Ordering::Relaxed));
+                        info!(
+                            "{} requests served, and {} for extended attributes",
+                            fs::REQUESTS.load(Ordering::Relaxed),
+                            fs::XATTR_REQUESTS.load(Ordering::Relaxed),
+                        );
                     }
                     Ok(signal) => {
                         info!("{signal}: unmounting");
