@@ -297,6 +297,34 @@ fn utc(ns: u64) -> String {
 
 #[cfg(test)]
 mod tests {
+    use clap::CommandFactory;
+
+    /// Each subcommand's section of `docs/man/russet.1.md` lists exactly its options.
+    #[test]
+    fn the_man_page_lists_every_option() {
+        let page = include_str!("../../../docs/man/russet.1.md");
+        for command in super::Cli::command().get_subcommands() {
+            let mut declared: Vec<&str> = command
+                .get_arguments()
+                .filter_map(|arg| arg.get_long())
+                .filter(|long| !["help", "version"].contains(long))
+                .collect();
+            let heading = format!("## russet {}\n", command.get_name());
+            let section = page
+                .split_once(heading.as_str())
+                .map(|(_, rest)| rest.split("\n## ").next().unwrap_or(rest))
+                .unwrap_or_else(|| panic!("no section {heading:?}"));
+            let mut documented: Vec<&str> = section
+                .lines()
+                .filter_map(|line| line.strip_prefix("| `--"))
+                .filter_map(|rest| rest.split([' ', '`']).next())
+                .collect();
+            declared.sort_unstable();
+            documented.sort_unstable();
+            assert_eq!(documented, declared, "options of {}", command.get_name());
+        }
+    }
+
     #[test]
     fn utc_formats_dates_around_leap_days() {
         assert_eq!(super::utc(0), "1970-01-01 00:00:00");

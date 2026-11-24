@@ -1,0 +1,100 @@
+# russet(1)
+
+## Name
+
+russet - mount APFS volumes on Linux, read-only
+
+## Synopsis
+
+```
+russet info <DEVICE> [--json]
+russet mount <DEVICE> <MOUNTPOINT> [OPTIONS]
+russet verify <DEVICE> --manifest <FILE> [OPTIONS]
+russet --version
+```
+
+## Description
+
+russet reads Apple File System containers from a block device, a partition, a whole disk with a GUID partition table, or a raw image file. `info` describes a container, `mount` serves one of its volumes read-only over FUSE, and `verify` reads a whole volume and compares it with a fixture manifest.
+
+`<DEVICE>` is the image file or device. A device node normally belongs to root, so reading one needs root or membership of the group that owns it.
+
+## russet info
+
+Lists the container (UUID, block size, block count, size, transaction id) and each volume in it: index, name, UUID, role, case sensitivity, encryption, whether it is sealed, file count, snapshot count and the last software that modified it. Under each volume come its unlock records, its snapshots oldest first, and, for a volume that cannot be mounted, the reason. It needs no password.
+
+| Option | Meaning |
+|---|---|
+| `--json` | Print one JSON object with a `container` and a `volumes` array instead of text. |
+
+## russet mount
+
+Mounts one volume, or one snapshot of it, on `<MOUNTPOINT>`, an existing directory. Linux only.
+
+The mount is always `ro`, `nosuid`, `nodev` and `default_permissions`, with the file-system type `fuse.russet` and the device as its source. Everything that can fail with a usage, unlock or format error is checked before the mount is made, so a failure leaves nothing mounted. Without `--foreground` the command returns once the mount is ready and the server keeps running in the background until the volume is unmounted.
+
+With no secret option, an encrypted volume's password or personal recovery key is read from the terminal. Every unlock record of the volume is tried, unless `--user` names one.
+
+| Option | Meaning |
+|---|---|
+| `--volume <NAME\|N>` | The volume, by name or by index in the container. Required when the container has more than one. |
+| `--snapshot <NAME\|XID>` | Mount this snapshot of the volume, by name or by transaction id. |
+| `--passphrase-fd <N>` | Read the password or recovery key from file descriptor N, up to the first newline. |
+| `--passphrase-file <PATH>` | Read the password or recovery key from this file, up to the first newline. |
+| `--key-file <PATH>` | Read the raw 32-byte volume key from this file. Meant for tests. |
+| `--user <UUID>` | Try only the unlock record with this UUID, as `info` lists it. |
+| `--owner <mounter\|disk>` | `mounter` (the default) shows every file as owned by the user who mounted; `disk` shows the user and group ids stored on disk. |
+| `--allow-other` | Let other users see the mount. Unprivileged users need `user_allow_other` in `/etc/fuse.conf`. |
+| `--threads <N>` | FUSE worker threads. Default: one per CPU, at most 16. |
+| `--cache-mb <N>` | MiB of cache for decoded metadata and per-file state, at least 16. Default: 320. |
+| `--foreground` | Stay attached to the terminal and log to standard error. |
+| `--no-sandbox` | Keep the capabilities and skip the Landlock rules after mounting. For debugging. |
+
+At most one of `--passphrase-fd`, `--passphrase-file` and `--key-file` may be given.
+
+After mounting, as root, the server raises the mount's read-ahead window to 4 MiB. An unprivileged mount cannot, and prints the command that does it.
+
+### The server and its sandbox
+
+A mount runs as two processes. The server reads the device and answers the kernel. Once the mount exists and before it serves the first request, it sets `no_new_privs`, drops every capability if it runs as root, and applies a Landlock rule set that allows no file-system access and, on Linux 6.7 and later, no TCP bind or connect. It keeps the descriptors it already holds: the device, `/dev/fuse` and standard error. If the kernel has no Landlock, the server logs one warning and runs without it.
+
+A server confined that way cannot unmount, so its parent, the keeper, stays unconfined and holds nothing but the mount point. The keeper unmounts lazily when the server asks, when it gets a signal itself, and when the server dies, and it exits with the server's exit code.
+
+### Signals
+
+`SIGTERM`, `SIGINT` and `SIGHUP`, sent to either process, unmount the volume lazily: open files stay readable until they are closed, then both processes exit. `SIGUSR1` makes the server log its request and cache counters. `fusermount3 -u <MOUNTPOINT>`, or `umount` for a mount made by root, also ends both processes.
+
+## russet verify
+
+Opens the volume as `mount` does, without FUSE, reads every path, and compares each with the fixture manifest given by `--manifest`: type, mode, size, SHA-256 of the content, link count, symlink target, extended attributes and compression type. It prints a summary and exits 1 if anything differs. It never prompts, so an encrypted volume needs a secret option. It builds and runs on macOS too.
+
+| Option | Meaning |
+|---|---|
+| `--manifest <FILE>` | The fixture manifest to compare with. Required. |
+| `--volume <NAME\|N>` | As for `mount`. |
+| `--snapshot <NAME\|XID>` | As for `mount`. |
+| `--passphrase-fd <N>` | As for `mount`. |
+| `--passphrase-file <PATH>` | As for `mount`. |
+| `--key-file <PATH>` | As for `mount`. |
+| `--user <UUID>` | As for `mount`. |
+
+## Environment
+
+`RUST_LOG` sets the log level of a `--foreground` server, for example `RUST_LOG=debug`. A background server logs warnings only, to nowhere once it has detached.
+
+## Exit status
+
+| Code | Meaning |
+|---|---|
+| 0 | Success. |
+| 1 | An I/O error, a corrupt volume, a failed mount, or a difference found by `verify`. |
+| 2 | A usage error, including a volume or snapshot that does not exist and a mount point that cannot be used. |
+| 3 | A volume russet cannot read: not APFS, a Fusion drive, per-file keys, encryption in progress, an unknown feature, and the other refusals `info` reports. |
+| 4 | A wrong or missing password, recovery key or key file. |
+| 5 | A volume whose keys are held by the Secure Enclave of the Mac that made it. |
+
+Errors go to standard error on one line, starting with `russet:`.
+
+## See also
+
+`fusermount3`(1), `mount.fuse3`(8), `getfattr`(1), and the project's [README](../../README.md) and [DESIGN.md](../../DESIGN.md).
