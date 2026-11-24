@@ -4,7 +4,7 @@ A read-only driver for Apple File System volumes on Linux, written in Rust, lice
 
 The findings behind each choice are in [research/REPORT.md](research/REPORT.md) and [research/notes/](research/notes/). This document says what to build.
 
-The working name is **russet** (binary `russet`, crates `russet-*`). The repository keeps the name `apfs-linux` until the name is confirmed. "APFS" appears only in descriptions, as in "reads APFS volumes".
+The project is named **russet**: binary `russet`, crates `russet-*`, repository `thatjuan/russet`. "APFS" appears only in descriptions, as in "reads APFS volumes".
 
 ## Scope of the first version
 
