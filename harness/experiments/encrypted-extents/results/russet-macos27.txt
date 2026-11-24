@@ -1,0 +1,83 @@
+russet-macos27: encrypted-extent variants of enc-new
+
+== base (/files/size-4097)
+  unlock: ['exit 0']
+  fsck before: status 0 ['** The volume /dev/rdisk6s1 with UUID E3D9DD3E-C50F-4B4E-8A57-7B7DC2150BDC appears to be OK.', '** The container /dev/rdisk6 appears to be OK.']
+  read before: mounted True, walk ok, wrong [], target 9b168d90ff3b78a8d078c13c622d238d37eec3f085bba6f58b2cb301f83a209d  /Users/russet/
+  extents as patched: [{'logical': 0, 'len': 8192, 'phys': 184, 'crypto_id': 184, 'flags': 1}]
+  macOS wrote: ['Volume EncNew on disk6s1 mounted', 'pwrite 4', 'Volume EncNew on disk6s1 unmounted']
+  fsck after: status 0 ['** The volume /dev/rdisk6s1 with UUID E3D9DD3E-C50F-4B4E-8A57-7B7DC2150BDC appears to be OK.', '** The container /dev/rdisk6 appears to be OK.']
+  read after: mounted True, walk ok, wrong []
+  extents after macOS wrote: [{'logical': 0, 'len': 8192, 'phys': 184, 'crypto_id': 184, 'flags': 1}]
+  new.txt: [{'logical': 0, 'len': 8192, 'phys': 442, 'crypto_id': 442, 'flags': 1}]
+
+== A (/files/size-4097)
+  unlock: ['exit 0']
+  fsck before: status 0 ['** The volume /dev/rdisk6s1 with UUID E3D9DD3E-C50F-4B4E-8A57-7B7DC2150BDC appears to be OK.', '** The container /dev/rdisk6 appears to be OK.']
+  read before: mounted True, walk ok, wrong ['files/size-4097'], target 44829e4c03fb4bfa9f849413dd289aab8690e29fbb722217871e14c3945b0161  /Users/russet/
+  extents as patched: [{'logical': 0, 'len': 8192, 'phys': 184, 'crypto_id': 1184, 'flags': 1}]
+  macOS wrote: ['Volume EncNew on disk6s1 mounted', 'pwrite 4', 'Volume EncNew on disk6s1 unmounted']
+  fsck after: status 0 ['** The volume /dev/rdisk6s1 with UUID E3D9DD3E-C50F-4B4E-8A57-7B7DC2150BDC appears to be OK.', '** The container /dev/rdisk6 appears to be OK.']
+  read after: mounted True, walk ok, wrong ['files/size-4097']
+  extents after macOS wrote: [{'logical': 0, 'len': 8192, 'phys': 184, 'crypto_id': 1184, 'flags': 1}]
+  new.txt: [{'logical': 0, 'len': 8192, 'phys': 442, 'crypto_id': 442, 'flags': 1}]
+
+== B (/files/size-4097)
+  unlock: ['exit 0']
+  fsck before: status 0 ['** The volume /dev/rdisk6s1 with UUID E3D9DD3E-C50F-4B4E-8A57-7B7DC2150BDC appears to be OK.', '** The container /dev/rdisk6 appears to be OK.']
+  read before: mounted True, walk ok, wrong [], target 9b168d90ff3b78a8d078c13c622d238d37eec3f085bba6f58b2cb301f83a209d  /Users/russet/
+  extents as patched: [{'logical': 0, 'len': 8192, 'phys': 184, 'crypto_id': 1184, 'flags': 1}]
+  macOS wrote: ['Volume EncNew on disk6s1 mounted', 'pwrite 4', 'Volume EncNew on disk6s1 unmounted']
+  fsck after: status 0 ['** The volume /dev/rdisk6s1 with UUID E3D9DD3E-C50F-4B4E-8A57-7B7DC2150BDC appears to be OK.', '** The container /dev/rdisk6 appears to be OK.']
+  read after: mounted True, walk ok, wrong []
+  extents after macOS wrote: [{'logical': 0, 'len': 8192, 'phys': 184, 'crypto_id': 1184, 'flags': 1}]
+  new.txt: [{'logical': 0, 'len': 8192, 'phys': 442, 'crypto_id': 442, 'flags': 1}]
+
+== B4 (/files/size-4097)
+  unlock: ['exit 0']
+  fsck before: status 0 ['** The volume /dev/rdisk6s1 with UUID E3D9DD3E-C50F-4B4E-8A57-7B7DC2150BDC appears to be OK.', '** The container /dev/rdisk6 appears to be OK.']
+  read before: mounted True, walk ok, wrong [], target 9b168d90ff3b78a8d078c13c622d238d37eec3f085bba6f58b2cb301f83a209d  /Users/russet/
+  extents as patched: [{'logical': 0, 'len': 8192, 'phys': 184, 'crypto_id': 4, 'flags': 1}]
+  macOS wrote: ['Volume EncNew on disk6s1 mounted', 'pwrite 4', 'Volume EncNew on disk6s1 unmounted']
+  fsck after: status 0 ['** The volume /dev/rdisk6s1 with UUID E3D9DD3E-C50F-4B4E-8A57-7B7DC2150BDC appears to be OK.', '** The container /dev/rdisk6 appears to be OK.']
+  read after: mounted True, walk ok, wrong []
+  extents after macOS wrote: [{'logical': 0, 'len': 8192, 'phys': 184, 'crypto_id': 4, 'flags': 1}]
+  new.txt: [{'logical': 0, 'len': 8192, 'phys': 442, 'crypto_id': 442, 'flags': 1}]
+
+== C (/files/size-1)
+  unlock: ['exit 0']
+  fsck before: status 8 ['** The container /dev/rdisk6 could not be verified completely.']
+    error: file extent (id 20): extent crypto flag missing on encrypted volume
+    fsroot tree is invalid.
+  read before: mounted True, walk ok, wrong [], target 2795044ce0f83f718bc79c5f2add1e52521978df91ce9b7f82c9097191d33602  /Users/russet/
+  extents as patched: [{'logical': 0, 'len': 4096, 'phys': 183, 'crypto_id': 183, 'flags': 0}]
+  macOS wrote: ['Volume EncNew on disk6s1 mounted', 'pwrite 4', 'Volume EncNew on disk6s1 unmounted']
+  fsck after: status 8 ['** The container /dev/rdisk6 could not be verified completely.']
+    error: file extent (id 20): extent crypto flag missing on encrypted volume
+    fsroot tree is invalid.
+  read after: mounted True, walk ok, wrong []
+  extents after macOS wrote: [{'logical': 0, 'len': 4096, 'phys': 183, 'crypto_id': 183, 'flags': 0}]
+  new.txt: [{'logical': 0, 'len': 8192, 'phys': 442, 'crypto_id': 442, 'flags': 1}]
+
+== D (/sparse/8m-hole)
+  unlock: ['exit 0']
+  fsck before: status 0 ['** The volume /dev/rdisk6s1 with UUID E3D9DD3E-C50F-4B4E-8A57-7B7DC2150BDC appears to be OK.', '** The container /dev/rdisk6 appears to be OK.']
+  read before: mounted True, walk ok, wrong [], target 9594a5812b8088b1d2b90fdf131c9cc37d9b12e8674f3131945468867f61fe4e  /Users/russet/
+  extents as patched: [{'logical': 0, 'len': 8372224, 'phys': 0, 'crypto_id': 0, 'flags': 1}, {'logical': 8372224, 'len': 16384, 'phys': 186, 'crypto_id': 186, 'flags': 1}]
+  macOS wrote: ['Volume EncNew on disk6s1 mounted', 'pwrite 4', 'Volume EncNew on disk6s1 unmounted']
+  fsck after: status 0 ['** The volume /dev/rdisk6s1 with UUID E3D9DD3E-C50F-4B4E-8A57-7B7DC2150BDC appears to be OK.', '** The container /dev/rdisk6 appears to be OK.']
+  read after: mounted True, walk ok, wrong []
+  extents after macOS wrote: [{'logical': 0, 'len': 4096, 'phys': 454, 'crypto_id': 454, 'flags': 1}, {'logical': 4096, 'len': 12288, 'phys': 456, 'crypto_id': 456, 'flags': 1}, {'logical': 16384, 'len': 8355840, 'phys': 0, 'crypto_id': 0, 'flags': 0}, {'logical': 8372224, 'len': 16384, 'phys': 186, 'crypto_id': 186, 'flags': 1}]
+  new.txt: [{'logical': 0, 'len': 8192, 'phys': 442, 'crypto_id': 442, 'flags': 1}]
+
+== E (/files/size-4097)
+  unlock: ['exit 0']
+  fsck before: status 0 ['** The volume /dev/rdisk6s1 with UUID E3D9DD3E-C50F-4B4E-8A57-7B7DC2150BDC appears to be OK.', '** The container /dev/rdisk6 appears to be OK.']
+  read before: mounted True, walk ok, wrong [], target 9b168d90ff3b78a8d078c13c622d238d37eec3f085bba6f58b2cb301f83a209d  /Users/russet/
+  extents as patched: [{'logical': 0, 'len': 8192, 'phys': 184, 'crypto_id': 184, 'flags': 1}]
+  macOS wrote: ['Volume EncNew on disk6s1 mounted', 'pwrite 4', 'Volume EncNew on disk6s1 unmounted']
+  fsck after: status 0 ['** The volume /dev/rdisk6s1 with UUID E3D9DD3E-C50F-4B4E-8A57-7B7DC2150BDC appears to be OK.', '** The container /dev/rdisk6 appears to be OK.']
+  read after: mounted True, walk ok, wrong []
+  extents after macOS wrote: [{'logical': 0, 'len': 8192, 'phys': 184, 'crypto_id': 184, 'flags': 1}]
+  new.txt: [{'logical': 0, 'len': 8192, 'phys': 442, 'crypto_id': 442, 'flags': 1}]
+

@@ -1083,6 +1083,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "russet-encpatch"
+version = "0.1.0"
+dependencies = [
+ "aes",
+ "russet-core",
+ "serde_json",
+ "zerocopy",
+]
+
+[[package]]
 name = "russet-model"
 version = "0.1.0"
 dependencies = [

@@ -115,6 +115,12 @@ impl VolumeKey {
         cfg!(fuzzing) && self.0.iter().all(|&b| b == 0)
     }
 
+    /// The 32 raw bytes, XTS key 1 then key 2, for test tools that must encrypt with
+    /// this key, such as the encrypted-extent experiment in `harness/experiments/`.
+    pub fn bytes(&self) -> &[u8; 32] {
+        &self.0
+    }
+
     /// The XTS cipher for this volume's metadata and file data.
     pub fn xts(&self) -> Xts {
         let (key1, key2) = self.0.split_at(16);

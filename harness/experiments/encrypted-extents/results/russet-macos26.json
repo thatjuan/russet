@@ -1,0 +1,547 @@
+[
+ {
+  "variant": "base",
+  "target": "/files/size-4097",
+  "unlock": [
+   "exit 0"
+  ],
+  "fsck_before": {
+   "status": "0",
+   "notes": [
+    "warning: container has been mounted by APFS version 3288.41.1, which is newer than 2811.160.7.0.4",
+    "warning: disabling overallocation repairs by default; use -o to override"
+   ],
+   "verdict": [
+    "** The volume /dev/rdisk12s1 with UUID E3D9DD3E-C50F-4B4E-8A57-7B7DC2150BDC appears to be OK.",
+    "** The container /dev/disk12 appears to be OK."
+   ]
+  },
+  "read_before": {
+   "mounted": true,
+   "walk": "ok",
+   "wrong": [],
+   "target": "9b168d90ff3b78a8d078c13c622d238d37eec3f085bba6f58b2cb301f83a209d  /Users/russet/mnt/base/files/size-4097"
+  },
+  "write": [
+   "Volume EncNew on disk12s1 mounted",
+   "pwrite 4",
+   "Volume EncNew on disk12s1 unmounted"
+  ],
+  "fsck_after": {
+   "status": "0",
+   "notes": [
+    "warning: container has been mounted by APFS version 3288.41.1, which is newer than 2811.160.7.0.4",
+    "warning: disabling overallocation repairs by default; use -o to override"
+   ],
+   "verdict": [
+    "** The volume /dev/rdisk12s1 with UUID E3D9DD3E-C50F-4B4E-8A57-7B7DC2150BDC appears to be OK.",
+    "** The container /dev/disk12 appears to be OK."
+   ]
+  },
+  "read_after": {
+   "mounted": true,
+   "walk": "ok",
+   "wrong": [],
+   "target": "a50e50492133ab16200c7b9715f1caec8c241506440710aa69cd091d967417b3  /Users/russet/mnt/base/files/size-4097"
+  },
+  "extents_patched": [
+   {
+    "logical": 0,
+    "len": 8192,
+    "phys": 184,
+    "crypto_id": 184,
+    "flags": 1
+   }
+  ],
+  "extents_after": [
+   {
+    "logical": 0,
+    "len": 8192,
+    "phys": 184,
+    "crypto_id": 184,
+    "flags": 1
+   }
+  ],
+  "new_after": [
+   {
+    "logical": 0,
+    "len": 8192,
+    "phys": 442,
+    "crypto_id": 442,
+    "flags": 1
+   }
+  ]
+ },
+ {
+  "variant": "A",
+  "target": "/files/size-4097",
+  "unlock": [
+   "exit 0"
+  ],
+  "fsck_before": {
+   "status": "0",
+   "notes": [
+    "warning: container has been mounted by APFS version 3288.41.1, which is newer than 2811.160.7.0.4",
+    "warning: disabling overallocation repairs by default; use -o to override"
+   ],
+   "verdict": [
+    "** The volume /dev/rdisk12s1 with UUID E3D9DD3E-C50F-4B4E-8A57-7B7DC2150BDC appears to be OK.",
+    "** The container /dev/disk12 appears to be OK."
+   ]
+  },
+  "read_before": {
+   "mounted": true,
+   "walk": "ok",
+   "wrong": [
+    "files/size-4097"
+   ],
+   "target": "44829e4c03fb4bfa9f849413dd289aab8690e29fbb722217871e14c3945b0161  /Users/russet/mnt/A/files/size-4097"
+  },
+  "write": [
+   "Volume EncNew on disk12s1 mounted",
+   "pwrite 4",
+   "Volume EncNew on disk12s1 unmounted"
+  ],
+  "fsck_after": {
+   "status": "0",
+   "notes": [
+    "warning: container has been mounted by APFS version 3288.41.1, which is newer than 2811.160.7.0.4",
+    "warning: disabling overallocation repairs by default; use -o to override"
+   ],
+   "verdict": [
+    "** The volume /dev/rdisk12s1 with UUID E3D9DD3E-C50F-4B4E-8A57-7B7DC2150BDC appears to be OK.",
+    "** The container /dev/disk12 appears to be OK."
+   ]
+  },
+  "read_after": {
+   "mounted": true,
+   "walk": "ok",
+   "wrong": [
+    "files/size-4097"
+   ],
+   "target": "42dab5bc3c94f086a70ab86ee51fe606a540edc42b1e88a8e64e82a624d882cc  /Users/russet/mnt/A/files/size-4097"
+  },
+  "extents_patched": [
+   {
+    "logical": 0,
+    "len": 8192,
+    "phys": 184,
+    "crypto_id": 1184,
+    "flags": 1
+   }
+  ],
+  "extents_after": [
+   {
+    "logical": 0,
+    "len": 8192,
+    "phys": 184,
+    "crypto_id": 1184,
+    "flags": 1
+   }
+  ],
+  "new_after": [
+   {
+    "logical": 0,
+    "len": 8192,
+    "phys": 442,
+    "crypto_id": 442,
+    "flags": 1
+   }
+  ]
+ },
+ {
+  "variant": "B",
+  "target": "/files/size-4097",
+  "unlock": [
+   "exit 0"
+  ],
+  "fsck_before": {
+   "status": "0",
+   "notes": [
+    "warning: container has been mounted by APFS version 3288.41.1, which is newer than 2811.160.7.0.4",
+    "warning: disabling overallocation repairs by default; use -o to override"
+   ],
+   "verdict": [
+    "** The volume /dev/rdisk12s1 with UUID E3D9DD3E-C50F-4B4E-8A57-7B7DC2150BDC appears to be OK.",
+    "** The container /dev/disk12 appears to be OK."
+   ]
+  },
+  "read_before": {
+   "mounted": true,
+   "walk": "ok",
+   "wrong": [],
+   "target": "9b168d90ff3b78a8d078c13c622d238d37eec3f085bba6f58b2cb301f83a209d  /Users/russet/mnt/B/files/size-4097"
+  },
+  "write": [
+   "Volume EncNew on disk12s1 mounted",
+   "pwrite 4",
+   "Volume EncNew on disk12s1 unmounted"
+  ],
+  "fsck_after": {
+   "status": "0",
+   "notes": [
+    "warning: container has been mounted by APFS version 3288.41.1, which is newer than 2811.160.7.0.4",
+    "warning: disabling overallocation repairs by default; use -o to override"
+   ],
+   "verdict": [
+    "** The volume /dev/rdisk12s1 with UUID E3D9DD3E-C50F-4B4E-8A57-7B7DC2150BDC appears to be OK.",
+    "** The container /dev/disk12 appears to be OK."
+   ]
+  },
+  "read_after": {
+   "mounted": true,
+   "walk": "ok",
+   "wrong": [],
+   "target": "a50e50492133ab16200c7b9715f1caec8c241506440710aa69cd091d967417b3  /Users/russet/mnt/B/files/size-4097"
+  },
+  "extents_patched": [
+   {
+    "logical": 0,
+    "len": 8192,
+    "phys": 184,
+    "crypto_id": 1184,
+    "flags": 1
+   }
+  ],
+  "extents_after": [
+   {
+    "logical": 0,
+    "len": 8192,
+    "phys": 184,
+    "crypto_id": 1184,
+    "flags": 1
+   }
+  ],
+  "new_after": [
+   {
+    "logical": 0,
+    "len": 8192,
+    "phys": 442,
+    "crypto_id": 442,
+    "flags": 1
+   }
+  ]
+ },
+ {
+  "variant": "B4",
+  "target": "/files/size-4097",
+  "unlock": [
+   "exit 0"
+  ],
+  "fsck_before": {
+   "status": "0",
+   "notes": [
+    "warning: container has been mounted by APFS version 3288.41.1, which is newer than 2811.160.7.0.4",
+    "warning: disabling overallocation repairs by default; use -o to override"
+   ],
+   "verdict": [
+    "** The volume /dev/rdisk12s1 with UUID E3D9DD3E-C50F-4B4E-8A57-7B7DC2150BDC appears to be OK.",
+    "** The container /dev/disk12 appears to be OK."
+   ]
+  },
+  "read_before": {
+   "mounted": true,
+   "walk": "ok",
+   "wrong": [],
+   "target": "9b168d90ff3b78a8d078c13c622d238d37eec3f085bba6f58b2cb301f83a209d  /Users/russet/mnt/B4/files/size-4097"
+  },
+  "write": [
+   "Volume EncNew on disk12s1 mounted",
+   "pwrite 4",
+   "Volume EncNew on disk12s1 unmounted"
+  ],
+  "fsck_after": {
+   "status": "0",
+   "notes": [
+    "warning: container has been mounted by APFS version 3288.41.1, which is newer than 2811.160.7.0.4",
+    "warning: disabling overallocation repairs by default; use -o to override"
+   ],
+   "verdict": [
+    "** The volume /dev/rdisk12s1 with UUID E3D9DD3E-C50F-4B4E-8A57-7B7DC2150BDC appears to be OK.",
+    "** The container /dev/disk12 appears to be OK."
+   ]
+  },
+  "read_after": {
+   "mounted": true,
+   "walk": "ok",
+   "wrong": [],
+   "target": "a50e50492133ab16200c7b9715f1caec8c241506440710aa69cd091d967417b3  /Users/russet/mnt/B4/files/size-4097"
+  },
+  "extents_patched": [
+   {
+    "logical": 0,
+    "len": 8192,
+    "phys": 184,
+    "crypto_id": 4,
+    "flags": 1
+   }
+  ],
+  "extents_after": [
+   {
+    "logical": 0,
+    "len": 8192,
+    "phys": 184,
+    "crypto_id": 4,
+    "flags": 1
+   }
+  ],
+  "new_after": [
+   {
+    "logical": 0,
+    "len": 8192,
+    "phys": 442,
+    "crypto_id": 442,
+    "flags": 1
+   }
+  ]
+ },
+ {
+  "variant": "C",
+  "target": "/files/size-1",
+  "unlock": [
+   "exit 0"
+  ],
+  "fsck_before": {
+   "status": "8",
+   "notes": [
+    "warning: container has been mounted by APFS version 3288.41.1, which is newer than 2811.160.7.0.4",
+    "warning: disabling overallocation repairs by default; use -o to override",
+    "error: file extent (id 20): extent crypto flag missing on encrypted volume",
+    "fsroot tree is invalid."
+   ],
+   "verdict": [
+    "** The container /dev/disk12 could not be verified completely."
+   ]
+  },
+  "read_before": {
+   "mounted": true,
+   "walk": "ok",
+   "wrong": [],
+   "target": "2795044ce0f83f718bc79c5f2add1e52521978df91ce9b7f82c9097191d33602  /Users/russet/mnt/C/files/size-1"
+  },
+  "write": [
+   "Volume EncNew on disk12s1 mounted",
+   "pwrite 4",
+   "Volume EncNew on disk12s1 unmounted"
+  ],
+  "fsck_after": {
+   "status": "8",
+   "notes": [
+    "warning: container has been mounted by APFS version 3288.41.1, which is newer than 2811.160.7.0.4",
+    "warning: disabling overallocation repairs by default; use -o to override",
+    "error: file extent (id 20): extent crypto flag missing on encrypted volume",
+    "fsroot tree is invalid."
+   ],
+   "verdict": [
+    "** The container /dev/disk12 could not be verified completely."
+   ]
+  },
+  "read_after": {
+   "mounted": true,
+   "walk": "ok",
+   "wrong": [],
+   "target": "39ce16d3af8fa7c42222d55bc55be01f5650fc73ec086a4ce0b5152003909fe2  /Users/russet/mnt/C/files/size-1"
+  },
+  "extents_patched": [
+   {
+    "logical": 0,
+    "len": 4096,
+    "phys": 183,
+    "crypto_id": 183,
+    "flags": 0
+   }
+  ],
+  "extents_after": [
+   {
+    "logical": 0,
+    "len": 4096,
+    "phys": 183,
+    "crypto_id": 183,
+    "flags": 0
+   }
+  ],
+  "new_after": [
+   {
+    "logical": 0,
+    "len": 8192,
+    "phys": 442,
+    "crypto_id": 442,
+    "flags": 1
+   }
+  ]
+ },
+ {
+  "variant": "D",
+  "target": "/sparse/8m-hole",
+  "unlock": [
+   "exit 0"
+  ],
+  "fsck_before": {
+   "status": "0",
+   "notes": [
+    "warning: container has been mounted by APFS version 3288.41.1, which is newer than 2811.160.7.0.4",
+    "warning: disabling overallocation repairs by default; use -o to override"
+   ],
+   "verdict": [
+    "** The volume /dev/rdisk12s1 with UUID E3D9DD3E-C50F-4B4E-8A57-7B7DC2150BDC appears to be OK.",
+    "** The container /dev/disk12 appears to be OK."
+   ]
+  },
+  "read_before": {
+   "mounted": true,
+   "walk": "ok",
+   "wrong": [],
+   "target": "9594a5812b8088b1d2b90fdf131c9cc37d9b12e8674f3131945468867f61fe4e  /Users/russet/mnt/D/sparse/8m-hole"
+  },
+  "write": [
+   "Volume EncNew on disk12s1 mounted",
+   "pwrite 4",
+   "Volume EncNew on disk12s1 unmounted"
+  ],
+  "fsck_after": {
+   "status": "0",
+   "notes": [
+    "warning: container has been mounted by APFS version 3288.41.1, which is newer than 2811.160.7.0.4",
+    "warning: disabling overallocation repairs by default; use -o to override"
+   ],
+   "verdict": [
+    "** The volume /dev/rdisk12s1 with UUID E3D9DD3E-C50F-4B4E-8A57-7B7DC2150BDC appears to be OK.",
+    "** The container /dev/disk12 appears to be OK."
+   ]
+  },
+  "read_after": {
+   "mounted": true,
+   "walk": "ok",
+   "wrong": [],
+   "target": "6d48830380b8079e643ec4486be5ee57e09409d78865cf451559eacfe1b4dd30  /Users/russet/mnt/D/sparse/8m-hole"
+  },
+  "extents_patched": [
+   {
+    "logical": 0,
+    "len": 8372224,
+    "phys": 0,
+    "crypto_id": 0,
+    "flags": 1
+   },
+   {
+    "logical": 8372224,
+    "len": 16384,
+    "phys": 186,
+    "crypto_id": 186,
+    "flags": 1
+   }
+  ],
+  "extents_after": [
+   {
+    "logical": 0,
+    "len": 4096,
+    "phys": 454,
+    "crypto_id": 454,
+    "flags": 1
+   },
+   {
+    "logical": 4096,
+    "len": 12288,
+    "phys": 456,
+    "crypto_id": 456,
+    "flags": 1
+   },
+   {
+    "logical": 16384,
+    "len": 8355840,
+    "phys": 0,
+    "crypto_id": 0,
+    "flags": 0
+   },
+   {
+    "logical": 8372224,
+    "len": 16384,
+    "phys": 186,
+    "crypto_id": 186,
+    "flags": 1
+   }
+  ],
+  "new_after": [
+   {
+    "logical": 0,
+    "len": 8192,
+    "phys": 442,
+    "crypto_id": 442,
+    "flags": 1
+   }
+  ]
+ },
+ {
+  "variant": "E",
+  "target": "/files/size-4097",
+  "unlock": [
+   "exit 0"
+  ],
+  "fsck_before": {
+   "status": "0",
+   "notes": [
+    "warning: container has been mounted by APFS version 3288.41.1, which is newer than 2811.160.7.0.4",
+    "warning: disabling overallocation repairs by default; use -o to override"
+   ],
+   "verdict": [
+    "** The volume /dev/rdisk12s1 with UUID E3D9DD3E-C50F-4B4E-8A57-7B7DC2150BDC appears to be OK.",
+    "** The container /dev/disk12 appears to be OK."
+   ]
+  },
+  "read_before": {
+   "mounted": true,
+   "walk": "ok",
+   "wrong": [],
+   "target": "9b168d90ff3b78a8d078c13c622d238d37eec3f085bba6f58b2cb301f83a209d  /Users/russet/mnt/E/files/size-4097"
+  },
+  "write": [
+   "Volume EncNew on disk12s1 mounted",
+   "pwrite 4",
+   "Volume EncNew on disk12s1 unmounted"
+  ],
+  "fsck_after": {
+   "status": "0",
+   "notes": [
+    "warning: container has been mounted by APFS version 3288.41.1, which is newer than 2811.160.7.0.4",
+    "warning: disabling overallocation repairs by default; use -o to override"
+   ],
+   "verdict": [
+    "** The volume /dev/rdisk12s1 with UUID E3D9DD3E-C50F-4B4E-8A57-7B7DC2150BDC appears to be OK.",
+    "** The container /dev/disk12 appears to be OK."
+   ]
+  },
+  "read_after": {
+   "mounted": true,
+   "walk": "ok",
+   "wrong": [],
+   "target": "a50e50492133ab16200c7b9715f1caec8c241506440710aa69cd091d967417b3  /Users/russet/mnt/E/files/size-4097"
+  },
+  "extents_patched": [
+   {
+    "logical": 0,
+    "len": 8192,
+    "phys": 184,
+    "crypto_id": 184,
+    "flags": 1
+   }
+  ],
+  "extents_after": [
+   {
+    "logical": 0,
+    "len": 8192,
+    "phys": 184,
+    "crypto_id": 184,
+    "flags": 1
+   }
+  ],
+  "new_after": [
+   {
+    "logical": 0,
+    "len": 8192,
+    "phys": 442,
+    "crypto_id": 442,
+    "flags": 1
+   }
+  ]
+ }
+]
