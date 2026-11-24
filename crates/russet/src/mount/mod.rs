@@ -381,12 +381,20 @@ fn open_and_mount(
         )),
         Owner::Disk => None,
     };
+    let cpus = std::thread::available_parallelism().map_or(1, |n| n.get());
     let threads = match args.threads {
         Some(n) => n.into(),
-        None => std::thread::available_parallelism()
-            .map_or(1, |n| n.get())
-            .min(MAX_DEFAULT_THREADS),
+        None => cpus.min(MAX_DEFAULT_THREADS),
     };
+    // Compressed chunks decode on this pool while the worker that asked waits, so the
+    // two together should not outnumber the CPUs by much; idle pool threads spin.
+    let decoders = cpus.saturating_sub(threads).max(cpus / 2).max(1);
+    if let Err(err) = rayon::ThreadPoolBuilder::new()
+        .num_threads(decoders)
+        .build_global()
+    {
+        debug!("decoding pool: {err}");
+    }
     let mut config = Config::default();
     config.mount_options = vec![
         MountOption::RO,
@@ -411,7 +419,7 @@ fn open_and_mount(
     })?;
     raise_read_ahead(&mountpoint);
     info!(
-        "mounted {} on {} with {threads} threads and {} MiB of caches",
+        "mounted {} on {} with {threads} threads, {decoders} decoders and {} MiB of caches",
         args.device.display(),
         mountpoint.display(),
         args.cache_mb

@@ -19,6 +19,7 @@ env_logger = "0.11"
 fuser = "0.19"
 log = "0.4"
 nix = { version = "0.31", features = ["fs", "process", "resource", "signal"] }
+rayon = "1.12.0"
 rpassword = "7.5.5"
 
 [lints.clippy]
