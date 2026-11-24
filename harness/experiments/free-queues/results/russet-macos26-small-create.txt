@@ -1,0 +1,497 @@
+run target/experiments/free-queues/russet-macos26/small-create: 401 copies, xids 7..2025
+errors: none
+
+ip queue: node limit 1, largest count 4, most nodes 1, released 1600 blocks, first release seen at xid 12, queued blocks with a clear bit at most 0
+  ages (release xid - queued xid, as a range when copies skip commits): {'1..5': 756, '1..6': 42, '1..2': 2, '2..6': 756, '2..7': 42, '2..3': 2}
+main queue: node limit 3, largest count 328, most nodes 1, released 25317 blocks, first release seen at xid 37, queued blocks with a clear bit at most 0
+  ages (release xid - queued xid, as a range when copies skip commits): {'3..7': 45, '4..8': 105, '5..9': 236, '6..10': 472, '7..11': 822, '8..12': 1019, '9..13': 1194, '9..14': 25, '10..14': 1385, '10..15': 61, '11..15': 1543, '11..16': 105, '12..16': 1616, '12..17': 171, '13..17': 1585, '13..18': 221, '14..18': 1609, '14..19': 229, '15..19': 1529, '15..20': 235, '16..20': 1441, '16..21': 235, '17..22': 247, '17..21': 1186, '18..23': 245, '18..22': 1076, '19..24': 247, '19..23': 915, '20..25': 250, '20..24': 780, '21..26': 255, '21..25': 652, '22..27': 249, '22..26': 543, '23..28': 253, '23..27': 428, '24..29': 213, '24..28': 384, '25..30': 189, '25..29': 246, '26..31': 143, '26..30': 98, '27..32': 69, '27..31': 46, '28..33': 21, '28..32': 10, '29..33': 134, '29..34': 10, '30..34': 130, '30..35': 10, '31..35': 128, '31..36': 10, '32..36': 129, '32..37': 9, '33..37': 120, '33..38': 9}
+
+step        xid  free  bits  statfs  ip:count/oldest/nodes  main:count/oldest/nodes/entries  reaper
+n-0005        7 10034   206  10071    4/   6/1                37/   2/1/8                    [1, 0, 1]
+n-0010       12  9994   246  10066    4/  11/1                72/   2/1/13                   [1, 0, 1]
+n-0015       17  9944   296  10059    4/  16/1               115/   2/1/18                   [1, 0, 1]
+n-0020       22  9894   346  10054    4/  21/1               160/   2/1/23                   [1, 0, 1]
+n-0025       27  9843   397  10048    4/  26/1               205/   2/1/28                   [1, 0, 1]
+n-0030       32  9791   449  10042    4/  31/1               251/   2/1/35                   [1, 0, 1]
+n-0035       37  9755   485  10037    4/  36/1               282/   5/1/39                   [1, 0, 1]
+n-0040       42  9738   502  10032    4/  41/1               294/  10/1/46                   [1, 0, 1]
+n-0045       47  9721   519  10026    4/  46/1               305/  15/1/53                   [1, 0, 1]
+n-0050       52  9713   527  10021    4/  51/1               308/  20/1/58                   [1, 0, 1]
+n-0055       57  9705   535  10016    4/  56/1               311/  25/1/64                   [1, 0, 1]
+n-0060       62  9697   543  10010    4/  61/1               313/  30/1/72                   [1, 0, 1]
+n-0065       67  9691   549  10005    4/  66/1               314/  35/1/76                   [1, 0, 1]
+n-0070       72  9688   552  10000    4/  71/1               312/  40/1/75                   [1, 0, 1]
+n-0075       77  9681   559   9994    4/  76/1               313/  45/1/82                   [1, 0, 1]
+n-0080       82  9676   564   9989    4/  81/1               313/  50/1/83                   [1, 0, 1]
+n-0085       87  9671   569   9984    4/  86/1               313/  55/1/85                   [1, 0, 1]
+n-0090       92  9664   576   9979    4/  91/1               315/  60/1/87                   [1, 0, 1]
+n-0095       97  9655   585   9973    4/  96/1               318/  65/1/90                   [1, 0, 1]
+n-0100      102  9647   593   9968    4/ 101/1               321/  70/1/92                   [1, 0, 1]
+n-0105      108  9746   494   9963    4/ 107/1               217/  87/1/65                   [1, 0, 1]
+n-0125      128  9660   580   9937    4/ 127/1               277/ 104/1/86                   [1, 0, 1]
+n-0155      158  9613   627   9906    4/ 157/1               293/ 134/1/107                  [1, 0, 1]
+n-0185      188  9584   656   9874    4/ 187/1               290/ 164/1/115                  [1, 0, 1]
+n-0215      218  9555   685   9842    4/ 217/1               287/ 194/1/117                  [1, 0, 1]
+n-0245      250  9503   737   9808    4/ 249/1               305/ 225/1/142                  [1, 0, 1]
+n-0275      281  9459   781   9774    4/ 280/1               315/ 255/1/140                  [1, 0, 1]
+n-0305      312  9577   663   9743    4/ 311/1               166/ 299/1/79                   [1, 0, 1]
+n-0335      342  9523   717   9711    4/ 341/1               188/ 327/1/103                  [1, 0, 1]
+n-0365      373  9497   743   9678    4/ 372/1               181/ 359/1/109                  [1, 0, 1]
+n-0395      404  9428   812   9644    4/ 403/1               216/ 387/1/120                  [1, 0, 1]
+n-0425      434  9393   847   9611    4/ 433/1               218/ 417/1/121                  [1, 0, 1]
+n-0455      466  9358   882   9579    4/ 465/1               221/ 448/1/127                  [1, 0, 1]
+n-0485      496  9320   920   9548    4/ 495/1               228/ 478/1/125                  [1, 0, 1]
+n-0515      527  9280   960   9516    4/ 526/1               236/ 508/1/131                  [1, 0, 1]
+n-0545      557  9238  1002   9481    4/ 556/1               243/ 538/1/142                  [1, 0, 1]
+n-0575      588  9189  1051   9449    4/ 587/1               260/ 567/1/130                  [1, 0, 1]
+n-0605      620  9123  1117   9415    4/ 619/1               292/ 596/1/144                  [1, 0, 1]
+n-0635      651  9248   992   9382    4/ 650/1               134/ 641/1/81                   [1, 0, 1]
+n-0665      681  9029  1211   9350    4/ 680/1               321/ 655/1/154                  [1, 0, 1]
+n-0695      712  9135  1105   9316    4/ 711/1               181/ 698/1/108                  [1, 0, 1]
+n-0725      742  9068  1172   9283    4/ 741/1               215/ 726/1/137                  [1, 0, 1]
+n-0755      772  9003  1237   9251    4/ 771/1               248/ 753/1/140                  [1, 0, 1]
+n-0785      802  8946  1294   9219    4/ 801/1               273/ 781/1/155                  [1, 0, 1]
+n-0815      833  8907  1333   9188    4/ 832/1               281/ 810/1/159                  [1, 0, 1]
+n-0845      864  8879  1361   9156    4/ 863/1               277/ 841/1/160                  [1, 0, 1]
+n-0875      894  8832  1408   9122    4/ 893/1               290/ 871/1/169                  [1, 0, 1]
+n-0905      924  8782  1458   9090    4/ 923/1               308/ 899/1/169                  [1, 0, 1]
+n-0935      956  8902  1338   9058    4/ 955/1               156/ 944/1/73                   [1, 0, 1]
+n-0965      986  8853  1387   9025    4/ 985/1               172/ 973/1/99                   [1, 0, 1]
+n-0995     1016  8788  1452   8993    4/1015/1               205/1000/1/126                  [1, 0, 1]
+n-1025     1046  8738  1502   8959    4/1045/1               221/1029/1/145                  [1, 0, 1]
+n-1055     1076  8805  1435   8927    4/1075/1               122/1067/1/79                   [1, 0, 1]
+n-1085     1106  8722  1518   8895    4/1105/1               173/1093/1/114                  [1, 0, 1]
+n-1115     1136  8660  1580   8863    4/1135/1               203/1120/1/120                  [1, 0, 1]
+n-1145     1167  8646  1594   8831    4/1166/1               185/1152/1/113                  [1, 0, 1]
+n-1175     1197  8623  1617   8799    4/1196/1               176/1183/1/107                  [1, 0, 1]
+n-1205     1227  8575  1665   8762    4/1226/1               187/1213/1/130                  [1, 0, 1]
+n-1235     1257  8496  1744   8728    4/1256/1               232/1239/1/156                  [1, 0, 1]
+n-1265     1287  8562  1678   8696    4/1286/1               134/1277/1/87                   [1, 0, 1]
+n-1295     1317  8469  1771   8664    4/1316/1               195/1302/1/132                  [1, 0, 1]
+n-1325     1347  8395  1845   8631    4/1346/1               236/1328/1/157                  [1, 0, 1]
+n-1355     1377  8471  1769   8595    4/1376/1               124/1368/1/87                   [1, 0, 1]
+n-1385     1407  8351  1889   8561    4/1406/1               210/1392/1/152                  [1, 0, 1]
+n-1415     1437  8359  1881   8529    4/1436/1               170/1426/1/123                  [1, 0, 1]
+n-1445     1467  8341  1899   8497    4/1466/1               156/1457/1/119                  [1, 0, 1]
+n-1475     1497  8310  1930   8466    4/1496/1               156/1487/1/112                  [1, 0, 1]
+n-1505     1527  8290  1950   8432    4/1526/1               142/1518/1/99                   [1, 0, 1]
+n-1535     1557  8142  2098   8399    4/1556/1               257/1540/1/173                  [1, 0, 1]
+n-1565     1587  8167  2073   8366    4/1586/1               199/1574/1/153                  [1, 0, 1]
+n-1595     1617  8178  2062   8334    4/1616/1               156/1607/1/107                  [1, 0, 1]
+n-1625     1647  8042  2198   8303    4/1646/1               261/1629/1/143                  [1, 0, 1]
+n-1655     1678  8112  2128   8269    4/1677/1               157/1668/1/98                   [1, 0, 1]
+n-1685     1708  7979  2261   8237    4/1707/1               258/1691/1/169                  [1, 0, 1]
+n-1715     1738  7994  2246   8205    4/1737/1               211/1724/1/136                  [1, 0, 1]
+n-1745     1768  8043  2197   8171    4/1767/1               128/1760/1/79                   [1, 0, 1]
+n-1775     1798  7918  2322   8139    4/1797/1               221/1784/1/151                  [1, 0, 1]
+n-1805     1828  7898  2342   8106    4/1827/1               208/1815/1/117                  [1, 0, 1]
+n-1835     1858  7895  2345   8070    4/1857/1               175/1848/1/130                  [1, 0, 1]
+n-1865     1888  7857  2383   8038    4/1887/1               181/1877/1/137                  [1, 0, 1]
+n-1895     1918  7846  2394   8006    4/1917/1               160/1908/1/119                  [1, 0, 1]
+n-1925     1948  7826  2414   7974    4/1947/1               148/1939/1/100                  [1, 0, 1]
+n-1955     1978  7826  2414   7943    4/1977/1               117/1971/1/79                   [1, 0, 1]
+n-1985     2008  7660  2580   7909    4/2007/1               249/1992/1/158                  [1, 0, 1]
+unmount    2025  7747  2493      -    4/2024/1               142/2016/1/84                   [1, 0, 1]
+
+releases (queue, queued xid, blocks, first copy without them):
+  ip   queued    6     2 blocks  gone at 12 (previous copy 7), free then 9994
+  ip   queued    7     2 blocks  gone at 12 (previous copy 7), free then 9994
+  ip   queued   11     2 blocks  gone at 17 (previous copy 12), free then 9944
+  ip   queued   12     2 blocks  gone at 17 (previous copy 12), free then 9944
+  ip   queued   16     2 blocks  gone at 22 (previous copy 17), free then 9894
+  ip   queued   17     2 blocks  gone at 22 (previous copy 17), free then 9894
+  ip   queued   21     2 blocks  gone at 27 (previous copy 22), free then 9843
+  ip   queued   22     2 blocks  gone at 27 (previous copy 22), free then 9843
+  ip   queued   26     2 blocks  gone at 32 (previous copy 27), free then 9791
+  ip   queued   27     2 blocks  gone at 32 (previous copy 27), free then 9791
+  ip   queued   31     2 blocks  gone at 37 (previous copy 32), free then 9755
+  ip   queued   32     2 blocks  gone at 37 (previous copy 32), free then 9755
+  main queued    2     2 blocks  gone at 37 (previous copy 32), free then 9755
+  main queued    3     7 blocks  gone at 37 (previous copy 32), free then 9755
+  main queued    4     7 blocks  gone at 37 (previous copy 32), free then 9755
+  ip   queued   36     2 blocks  gone at 42 (previous copy 37), free then 9738
+  ip   queued   37     2 blocks  gone at 42 (previous copy 37), free then 9738
+  main queued    5     7 blocks  gone at 42 (previous copy 37), free then 9738
+  main queued    6     7 blocks  gone at 42 (previous copy 37), free then 9738
+  main queued    7     7 blocks  gone at 42 (previous copy 37), free then 9738
+  main queued    8     7 blocks  gone at 42 (previous copy 37), free then 9738
+  main queued    9     7 blocks  gone at 42 (previous copy 37), free then 9738
+  ip   queued   41     2 blocks  gone at 47 (previous copy 42), free then 9721
+  ip   queued   42     2 blocks  gone at 47 (previous copy 42), free then 9721
+  main queued   10     7 blocks  gone at 47 (previous copy 42), free then 9721
+  main queued   11     7 blocks  gone at 47 (previous copy 42), free then 9721
+  main queued   12     7 blocks  gone at 47 (previous copy 42), free then 9721
+  main queued   13     7 blocks  gone at 47 (previous copy 42), free then 9721
+  main queued   14     9 blocks  gone at 47 (previous copy 42), free then 9721
+  ip   queued   46     2 blocks  gone at 52 (previous copy 47), free then 9713
+  ip   queued   47     2 blocks  gone at 52 (previous copy 47), free then 9713
+  main queued   15     9 blocks  gone at 52 (previous copy 47), free then 9713
+  main queued   16     9 blocks  gone at 52 (previous copy 47), free then 9713
+  main queued   17     9 blocks  gone at 52 (previous copy 47), free then 9713
+  main queued   18     9 blocks  gone at 52 (previous copy 47), free then 9713
+  main queued   19     9 blocks  gone at 52 (previous copy 47), free then 9713
+  ip   queued   51     2 blocks  gone at 57 (previous copy 52), free then 9705
+  ip   queued   52     2 blocks  gone at 57 (previous copy 52), free then 9705
+  main queued   20     9 blocks  gone at 57 (previous copy 52), free then 9705
+  main queued   21     9 blocks  gone at 57 (previous copy 52), free then 9705
+  main queued   22     9 blocks  gone at 57 (previous copy 52), free then 9705
+  main queued   23     9 blocks  gone at 57 (previous copy 52), free then 9705
+  main queued   24     9 blocks  gone at 57 (previous copy 52), free then 9705
+  ip   queued   56     2 blocks  gone at 62 (previous copy 57), free then 9697
+  ip   queued   57     2 blocks  gone at 62 (previous copy 57), free then 9697
+  main queued   25     9 blocks  gone at 62 (previous copy 57), free then 9697
+  main queued   26     9 blocks  gone at 62 (previous copy 57), free then 9697
+  main queued   27     9 blocks  gone at 62 (previous copy 57), free then 9697
+  main queued   28     9 blocks  gone at 62 (previous copy 57), free then 9697
+  main queued   29     9 blocks  gone at 62 (previous copy 57), free then 9697
+  ip   queued   61     2 blocks  gone at 67 (previous copy 62), free then 9691
+  ip   queued   62     2 blocks  gone at 67 (previous copy 62), free then 9691
+  main queued   30    10 blocks  gone at 67 (previous copy 62), free then 9691
+  main queued   31     9 blocks  gone at 67 (previous copy 62), free then 9691
+  main queued   32     9 blocks  gone at 67 (previous copy 62), free then 9691
+  main queued   33     9 blocks  gone at 67 (previous copy 62), free then 9691
+  main queued   34     9 blocks  gone at 67 (previous copy 62), free then 9691
+  ip   queued   66     2 blocks  gone at 72 (previous copy 67), free then 9688
+  ip   queued   67     2 blocks  gone at 72 (previous copy 67), free then 9688
+  main queued   35    10 blocks  gone at 72 (previous copy 67), free then 9688
+  main queued   36    10 blocks  gone at 72 (previous copy 67), free then 9688
+  main queued   37     9 blocks  gone at 72 (previous copy 67), free then 9688
+  main queued   38     9 blocks  gone at 72 (previous copy 67), free then 9688
+  main queued   39    10 blocks  gone at 72 (previous copy 67), free then 9688
+  ip   queued   71     2 blocks  gone at 77 (previous copy 72), free then 9681
+  ip   queued   72     2 blocks  gone at 77 (previous copy 72), free then 9681
+  main queued   40    10 blocks  gone at 77 (previous copy 72), free then 9681
+  main queued   41     9 blocks  gone at 77 (previous copy 72), free then 9681
+  main queued   42     9 blocks  gone at 77 (previous copy 72), free then 9681
+  main queued   43     9 blocks  gone at 77 (previous copy 72), free then 9681
+  main queued   44    10 blocks  gone at 77 (previous copy 72), free then 9681
+  ip   queued   76     2 blocks  gone at 82 (previous copy 77), free then 9676
+  ip   queued   77     2 blocks  gone at 82 (previous copy 77), free then 9676
+  main queued   45    10 blocks  gone at 82 (previous copy 77), free then 9676
+  main queued   46    10 blocks  gone at 82 (previous copy 77), free then 9676
+  main queued   47     9 blocks  gone at 82 (previous copy 77), free then 9676
+  main queued   48     9 blocks  gone at 82 (previous copy 77), free then 9676
+  main queued   49     9 blocks  gone at 82 (previous copy 77), free then 9676
+  ip   queued   81     2 blocks  gone at 87 (previous copy 82), free then 9671
+  ip   queued   82     2 blocks  gone at 87 (previous copy 82), free then 9671
+  main queued   50    10 blocks  gone at 87 (previous copy 82), free then 9671
+  main queued   51    10 blocks  gone at 87 (previous copy 82), free then 9671
+  main queued   52    10 blocks  gone at 87 (previous copy 82), free then 9671
+  main queued   53     9 blocks  gone at 87 (previous copy 82), free then 9671
+  main queued   54     9 blocks  gone at 87 (previous copy 82), free then 9671
+  ip   queued   86     2 blocks  gone at 92 (previous copy 87), free then 9664
+  ip   queued   87     2 blocks  gone at 92 (previous copy 87), free then 9664
+  main queued   55    10 blocks  gone at 92 (previous copy 87), free then 9664
+  main queued   56    10 blocks  gone at 92 (previous copy 87), free then 9664
+  main queued   57    10 blocks  gone at 92 (previous copy 87), free then 9664
+  main queued   58     9 blocks  gone at 92 (previous copy 87), free then 9664
+  main queued   59     9 blocks  gone at 92 (previous copy 87), free then 9664
+  ip   queued   91     2 blocks  gone at 97 (previous copy 92), free then 9655
+  ip   queued   92     2 blocks  gone at 97 (previous copy 92), free then 9655
+  main queued   60    10 blocks  gone at 97 (previous copy 92), free then 9655
+  main queued   61    10 blocks  gone at 97 (previous copy 92), free then 9655
+  main queued   62     9 blocks  gone at 97 (previous copy 92), free then 9655
+  main queued   63     9 blocks  gone at 97 (previous copy 92), free then 9655
+  main queued   64     9 blocks  gone at 97 (previous copy 92), free then 9655
+  ip   queued   96     2 blocks  gone at 102 (previous copy 97), free then 9647
+  ip   queued   97     2 blocks  gone at 102 (previous copy 97), free then 9647
+  main queued   65     9 blocks  gone at 102 (previous copy 97), free then 9647
+  main queued   66    10 blocks  gone at 102 (previous copy 97), free then 9647
+  main queued   67    10 blocks  gone at 102 (previous copy 97), free then 9647
+  main queued   68     9 blocks  gone at 102 (previous copy 97), free then 9647
+  main queued   69     9 blocks  gone at 102 (previous copy 97), free then 9647
+  ip   queued  101     2 blocks  gone at 108 (previous copy 102), free then 9746
+  ip   queued  102     2 blocks  gone at 108 (previous copy 102), free then 9746
+  main queued   70     9 blocks  gone at 108 (previous copy 102), free then 9746
+  main queued   71     9 blocks  gone at 108 (previous copy 102), free then 9746
+  main queued   72    10 blocks  gone at 108 (previous copy 102), free then 9746
+  main queued   73    10 blocks  gone at 108 (previous copy 102), free then 9746
+  main queued   74    10 blocks  gone at 108 (previous copy 102), free then 9746
+  main queued   75     9 blocks  gone at 108 (previous copy 102), free then 9746
+  main queued   76     9 blocks  gone at 108 (previous copy 102), free then 9746
+  main queued   77    10 blocks  gone at 108 (previous copy 102), free then 9746
+  main queued   78    10 blocks  gone at 108 (previous copy 102), free then 9746
+  main queued   79    10 blocks  gone at 108 (previous copy 102), free then 9746
+  main queued   80     9 blocks  gone at 108 (previous copy 102), free then 9746
+  main queued   81     9 blocks  gone at 108 (previous copy 102), free then 9746
+  main queued   82     9 blocks  gone at 108 (previous copy 102), free then 9746
+  main queued   83    10 blocks  gone at 108 (previous copy 102), free then 9746
+  main queued   84     9 blocks  gone at 108 (previous copy 102), free then 9746
+  main queued   85     9 blocks  gone at 108 (previous copy 102), free then 9746
+  main queued   86    10 blocks  gone at 108 (previous copy 102), free then 9746
+  ip   queued  107     2 blocks  gone at 113 (previous copy 108), free then 9688
+  ip   queued  108     2 blocks  gone at 113 (previous copy 108), free then 9688
+  ip   queued  112     2 blocks  gone at 118 (previous copy 113), free then 9626
+  ip   queued  113     2 blocks  gone at 118 (previous copy 113), free then 9626
+  ip   queued  117     2 blocks  gone at 123 (previous copy 118), free then 9727
+  ip   queued  118     2 blocks  gone at 123 (previous copy 118), free then 9727
+  main queued   87    10 blocks  gone at 123 (previous copy 118), free then 9727
+  main queued   88    10 blocks  gone at 123 (previous copy 118), free then 9727
+  main queued   89    10 blocks  gone at 123 (previous copy 118), free then 9727
+  main queued   90    10 blocks  gone at 123 (previous copy 118), free then 9727
+  main queued   91    10 blocks  gone at 123 (previous copy 118), free then 9727
+  main queued   92    10 blocks  gone at 123 (previous copy 118), free then 9727
+  main queued   93    10 blocks  gone at 123 (previous copy 118), free then 9727
+  main queued   94    10 blocks  gone at 123 (previous copy 118), free then 9727
+  main queued   95    10 blocks  gone at 123 (previous copy 118), free then 9727
+  main queued   96    10 blocks  gone at 123 (previous copy 118), free then 9727
+  main queued   97    10 blocks  gone at 123 (previous copy 118), free then 9727
+  main queued   98    10 blocks  gone at 123 (previous copy 118), free then 9727
+  main queued   99    10 blocks  gone at 123 (previous copy 118), free then 9727
+  main queued  100    10 blocks  gone at 123 (previous copy 118), free then 9727
+  main queued  101    10 blocks  gone at 123 (previous copy 118), free then 9727
+  main queued  102    10 blocks  gone at 123 (previous copy 118), free then 9727
+  main queued  103     9 blocks  gone at 123 (previous copy 118), free then 9727
+  ip   queued  122     2 blocks  gone at 128 (previous copy 123), free then 9660
+  ip   queued  123     2 blocks  gone at 128 (previous copy 123), free then 9660
+  ip   queued  127     2 blocks  gone at 133 (previous copy 128), free then 9763
+  ip   queued  128     2 blocks  gone at 133 (previous copy 128), free then 9763
+  main queued  104     8 blocks  gone at 133 (previous copy 128), free then 9763
+  main queued  105    10 blocks  gone at 133 (previous copy 128), free then 9763
+  main queued  106    10 blocks  gone at 133 (previous copy 128), free then 9763
+  main queued  107    10 blocks  gone at 133 (previous copy 128), free then 9763
+  main queued  108    10 blocks  gone at 133 (previous copy 128), free then 9763
+  main queued  109    10 blocks  gone at 133 (previous copy 128), free then 9763
+  main queued  110    10 blocks  gone at 133 (previous copy 128), free then 9763
+  main queued  111    10 blocks  gone at 133 (previous copy 128), free then 9763
+  main queued  112    10 blocks  gone at 133 (previous copy 128), free then 9763
+  main queued  113    10 blocks  gone at 133 (previous copy 128), free then 9763
+  main queued  114    11 blocks  gone at 133 (previous copy 128), free then 9763
+  main queued  115    11 blocks  gone at 133 (previous copy 128), free then 9763
+  main queued  116    12 blocks  gone at 133 (previous copy 128), free then 9763
+  main queued  117    12 blocks  gone at 133 (previous copy 128), free then 9763
+  main queued  118    11 blocks  gone at 133 (previous copy 128), free then 9763
+  main queued  119    11 blocks  gone at 133 (previous copy 128), free then 9763
+  ip   queued  132     2 blocks  gone at 138 (previous copy 133), free then 9696
+  ip   queued  133     2 blocks  gone at 138 (previous copy 133), free then 9696
+  ip   queued  137     2 blocks  gone at 143 (previous copy 138), free then 9634
+  ip   queued  138     2 blocks  gone at 143 (previous copy 138), free then 9634
+  ip   queued  142     2 blocks  gone at 148 (previous copy 143), free then 9739
+  ip   queued  143     2 blocks  gone at 148 (previous copy 143), free then 9739
+  main queued  120    13 blocks  gone at 148 (previous copy 143), free then 9739
+  main queued  121    13 blocks  gone at 148 (previous copy 143), free then 9739
+  main queued  122    12 blocks  gone at 148 (previous copy 143), free then 9739
+  main queued  123    13 blocks  gone at 148 (previous copy 143), free then 9739
+  main queued  124    13 blocks  gone at 148 (previous copy 143), free then 9739
+  main queued  125    11 blocks  gone at 148 (previous copy 143), free then 9739
+  main queued  126    12 blocks  gone at 148 (previous copy 143), free then 9739
+  main queued  127    12 blocks  gone at 148 (previous copy 143), free then 9739
+  main queued  128    12 blocks  gone at 148 (previous copy 143), free then 9739
+  main queued  129    13 blocks  gone at 148 (previous copy 143), free then 9739
+  main queued  130    11 blocks  gone at 148 (previous copy 143), free then 9739
+  main queued  131    11 blocks  gone at 148 (previous copy 143), free then 9739
+  main queued  132    12 blocks  gone at 148 (previous copy 143), free then 9739
+  main queued  133    11 blocks  gone at 148 (previous copy 143), free then 9739
+  ip   queued  147     2 blocks  gone at 153 (previous copy 148), free then 9675
+  ip   queued  148     2 blocks  gone at 153 (previous copy 148), free then 9675
+  ip   queued  152     2 blocks  gone at 158 (previous copy 153), free then 9613
+  ip   queued  153     2 blocks  gone at 158 (previous copy 153), free then 9613
+  ip   queued  157     2 blocks  gone at 163 (previous copy 158), free then 9725
+  ip   queued  158     2 blocks  gone at 163 (previous copy 158), free then 9725
+  main queued  134    12 blocks  gone at 163 (previous copy 158), free then 9725
+  main queued  135    13 blocks  gone at 163 (previous copy 158), free then 9725
+  main queued  136    13 blocks  gone at 163 (previous copy 158), free then 9725
+  main queued  137    12 blocks  gone at 163 (previous copy 158), free then 9725
+  main queued  138    12 blocks  gone at 163 (previous copy 158), free then 9725
+  main queued  139    12 blocks  gone at 163 (previous copy 158), free then 9725
+  main queued  140    12 blocks  gone at 163 (previous copy 158), free then 9725
+  main queued  141    11 blocks  gone at 163 (previous copy 158), free then 9725
+  main queued  142    11 blocks  gone at 163 (previous copy 158), free then 9725
+  main queued  143    11 blocks  gone at 163 (previous copy 158), free then 9725
+  main queued  144    11 blocks  gone at 163 (previous copy 158), free then 9725
+  main queued  145    11 blocks  gone at 163 (previous copy 158), free then 9725
+  main queued  146    11 blocks  gone at 163 (previous copy 158), free then 9725
+  main queued  147    12 blocks  gone at 163 (previous copy 158), free then 9725
+  main queued  148    13 blocks  gone at 163 (previous copy 158), free then 9725
+  ip   queued  162     2 blocks  gone at 168 (previous copy 163), free then 9661
+  ip   queued  163     2 blocks  gone at 168 (previous copy 163), free then 9661
+  ip   queued  167     2 blocks  gone at 173 (previous copy 168), free then 9598
+  ip   queued  168     2 blocks  gone at 173 (previous copy 168), free then 9598
+  ip   queued  172     2 blocks  gone at 178 (previous copy 173), free then 9707
+  ip   queued  173     2 blocks  gone at 178 (previous copy 173), free then 9707
+  main queued  149    12 blocks  gone at 178 (previous copy 173), free then 9707
+  main queued  150    12 blocks  gone at 178 (previous copy 173), free then 9707
+  main queued  151    12 blocks  gone at 178 (previous copy 173), free then 9707
+  main queued  152    12 blocks  gone at 178 (previous copy 173), free then 9707
+  main queued  153    11 blocks  gone at 178 (previous copy 173), free then 9707
+  main queued  154    11 blocks  gone at 178 (previous copy 173), free then 9707
+  main queued  155    11 blocks  gone at 178 (previous copy 173), free then 9707
+  main queued  156    12 blocks  gone at 178 (previous copy 173), free then 9707
+  main queued  157    12 blocks  gone at 178 (previous copy 173), free then 9707
+  main queued  158    11 blocks  gone at 178 (previous copy 173), free then 9707
+  main queued  159    11 blocks  gone at 178 (previous copy 173), free then 9707
+  main queued  160    12 blocks  gone at 178 (previous copy 173), free then 9707
+  main queued  161    12 blocks  gone at 178 (previous copy 173), free then 9707
+  main queued  162    12 blocks  gone at 178 (previous copy 173), free then 9707
+  main queued  163    12 blocks  gone at 178 (previous copy 173), free then 9707
+  ip   queued  177     2 blocks  gone at 183 (previous copy 178), free then 9646
+  ip   queued  178     2 blocks  gone at 183 (previous copy 178), free then 9646
+  ip   queued  182     2 blocks  gone at 188 (previous copy 183), free then 9584
+  ip   queued  183     2 blocks  gone at 188 (previous copy 183), free then 9584
+  ip   queued  187     2 blocks  gone at 193 (previous copy 188), free then 9694
+  ip   queued  188     2 blocks  gone at 193 (previous copy 188), free then 9694
+  main queued  164    13 blocks  gone at 193 (previous copy 188), free then 9694
+  main queued  165    12 blocks  gone at 193 (previous copy 188), free then 9694
+  main queued  166    11 blocks  gone at 193 (previous copy 188), free then 9694
+  main queued  167    11 blocks  gone at 193 (previous copy 188), free then 9694
+  main queued  168    12 blocks  gone at 193 (previous copy 188), free then 9694
+  main queued  169    12 blocks  gone at 193 (previous copy 188), free then 9694
+  main queued  170    13 blocks  gone at 193 (previous copy 188), free then 9694
+  main queued  171    11 blocks  gone at 193 (previous copy 188), free then 9694
+  main queued  172    11 blocks  gone at 193 (previous copy 188), free then 9694
+  main queued  173    11 blocks  gone at 193 (previous copy 188), free then 9694
+  main queued  174    11 blocks  gone at 193 (previous copy 188), free then 9694
+  main queued  175    11 blocks  gone at 193 (previous copy 188), free then 9694
+  main queued  176    12 blocks  gone at 193 (previous copy 188), free then 9694
+  main queued  177    13 blocks  gone at 193 (previous copy 188), free then 9694
+  main queued  178    13 blocks  gone at 193 (previous copy 188), free then 9694
+  ip   queued  192     2 blocks  gone at 198 (previous copy 193), free then 9630
+  ip   queued  193     2 blocks  gone at 198 (previous copy 193), free then 9630
+  ip   queued  197     2 blocks  gone at 203 (previous copy 198), free then 9568
+  ip   queued  198     2 blocks  gone at 203 (previous copy 198), free then 9568
+  ip   queued  202     2 blocks  gone at 208 (previous copy 203), free then 9679
+  ip   queued  203     2 blocks  gone at 208 (previous copy 203), free then 9679
+  main queued  179    11 blocks  gone at 208 (previous copy 203), free then 9679
+  main queued  180    11 blocks  gone at 208 (previous copy 203), free then 9679
+  main queued  181    11 blocks  gone at 208 (previous copy 203), free then 9679
+  main queued  182    11 blocks  gone at 208 (previous copy 203), free then 9679
+  main queued  183    12 blocks  gone at 208 (previous copy 203), free then 9679
+  main queued  184    12 blocks  gone at 208 (previous copy 203), free then 9679
+  main queued  185    12 blocks  gone at 208 (previous copy 203), free then 9679
+  main queued  186    11 blocks  gone at 208 (previous copy 203), free then 9679
+  main queued  187    11 blocks  gone at 208 (previous copy 203), free then 9679
+  main queued  188    11 blocks  gone at 208 (previous copy 203), free then 9679
+  main queued  189    11 blocks  gone at 208 (previous copy 203), free then 9679
+  main queued  190    13 blocks  gone at 208 (previous copy 203), free then 9679
+  main queued  191    13 blocks  gone at 208 (previous copy 203), free then 9679
+  main queued  192    12 blocks  gone at 208 (previous copy 203), free then 9679
+  main queued  193    12 blocks  gone at 208 (previous copy 203), free then 9679
+  ip   queued  207     2 blocks  gone at 213 (previous copy 208), free then 9616
+  ip   queued  208     2 blocks  gone at 213 (previous copy 208), free then 9616
+  ip   queued  212     2 blocks  gone at 218 (previous copy 213), free then 9555
+  ip   queued  213     2 blocks  gone at 218 (previous copy 213), free then 9555
+  ip   queued  217     2 blocks  gone at 224 (previous copy 218), free then 9660
+  ip   queued  218     2 blocks  gone at 224 (previous copy 218), free then 9660
+  main queued  194    11 blocks  gone at 224 (previous copy 218), free then 9660
+  main queued  195    11 blocks  gone at 224 (previous copy 218), free then 9660
+  main queued  196    12 blocks  gone at 224 (previous copy 218), free then 9660
+  main queued  197    13 blocks  gone at 224 (previous copy 218), free then 9660
+  main queued  198    12 blocks  gone at 224 (previous copy 218), free then 9660
+  main queued  199    12 blocks  gone at 224 (previous copy 218), free then 9660
+  main queued  200    12 blocks  gone at 224 (previous copy 218), free then 9660
+  main queued  201    11 blocks  gone at 224 (previous copy 218), free then 9660
+  main queued  202    11 blocks  gone at 224 (previous copy 218), free then 9660
+  main queued  203    11 blocks  gone at 224 (previous copy 218), free then 9660
+  main queued  204    11 blocks  gone at 224 (previous copy 218), free then 9660
+  main queued  205    12 blocks  gone at 224 (previous copy 218), free then 9660
+  main queued  206    11 blocks  gone at 224 (previous copy 218), free then 9660
+  main queued  207    12 blocks  gone at 224 (previous copy 218), free then 9660
+  main queued  208    12 blocks  gone at 224 (previous copy 218), free then 9660
+  ip   queued  223     2 blocks  gone at 229 (previous copy 224), free then 9595
+  ip   queued  224     2 blocks  gone at 229 (previous copy 224), free then 9595
+  ip   queued  228     2 blocks  gone at 234 (previous copy 229), free then 9528
+  ip   queued  229     2 blocks  gone at 234 (previous copy 229), free then 9528
+  ip   queued  233     2 blocks  gone at 240 (previous copy 234), free then 9635
+  ip   queued  234     2 blocks  gone at 240 (previous copy 234), free then 9635
+  main queued  209    12 blocks  gone at 240 (previous copy 234), free then 9635
+  main queued  210    12 blocks  gone at 240 (previous copy 234), free then 9635
+  main queued  211    11 blocks  gone at 240 (previous copy 234), free then 9635
+  main queued  212    11 blocks  gone at 240 (previous copy 234), free then 9635
+  main queued  213    11 blocks  gone at 240 (previous copy 234), free then 9635
+  main queued  214    12 blocks  gone at 240 (previous copy 234), free then 9635
+  main queued  215    11 blocks  gone at 240 (previous copy 234), free then 9635
+  main queued  216    11 blocks  gone at 240 (previous copy 234), free then 9635
+  main queued  217    11 blocks  gone at 240 (previous copy 234), free then 9635
+  main queued  218    11 blocks  gone at 240 (previous copy 234), free then 9635
+  main queued  219    11 blocks  gone at 240 (previous copy 234), free then 9635
+  main queued  220    11 blocks  gone at 240 (previous copy 234), free then 9635
+  main queued  221    11 blocks  gone at 240 (previous copy 234), free then 9635
+  main queued  222    12 blocks  gone at 240 (previous copy 234), free then 9635
+  main queued  223     6 blocks  gone at 240 (previous copy 234), free then 9635
+  main queued  224    13 blocks  gone at 240 (previous copy 234), free then 9635
+  ip   queued  239     2 blocks  gone at 245 (previous copy 240), free then 9570
+  ip   queued  240     2 blocks  gone at 245 (previous copy 240), free then 9570
+  ip   queued  244     2 blocks  gone at 250 (previous copy 245), free then 9503
+  ip   queued  245     2 blocks  gone at 250 (previous copy 245), free then 9503
+  ip   queued  249     2 blocks  gone at 255 (previous copy 250), free then 9612
+  ip   queued  250     2 blocks  gone at 255 (previous copy 250), free then 9612
+  main queued  225    12 blocks  gone at 255 (previous copy 250), free then 9612
+  main queued  226    12 blocks  gone at 255 (previous copy 250), free then 9612
+  main queued  227    11 blocks  gone at 255 (previous copy 250), free then 9612
+  main queued  228    11 blocks  gone at 255 (previous copy 250), free then 9612
+  main queued  229    12 blocks  gone at 255 (previous copy 250), free then 9612
+  main queued  230    12 blocks  gone at 255 (previous copy 250), free then 9612
+  main queued  231    12 blocks  gone at 255 (previous copy 250), free then 9612
+  main queued  232    13 blocks  gone at 255 (previous copy 250), free then 9612
+  main queued  233    12 blocks  gone at 255 (previous copy 250), free then 9612
+  main queued  234    12 blocks  gone at 255 (previous copy 250), free then 9612
+  main queued  235    12 blocks  gone at 255 (previous copy 250), free then 9612
+  main queued  236    12 blocks  gone at 255 (previous copy 250), free then 9612
+  main queued  237    11 blocks  gone at 255 (previous copy 250), free then 9612
+  main queued  238     6 blocks  gone at 255 (previous copy 250), free then 9612
+  main queued  239    12 blocks  gone at 255 (previous copy 250), free then 9612
+  ip   queued  254     2 blocks  gone at 260 (previous copy 255), free then 9550
+  ip   queued  255     2 blocks  gone at 260 (previous copy 255), free then 9550
+  ip   queued  259     2 blocks  gone at 265 (previous copy 260), free then 9485
+  ip   queued  260     2 blocks  gone at 265 (previous copy 260), free then 9485
+  ip   queued  264     2 blocks  gone at 271 (previous copy 265), free then 9594
+  ip   queued  265     2 blocks  gone at 271 (previous copy 265), free then 9594
+  main queued  240    12 blocks  gone at 271 (previous copy 265), free then 9594
+  main queued  241    12 blocks  gone at 271 (previous copy 265), free then 9594
+  main queued  242    12 blocks  gone at 271 (previous copy 265), free then 9594
+  main queued  243    12 blocks  gone at 271 (previous copy 265), free then 9594
+  main queued  244    11 blocks  gone at 271 (previous copy 265), free then 9594
+  main queued  245    12 blocks  gone at 271 (previous copy 265), free then 9594
+  main queued  246    12 blocks  gone at 271 (previous copy 265), free then 9594
+  main queued  247    13 blocks  gone at 271 (previous copy 265), free then 9594
+  main queued  248    12 blocks  gone at 271 (previous copy 265), free then 9594
+  main queued  249    13 blocks  gone at 271 (previous copy 265), free then 9594
+  main queued  250    12 blocks  gone at 271 (previous copy 265), free then 9594
+  main queued  251    11 blocks  gone at 271 (previous copy 265), free then 9594
+  main queued  252    11 blocks  gone at 271 (previous copy 265), free then 9594
+  main queued  253    12 blocks  gone at 271 (previous copy 265), free then 9594
+  main queued  254    12 blocks  gone at 271 (previous copy 265), free then 9594
+  ip   queued  270     2 blocks  gone at 276 (previous copy 271), free then 9527
+  ip   queued  271     2 blocks  gone at 276 (previous copy 271), free then 9527
+  ip   queued  275     2 blocks  gone at 281 (previous copy 276), free then 9459
+  ip   queued  276     2 blocks  gone at 281 (previous copy 276), free then 9459
+  ip   queued  280     2 blocks  gone at 286 (previous copy 281), free then 9570
+  ip   queued  281     2 blocks  gone at 286 (previous copy 281), free then 9570
+  main queued  255    12 blocks  gone at 286 (previous copy 281), free then 9570
+  main queued  256    12 blocks  gone at 286 (previous copy 281), free then 9570
+  main queued  257    12 blocks  gone at 286 (previous copy 281), free then 9570
+  main queued  258    11 blocks  gone at 286 (previous copy 281), free then 9570
+  main queued  259    11 blocks  gone at 286 (previous copy 281), free then 9570
+  main queued  260    11 blocks  gone at 286 (previous copy 281), free then 9570
+  main queued  261    12 blocks  gone at 286 (previous copy 281), free then 9570
+  main queued  262    12 blocks  gone at 286 (previous copy 281), free then 9570
+  main queued  263    12 blocks  gone at 286 (previous copy 281), free then 9570
+  main queued  264    12 blocks  gone at 286 (previous copy 281), free then 9570
+  main queued  265    11 blocks  gone at 286 (previous copy 281), free then 9570
+  main queued  266    11 blocks  gone at 286 (previous copy 281), free then 9570
+  main queued  267    12 blocks  gone at 286 (previous copy 281), free then 9570
+  main queued  268     6 blocks  gone at 286 (previous copy 281), free then 9570
+  main queued  269    12 blocks  gone at 286 (previous copy 281), free then 9570
+  main queued  270    11 blocks  gone at 286 (previous copy 281), free then 9570
+  ip   queued  285     2 blocks  gone at 291 (previous copy 286), free then 9502
+  ip   queued  286     2 blocks  gone at 291 (previous copy 286), free then 9502
+  ip   queued  290     2 blocks  gone at 296 (previous copy 291), free then 9436
+  ip   queued  291     2 blocks  gone at 296 (previous copy 291), free then 9436
+  ip   queued  295     2 blocks  gone at 302 (previous copy 296), free then 9537
+  ip   queued  296     2 blocks  gone at 302 (previous copy 296), free then 9537
+  main queued  271    12 blocks  gone at 302 (previous copy 296), free then 9537
+  main queued  272    12 blocks  gone at 302 (previous copy 296), free then 9537
+  main queued  273    13 blocks  gone at 302 (previous copy 296), free then 9537
+  main queued  274    12 blocks  gone at 302 (previous copy 296), free then 9537
+  main queued  275    12 blocks  gone at 302 (previous copy 296), free then 9537
+  main queued  276    12 blocks  gone at 302 (previous copy 296), free then 9537
+  main queued  277    12 blocks  gone at 302 (previous copy 296), free then 9537
+  main queued  278    12 blocks  gone at 302 (previous copy 296), free then 9537
+  main queued  279    13 blocks  gone at 302 (previous copy 296), free then 9537
+  main queued  280    13 blocks  gone at 302 (previous copy 296), free then 9537
+  main queued  281    12 blocks  gone at 302 (previous copy 296), free then 9537
+  main queued  282    13 blocks  gone at 302 (previous copy 296), free then 9537
+  main queued  283    13 blocks  gone at 302 (previous copy 296), free then 9537
+  main queued  284    13 blocks  gone at 302 (previous copy 296), free then 9537
+  ip   queued  301     2 blocks  gone at 307 (previous copy 302), free then 9476
+  ... 2414 more in the JSON

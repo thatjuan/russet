@@ -181,7 +181,7 @@ We conclude: copy the whole block, change the documented fields in the table, ad
 ## Open format questions
 
 1. In what order does macOS write and flush a checkpoint, and is block 0 written at every commit or only at unmount? Answered for macOS 27 and 26 in [docs/format/commit.md](../../../docs/format/commit.md).
-2. When may a free-queue entry be released: once its xid is below the current one, or later? What forces release on the main queue, and what does `sfq_tree_node_limit` bound?
+2. When may a free-queue entry be released: once its xid is below the current one, or later? What forces release on the main queue, and what does `sfq_tree_node_limit` bound? Answered for macOS 27 and 26 in [docs/format/free-queues.md](../../../docs/format/free-queues.md), except what macOS does at the node limit.
 3. What does `SM_FLAG_VERSIONED` change, and what are `ci_xid` and the internal-pool bitmap's xid used for at mount?
 4. When do allocation zones become non-zero, and must a writer honour or update them?
 5. How do several chunk-info blocks and an address block change the internal pool, and how is `sm_ip_block_count` sized (6 for one chunk, 33 for ten)?
