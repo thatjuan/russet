@@ -1,0 +1,74 @@
+#!/bin/bash
+# The harness's gate on main-mac: the only things vm.sh asks of the Mac that hosts the VMs.
+#
+#   mac.sh state <vm>      print the VM's state (running, stopped, suspended, ...)
+#   mac.sh start <vm>      start it in the background and wait until it can run commands
+#   mac.sh stop <vm>       shut it down and wait until it is off
+#   mac.sh revert <vm>     revert a shut-down VM to its snapshot "clean"
+#   mac.sh connect <vm>    join stdin and stdout to the guest's SSH port (an ssh ProxyCommand)
+#
+# vm.sh runs it directly on main-mac, and from other hosts as "ssh main-mac russet-mac <args>".
+# The arguments come from argv, or from SSH_ORIGINAL_COMMAND when an authorized_keys line
+# forces this script as its command; either way only the verbs above run, and only on the
+# VMs named russet-macos<N>. README.md has the authorized_keys line.
+set -euo pipefail
+
+vmpal=/Applications/VMPal.app/Contents/Helpers/VMPalMachine.app/Contents/MacOS/VMPalMachine
+
+if [[ $# -eq 0 && -n ${SSH_ORIGINAL_COMMAND:-} ]]; then
+	# Words only, no shell: VM names and verbs have no spaces or quotes.
+	read -r -a words <<<"$SSH_ORIGINAL_COMMAND"
+	[[ ${words[0]} == russet-mac ]] && words=("${words[@]:1}")
+	set -- "${words[@]}"
+fi
+
+fail() {
+	echo "mac.sh: $*" >&2
+	exit 1
+}
+
+[[ $# -eq 2 ]] || fail "usage: mac.sh state|start|stop|revert|connect <vm>"
+verb=$1 vm=$2
+[[ $vm =~ ^russet-macos[0-9]+$ ]] || fail "not a harness VM: $vm"
+
+cli() { "$vmpal" --cli "$@"; }
+
+# field <name>: one top-level field of the VM, from vmpal info --json (never the password).
+field() {
+	cli info "$vm" --json | /usr/bin/python3 -c 'import json, sys; v = json.load(sys.stdin).get(sys.argv[1]); print("" if v is None else v)' "$1"
+}
+
+# Apple's licence allows two macOS guests running at once on one Mac.
+check_licence() {
+	local others
+	others=$(cli list --json | /usr/bin/python3 -c '
+import json, sys
+print(sum(1 for v in json.load(sys.stdin)["vms"]
+          if v.get("guest") == "macOS" and v.get("state") == "running" and v.get("name") != sys.argv[1]))' "$vm")
+	[[ $others -lt 2 ]] || fail "$others other macOS VMs are running; Apple's licence allows two at once"
+}
+
+case $verb in
+state) field state ;;
+start)
+	[[ $(field state) == running ]] || check_licence
+	cli start "$vm" --background --wait >/dev/null
+	;;
+stop)
+	[[ $(field state) == stopped ]] || cli stop "$vm" >/dev/null
+	;;
+revert)
+	[[ $(field state) == stopped ]] || fail "$vm is not shut down"
+	cli revert "$vm" clean >/dev/null
+	;;
+connect)
+	# The guest's address on the Mac's local VM network appears a little after it starts.
+	for _ in $(seq 60); do
+		addr=$(field localAddress)
+		[[ -n $addr ]] && exec /usr/bin/nc "$addr" 22
+		sleep 1
+	done
+	fail "$vm has no local address"
+	;;
+*) fail "unknown verb: $verb" ;;
+esac
