@@ -68,6 +68,7 @@ One Cargo workspace.
 |---|---|---|
 | `russet-core` | library | Block device access, on-disk types, checksums, checkpoints, object maps, B-trees, the catalog, file data mapping, caches, keybags and unlock, AES-XTS, transparent compression. No FUSE types. Builds on Linux and macOS. |
 | `russet-codecs` | library | LZVN, LZFSE and LZBITMAP decoders and a zlib wrapper. Bytes in, bytes out; no knowledge of the file system. |
+| `russet-write` | library | The writer, built step by step from [docs/WRITE-DESIGN.md](docs/WRITE-DESIGN.md). So far, the device layers it writes through: the guard, the recording device and the dry-run device. Nothing in the read-only path depends on it. |
 | `russet` | binary | The command line and the FUSE server. Linux only. |
 | `xtask` | binary, not shipped | Developer commands: fixture checks, running tests on spider, benchmarks. |
 
@@ -89,7 +90,9 @@ pub trait BlockDevice: Send + Sync {
 }
 ```
 
-`FileDevice` uses `pread`, which is safe to call from many threads, on two descriptors of the device. Reads of 128 KiB or more use one opened with `O_DIRECT`, so the kernel does not cache a file's bytes twice, once encrypted under the block device and once decrypted under the mount. Smaller reads, which are metadata nodes, small files and random 4 KiB reads, use a buffered one: the device's read-ahead then brings in the neighbouring blocks they usually want next. Measured on spider, all-direct reads left a cold tree walk waiting on one 4 KiB node read at a time and small files at the device's random-read latency; all-buffered reads cost four times the CPU on large files. Where the file system refuses `O_DIRECT`, every read is buffered. `MemDevice` wraps a byte slice for tests and fuzzing.
+`FileDevice` uses `pread`, which is safe to call from many threads, on two descriptors of the device. Reads of 128 KiB or more use one opened with `O_DIRECT`, so the kernel does not cache a file's bytes twice, once encrypted under the block device and once decrypted under the mount. Smaller reads, which are metadata nodes, small files and random 4 KiB reads, use a buffered one: the device's read-ahead then brings in the neighbouring blocks they usually want next. Measured on spider, all-direct reads left a cold tree walk waiting on one 4 KiB node read at a time and small files at the device's random-read latency; all-buffered reads cost four times the CPU on large files. Where the file system refuses `O_DIRECT`, every read is buffered. `MemDevice` holds an image in memory for tests and fuzzing.
+
+`WritableDevice`, beside `BlockDevice`, adds `write_at` and `flush` under the same alignment contract. Only `FileDevice::open_rw` gives a writable `FileDevice`, so a device opened by `open` cannot be written. It holds the device exclusively (`O_EXCL` on a block device, an exclusive `flock` on an image file), writes through the `O_DIRECT` descriptor where there is one, and flushes with `fdatasync`. A failed write or flush leaves it failed: every later write and flush returns an error. `MemDevice` is writable too.
 
 When the device starts with a GPT, the opener finds the partition whose type is `7C3457EF-0000-11AA-AA11-00306543ECAC` and reads the container from there. A device that starts with a container (`NXSB` at byte 32) is used as is.
 
