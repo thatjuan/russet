@@ -52,6 +52,9 @@ const ROOT_INODE: u64 = 2;
 const DOT_ENTRIES: u64 = 2;
 /// At most this many lines a second about corrupt or unreadable objects.
 const LOG_LINES_PER_SECOND: u32 = 10;
+/// The attribute name of the sandbox probe in `getxattr`.
+#[cfg(debug_assertions)]
+const SANDBOX_PROBE: &str = "russet.debug.open-etc-passwd";
 
 thread_local! {
     /// Each worker thread's read buffer, grown to the largest request it has served.
@@ -483,6 +486,15 @@ impl Filesystem for RussetFs {
 
     fn getxattr(&self, _req: &Request, ino: INodeNo, name: &OsStr, size: u32, reply: ReplyXattr) {
         XATTR_REQUESTS.fetch_add(1, Ordering::Relaxed);
+        // Debug builds only: tries to open /etc/passwd from a worker thread and answers
+        // with the error, so that `tests/mount/run.sh` can see the sandbox refuse it.
+        #[cfg(debug_assertions)]
+        if name == SANDBOX_PROBE {
+            return match std::fs::File::open("/etc/passwd") {
+                Ok(_) => reply_sized(reply, size, b"opened"),
+                Err(err) => reply.error(Errno::from_i32(err.raw_os_error().unwrap_or(libc::EIO))),
+            };
+        }
         match self.volume.xattr(inode_id(ino), name.as_bytes()) {
             Ok(Some(value)) => reply_sized(reply, size, &value),
             Ok(None) => reply.error(Errno::ENODATA),

@@ -10,14 +10,22 @@
 # parallel, unmount, and confirm the server has exited. Then: a container of several
 # volumes without --volume; statfs; plain-ci through a loop device opened with
 # O_DIRECT, mounted by root with --allow-other; a wrong passphrase; unmounting during a
-# read; the kernel caches; and that the passphrase shows up neither in ps, nor in the
-# log, nor in a core dump.
+# read; the kernel caches; that the passphrase shows up neither in ps, nor in the
+# log, nor in a core dump; and the sandbox.
+#
+# RUSSET=<binary> tests that binary, a release build for example, instead of building
+# the debug one. The sandbox probe exists only in debug builds and is skipped then.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
 here="$root/tests/mount"
-cargo build -q -p russet --manifest-path "$root/Cargo.toml"
-russet="$root/target/debug/russet"
+if [[ -n ${RUSSET:-} ]]; then
+    russet=$(realpath "$RUSSET")
+else
+    cargo build -q -p russet --manifest-path "$root/Cargo.toml"
+    russet="$root/target/debug/russet"
+fi
+"$russet" --version
 work=$(mktemp -d "${TMPDIR:-/tmp}/russet-mount.XXXXXX")
 mnt="$work/mnt"
 mkdir "$mnt"
@@ -55,6 +63,36 @@ wait_gone() {
 
 server_pid() {
     pgrep -n -f "russet mount $1 " || true
+}
+
+# What opening /etc/passwd from inside the server of the mount gives: "opened" or an
+# errno name. Debug builds answer the attribute russet.debug.open-etc-passwd so.
+probe() {
+    ${1:-} python3 -c '
+import errno, os, sys
+try:
+    os.getxattr(sys.argv[1], "russet.debug.open-etc-passwd")
+    print("opened")
+except OSError as e:
+    print(errno.errorcode[e.errno])' "$mnt"
+}
+
+# Checks that the server of the mount is confined: no_new_privs, no capabilities (and,
+# when it runs as root, an empty bounding set), and the probe refused. $1 is the
+# server's pid, $2 sudo when root mounted.
+check_confined() {
+    local status sets=(CapInh CapPrm CapEff CapAmb)
+    status=$(sudo cat "/proc/$1/status")
+    grep -q '^NoNewPrivs:\s*1$' <<<"$status" || fail "server $1 lacks no_new_privs"
+    [[ -n ${2:-} ]] && sets+=(CapBnd)
+    for set in "${sets[@]}"; do
+        grep -q "^$set:\s*0*$" <<<"$status" || fail "server $1 keeps capabilities: $(grep "^$set" <<<"$status")"
+    done
+    if [[ -z ${RUSSET:-} ]]; then
+        local got
+        got=$(probe "${2:-}")
+        [[ $got == EACCES ]] || fail "the sandboxed server opened /etc/passwd: $got"
+    fi
 }
 
 # Mounts image $1 described by manifest $2 in the background, as the current user.
@@ -103,6 +141,7 @@ for gz in "$root"/fixtures/out/*.img.gz; do
             continue
         fi
         pid=$(server_pid "$img")
+        check_confined "$pid"
         check "$manifest" | tail -1 || fail "$name: check"
         check_parallel "$manifest" && echo "16 parallel checks passed" || fail "$name: parallel check"
         df -B4096 --output=size,used,avail,itotal "$mnt" | tail -1
@@ -131,11 +170,24 @@ manifest="$root/fixtures/out/plain-ci.manifest.json"
 loop=$(sudo losetup --find --show --read-only --direct-io=on "$img")
 sudo "$russet" mount "$loop" "$mnt" --allow-other
 pid=$(pgrep -n -f "russet mount $loop ")
+check_confined "$pid" sudo
 # Root owns every file, so read them as root; listing works for anyone.
 ls "$mnt/files" >/dev/null || fail "loop: other users cannot list the mount"
 sudo python3 "$here/check_mounted.py" "$mnt" "$manifest" | tail -1 || fail "loop: check"
 sudo umount "$mnt"
 wait_gone "$pid" 10 || fail "loop: server still running after umount"
+
+echo "== --no-sandbox leaves the server unconfined"
+sudo "$russet" mount "$loop" "$mnt" --no-sandbox
+pid=$(pgrep -n -f "russet mount $loop ")
+sudo grep -q '^CapEff:\s*0*[1-9a-f]' "/proc/$pid/status" || fail "--no-sandbox dropped the capabilities"
+if [[ -z ${RUSSET:-} ]]; then
+    got=$(probe sudo)
+    [[ $got == opened ]] || fail "--no-sandbox: the probe gave $got"
+fi
+sudo umount "$mnt"
+wait_gone "$pid" 10 || fail "--no-sandbox: server still running after umount"
+echo "the probe and the capabilities behave"
 sudo losetup -d "$loop"
 loop=""
 
@@ -147,28 +199,43 @@ status=0
 mountpoint -q "$mnt" && fail "wrong passphrase left a mount"
 pgrep -f "russet mount $img " >/dev/null && fail "wrong passphrase left a server running"
 
+# The confined server cannot unmount; its unconfined parent, the keeper, does it for
+# the server's SIGTERM, for its own, and for a server that died.
 echo "== unmounting during a read"
 img="$work/plain-ci.img"
 slow_read='import sys, time
 with open(sys.argv[1], "rb") as f:
     while f.read(65536):
         time.sleep(0.01)'
-for how in fusermount signal; do
+for how in fusermount signal keeper; do
     mount_image "$img" "$manifest"
     pid=$(server_pid "$img")
+    keeper=$(pgrep -o -f "russet mount $img ")
+    [[ $keeper != "$pid" ]] || fail "$how: no keeper process"
     python3 -c "$slow_read" "$mnt/sparse/8m-hole" &
     reader=$!
     sleep 0.3
     case $how in
         fusermount) fusermount3 -u -z "$mnt" ;;
         signal) kill -TERM "$pid" ;;
+        keeper) kill -TERM "$keeper" ;;
     esac
     wait_gone "$reader" 20 || fail "$how: the reader hangs"
     wait "$reader" || fail "$how: the read failed"
     wait_gone "$pid" 20 || fail "$how: the server hangs"
+    wait_gone "$keeper" 5 || fail "$how: the keeper outlives the server"
     mountpoint -q "$mnt" && fail "$how: still mounted"
-    echo "$how: reader and server finished"
+    echo "$how: reader, server and keeper finished"
 done
+
+echo "== a server that dies leaves no mount behind"
+mount_image "$img" "$manifest"
+pid=$(server_pid "$img")
+keeper=$(pgrep -o -f "russet mount $img ")
+kill -KILL "$pid"
+wait_gone "$keeper" 10 || fail "the keeper outlives a killed server"
+mountpoint -q "$mnt" && fail "a killed server left its mount"
+echo "the keeper removed the mount"
 
 # FUSE never caches extended attributes, and ls -l lists each file's to show ACLs, so
 # those requests are counted apart and only the others must stay at zero.

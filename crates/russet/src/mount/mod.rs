@@ -4,9 +4,13 @@
 //! Everything that can fail with a usage, unlock or format error happens before the
 //! mount, so a wrong secret leaves no mount behind. Unless `--foreground` is given, the
 //! process forks before any thread starts; the parent waits on a pipe for the child's
-//! exit code (0 once the mount is ready) and exits with it.
+//! exit code (0 once the mount is ready) and exits with it. The process that serves
+//! forks once more, so that an unconfined keeper (`keeper.rs`) can unmount for it, and
+//! confines itself (`sandbox.rs`) between making the mount and serving the first request.
 
 mod fs;
+mod keeper;
+mod sandbox;
 
 use std::fs::File;
 use std::io::{Read, Write};
@@ -17,7 +21,7 @@ use std::sync::atomic::Ordering;
 
 use clap::{Args, ValueEnum};
 use fuser::{Config, MountOption, Session, SessionACL};
-use log::{debug, info, warn};
+use log::{debug, error, info, warn};
 use nix::sys::signal::{SigSet, Signal};
 use nix::unistd::ForkResult;
 use russet_core::{CacheSizes, Container, Error, FileDevice, SnapshotSelector, Volume, VolumeInfo};
@@ -60,6 +64,9 @@ pub struct MountArgs {
     /// Stay in the foreground and log to standard error.
     #[arg(long)]
     foreground: bool,
+    /// Keep the capabilities and skip the Landlock rules once mounted, for debugging.
+    #[arg(long)]
+    no_sandbox: bool,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -97,7 +104,10 @@ pub fn mount(args: MountArgs) -> ExitCode {
             } else {
                 Some(detach()?)
             };
-            serve(&args, prepared, ready, signals)
+            let point = prepared.mountpoint.clone();
+            let ((prepared, ready), keeper) =
+                keeper::split(&point, !args.foreground, signals, (prepared, ready))?;
+            serve(&args, prepared, ready, keeper, signals)
         });
     match outcome {
         Ok(()) => ExitCode::SUCCESS,
@@ -182,24 +192,37 @@ fn detach() -> Result<File, Failure> {
     }
 }
 
-/// Unlocks and opens the volume, mounts it, reports readiness on `ready`, and serves
-/// requests until the file system is unmounted.
+/// Unlocks and opens the volume, mounts it, confines the process, reports readiness on
+/// `ready`, and serves requests until the file system is unmounted.
 fn serve(
     args: &MountArgs,
     prepared: Prepared,
     ready: Option<File>,
+    mut keeper: keeper::Keeper,
     signals: SigSet,
 ) -> Result<(), Failure> {
     let device = Arc::clone(&prepared.device);
-    let result = open_and_mount(args, prepared);
-    let (mut session, volume) = match (result, ready) {
-        (Ok(mounted), Some(mut ready)) => {
+    let result = decoding_pool(args)
+        .and_then(|decoders| open_and_mount(args, prepared, decoders))
+        .and_then(|mounted| {
+            // Opened now: a confined server cannot open it later.
+            let null = ready.is_some().then(dev_null).transpose()?;
+            sandbox::confine(!args.no_sandbox).map_err(|err| Failure {
+                code: 1,
+                message: format!("cannot confine the server: {err}"),
+            })?;
+            Ok((mounted, null))
+        });
+    let (session, volume) = match (result, ready) {
+        (Ok((mounted, null)), Some(mut ready)) => {
             ready.write_all(&[0])?;
             drop(ready);
-            quiet()?;
+            if let Some(null) = null {
+                quiet(&null)?;
+            }
             mounted
         }
-        (Ok(mounted), None) => mounted,
+        (Ok((mounted, _)), None) => mounted,
         (Err(failure), Some(mut ready)) => {
             eprintln!("russet: {}", failure.message);
             let _ = ready.write_all(&[failure.code]);
@@ -207,7 +230,6 @@ fn serve(
         }
         (Err(failure), None) => return Err(failure),
     };
-    let mut unmounter = session.unmount_callable();
     let stats = Arc::clone(&volume);
     std::thread::Builder::new()
         .name("signals".into())
@@ -225,9 +247,7 @@ fn serve(
                     }
                     Ok(signal) => {
                         info!("{signal}: unmounting");
-                        if let Err(err) = unmounter.unmount() {
-                            warn!("cannot unmount: {err}");
-                        }
+                        keeper.unmount();
                         return;
                     }
                     Err(err) => {
@@ -258,10 +278,43 @@ fn read_stats(device: &FileDevice) -> String {
     )
 }
 
+/// Starts the global pool that decodes compressed chunks, before the unlock, which uses
+/// it too; each of its threads confines itself as it starts. Returns its size.
+fn decoding_pool(args: &MountArgs) -> Result<usize, Failure> {
+    let cpus = std::thread::available_parallelism().map_or(1, |n| n.get());
+    // Compressed chunks decode on this pool while the worker that asked waits, so the
+    // two together should not outnumber the CPUs by much; idle pool threads spin.
+    let decoders = cpus.saturating_sub(threads(args)).max(cpus / 2).max(1);
+    let full = !args.no_sandbox;
+    rayon::ThreadPoolBuilder::new()
+        .num_threads(decoders)
+        .start_handler(move |_| {
+            if let Err(err) = sandbox::confine(full) {
+                error!("cannot confine a decoding thread: {err}");
+            }
+        })
+        .build_global()
+        .map_err(|err| Failure {
+            code: 1,
+            message: format!("cannot start the decoding threads: {err}"),
+        })?;
+    Ok(decoders)
+}
+
+/// The FUSE worker threads: `--threads`, or one per CPU up to a limit.
+fn threads(args: &MountArgs) -> usize {
+    let cpus = std::thread::available_parallelism().map_or(1, |n| n.get());
+    match args.threads {
+        Some(n) => n.into(),
+        None => cpus.min(MAX_DEFAULT_THREADS),
+    }
+}
+
 /// Mounts the volume; returns the session and the volume it serves.
 fn open_and_mount(
     args: &MountArgs,
     prepared: Prepared,
+    decoders: usize,
 ) -> Result<(Session<fs::RussetFs>, Arc<Volume>), Failure> {
     let Prepared {
         device: _,
@@ -293,20 +346,7 @@ fn open_and_mount(
         )),
         Owner::Disk => None,
     };
-    let cpus = std::thread::available_parallelism().map_or(1, |n| n.get());
-    let threads = match args.threads {
-        Some(n) => n.into(),
-        None => cpus.min(MAX_DEFAULT_THREADS),
-    };
-    // Compressed chunks decode on this pool while the worker that asked waits, so the
-    // two together should not outnumber the CPUs by much; idle pool threads spin.
-    let decoders = cpus.saturating_sub(threads).max(cpus / 2).max(1);
-    if let Err(err) = rayon::ThreadPoolBuilder::new()
-        .num_threads(decoders)
-        .build_global()
-    {
-        debug!("decoding pool: {err}");
-    }
+    let threads = threads(args);
     let mut config = Config::default();
     config.mount_options = vec![
         MountOption::RO,
@@ -322,7 +362,9 @@ fn open_and_mount(
         SessionACL::Owner
     };
     config.n_threads = Some(threads);
-    config.clone_fd = true;
+    // The workers share one descriptor: cloning it opens /dev/fuse again, which fuser
+    // does as the session starts, after the process is confined.
+    config.clone_fd = false;
     let volume = Arc::new(volume);
     let fs = fs::RussetFs::new(Arc::clone(&volume), owner, block_size);
     let session = Session::new(fs, &mountpoint, &config).map_err(|err| Failure {
@@ -345,7 +387,7 @@ fn open_and_mount(
 fn raise_read_ahead(mountpoint: &Path) {
     let Some(dev) = std::fs::read_to_string("/proc/self/mountinfo")
         .ok()
-        .and_then(|info| mount_device(&info, mountpoint))
+        .and_then(|info| russet_mount(&info, mountpoint))
     else {
         return;
     };
@@ -359,9 +401,9 @@ fn raise_read_ahead(mountpoint: &Path) {
 }
 
 /// The `major:minor` of the newest mount on `mountpoint`, from the text of
-/// `/proc/self/mountinfo`. It is read there because `stat` on the mount point would wait
-/// for this server to answer.
-fn mount_device(mountinfo: &str, mountpoint: &Path) -> Option<String> {
+/// `/proc/self/mountinfo`, if it is a russet mount. It is read there because `stat` on
+/// the mount point would wait for this server to answer.
+fn russet_mount(mountinfo: &str, mountpoint: &Path) -> Option<String> {
     // The mount point is the fifth field, with space, tab, newline and backslash escaped
     // as octal.
     let escaped = mountpoint
@@ -370,21 +412,27 @@ fn mount_device(mountinfo: &str, mountpoint: &Path) -> Option<String> {
         .replace(' ', "\\040")
         .replace('\t', "\\011")
         .replace('\n', "\\012");
-    mountinfo.lines().rev().find_map(|line| {
-        let mut fields = line.split(' ');
-        let dev = fields.nth(2)?;
-        let point = fields.nth(1)?;
-        (point == escaped).then(|| dev.to_owned())
-    })
+    let newest = mountinfo
+        .lines()
+        .rev()
+        .find(|line| line.split(' ').nth(4) == Some(escaped.as_str()))?;
+    // The file-system type is the first field after the separator ` - `.
+    let (mount, fs) = newest.split_once(" - ")?;
+    let dev = mount.split(' ').nth(2)?;
+    (fs.split(' ').next() == Some("fuse.russet")).then(|| dev.to_owned())
 }
 
-/// Detaches a background server from the terminal and from the directory it started in.
-fn quiet() -> Result<(), Failure> {
+fn dev_null() -> Result<File, Failure> {
+    Ok(File::options().read(true).write(true).open("/dev/null")?)
+}
+
+/// Detaches a background process from the terminal, pointing its standard streams at
+/// `null`, and from the directory it started in.
+fn quiet(null: &File) -> Result<(), Failure> {
     nix::unistd::chdir("/")?;
-    let null = File::options().read(true).write(true).open("/dev/null")?;
-    nix::unistd::dup2_stdin(&null)?;
-    nix::unistd::dup2_stdout(&null)?;
-    nix::unistd::dup2_stderr(&null)?;
+    nix::unistd::dup2_stdin(null)?;
+    nix::unistd::dup2_stdout(null)?;
+    nix::unistd::dup2_stderr(null)?;
     Ok(())
 }
 
@@ -393,14 +441,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_newest_mount_on_a_point_gives_the_device() {
+    fn the_newest_mount_on_a_point_gives_the_device_if_it_is_russet() {
         let info = "\
 22 1 259:2 / / rw - ext4 /dev/md0 rw
 40 22 0:61 / /mnt/a\\040b rw - fuse.russet x ro
-41 22 0:62 / /mnt/a\\040b rw - fuse.russet y ro
+41 22 0:62 / /mnt/a\\040b rw shared:1 - fuse.russet y ro
+42 22 0:63 / /mnt/c rw - fuse.russet z ro
+43 42 0:64 / /mnt/c rw - tmpfs tmpfs rw
 ";
         let point = Path::new("/mnt/a b");
-        assert_eq!(mount_device(info, point).as_deref(), Some("0:62"));
-        assert_eq!(mount_device(info, Path::new("/mnt")), None);
+        assert_eq!(russet_mount(info, point).as_deref(), Some("0:62"));
+        assert_eq!(russet_mount(info, Path::new("/mnt")), None);
+        // Something else mounted over a russet mount hides it.
+        assert_eq!(russet_mount(info, Path::new("/mnt/c")), None);
     }
 }
