@@ -20,8 +20,8 @@ PATH=$PATH:$HOME/.cargo/bin
 damage=$root/target/debug/damage
 russet=$root/target/debug/russet
 if [[ $# -eq 0 ]]; then
-	read -r -a faults < <("$damage" list | cut -f1 | tr '\n' ' ')
-	set -- "${faults[@]}"
+	# shellcheck disable=SC2046 # one fault name per word
+	set -- $("$damage" list | cut -f1)
 fi
 
 rm -rf "$out"
