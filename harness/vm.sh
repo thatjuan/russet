@@ -62,8 +62,8 @@ quote() {
 }
 
 wait_ssh() {
-	local i
-	for i in $(seq 60); do
+	local _
+	for _ in $(seq 60); do
 		guest "$1" -o ConnectTimeout=5 true 2>/dev/null && return 0
 		sleep 2
 	done

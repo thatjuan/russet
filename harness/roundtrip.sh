@@ -12,6 +12,7 @@
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
+results=$(cd "$here/.." && pwd)/target/harness
 [[ $# -ge 2 ]] || {
 	echo "usage: roundtrip.sh <image> <expected manifest> [<vm>...]" >&2
 	exit 2
@@ -40,7 +41,7 @@ took() { python3 -c 'import sys; print(f"{float(sys.argv[2]) - float(sys.argv[1]
 
 status=0
 for vm in "$@"; do
-	out=$here/../target/harness/$vm
+	out=$results/$vm
 	mkdir -p "$out"
 	t0=$(now)
 	"$here/vm.sh" revert "$vm"
