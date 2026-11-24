@@ -1,32 +1,58 @@
 //! An open volume: its catalog, read through the volume's object map, and the calls the
 //! FUSE server and `russet verify` make on it.
 
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+
+use zerocopy::FromBytes;
 
 use crate::btree::BTree;
 use crate::catalog::{
     DirCursor, DirEntry, DrecKey, Inode, InodeId, compare_keys, decode_drec, decode_inode,
-    hashed_drec_key, key_header, named_key, plain_key,
+    hashed_drec_key, key_header, named_key, plain_key, split_key,
 };
+use crate::crypto::Xts;
+use crate::data::{self, Extent, Layout, Mapping, StreamId};
+use crate::device::Blocks;
 use crate::names::{self, NameRule};
 use crate::omap::Omap;
 use crate::ondisk::ApfsSuperblock;
 use crate::ondisk::catalog::{
     DREC_HASH_SHIFT, ROOT_DIR_INO_NUM, SYMLINK_EA_NAME, TYPE_DIR_REC, TYPE_INODE, TYPE_XATTR,
-    XATTR_DATA_EMBEDDED, XattrVal,
+    XATTR_DATA_EMBEDDED, XATTR_DATA_STREAM, XattrDstream, XattrVal,
 };
+use crate::ondisk::object::{OBJ_PHYSICAL, OBJ_STORAGE_MASK};
 use crate::ondisk::omap::VAL_ENCRYPTED;
 use crate::ondisk::volume::{
     FS_UNENCRYPTED, INCOMPAT_CASE_INSENSITIVE, INCOMPAT_NORMALIZATION_INSENSITIVE,
+    INCOMPAT_SEALED_VOLUME,
 };
 use crate::{Container, Error, Result, Unsupported, VolumeKey, corrupt};
+
+/// The largest attribute value `Volume::xattr` returns whole; read larger ones, such
+/// as big resource forks, with `Volume::xattr_read`.
+pub const MAX_XATTR_LEN: u64 = 64 << 20;
 
 /// A volume opened for reading. Every call takes `&self`, and the volume can be shared
 /// between threads.
 pub struct Volume {
     sb: Box<ApfsSuperblock>,
     rule: NameRule,
+    blocks: Blocks,
     catalog: BTree,
+    /// A sealed volume's file-extent tree, which replaces the catalog's extent records.
+    fext: Option<BTree>,
+    /// The volume key's XTS on an encrypted volume, for file extents with a nonzero
+    /// `crypto_id`.
+    xts: Option<Xts>,
+    /// Each stream's extents, loaded with one range scan. #13 sizes it.
+    extents: Mutex<HashMap<u64, Arc<[Extent]>>>,
+}
+
+/// An attribute's value: in its record, or in a data stream.
+enum XattrValue {
+    Embedded(Vec<u8>),
+    Stream(StreamId),
 }
 
 impl Volume {
@@ -43,12 +69,13 @@ impl Volume {
             (true, None) => return Err(Error::Locked),
         };
         let omap_addr = sb.omap_oid.get();
-        let omap = Omap::open(blocks, omap_addr)?;
+        let omap = Arc::new(Omap::open(blocks.clone(), omap_addr)?);
         let xid = container.xid();
+        let catalog_omap = Arc::clone(&omap);
         // Every node is encrypted on an encrypted volume and none on a plain one; a
         // mismatch would decrypt plaintext or hand ciphertext to the node decoder.
         let resolve = move |oid| {
-            let entry = omap
+            let entry = catalog_omap
                 .lookup(oid, xid)?
                 .ok_or(corrupt("catalog node mapping", omap_addr))?;
             if (entry.flags & VAL_ENCRYPTED != 0) != encrypted {
@@ -63,7 +90,39 @@ impl Volume {
             compare_keys(rule),
             resolve,
         )?;
-        Ok(Volume { sb, rule, catalog })
+        let fext = if sb.incompatible_features.get() & INCOMPAT_SEALED_VOLUME != 0 {
+            // Typically a physical tree, though the reference also calls its identifier
+            // virtual; follow the storage bits of its type. Its nodes are plaintext.
+            let (root, cmp) = (sb.fext_tree_oid.get(), data::compare_fext_keys);
+            Some(
+                if sb.fext_tree_type.get() & OBJ_STORAGE_MASK == OBJ_PHYSICAL {
+                    BTree::open(blocks.clone(), root, cmp, Ok)?
+                } else {
+                    let resolve = move |oid| {
+                        let entry = omap.lookup(oid, xid)?;
+                        entry
+                            .map(|e| e.paddr)
+                            .ok_or(corrupt("file extent tree mapping", omap_addr))
+                    };
+                    BTree::open(blocks.clone(), root, cmp, resolve)?
+                },
+            )
+        } else {
+            None
+        };
+        // File extents decrypt with the same key, but their tweak comes from each
+        // extent's crypto_id rather than the block address, so they read through the
+        // plain blocks and `data::read_mappings` applies the XTS.
+        let xts = key.as_ref().filter(|_| encrypted).map(VolumeKey::xts);
+        Ok(Volume {
+            sb,
+            rule,
+            blocks,
+            catalog,
+            fext,
+            xts,
+            extents: Mutex::new(HashMap::new()),
+        })
     }
 
     pub fn root(&self) -> InodeId {
@@ -188,25 +247,168 @@ impl Volume {
 
     /// A symlink's target, from its `com.apple.fs.symlink` attribute, without the NUL.
     pub fn read_link(&self, id: InodeId) -> Result<Vec<u8>> {
-        let key = named_key(id.0, TYPE_XATTR, SYMLINK_EA_NAME).ok_or(Error::NotFound)?;
+        let mut target = self.xattr(id, SYMLINK_EA_NAME)?.ok_or(Error::NotFound)?;
+        if target.last() == Some(&0) {
+            target.pop();
+        }
+        Ok(target)
+    }
+
+    /// The physical layout of `[offset, offset + len)` of a data stream, clipped to the
+    /// stream's size.
+    pub fn map(&self, stream: StreamId, offset: u64, len: u64) -> Result<Vec<Mapping>> {
+        let extents = self.extents(stream.id)?;
+        let layout = Layout {
+            block_size: self.blocks.block_size(),
+            device_len: self.blocks.device_len(),
+            // Sealed extents carry no crypto_id and are plaintext.
+            encrypted: self.fext.is_none() && self.sb.fs_flags.get() & FS_UNENCRYPTED == 0,
+        };
+        data::map_extents(&extents, stream.size, offset, len, &layout)
+    }
+
+    /// Reads file content from `offset` into `buf`; returns the bytes read, short only at
+    /// the end of the file. A compressed file is `Unsupported` until #9.
+    pub fn read(&self, id: InodeId, offset: u64, buf: &mut [u8]) -> Result<usize> {
+        let inode = self.inode(id)?;
+        if inode.is_compressed() {
+            return Err(Unsupported::Compressed.into());
+        }
+        self.read_stream(inode.stream(), offset, buf)
+    }
+
+    /// The names of `id`'s extended attributes, in key order. The symlink target's
+    /// attribute is left out.
+    pub fn xattr_names(&self, id: InodeId) -> Result<Vec<Vec<u8>>> {
+        // A name length of zero sorts before every real attribute.
+        let mut start = key_header(id.0, TYPE_XATTR).to_vec();
+        start.extend_from_slice(&[0, 0]);
+        let mut names = Vec::new();
+        self.catalog.scan(&start, |key, _, at| {
+            let Some((oid, TYPE_XATTR, tail)) = split_key(key) else {
+                return Ok(false);
+            };
+            if oid != id.0 {
+                return Ok(false);
+            }
+            let name = xattr_key_name(tail).ok_or(corrupt("extended attribute key", at))?;
+            if name != SYMLINK_EA_NAME {
+                names.push(name.to_vec());
+            }
+            Ok(true)
+        })?;
+        Ok(names)
+    }
+
+    /// The whole value of attribute `name`, or `None` if `id` has no such attribute.
+    /// Values over `MAX_XATTR_LEN` are `Unsupported` here; read them with `xattr_read`.
+    pub fn xattr(&self, id: InodeId, name: &[u8]) -> Result<Option<Vec<u8>>> {
+        Ok(match self.xattr_value(id, name)? {
+            None => None,
+            Some(XattrValue::Embedded(value)) => Some(value),
+            Some(XattrValue::Stream(stream)) => {
+                if stream.size > MAX_XATTR_LEN {
+                    return Err(Unsupported::LargeAttribute(stream.size).into());
+                }
+                let mut value = vec![0; stream.size as usize]; // at most 64 MiB
+                let len = self.read_stream(stream, 0, &mut value)?;
+                value.truncate(len);
+                Some(value)
+            }
+        })
+    }
+
+    /// Reads attribute `name` from `offset` into `buf`, like `read`; `NotFound` if there
+    /// is no such attribute.
+    pub fn xattr_read(
+        &self,
+        id: InodeId,
+        name: &[u8],
+        offset: u64,
+        buf: &mut [u8],
+    ) -> Result<usize> {
+        match self.xattr_value(id, name)?.ok_or(Error::NotFound)? {
+            XattrValue::Embedded(value) => {
+                let src = usize::try_from(offset)
+                    .ok()
+                    .and_then(|start| value.get(start..))
+                    .unwrap_or_default();
+                let len = src.len().min(buf.len());
+                if let (Some(dst), Some(src)) = (buf.get_mut(..len), src.get(..len)) {
+                    dst.copy_from_slice(src);
+                }
+                Ok(len)
+            }
+            XattrValue::Stream(stream) => self.read_stream(stream, offset, buf),
+        }
+    }
+
+    /// Reads a stream from `offset` into `buf` through `map`.
+    fn read_stream(&self, stream: StreamId, offset: u64, buf: &mut [u8]) -> Result<usize> {
+        let mappings = self.map(stream, offset, buf.len() as u64)?;
+        // Each mapping lies inside the requested range, so the total fits in `buf`.
+        let total = mappings.iter().map(Mapping::len).sum::<u64>() as usize;
+        let buf = buf
+            .get_mut(..total)
+            .ok_or(corrupt("file extents", stream.id))?;
+        data::read_mappings(&self.blocks, self.xts.as_ref(), &mappings, buf)?;
+        Ok(total)
+    }
+
+    fn xattr_value(&self, id: InodeId, name: &[u8]) -> Result<Option<XattrValue>> {
+        let Some(key) = named_key(id.0, TYPE_XATTR, name) else {
+            return Ok(None);
+        };
         let cursor = self.catalog.seek(&key)?;
         let (at, val) = match cursor.entry() {
             Some((k, v)) if k == key.as_slice() => (cursor.addr(), v),
-            _ => return Err(Error::NotFound),
+            _ => return Ok(None),
         };
-        let bad = || corrupt("symlink target", at);
-        let (head, data) = val
-            .split_at_checked(size_of::<XattrVal>())
-            .ok_or_else(bad)?;
-        let head: &XattrVal = crate::ondisk::parse(head, "symlink target", at)?;
-        if head.flags.get() & XATTR_DATA_EMBEDDED == 0 {
-            return Err(Unsupported::StreamedSymlink.into());
-        }
-        let data = data
+        let bad = || corrupt("extended attribute", at);
+        let (head, rest) = XattrVal::ref_from_prefix(val).map_err(|_| bad())?;
+        let data = rest
             .get(..usize::from(head.xdata_len.get()))
             .ok_or_else(bad)?;
-        let target = data.strip_suffix(b"\0").unwrap_or(data);
-        Ok(target.to_vec())
+        let flags = head.flags.get();
+        Ok(Some(if flags & XATTR_DATA_EMBEDDED != 0 {
+            XattrValue::Embedded(data.to_vec())
+        } else if flags & XATTR_DATA_STREAM != 0 {
+            let (ds, _) = XattrDstream::ref_from_prefix(data).map_err(|_| bad())?;
+            XattrValue::Stream(StreamId {
+                id: ds.xattr_obj_id.get(),
+                size: ds.dstream.size.get(),
+            })
+        } else {
+            return Err(bad());
+        }))
+    }
+
+    /// The extents of stream `id`, from the cache or one range scan of the catalog, or
+    /// of the file-extent tree on a sealed volume.
+    fn extents(&self, id: u64) -> Result<Arc<[Extent]>> {
+        if let Some(found) = self.extents.lock().ok().and_then(|m| m.get(&id).cloned()) {
+            return Ok(found);
+        }
+        let (tree, start, decode): (_, _, data::DecodeExtent) = match &self.fext {
+            Some(fext) => (fext, data::fext_key(id, 0), data::fext_extent),
+            None => (&self.catalog, data::extent_key(id, 0), data::catalog_extent),
+        };
+        let (mut extents, mut at) = (Vec::new(), 0);
+        tree.scan(&start, |k, v, here| {
+            at = here;
+            Ok(match decode(k, v, here)? {
+                Some((owner, extent)) if owner == id => {
+                    extents.push(extent);
+                    true
+                }
+                _ => false,
+            })
+        })?;
+        let extents: Arc<[Extent]> = data::check_extents(extents, at)?.into();
+        if let Ok(mut cache) = self.extents.lock() {
+            cache.insert(id, Arc::clone(&extents));
+        }
+        Ok(extents)
     }
 
     /// How this volume compares names.
@@ -218,6 +420,14 @@ impl Volume {
     pub fn catalog(&self) -> &BTree {
         &self.catalog
     }
+}
+
+/// The name in an attribute key's tail (a 16-bit length, then the name and its NUL),
+/// without the NUL.
+fn xattr_key_name(tail: &[u8]) -> Option<&[u8]> {
+    let (len, name) = tail.split_first_chunk::<2>()?;
+    let name = name.get(..usize::from(u16::from_le_bytes(*len)))?;
+    name.strip_suffix(b"\0")
 }
 
 fn name_rule(sb: &ApfsSuperblock) -> NameRule {

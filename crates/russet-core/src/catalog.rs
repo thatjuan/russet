@@ -5,6 +5,7 @@ use std::cmp::Ordering;
 
 use zerocopy::FromBytes;
 
+use crate::data::StreamId;
 use crate::names::NameRule;
 use crate::ondisk::catalog::*;
 use crate::{Result, corrupt};
@@ -70,6 +71,21 @@ pub struct Inode {
     /// The inode's own name, as macOS 27 stores it on every inode; for a hard-linked file,
     /// the name of its primary link.
     pub name: Option<Vec<u8>>,
+}
+
+impl Inode {
+    /// The data stream holding the content; of size 0 when the inode has none.
+    pub fn stream(&self) -> StreamId {
+        StreamId {
+            id: self.private_id,
+            size: self.size,
+        }
+    }
+
+    /// Whether the content is compressed, in `com.apple.decmpfs` or the resource fork.
+    pub fn is_compressed(&self) -> bool {
+        self.bsd_flags & UF_COMPRESSED != 0
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

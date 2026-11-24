@@ -23,6 +23,9 @@ impl ObjHeader {
 }
 
 pub const TYPE_MASK: u32 = 0x0000_ffff;
+/// The storage bits of a type: virtual (0), ephemeral or physical.
+pub const OBJ_STORAGE_MASK: u32 = 0xc000_0000;
+pub const OBJ_PHYSICAL: u32 = 0x4000_0000;
 
 pub const TYPE_NX_SUPERBLOCK: u32 = 0x01;
 /// A B-tree's root node.
