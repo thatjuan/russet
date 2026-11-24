@@ -740,6 +740,7 @@ dependencies = [
  "libc",
  "pbkdf2",
  "rayon",
+ "russet-codecs",
  "serde_json",
  "sha2",
  "thiserror",

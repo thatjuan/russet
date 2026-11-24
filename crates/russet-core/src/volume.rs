@@ -13,13 +13,15 @@ use crate::catalog::{
 };
 use crate::crypto::Xts;
 use crate::data::{self, Extent, Layout, Mapping, StreamId};
+use crate::decmpfs::{self, ChunkRef, Payload};
 use crate::device::Blocks;
 use crate::names::{self, NameRule};
 use crate::omap::Omap;
 use crate::ondisk::ApfsSuperblock;
 use crate::ondisk::catalog::{
-    DREC_HASH_SHIFT, ROOT_DIR_INO_NUM, SYMLINK_EA_NAME, TYPE_DIR_REC, TYPE_INODE, TYPE_XATTR,
-    XATTR_DATA_EMBEDDED, XATTR_DATA_STREAM, XattrDstream, XattrVal,
+    DECMPFS_EA_NAME, DREC_HASH_SHIFT, RESOURCE_FORK_EA_NAME, ROOT_DIR_INO_NUM, SYMLINK_EA_NAME,
+    TYPE_DIR_REC, TYPE_INODE, TYPE_XATTR, UF_COMPRESSED, XATTR_DATA_EMBEDDED, XATTR_DATA_STREAM,
+    XattrDstream, XattrVal,
 };
 use crate::ondisk::object::{OBJ_PHYSICAL, OBJ_STORAGE_MASK};
 use crate::ondisk::omap::VAL_ENCRYPTED;
@@ -47,12 +49,27 @@ pub struct Volume {
     xts: Option<Xts>,
     /// Each stream's extents, loaded with one range scan. #13 sizes it.
     extents: Mutex<HashMap<u64, Arc<[Extent]>>>,
+    /// Each compressed file's content index, by inode, built on its first read.
+    compressed: Mutex<HashMap<u64, Arc<Compressed>>>,
 }
 
 /// An attribute's value: in its record, or in a data stream.
 enum XattrValue {
     Embedded(Vec<u8>),
     Stream(StreamId),
+}
+
+/// How to read a compressed file's content.
+enum Compressed {
+    /// An inline payload, decoded once.
+    Inline(Vec<u8>),
+    /// Chunks in the resource fork; `codec` is `None` for the stored form.
+    Fork {
+        codec: Option<russet_codecs::Codec>,
+        chunks: Box<[ChunkRef]>,
+        fork: XattrValue,
+        size: u64,
+    },
 }
 
 impl Volume {
@@ -122,6 +139,7 @@ impl Volume {
             fext,
             xts,
             extents: Mutex::new(HashMap::new()),
+            compressed: Mutex::new(HashMap::new()),
         })
     }
 
@@ -133,7 +151,39 @@ impl Volume {
         &self.sb
     }
 
+    /// `id`'s attributes. A compressed file's size is the uncompressed size from its
+    /// `com.apple.decmpfs` header.
     pub fn inode(&self, id: InodeId) -> Result<Inode> {
+        Ok(self.inode_and_decmpfs(id)?.0)
+    }
+
+    /// `id`'s attributes, and its `com.apple.decmpfs` value when it is compressed.
+    fn inode_and_decmpfs(&self, id: InodeId) -> Result<(Inode, Option<Vec<u8>>)> {
+        let mut inode = self.catalog_inode(id)?;
+        if inode.bsd_flags & UF_COMPRESSED == 0 {
+            return Ok((inode, None));
+        }
+        let Some(attr) = self.xattr_whole(id, DECMPFS_EA_NAME)? else {
+            return Ok((inode, None));
+        };
+        let header = decmpfs::header(&attr, id.0)?;
+        // Inline types carry their payload after the header; the others are in the fork.
+        let payload = match attr.len().checked_sub(16) {
+            Some(n @ 1..) => n as u64,
+            _ => match self.xattr_value(id, RESOURCE_FORK_EA_NAME)? {
+                Some(fork) => value_len(&fork),
+                None => 0,
+            },
+        };
+        let bs = u64::from(self.blocks.block_size());
+        inode.size = header.size;
+        inode.allocated = payload.div_ceil(bs).saturating_mul(bs);
+        inode.compression = Some(header.kind);
+        Ok((inode, Some(attr)))
+    }
+
+    /// The inode record as stored, without the compressed file's header applied.
+    fn catalog_inode(&self, id: InodeId) -> Result<Inode> {
         let key = plain_key(id.0, TYPE_INODE);
         let cursor = self.catalog.seek(&key)?;
         match cursor.entry() {
@@ -268,17 +318,71 @@ impl Volume {
     }
 
     /// Reads file content from `offset` into `buf`; returns the bytes read, short only at
-    /// the end of the file. A compressed file is `Unsupported` until #9.
+    /// the end of the file. A compressed file is decoded from the chunks the range
+    /// covers; one of a type this reader does not decode is `Unsupported`.
     pub fn read(&self, id: InodeId, offset: u64, buf: &mut [u8]) -> Result<usize> {
-        let inode = self.inode(id)?;
-        if inode.is_compressed() {
-            return Err(Unsupported::Compressed.into());
+        let cached = self
+            .compressed
+            .lock()
+            .ok()
+            .and_then(|m| m.get(&id.0).cloned());
+        let index = match cached {
+            Some(index) => index,
+            None => match self.inode_and_decmpfs(id)? {
+                (_, Some(attr)) => self.index_compressed(id, &attr)?,
+                (inode, None) => return self.read_stream(inode.stream(), offset, buf),
+            },
+        };
+        match &*index {
+            Compressed::Inline(data) => Ok(copy_at(data, offset, buf)),
+            Compressed::Fork {
+                codec,
+                chunks,
+                fork,
+                size,
+            } => {
+                let len = size.saturating_sub(offset).min(buf.len() as u64) as usize;
+                if len == 0 {
+                    return Ok(0);
+                }
+                let buf = buf.get_mut(..len).unwrap_or_default();
+                let mut read = |at, buf: &mut [u8]| self.read_value(fork, at, buf);
+                decmpfs::read_chunks(*codec, chunks, *size, offset, buf, &mut read, id.0)?;
+                Ok(len)
+            }
         }
-        self.read_stream(inode.stream(), offset, buf)
     }
 
-    /// The names of `id`'s extended attributes, in key order. The symlink target's
-    /// attribute is left out.
+    /// Builds and caches the content index of compressed file `id`, whose
+    /// `com.apple.decmpfs` value is `attr`.
+    fn index_compressed(&self, id: InodeId, attr: &[u8]) -> Result<Arc<Compressed>> {
+        let header = decmpfs::header(attr, id.0)?;
+        let (codec, payload) = decmpfs::codec(header.kind)?;
+        let index = Arc::new(if payload == Payload::Inline {
+            Compressed::Inline(decmpfs::decode_inline(codec, attr, id.0)?)
+        } else {
+            let fork = self
+                .xattr_value(id, RESOURCE_FORK_EA_NAME)?
+                .ok_or(corrupt("compressed file without a resource fork", id.0))?;
+            let mut read = |at, buf: &mut [u8]| self.read_value(&fork, at, buf);
+            let (size, fork_len) = (header.size, value_len(&fork));
+            let chunks = decmpfs::chunk_index(payload, size, fork_len, &mut read, id.0)?;
+            Compressed::Fork {
+                codec,
+                chunks: chunks.into(),
+                fork,
+                size,
+            }
+        });
+        if let Ok(mut cache) = self.compressed.lock() {
+            cache.insert(id.0, Arc::clone(&index));
+        }
+        Ok(index)
+    }
+
+    /// The names of `id`'s extended attributes, in key order. The symlink target and
+    /// `com.apple.decmpfs` are left out, and so is the resource fork of a compressed
+    /// file, as macOS lists them.
     pub fn xattr_names(&self, id: InodeId) -> Result<Vec<Vec<u8>>> {
         // A name length of zero sorts before every real attribute.
         let mut start = key_header(id.0, TYPE_XATTR).to_vec();
@@ -297,12 +401,32 @@ impl Volume {
             }
             Ok(true)
         })?;
+        let before = names.len();
+        names.retain(|n| n != DECMPFS_EA_NAME);
+        if names.len() < before && self.catalog_inode(id)?.bsd_flags & UF_COMPRESSED != 0 {
+            names.retain(|n| n != RESOURCE_FORK_EA_NAME);
+        }
         Ok(names)
     }
 
-    /// The whole value of attribute `name`, or `None` if `id` has no such attribute.
-    /// Values over `MAX_XATTR_LEN` are `Unsupported` here; read them with `xattr_read`.
+    /// Whether attribute `name` of `id` is one `xattr_names` leaves out.
+    fn hidden(&self, id: InodeId, name: &[u8]) -> Result<bool> {
+        Ok(name == DECMPFS_EA_NAME
+            || (name == RESOURCE_FORK_EA_NAME && self.inode(id)?.is_compressed()))
+    }
+
+    /// The whole value of attribute `name`, or `None` if `id` has no such attribute or
+    /// it is hidden (see `xattr_names`). Values over `MAX_XATTR_LEN` are `Unsupported`
+    /// here; read them with `xattr_read`.
     pub fn xattr(&self, id: InodeId, name: &[u8]) -> Result<Option<Vec<u8>>> {
+        match self.hidden(id, name)? {
+            true => Ok(None),
+            false => self.xattr_whole(id, name),
+        }
+    }
+
+    /// `xattr` without hiding anything.
+    fn xattr_whole(&self, id: InodeId, name: &[u8]) -> Result<Option<Vec<u8>>> {
         Ok(match self.xattr_value(id, name)? {
             None => None,
             Some(XattrValue::Embedded(value)) => Some(value),
@@ -319,7 +443,7 @@ impl Volume {
     }
 
     /// Reads attribute `name` from `offset` into `buf`, like `read`; `NotFound` if there
-    /// is no such attribute.
+    /// is no such attribute or it is hidden.
     pub fn xattr_read(
         &self,
         id: InodeId,
@@ -327,19 +451,18 @@ impl Volume {
         offset: u64,
         buf: &mut [u8],
     ) -> Result<usize> {
-        match self.xattr_value(id, name)?.ok_or(Error::NotFound)? {
-            XattrValue::Embedded(value) => {
-                let src = usize::try_from(offset)
-                    .ok()
-                    .and_then(|start| value.get(start..))
-                    .unwrap_or_default();
-                let len = src.len().min(buf.len());
-                if let (Some(dst), Some(src)) = (buf.get_mut(..len), src.get(..len)) {
-                    dst.copy_from_slice(src);
-                }
-                Ok(len)
-            }
-            XattrValue::Stream(stream) => self.read_stream(stream, offset, buf),
+        let value = self.xattr_value(id, name)?.ok_or(Error::NotFound)?;
+        if self.hidden(id, name)? {
+            return Err(Error::NotFound);
+        }
+        self.read_value(&value, offset, buf)
+    }
+
+    /// Reads an attribute's value from `offset` into `buf`, like `read`.
+    fn read_value(&self, value: &XattrValue, offset: u64, buf: &mut [u8]) -> Result<usize> {
+        match value {
+            XattrValue::Embedded(value) => Ok(copy_at(value, offset, buf)),
+            XattrValue::Stream(stream) => self.read_stream(*stream, offset, buf),
         }
     }
 
@@ -419,6 +542,26 @@ impl Volume {
     /// The catalog tree, ordered by `catalog::compare_keys`.
     pub fn catalog(&self) -> &BTree {
         &self.catalog
+    }
+}
+
+/// Copies `src` from `offset` into `buf`, as much as fits; returns the count.
+fn copy_at(src: &[u8], offset: u64, buf: &mut [u8]) -> usize {
+    let src = usize::try_from(offset)
+        .ok()
+        .and_then(|start| src.get(start..))
+        .unwrap_or_default();
+    let len = src.len().min(buf.len());
+    if let (Some(dst), Some(src)) = (buf.get_mut(..len), src.get(..len)) {
+        dst.copy_from_slice(src);
+    }
+    len
+}
+
+fn value_len(value: &XattrValue) -> u64 {
+    match value {
+        XattrValue::Embedded(bytes) => bytes.len() as u64,
+        XattrValue::Stream(stream) => stream.size,
     }
 }
 

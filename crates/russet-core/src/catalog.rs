@@ -53,8 +53,11 @@ pub struct Inode {
     pub gid: u32,
     /// The link count; for a directory its entry count plus two, as macOS reports it.
     pub nlink: u32,
-    /// From the data stream; 0 if there is none.
+    /// From the data stream, 0 if there is none; for a compressed file, the
+    /// uncompressed size.
     pub size: u64,
+    /// From the data stream; for a compressed file, its compressed payload's size
+    /// rounded up to blocks.
     pub allocated: u64,
     /// Nanoseconds since 1970, UTC.
     pub atime_ns: i64,
@@ -71,20 +74,24 @@ pub struct Inode {
     /// The inode's own name, as macOS 27 stores it on every inode; for a hard-linked file,
     /// the name of its primary link.
     pub name: Option<Vec<u8>>,
+    /// The decmpfs compression type of a compressed file: one with the `UF_COMPRESSED`
+    /// flag and a `com.apple.decmpfs` attribute. Set by `Volume::inode`.
+    pub compression: Option<u32>,
 }
 
 impl Inode {
-    /// The data stream holding the content; of size 0 when the inode has none.
+    /// The data stream holding the content; of size 0 when the inode has none, as on
+    /// a compressed file.
     pub fn stream(&self) -> StreamId {
         StreamId {
             id: self.private_id,
-            size: self.size,
+            size: if self.is_compressed() { 0 } else { self.size },
         }
     }
 
     /// Whether the content is compressed, in `com.apple.decmpfs` or the resource fork.
     pub fn is_compressed(&self) -> bool {
-        self.bsd_flags & UF_COMPRESSED != 0
+        self.compression.is_some()
     }
 }
 
@@ -242,6 +249,7 @@ pub(crate) fn decode_inode(id: InodeId, val: &[u8], at: u64) -> Result<Inode> {
         sparse_bytes: 0,
         private_id: ino.private_id.get(),
         name: None,
+        compression: None,
     };
     for (kind, data) in xfields(rest, at)? {
         let bad = || corrupt("inode extended field", at);
