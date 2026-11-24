@@ -1,0 +1,73 @@
+# How macOS writes a checkpoint
+
+This page records the order in which macOS 27.2.1 (26B131) and macOS 26.6.2 (25G83) write and flush one commit, when they write block 0, and how the two checkpoint rings advance and wrap. It answers questions 1 and 9 of the container-layer note ([research/notes/write/02-container-layer.md](../../research/notes/write/02-container-layer.md)) for those releases, except the multi-block checkpoint map, which no workload produced. Both releases behaved identically in every respect measured here.
+
+The scripts are in [harness/experiments/commit-order/](../../harness/experiments/commit-order/), and their summaries in its `results/` folder: `<vm>-plain` for the run without a tracer and `<vm>-trace` for the run with one.
+
+## Method
+
+In each VM, `guest.py` made a 40 MiB raw file, attached it without mounting, formatted it with `newfs_apfs -v Vol` (one container at byte 0, one case-insensitive volume), and mounted the volume read-write. It then wrote thirty files of a few bytes each, calling `F_FULLFSYNC` on each, then unmounted and detached. After every step it cloned the backing file with `cp -c`; each clone is the image a crash at that moment would leave. The whole run was repeated with `fs_usage -w` running as root, which logs every block read, write and trim on the container's devices with its block address and length, and every `fcntl(F_FULLFSYNC)` the disk-image helper makes on the backing file. The helper issues that call whenever the kernel sends the disk a cache flush, so each one marks a flush point of the commit.
+
+`analyze.py` reads every clone with russet's `probe` (in `harness/probe/`) and with `russet info`, and lists the blocks that changed between consecutive clones.
+
+The container on both releases: an 8-block descriptor ring at block 1, a 124-block data ring at block 9, a 16-block internal-pool bitmap ring at block 133 and a 6-block internal pool at block 149.
+
+## One `F_FULLFSYNC` is one commit
+
+Each `F_FULLFSYNC` produced exactly one transaction, xid 3 for the first file to xid 32 for the thirtieth, and returned only after the commit's second flush. No other commit happened during the run: the copies between steps show nothing written outside the fsync calls.
+
+Mounting wrote nothing. The clone taken after the mount is byte-identical to the one taken after `newfs_apfs`, and the trace shows only reads. Unmounting made two commits, xid 33 with the pending changes and xid 34, which wrote only the volume superblock and the two object-map blocks above it (the unmount time and the `apfs_modified_by` entry), and then wrote block 0.
+
+## The order of writes and flushes
+
+Every one of the thirty commits wrote its blocks in this order, on both releases. Writes inside one group were issued back to back and coalesced where adjacent; the flushes are the only barriers.
+
+| # | What | Blocks in step 04 (xid 6) |
+|---|---|---|
+| 1 | The file's data, written by the fsync before any metadata | 190 |
+| 2 | The new chunk-info block and chunk bitmap, a pair of internal-pool blocks | 153–154 |
+| 3 | New copies of the changed tree nodes, the volume superblock and the object maps: extent-reference root, file-system tree nodes, the volume's object map and its root, the volume superblock, the container's object map and its root | 191–197 |
+| 4 | The ephemeral objects in the next data-ring slots: space manager, reaper, the internal-pool and main free-queue roots | 27–30 |
+| 5 | The checkpoint map in the next descriptor slot | 3 |
+| 6 | The next slot of the internal-pool bitmap ring | 138 |
+| 7 | **Flush** | |
+| 8 | The container superblock in the descriptor slot after the map | 4 |
+| 9 | **Flush**; `F_FULLFSYNC` returns | |
+
+Groups 1 to 6 always came in this order, but nothing between them is a barrier, so a crash may leave any subset of them on the disk. Only the two flushes order anything. The superblock is the only block written between them.
+
+Every commit from step 03 on began by trimming (`TrimExtent`) the internal-pool pair it was about to reuse, and then wrote the new chunk-info pair into it: in step 04, blocks 153–154 are trimmed and then rewritten. The first commit trimmed a pair after writing everything else, and the second trimmed nothing. Trimming is an optimisation of macOS's and plays no part in the commit's correctness.
+
+At unmount the trace shows: commit 33 as above, ending with its two flushes; commit 34, the same shape with fewer blocks, ending with its two flushes; then block 0, then a third flush. Detaching flushed once more and wrote nothing.
+
+## Block 0
+
+Block 0 was written only at unmount, after the last commit's superblock had been flushed, and was flushed itself. Through all thirty commits it still held the superblock of xid 2, written by `newfs_apfs`. A crash at any point of a mount therefore leaves block 0 one or more transactions behind the newest checkpoint, and a reader must find the newest checkpoint in the descriptor ring, as russet's reader does; `russet info` opened every clone at the commit's xid.
+
+At unmount, block 0 equals the newest superblock byte for byte except `o_cksum` and `nx_counters[0]` (the count of checksums computed, `NX_CNTR_OBJ_CKSUM_SET`), which is 3 higher in block 0: 512 against 509, on both releases. The fixtures show the same difference.
+
+## The rings
+
+Every checkpoint used two descriptor blocks, the map and then the superblock, and four data blocks, one per ephemeral object. A volume created by `newfs_apfs` on a bare container has no reap list, so there are four ephemeral objects, not the fixtures' five (`hdiutil`'s volume deletion left those a reap list).
+
+- Each checkpoint begins where the previous one ended: `nx_xp_desc_index` and `nx_xp_data_index` equal the previous checkpoint's `next`, and `next` is `index + len` taken modulo the ring's size.
+- The 8-block descriptor ring holds four checkpoints. With two blocks each, starting at slot 0, a checkpoint never straddles its end.
+- The data ring wraps, and a checkpoint's objects do straddle its end. In both VMs the checkpoint of xid 32 (step 30) has `nx_xp_data_index` 122, `nx_xp_data_len` 4 and `nx_xp_data_next` 2: the space manager and reaper are at slots 122 and 123 (blocks 131 and 132), and the two free-queue roots at slots 0 and 1 (blocks 9 and 10). macOS does not skip ahead to keep a checkpoint's objects contiguous, and `index + len` exceeds the ring's size. The map lists the four objects in the same order as always, with their split addresses.
+- With four blocks per checkpoint, the 124-block data ring wraps on the thirty-first checkpoint written by the mount, here xid 32. The container-layer note's estimate of about 25 assumed five objects.
+
+Of the four checkpoints in the descriptor ring, the oldest was unusable in every clone from step 02 on: its space manager names a chunk-info block that a later commit has overwritten. Each commit writes its chunk-info pair to the internal-pool pair after the one its predecessor used (149–150, 151–152, 153–154, then 149–150 again), so the pair named by checkpoint N is overwritten by checkpoint N+3, and the ring always holds three usable checkpoints. Every checkpoint in every clone was otherwise complete: its map and every object it names verify and carry its xid. No clone holds a superblock whose map or ephemeral objects are missing, which is what the order above guarantees once the first flush has returned.
+
+## Checkpoints with more than one map block
+
+None was produced. A checkpoint needs a second map block only when it has more than 101 ephemeral objects, and macOS 27 and 26 keep four on a one-volume container (five with a reap list) and rewrote all of them at every commit. Nothing a file-system workload does adds ephemeral objects. Experiment 5 (issue 51) records the ephemeral set of containers up to 8 TiB, where the space manager may outgrow one block; that would lengthen the object, not add mappings.
+
+## What changes in WRITE-DESIGN.md "The commit"
+
+The design's order is confirmed: everything but the superblock, then a flush, then the superblock, then a flush, with block 0 only at unmount. These points change or are added:
+
+1. Step 1 writes the internal-pool bitmap ring's next slot with the chunk-info and bitmap blocks; macOS writes it in the same group, before the first flush.
+2. Step 2: the ephemeral objects of one checkpoint may straddle the end of the data ring. Slot positions are taken modulo the ring's size and the map lists the split addresses; `nx_xp_data_index + nx_xp_data_len` may exceed `nx_xp_data_blocks`. The descriptor pair is written the same way, though with two blocks and an even ring it never splits.
+3. Step 7: at clean unmount, the last commit completes with both flushes, then block 0 is written as a copy of that commit's superblock, then the device is flushed again. macOS's block 0 carries `nx_counters[0]` raised by 3; the writer may copy the superblock exactly, since the counter only counts checksums.
+4. A mount writes nothing until its first change, as macOS does.
+5. Only three of the four checkpoints in the descriptor ring are usable, because the internal pool is reused at F+2. For the same reason, block 0 and the two rings are not enough for `russet rollback`: the third commit of a mount overwrites the chunk-info block and bitmap that the pre-mount checkpoint names. The saved copy must also hold the internal pool and its bitmap ring, which are fixed areas like the rings.
+6. The checkpoint map is always one block; the writer never needs a second and should refuse a container whose newest checkpoint has more than one map block until one has been seen.

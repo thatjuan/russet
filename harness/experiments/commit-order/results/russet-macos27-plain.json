@@ -1,0 +1,4410 @@
+{
+ "info": {
+  "store": "disk5",
+  "container": "disk6",
+  "volume": "disk6s1",
+  "trace": false
+ },
+ "spaceman_last": {
+  "ip_base": 149,
+  "ip_block_count": 6,
+  "ip_bm_base": 133,
+  "ip_bm_block_count": 16
+ },
+ "desc_blocks": 8,
+ "data_blocks": 124,
+ "steps": [
+  {
+   "step": "format",
+   "xid": 2,
+   "block0_xid": 2,
+   "block0_differs": [
+    "o_cksum",
+    "nx_counters[0]"
+   ],
+   "desc": [
+    2,
+    2
+   ],
+   "data": [
+    2,
+    4
+   ],
+   "wraps": false,
+   "ring_xids": [
+    1,
+    2
+   ],
+   "incomplete": {},
+   "stale": {},
+   "map_blocks": 1,
+   "mappings": 4,
+   "info": {
+    "ok": true,
+    "volumes": [
+     "Vol"
+    ]
+   }
+  },
+  {
+   "step": "mount",
+   "xid": 2,
+   "block0_xid": 2,
+   "block0_differs": [
+    "o_cksum",
+    "nx_counters[0]"
+   ],
+   "desc": [
+    2,
+    2
+   ],
+   "data": [
+    2,
+    4
+   ],
+   "wraps": false,
+   "ring_xids": [
+    1,
+    2
+   ],
+   "incomplete": {},
+   "stale": {},
+   "map_blocks": 1,
+   "mappings": 4,
+   "info": {
+    "ok": true,
+    "volumes": [
+     "Vol"
+    ]
+   },
+   "changed": []
+  },
+  {
+   "step": "01",
+   "xid": 3,
+   "block0_xid": 2,
+   "block0_differs": [
+    "o_cksum",
+    "offset 16",
+    "offset 96",
+    "offset 128",
+    "offset 136",
+    "offset 144",
+    "offset 160",
+    "nx_counters[0]"
+   ],
+   "desc": [
+    4,
+    2
+   ],
+   "data": [
+    6,
+    4
+   ],
+   "wraps": false,
+   "ring_xids": [
+    1,
+    2,
+    3
+   ],
+   "incomplete": {},
+   "stale": {},
+   "map_blocks": 1,
+   "mappings": 4,
+   "info": {
+    "ok": true,
+    "volumes": [
+     "Vol"
+    ]
+   },
+   "changed": [
+    [
+     5,
+     "desc[4]",
+     "checkpoint_map@3"
+    ],
+    [
+     6,
+     "desc[5]",
+     "nx_superblock@3"
+    ],
+    [
+     15,
+     "data[6]",
+     "spaceman@3"
+    ],
+    [
+     16,
+     "data[7]",
+     "nx_reaper@3"
+    ],
+    [
+     17,
+     "data[8]",
+     "btree/spaceman_free_queue@3"
+    ],
+    [
+     18,
+     "data[9]",
+     "btree/spaceman_free_queue@3"
+    ],
+    [
+     135,
+     "ip-bitmap[2]",
+     "raw"
+    ],
+    [
+     153,
+     "pool[4]",
+     "spaceman_cib@3"
+    ],
+    [
+     154,
+     "pool[5]",
+     "raw"
+    ],
+    [
+     165,
+     "main",
+     "raw"
+    ],
+    [
+     166,
+     "main",
+     "btree/blockreftree@3"
+    ],
+    [
+     167,
+     "main",
+     "btree/fstree@3"
+    ],
+    [
+     168,
+     "main",
+     "omap@3"
+    ],
+    [
+     169,
+     "main",
+     "btree/omap@3"
+    ],
+    [
+     170,
+     "main",
+     "fs@3"
+    ],
+    [
+     171,
+     "main",
+     "omap@3"
+    ],
+    [
+     172,
+     "main",
+     "btree/omap@3"
+    ],
+    [
+     173,
+     "main",
+     "raw"
+    ]
+   ]
+  },
+  {
+   "step": "02",
+   "xid": 4,
+   "block0_xid": 2,
+   "block0_differs": [
+    "o_cksum",
+    "offset 16",
+    "offset 96",
+    "offset 128",
+    "offset 136",
+    "offset 144",
+    "offset 160",
+    "nx_counters[0]"
+   ],
+   "desc": [
+    6,
+    2
+   ],
+   "data": [
+    10,
+    4
+   ],
+   "wraps": false,
+   "ring_xids": [
+    1,
+    2,
+    3,
+    4
+   ],
+   "incomplete": {},
+   "stale": {
+    "1": [
+     "chunk-info block 149 now holds xid 4"
+    ]
+   },
+   "map_blocks": 1,
+   "mappings": 4,
+   "info": {
+    "ok": true,
+    "volumes": [
+     "Vol"
+    ]
+   },
+   "changed": [
+    [
+     7,
+     "desc[6]",
+     "checkpoint_map@4"
+    ],
+    [
+     8,
+     "desc[7]",
+     "nx_superblock@4"
+    ],
+    [
+     19,
+     "data[10]",
+     "spaceman@4"
+    ],
+    [
+     20,
+     "data[11]",
+     "nx_reaper@4"
+    ],
+    [
+     21,
+     "data[12]",
+     "btree/spaceman_free_queue@4"
+    ],
+    [
+     22,
+     "data[13]",
+     "btree/spaceman_free_queue@4"
+    ],
+    [
+     136,
+     "ip-bitmap[3]",
+     "raw"
+    ],
+    [
+     149,
+     "pool[0]",
+     "spaceman_cib@4"
+    ],
+    [
+     150,
+     "pool[1]",
+     "raw"
+    ],
+    [
+     174,
+     "main",
+     "btree/blockreftree@4"
+    ],
+    [
+     175,
+     "main",
+     "raw"
+    ],
+    [
+     176,
+     "main",
+     "btree/fstree@4"
+    ],
+    [
+     177,
+     "main",
+     "omap@4"
+    ],
+    [
+     178,
+     "main",
+     "btree/omap@4"
+    ],
+    [
+     179,
+     "main",
+     "fs@4"
+    ],
+    [
+     180,
+     "main",
+     "omap@4"
+    ],
+    [
+     181,
+     "main",
+     "btree/omap@4"
+    ]
+   ]
+  },
+  {
+   "step": "03",
+   "xid": 5,
+   "block0_xid": 2,
+   "block0_differs": [
+    "o_cksum",
+    "offset 16",
+    "offset 96",
+    "offset 128",
+    "offset 136",
+    "offset 144",
+    "offset 160",
+    "nx_counters[0]"
+   ],
+   "desc": [
+    0,
+    2
+   ],
+   "data": [
+    14,
+    4
+   ],
+   "wraps": false,
+   "ring_xids": [
+    2,
+    3,
+    4,
+    5
+   ],
+   "incomplete": {},
+   "stale": {
+    "2": [
+     "chunk-info block 151 now holds xid 5"
+    ]
+   },
+   "map_blocks": 1,
+   "mappings": 4,
+   "info": {
+    "ok": true,
+    "volumes": [
+     "Vol"
+    ]
+   },
+   "changed": [
+    [
+     1,
+     "desc[0]",
+     "checkpoint_map@5"
+    ],
+    [
+     2,
+     "desc[1]",
+     "nx_superblock@5"
+    ],
+    [
+     23,
+     "data[14]",
+     "spaceman@5"
+    ],
+    [
+     24,
+     "data[15]",
+     "nx_reaper@5"
+    ],
+    [
+     25,
+     "data[16]",
+     "btree/spaceman_free_queue@5"
+    ],
+    [
+     26,
+     "data[17]",
+     "btree/spaceman_free_queue@5"
+    ],
+    [
+     137,
+     "ip-bitmap[4]",
+     "raw"
+    ],
+    [
+     151,
+     "pool[2]",
+     "spaceman_cib@5"
+    ],
+    [
+     152,
+     "pool[3]",
+     "raw"
+    ],
+    [
+     182,
+     "main",
+     "raw"
+    ],
+    [
+     183,
+     "main",
+     "btree/blockreftree@5"
+    ],
+    [
+     184,
+     "main",
+     "btree/fstree@5"
+    ],
+    [
+     185,
+     "main",
+     "omap@5"
+    ],
+    [
+     186,
+     "main",
+     "btree/omap@5"
+    ],
+    [
+     187,
+     "main",
+     "fs@5"
+    ],
+    [
+     188,
+     "main",
+     "omap@5"
+    ],
+    [
+     189,
+     "main",
+     "btree/omap@5"
+    ]
+   ]
+  },
+  {
+   "step": "04",
+   "xid": 6,
+   "block0_xid": 2,
+   "block0_differs": [
+    "o_cksum",
+    "offset 16",
+    "offset 96",
+    "offset 128",
+    "offset 144",
+    "offset 160",
+    "nx_counters[0]"
+   ],
+   "desc": [
+    2,
+    2
+   ],
+   "data": [
+    18,
+    4
+   ],
+   "wraps": false,
+   "ring_xids": [
+    3,
+    4,
+    5,
+    6
+   ],
+   "incomplete": {},
+   "stale": {
+    "3": [
+     "chunk-info block 153 now holds xid 6"
+    ]
+   },
+   "map_blocks": 1,
+   "mappings": 4,
+   "info": {
+    "ok": true,
+    "volumes": [
+     "Vol"
+    ]
+   },
+   "changed": [
+    [
+     3,
+     "desc[2]",
+     "checkpoint_map@6"
+    ],
+    [
+     4,
+     "desc[3]",
+     "nx_superblock@6"
+    ],
+    [
+     27,
+     "data[18]",
+     "spaceman@6"
+    ],
+    [
+     28,
+     "data[19]",
+     "nx_reaper@6"
+    ],
+    [
+     29,
+     "data[20]",
+     "btree/spaceman_free_queue@6"
+    ],
+    [
+     30,
+     "data[21]",
+     "btree/spaceman_free_queue@6"
+    ],
+    [
+     138,
+     "ip-bitmap[5]",
+     "raw"
+    ],
+    [
+     153,
+     "pool[4]",
+     "spaceman_cib@6"
+    ],
+    [
+     154,
+     "pool[5]",
+     "raw"
+    ],
+    [
+     190,
+     "main",
+     "raw"
+    ],
+    [
+     191,
+     "main",
+     "btree/blockreftree@6"
+    ],
+    [
+     192,
+     "main",
+     "btree/fstree@6"
+    ],
+    [
+     193,
+     "main",
+     "omap@6"
+    ],
+    [
+     194,
+     "main",
+     "btree/omap@6"
+    ],
+    [
+     195,
+     "main",
+     "fs@6"
+    ],
+    [
+     196,
+     "main",
+     "omap@6"
+    ],
+    [
+     197,
+     "main",
+     "btree/omap@6"
+    ]
+   ]
+  },
+  {
+   "step": "05",
+   "xid": 7,
+   "block0_xid": 2,
+   "block0_differs": [
+    "o_cksum",
+    "offset 16",
+    "offset 96",
+    "offset 128",
+    "offset 136",
+    "offset 144",
+    "offset 160",
+    "nx_counters[0]"
+   ],
+   "desc": [
+    4,
+    2
+   ],
+   "data": [
+    22,
+    4
+   ],
+   "wraps": false,
+   "ring_xids": [
+    4,
+    5,
+    6,
+    7
+   ],
+   "incomplete": {},
+   "stale": {
+    "4": [
+     "chunk-info block 149 now holds xid 7"
+    ]
+   },
+   "map_blocks": 1,
+   "mappings": 4,
+   "info": {
+    "ok": true,
+    "volumes": [
+     "Vol"
+    ]
+   },
+   "changed": [
+    [
+     5,
+     "desc[4]",
+     "checkpoint_map@7"
+    ],
+    [
+     6,
+     "desc[5]",
+     "nx_superblock@7"
+    ],
+    [
+     31,
+     "data[22]",
+     "spaceman@7"
+    ],
+    [
+     32,
+     "data[23]",
+     "nx_reaper@7"
+    ],
+    [
+     33,
+     "data[24]",
+     "btree/spaceman_free_queue@7"
+    ],
+    [
+     34,
+     "data[25]",
+     "btree/spaceman_free_queue@7"
+    ],
+    [
+     139,
+     "ip-bitmap[6]",
+     "raw"
+    ],
+    [
+     149,
+     "pool[0]",
+     "spaceman_cib@7"
+    ],
+    [
+     150,
+     "pool[1]",
+     "raw"
+    ],
+    [
+     198,
+     "main",
+     "raw"
+    ],
+    [
+     199,
+     "main",
+     "btree/blockreftree@7"
+    ],
+    [
+     200,
+     "main",
+     "btree/fstree@7"
+    ],
+    [
+     201,
+     "main",
+     "omap@7"
+    ],
+    [
+     202,
+     "main",
+     "btree/omap@7"
+    ],
+    [
+     203,
+     "main",
+     "fs@7"
+    ],
+    [
+     204,
+     "main",
+     "omap@7"
+    ],
+    [
+     205,
+     "main",
+     "btree/omap@7"
+    ]
+   ]
+  },
+  {
+   "step": "06",
+   "xid": 8,
+   "block0_xid": 2,
+   "block0_differs": [
+    "o_cksum",
+    "offset 16",
+    "offset 96",
+    "offset 128",
+    "offset 136",
+    "offset 144",
+    "offset 160",
+    "nx_counters[0]"
+   ],
+   "desc": [
+    6,
+    2
+   ],
+   "data": [
+    26,
+    4
+   ],
+   "wraps": false,
+   "ring_xids": [
+    5,
+    6,
+    7,
+    8
+   ],
+   "incomplete": {},
+   "stale": {
+    "5": [
+     "chunk-info block 151 now holds xid 8"
+    ]
+   },
+   "map_blocks": 1,
+   "mappings": 4,
+   "info": {
+    "ok": true,
+    "volumes": [
+     "Vol"
+    ]
+   },
+   "changed": [
+    [
+     7,
+     "desc[6]",
+     "checkpoint_map@8"
+    ],
+    [
+     8,
+     "desc[7]",
+     "nx_superblock@8"
+    ],
+    [
+     35,
+     "data[26]",
+     "spaceman@8"
+    ],
+    [
+     36,
+     "data[27]",
+     "nx_reaper@8"
+    ],
+    [
+     37,
+     "data[28]",
+     "btree/spaceman_free_queue@8"
+    ],
+    [
+     38,
+     "data[29]",
+     "btree/spaceman_free_queue@8"
+    ],
+    [
+     140,
+     "ip-bitmap[7]",
+     "raw"
+    ],
+    [
+     151,
+     "pool[2]",
+     "spaceman_cib@8"
+    ],
+    [
+     152,
+     "pool[3]",
+     "raw"
+    ],
+    [
+     206,
+     "main",
+     "raw"
+    ],
+    [
+     207,
+     "main",
+     "btree/blockreftree@8"
+    ],
+    [
+     208,
+     "main",
+     "btree/fstree@8"
+    ],
+    [
+     209,
+     "main",
+     "omap@8"
+    ],
+    [
+     210,
+     "main",
+     "btree/omap@8"
+    ],
+    [
+     211,
+     "main",
+     "fs@8"
+    ],
+    [
+     212,
+     "main",
+     "omap@8"
+    ],
+    [
+     213,
+     "main",
+     "btree/omap@8"
+    ]
+   ]
+  },
+  {
+   "step": "07",
+   "xid": 9,
+   "block0_xid": 2,
+   "block0_differs": [
+    "o_cksum",
+    "offset 16",
+    "offset 96",
+    "offset 128",
+    "offset 136",
+    "offset 144",
+    "offset 160",
+    "nx_counters[0]"
+   ],
+   "desc": [
+    0,
+    2
+   ],
+   "data": [
+    30,
+    4
+   ],
+   "wraps": false,
+   "ring_xids": [
+    6,
+    7,
+    8,
+    9
+   ],
+   "incomplete": {},
+   "stale": {
+    "6": [
+     "chunk-info block 153 now holds xid 9"
+    ]
+   },
+   "map_blocks": 1,
+   "mappings": 4,
+   "info": {
+    "ok": true,
+    "volumes": [
+     "Vol"
+    ]
+   },
+   "changed": [
+    [
+     1,
+     "desc[0]",
+     "checkpoint_map@9"
+    ],
+    [
+     2,
+     "desc[1]",
+     "nx_superblock@9"
+    ],
+    [
+     39,
+     "data[30]",
+     "spaceman@9"
+    ],
+    [
+     40,
+     "data[31]",
+     "nx_reaper@9"
+    ],
+    [
+     41,
+     "data[32]",
+     "btree/spaceman_free_queue@9"
+    ],
+    [
+     42,
+     "data[33]",
+     "btree/spaceman_free_queue@9"
+    ],
+    [
+     141,
+     "ip-bitmap[8]",
+     "raw"
+    ],
+    [
+     153,
+     "pool[4]",
+     "spaceman_cib@9"
+    ],
+    [
+     154,
+     "pool[5]",
+     "raw"
+    ],
+    [
+     214,
+     "main",
+     "raw"
+    ],
+    [
+     215,
+     "main",
+     "btree/blockreftree@9"
+    ],
+    [
+     216,
+     "main",
+     "btree/fstree@9"
+    ],
+    [
+     217,
+     "main",
+     "omap@9"
+    ],
+    [
+     218,
+     "main",
+     "btree/omap@9"
+    ],
+    [
+     219,
+     "main",
+     "fs@9"
+    ],
+    [
+     220,
+     "main",
+     "omap@9"
+    ],
+    [
+     221,
+     "main",
+     "btree/omap@9"
+    ]
+   ]
+  },
+  {
+   "step": "08",
+   "xid": 10,
+   "block0_xid": 2,
+   "block0_differs": [
+    "o_cksum",
+    "offset 16",
+    "offset 96",
+    "offset 128",
+    "offset 144",
+    "offset 160",
+    "nx_counters[0]"
+   ],
+   "desc": [
+    2,
+    2
+   ],
+   "data": [
+    34,
+    4
+   ],
+   "wraps": false,
+   "ring_xids": [
+    7,
+    8,
+    9,
+    10
+   ],
+   "incomplete": {},
+   "stale": {
+    "7": [
+     "chunk-info block 149 now holds xid 10"
+    ]
+   },
+   "map_blocks": 1,
+   "mappings": 4,
+   "info": {
+    "ok": true,
+    "volumes": [
+     "Vol"
+    ]
+   },
+   "changed": [
+    [
+     3,
+     "desc[2]",
+     "checkpoint_map@10"
+    ],
+    [
+     4,
+     "desc[3]",
+     "nx_superblock@10"
+    ],
+    [
+     43,
+     "data[34]",
+     "spaceman@10"
+    ],
+    [
+     44,
+     "data[35]",
+     "nx_reaper@10"
+    ],
+    [
+     45,
+     "data[36]",
+     "btree/spaceman_free_queue@10"
+    ],
+    [
+     46,
+     "data[37]",
+     "btree/spaceman_free_queue@10"
+    ],
+    [
+     142,
+     "ip-bitmap[9]",
+     "raw"
+    ],
+    [
+     149,
+     "pool[0]",
+     "spaceman_cib@10"
+    ],
+    [
+     150,
+     "pool[1]",
+     "raw"
+    ],
+    [
+     222,
+     "main",
+     "raw"
+    ],
+    [
+     223,
+     "main",
+     "btree/blockreftree@10"
+    ],
+    [
+     224,
+     "main",
+     "btree/fstree@10"
+    ],
+    [
+     225,
+     "main",
+     "omap@10"
+    ],
+    [
+     226,
+     "main",
+     "btree/omap@10"
+    ],
+    [
+     227,
+     "main",
+     "fs@10"
+    ],
+    [
+     228,
+     "main",
+     "omap@10"
+    ],
+    [
+     229,
+     "main",
+     "btree/omap@10"
+    ]
+   ]
+  },
+  {
+   "step": "09",
+   "xid": 11,
+   "block0_xid": 2,
+   "block0_differs": [
+    "o_cksum",
+    "offset 16",
+    "offset 96",
+    "offset 128",
+    "offset 136",
+    "offset 144",
+    "offset 160",
+    "nx_counters[0]"
+   ],
+   "desc": [
+    4,
+    2
+   ],
+   "data": [
+    38,
+    4
+   ],
+   "wraps": false,
+   "ring_xids": [
+    8,
+    9,
+    10,
+    11
+   ],
+   "incomplete": {},
+   "stale": {
+    "8": [
+     "chunk-info block 151 now holds xid 11"
+    ]
+   },
+   "map_blocks": 1,
+   "mappings": 4,
+   "info": {
+    "ok": true,
+    "volumes": [
+     "Vol"
+    ]
+   },
+   "changed": [
+    [
+     5,
+     "desc[4]",
+     "checkpoint_map@11"
+    ],
+    [
+     6,
+     "desc[5]",
+     "nx_superblock@11"
+    ],
+    [
+     47,
+     "data[38]",
+     "spaceman@11"
+    ],
+    [
+     48,
+     "data[39]",
+     "nx_reaper@11"
+    ],
+    [
+     49,
+     "data[40]",
+     "btree/spaceman_free_queue@11"
+    ],
+    [
+     50,
+     "data[41]",
+     "btree/spaceman_free_queue@11"
+    ],
+    [
+     143,
+     "ip-bitmap[10]",
+     "raw"
+    ],
+    [
+     151,
+     "pool[2]",
+     "spaceman_cib@11"
+    ],
+    [
+     152,
+     "pool[3]",
+     "raw"
+    ],
+    [
+     230,
+     "main",
+     "raw"
+    ],
+    [
+     231,
+     "main",
+     "btree/blockreftree@11"
+    ],
+    [
+     232,
+     "main",
+     "btree/fstree@11"
+    ],
+    [
+     233,
+     "main",
+     "omap@11"
+    ],
+    [
+     234,
+     "main",
+     "btree/omap@11"
+    ],
+    [
+     235,
+     "main",
+     "fs@11"
+    ],
+    [
+     236,
+     "main",
+     "omap@11"
+    ],
+    [
+     237,
+     "main",
+     "btree/omap@11"
+    ]
+   ]
+  },
+  {
+   "step": "10",
+   "xid": 12,
+   "block0_xid": 2,
+   "block0_differs": [
+    "o_cksum",
+    "offset 16",
+    "offset 96",
+    "offset 128",
+    "offset 136",
+    "offset 144",
+    "offset 160",
+    "nx_counters[0]"
+   ],
+   "desc": [
+    6,
+    2
+   ],
+   "data": [
+    42,
+    4
+   ],
+   "wraps": false,
+   "ring_xids": [
+    9,
+    10,
+    11,
+    12
+   ],
+   "incomplete": {},
+   "stale": {
+    "9": [
+     "chunk-info block 153 now holds xid 12"
+    ]
+   },
+   "map_blocks": 1,
+   "mappings": 4,
+   "info": {
+    "ok": true,
+    "volumes": [
+     "Vol"
+    ]
+   },
+   "changed": [
+    [
+     7,
+     "desc[6]",
+     "checkpoint_map@12"
+    ],
+    [
+     8,
+     "desc[7]",
+     "nx_superblock@12"
+    ],
+    [
+     51,
+     "data[42]",
+     "spaceman@12"
+    ],
+    [
+     52,
+     "data[43]",
+     "nx_reaper@12"
+    ],
+    [
+     53,
+     "data[44]",
+     "btree/spaceman_free_queue@12"
+    ],
+    [
+     54,
+     "data[45]",
+     "btree/spaceman_free_queue@12"
+    ],
+    [
+     144,
+     "ip-bitmap[11]",
+     "raw"
+    ],
+    [
+     153,
+     "pool[4]",
+     "spaceman_cib@12"
+    ],
+    [
+     154,
+     "pool[5]",
+     "raw"
+    ],
+    [
+     238,
+     "main",
+     "raw"
+    ],
+    [
+     239,
+     "main",
+     "btree/blockreftree@12"
+    ],
+    [
+     240,
+     "main",
+     "btree/fstree@12"
+    ],
+    [
+     241,
+     "main",
+     "omap@12"
+    ],
+    [
+     242,
+     "main",
+     "btree/omap@12"
+    ],
+    [
+     243,
+     "main",
+     "fs@12"
+    ],
+    [
+     244,
+     "main",
+     "omap@12"
+    ],
+    [
+     245,
+     "main",
+     "btree/omap@12"
+    ]
+   ]
+  },
+  {
+   "step": "11",
+   "xid": 13,
+   "block0_xid": 2,
+   "block0_differs": [
+    "o_cksum",
+    "offset 16",
+    "offset 88",
+    "offset 96",
+    "offset 128",
+    "offset 136",
+    "offset 144",
+    "offset 160",
+    "nx_counters[0]"
+   ],
+   "desc": [
+    0,
+    2
+   ],
+   "data": [
+    46,
+    4
+   ],
+   "wraps": false,
+   "ring_xids": [
+    10,
+    11,
+    12,
+    13
+   ],
+   "incomplete": {},
+   "stale": {
+    "10": [
+     "chunk-info block 149 now holds xid 13"
+    ]
+   },
+   "map_blocks": 1,
+   "mappings": 4,
+   "info": {
+    "ok": true,
+    "volumes": [
+     "Vol"
+    ]
+   },
+   "changed": [
+    [
+     1,
+     "desc[0]",
+     "checkpoint_map@13"
+    ],
+    [
+     2,
+     "desc[1]",
+     "nx_superblock@13"
+    ],
+    [
+     55,
+     "data[46]",
+     "spaceman@13"
+    ],
+    [
+     56,
+     "data[47]",
+     "nx_reaper@13"
+    ],
+    [
+     57,
+     "data[48]",
+     "btree/spaceman_free_queue@13"
+    ],
+    [
+     58,
+     "data[49]",
+     "btree/spaceman_free_queue@13"
+    ],
+    [
+     145,
+     "ip-bitmap[12]",
+     "raw"
+    ],
+    [
+     149,
+     "pool[0]",
+     "spaceman_cib@13"
+    ],
+    [
+     150,
+     "pool[1]",
+     "raw"
+    ],
+    [
+     246,
+     "main",
+     "raw"
+    ],
+    [
+     247,
+     "main",
+     "btree/blockreftree@13"
+    ],
+    [
+     248,
+     "main",
+     "btree/fstree@13"
+    ],
+    [
+     249,
+     "main",
+     "omap@13"
+    ],
+    [
+     250,
+     "main",
+     "btree/omap@13"
+    ],
+    [
+     251,
+     "main",
+     "btree_node/fstree@13"
+    ],
+    [
+     252,
+     "main",
+     "btree_node/fstree@13"
+    ],
+    [
+     253,
+     "main",
+     "fs@13"
+    ],
+    [
+     254,
+     "main",
+     "omap@13"
+    ],
+    [
+     255,
+     "main",
+     "btree/omap@13"
+    ]
+   ]
+  },
+  {
+   "step": "12",
+   "xid": 14,
+   "block0_xid": 2,
+   "block0_differs": [
+    "o_cksum",
+    "offset 16",
+    "offset 88",
+    "offset 96",
+    "offset 128",
+    "offset 144",
+    "offset 160",
+    "nx_counters[0]"
+   ],
+   "desc": [
+    2,
+    2
+   ],
+   "data": [
+    50,
+    4
+   ],
+   "wraps": false,
+   "ring_xids": [
+    11,
+    12,
+    13,
+    14
+   ],
+   "incomplete": {},
+   "stale": {
+    "11": [
+     "chunk-info block 151 now holds xid 14"
+    ]
+   },
+   "map_blocks": 1,
+   "mappings": 4,
+   "info": {
+    "ok": true,
+    "volumes": [
+     "Vol"
+    ]
+   },
+   "changed": [
+    [
+     3,
+     "desc[2]",
+     "checkpoint_map@14"
+    ],
+    [
+     4,
+     "desc[3]",
+     "nx_superblock@14"
+    ],
+    [
+     59,
+     "data[50]",
+     "spaceman@14"
+    ],
+    [
+     60,
+     "data[51]",
+     "nx_reaper@14"
+    ],
+    [
+     61,
+     "data[52]",
+     "btree/spaceman_free_queue@14"
+    ],
+    [
+     62,
+     "data[53]",
+     "btree/spaceman_free_queue@14"
+    ],
+    [
+     146,
+     "ip-bitmap[13]",
+     "raw"
+    ],
+    [
+     151,
+     "pool[2]",
+     "spaceman_cib@14"
+    ],
+    [
+     152,
+     "pool[3]",
+     "raw"
+    ],
+    [
+     256,
+     "main",
+     "raw"
+    ],
+    [
+     257,
+     "main",
+     "btree/blockreftree@14"
+    ],
+    [
+     258,
+     "main",
+     "btree_node/fstree@14"
+    ],
+    [
+     259,
+     "main",
+     "omap@14"
+    ],
+    [
+     260,
+     "main",
+     "btree/omap@14"
+    ],
+    [
+     261,
+     "main",
+     "btree/fstree@14"
+    ],
+    [
+     262,
+     "main",
+     "btree_node/fstree@14"
+    ],
+    [
+     263,
+     "main",
+     "fs@14"
+    ],
+    [
+     264,
+     "main",
+     "omap@14"
+    ],
+    [
+     265,
+     "main",
+     "btree/omap@14"
+    ]
+   ]
+  },
+  {
+   "step": "13",
+   "xid": 15,
+   "block0_xid": 2,
+   "block0_differs": [
+    "o_cksum",
+    "offset 16",
+    "offset 88",
+    "offset 96",
+    "offset 128",
+    "offset 136",
+    "offset 144",
+    "offset 160",
+    "nx_counters[0]"
+   ],
+   "desc": [
+    4,
+    2
+   ],
+   "data": [
+    54,
+    4
+   ],
+   "wraps": false,
+   "ring_xids": [
+    12,
+    13,
+    14,
+    15
+   ],
+   "incomplete": {},
+   "stale": {
+    "12": [
+     "chunk-info block 153 now holds xid 15"
+    ]
+   },
+   "map_blocks": 1,
+   "mappings": 4,
+   "info": {
+    "ok": true,
+    "volumes": [
+     "Vol"
+    ]
+   },
+   "changed": [
+    [
+     5,
+     "desc[4]",
+     "checkpoint_map@15"
+    ],
+    [
+     6,
+     "desc[5]",
+     "nx_superblock@15"
+    ],
+    [
+     63,
+     "data[54]",
+     "spaceman@15"
+    ],
+    [
+     64,
+     "data[55]",
+     "nx_reaper@15"
+    ],
+    [
+     65,
+     "data[56]",
+     "btree/spaceman_free_queue@15"
+    ],
+    [
+     66,
+     "data[57]",
+     "btree/spaceman_free_queue@15"
+    ],
+    [
+     147,
+     "ip-bitmap[14]",
+     "raw"
+    ],
+    [
+     153,
+     "pool[4]",
+     "spaceman_cib@15"
+    ],
+    [
+     154,
+     "pool[5]",
+     "raw"
+    ],
+    [
+     266,
+     "main",
+     "raw"
+    ],
+    [
+     267,
+     "main",
+     "btree/blockreftree@15"
+    ],
+    [
+     268,
+     "main",
+     "btree_node/fstree@15"
+    ],
+    [
+     269,
+     "main",
+     "omap@15"
+    ],
+    [
+     270,
+     "main",
+     "btree/omap@15"
+    ],
+    [
+     271,
+     "main",
+     "btree/fstree@15"
+    ],
+    [
+     272,
+     "main",
+     "btree_node/fstree@15"
+    ],
+    [
+     273,
+     "main",
+     "fs@15"
+    ],
+    [
+     274,
+     "main",
+     "omap@15"
+    ],
+    [
+     275,
+     "main",
+     "btree/omap@15"
+    ]
+   ]
+  },
+  {
+   "step": "14",
+   "xid": 16,
+   "block0_xid": 2,
+   "block0_differs": [
+    "o_cksum",
+    "offset 16",
+    "offset 88",
+    "offset 96",
+    "offset 128",
+    "offset 136",
+    "offset 144",
+    "offset 160",
+    "nx_counters[0]"
+   ],
+   "desc": [
+    6,
+    2
+   ],
+   "data": [
+    58,
+    4
+   ],
+   "wraps": false,
+   "ring_xids": [
+    13,
+    14,
+    15,
+    16
+   ],
+   "incomplete": {},
+   "stale": {
+    "13": [
+     "chunk-info block 149 now holds xid 16"
+    ]
+   },
+   "map_blocks": 1,
+   "mappings": 4,
+   "info": {
+    "ok": true,
+    "volumes": [
+     "Vol"
+    ]
+   },
+   "changed": [
+    [
+     7,
+     "desc[6]",
+     "checkpoint_map@16"
+    ],
+    [
+     8,
+     "desc[7]",
+     "nx_superblock@16"
+    ],
+    [
+     67,
+     "data[58]",
+     "spaceman@16"
+    ],
+    [
+     68,
+     "data[59]",
+     "nx_reaper@16"
+    ],
+    [
+     69,
+     "data[60]",
+     "btree/spaceman_free_queue@16"
+    ],
+    [
+     70,
+     "data[61]",
+     "btree/spaceman_free_queue@16"
+    ],
+    [
+     148,
+     "ip-bitmap[15]",
+     "raw"
+    ],
+    [
+     149,
+     "pool[0]",
+     "spaceman_cib@16"
+    ],
+    [
+     150,
+     "pool[1]",
+     "raw"
+    ],
+    [
+     276,
+     "main",
+     "raw"
+    ],
+    [
+     277,
+     "main",
+     "btree/blockreftree@16"
+    ],
+    [
+     278,
+     "main",
+     "btree_node/fstree@16"
+    ],
+    [
+     279,
+     "main",
+     "omap@16"
+    ],
+    [
+     280,
+     "main",
+     "btree/omap@16"
+    ],
+    [
+     281,
+     "main",
+     "btree_node/fstree@16"
+    ],
+    [
+     282,
+     "main",
+     "btree/fstree@16"
+    ],
+    [
+     283,
+     "main",
+     "fs@16"
+    ],
+    [
+     284,
+     "main",
+     "omap@16"
+    ],
+    [
+     285,
+     "main",
+     "btree/omap@16"
+    ]
+   ]
+  },
+  {
+   "step": "15",
+   "xid": 17,
+   "block0_xid": 2,
+   "block0_differs": [
+    "o_cksum",
+    "offset 16",
+    "offset 88",
+    "offset 96",
+    "offset 128",
+    "offset 136",
+    "offset 144",
+    "offset 160",
+    "nx_counters[0]"
+   ],
+   "desc": [
+    0,
+    2
+   ],
+   "data": [
+    62,
+    4
+   ],
+   "wraps": false,
+   "ring_xids": [
+    14,
+    15,
+    16,
+    17
+   ],
+   "incomplete": {},
+   "stale": {
+    "14": [
+     "chunk-info block 151 now holds xid 17"
+    ]
+   },
+   "map_blocks": 1,
+   "mappings": 4,
+   "info": {
+    "ok": true,
+    "volumes": [
+     "Vol"
+    ]
+   },
+   "changed": [
+    [
+     1,
+     "desc[0]",
+     "checkpoint_map@17"
+    ],
+    [
+     2,
+     "desc[1]",
+     "nx_superblock@17"
+    ],
+    [
+     71,
+     "data[62]",
+     "spaceman@17"
+    ],
+    [
+     72,
+     "data[63]",
+     "nx_reaper@17"
+    ],
+    [
+     73,
+     "data[64]",
+     "btree/spaceman_free_queue@17"
+    ],
+    [
+     74,
+     "data[65]",
+     "btree/spaceman_free_queue@17"
+    ],
+    [
+     133,
+     "ip-bitmap[0]",
+     "raw"
+    ],
+    [
+     151,
+     "pool[2]",
+     "spaceman_cib@17"
+    ],
+    [
+     152,
+     "pool[3]",
+     "raw"
+    ],
+    [
+     286,
+     "main",
+     "raw"
+    ],
+    [
+     287,
+     "main",
+     "btree/blockreftree@17"
+    ],
+    [
+     288,
+     "main",
+     "btree_node/fstree@17"
+    ],
+    [
+     289,
+     "main",
+     "omap@17"
+    ],
+    [
+     290,
+     "main",
+     "btree/omap@17"
+    ],
+    [
+     291,
+     "main",
+     "btree/fstree@17"
+    ],
+    [
+     292,
+     "main",
+     "btree_node/fstree@17"
+    ],
+    [
+     293,
+     "main",
+     "fs@17"
+    ],
+    [
+     294,
+     "main",
+     "omap@17"
+    ],
+    [
+     295,
+     "main",
+     "btree/omap@17"
+    ]
+   ]
+  },
+  {
+   "step": "16",
+   "xid": 18,
+   "block0_xid": 2,
+   "block0_differs": [
+    "o_cksum",
+    "offset 16",
+    "offset 88",
+    "offset 96",
+    "offset 128",
+    "offset 144",
+    "offset 160",
+    "nx_counters[0]"
+   ],
+   "desc": [
+    2,
+    2
+   ],
+   "data": [
+    66,
+    4
+   ],
+   "wraps": false,
+   "ring_xids": [
+    15,
+    16,
+    17,
+    18
+   ],
+   "incomplete": {},
+   "stale": {
+    "15": [
+     "chunk-info block 153 now holds xid 18"
+    ]
+   },
+   "map_blocks": 1,
+   "mappings": 4,
+   "info": {
+    "ok": true,
+    "volumes": [
+     "Vol"
+    ]
+   },
+   "changed": [
+    [
+     3,
+     "desc[2]",
+     "checkpoint_map@18"
+    ],
+    [
+     4,
+     "desc[3]",
+     "nx_superblock@18"
+    ],
+    [
+     75,
+     "data[66]",
+     "spaceman@18"
+    ],
+    [
+     76,
+     "data[67]",
+     "nx_reaper@18"
+    ],
+    [
+     77,
+     "data[68]",
+     "btree/spaceman_free_queue@18"
+    ],
+    [
+     78,
+     "data[69]",
+     "btree/spaceman_free_queue@18"
+    ],
+    [
+     134,
+     "ip-bitmap[1]",
+     "raw"
+    ],
+    [
+     153,
+     "pool[4]",
+     "spaceman_cib@18"
+    ],
+    [
+     154,
+     "pool[5]",
+     "raw"
+    ],
+    [
+     296,
+     "main",
+     "raw"
+    ],
+    [
+     297,
+     "main",
+     "btree/blockreftree@18"
+    ],
+    [
+     298,
+     "main",
+     "btree_node/fstree@18"
+    ],
+    [
+     299,
+     "main",
+     "omap@18"
+    ],
+    [
+     300,
+     "main",
+     "btree/omap@18"
+    ],
+    [
+     301,
+     "main",
+     "btree/fstree@18"
+    ],
+    [
+     302,
+     "main",
+     "btree_node/fstree@18"
+    ],
+    [
+     303,
+     "main",
+     "fs@18"
+    ],
+    [
+     304,
+     "main",
+     "omap@18"
+    ],
+    [
+     305,
+     "main",
+     "btree/omap@18"
+    ]
+   ]
+  },
+  {
+   "step": "17",
+   "xid": 19,
+   "block0_xid": 2,
+   "block0_differs": [
+    "o_cksum",
+    "offset 16",
+    "offset 88",
+    "offset 96",
+    "offset 128",
+    "offset 136",
+    "offset 144",
+    "offset 160",
+    "nx_counters[0]"
+   ],
+   "desc": [
+    4,
+    2
+   ],
+   "data": [
+    70,
+    4
+   ],
+   "wraps": false,
+   "ring_xids": [
+    16,
+    17,
+    18,
+    19
+   ],
+   "incomplete": {},
+   "stale": {
+    "16": [
+     "chunk-info block 149 now holds xid 19"
+    ]
+   },
+   "map_blocks": 1,
+   "mappings": 4,
+   "info": {
+    "ok": true,
+    "volumes": [
+     "Vol"
+    ]
+   },
+   "changed": [
+    [
+     5,
+     "desc[4]",
+     "checkpoint_map@19"
+    ],
+    [
+     6,
+     "desc[5]",
+     "nx_superblock@19"
+    ],
+    [
+     79,
+     "data[70]",
+     "spaceman@19"
+    ],
+    [
+     80,
+     "data[71]",
+     "nx_reaper@19"
+    ],
+    [
+     81,
+     "data[72]",
+     "btree/spaceman_free_queue@19"
+    ],
+    [
+     82,
+     "data[73]",
+     "btree/spaceman_free_queue@19"
+    ],
+    [
+     149,
+     "pool[0]",
+     "spaceman_cib@19"
+    ],
+    [
+     150,
+     "pool[1]",
+     "raw"
+    ],
+    [
+     306,
+     "main",
+     "raw"
+    ],
+    [
+     307,
+     "main",
+     "btree/blockreftree@19"
+    ],
+    [
+     308,
+     "main",
+     "btree_node/fstree@19"
+    ],
+    [
+     309,
+     "main",
+     "omap@19"
+    ],
+    [
+     310,
+     "main",
+     "btree/omap@19"
+    ],
+    [
+     311,
+     "main",
+     "btree_node/fstree@19"
+    ],
+    [
+     312,
+     "main",
+     "btree/fstree@19"
+    ],
+    [
+     313,
+     "main",
+     "fs@19"
+    ],
+    [
+     314,
+     "main",
+     "omap@19"
+    ],
+    [
+     315,
+     "main",
+     "btree/omap@19"
+    ]
+   ]
+  },
+  {
+   "step": "18",
+   "xid": 20,
+   "block0_xid": 2,
+   "block0_differs": [
+    "o_cksum",
+    "offset 16",
+    "offset 88",
+    "offset 96",
+    "offset 128",
+    "offset 136",
+    "offset 144",
+    "offset 160",
+    "nx_counters[0]"
+   ],
+   "desc": [
+    6,
+    2
+   ],
+   "data": [
+    74,
+    4
+   ],
+   "wraps": false,
+   "ring_xids": [
+    17,
+    18,
+    19,
+    20
+   ],
+   "incomplete": {},
+   "stale": {
+    "17": [
+     "chunk-info block 151 now holds xid 20"
+    ]
+   },
+   "map_blocks": 1,
+   "mappings": 4,
+   "info": {
+    "ok": true,
+    "volumes": [
+     "Vol"
+    ]
+   },
+   "changed": [
+    [
+     7,
+     "desc[6]",
+     "checkpoint_map@20"
+    ],
+    [
+     8,
+     "desc[7]",
+     "nx_superblock@20"
+    ],
+    [
+     83,
+     "data[74]",
+     "spaceman@20"
+    ],
+    [
+     84,
+     "data[75]",
+     "nx_reaper@20"
+    ],
+    [
+     85,
+     "data[76]",
+     "btree/spaceman_free_queue@20"
+    ],
+    [
+     86,
+     "data[77]",
+     "btree/spaceman_free_queue@20"
+    ],
+    [
+     151,
+     "pool[2]",
+     "spaceman_cib@20"
+    ],
+    [
+     152,
+     "pool[3]",
+     "raw"
+    ],
+    [
+     316,
+     "main",
+     "raw"
+    ],
+    [
+     317,
+     "main",
+     "btree/blockreftree@20"
+    ],
+    [
+     318,
+     "main",
+     "btree_node/fstree@20"
+    ],
+    [
+     319,
+     "main",
+     "omap@20"
+    ],
+    [
+     320,
+     "main",
+     "btree/omap@20"
+    ],
+    [
+     321,
+     "main",
+     "btree_node/fstree@20"
+    ],
+    [
+     322,
+     "main",
+     "btree/fstree@20"
+    ],
+    [
+     323,
+     "main",
+     "fs@20"
+    ],
+    [
+     324,
+     "main",
+     "omap@20"
+    ],
+    [
+     325,
+     "main",
+     "btree/omap@20"
+    ]
+   ]
+  },
+  {
+   "step": "19",
+   "xid": 21,
+   "block0_xid": 2,
+   "block0_differs": [
+    "o_cksum",
+    "offset 16",
+    "offset 88",
+    "offset 96",
+    "offset 128",
+    "offset 136",
+    "offset 144",
+    "offset 160",
+    "nx_counters[0]"
+   ],
+   "desc": [
+    0,
+    2
+   ],
+   "data": [
+    78,
+    4
+   ],
+   "wraps": false,
+   "ring_xids": [
+    18,
+    19,
+    20,
+    21
+   ],
+   "incomplete": {},
+   "stale": {
+    "18": [
+     "chunk-info block 153 now holds xid 21"
+    ]
+   },
+   "map_blocks": 1,
+   "mappings": 4,
+   "info": {
+    "ok": true,
+    "volumes": [
+     "Vol"
+    ]
+   },
+   "changed": [
+    [
+     1,
+     "desc[0]",
+     "checkpoint_map@21"
+    ],
+    [
+     2,
+     "desc[1]",
+     "nx_superblock@21"
+    ],
+    [
+     87,
+     "data[78]",
+     "spaceman@21"
+    ],
+    [
+     88,
+     "data[79]",
+     "nx_reaper@21"
+    ],
+    [
+     89,
+     "data[80]",
+     "btree/spaceman_free_queue@21"
+    ],
+    [
+     90,
+     "data[81]",
+     "btree/spaceman_free_queue@21"
+    ],
+    [
+     153,
+     "pool[4]",
+     "spaceman_cib@21"
+    ],
+    [
+     154,
+     "pool[5]",
+     "raw"
+    ],
+    [
+     326,
+     "main",
+     "raw"
+    ],
+    [
+     327,
+     "main",
+     "btree/blockreftree@21"
+    ],
+    [
+     328,
+     "main",
+     "btree_node/fstree@21"
+    ],
+    [
+     329,
+     "main",
+     "omap@21"
+    ],
+    [
+     330,
+     "main",
+     "btree/omap@21"
+    ],
+    [
+     331,
+     "main",
+     "btree/fstree@21"
+    ],
+    [
+     332,
+     "main",
+     "btree_node/fstree@21"
+    ],
+    [
+     333,
+     "main",
+     "fs@21"
+    ],
+    [
+     334,
+     "main",
+     "omap@21"
+    ],
+    [
+     335,
+     "main",
+     "btree/omap@21"
+    ]
+   ]
+  },
+  {
+   "step": "20",
+   "xid": 22,
+   "block0_xid": 2,
+   "block0_differs": [
+    "o_cksum",
+    "offset 16",
+    "offset 88",
+    "offset 96",
+    "offset 128",
+    "offset 144",
+    "offset 160",
+    "nx_counters[0]"
+   ],
+   "desc": [
+    2,
+    2
+   ],
+   "data": [
+    82,
+    4
+   ],
+   "wraps": false,
+   "ring_xids": [
+    19,
+    20,
+    21,
+    22
+   ],
+   "incomplete": {},
+   "stale": {
+    "19": [
+     "chunk-info block 149 now holds xid 22"
+    ]
+   },
+   "map_blocks": 1,
+   "mappings": 4,
+   "info": {
+    "ok": true,
+    "volumes": [
+     "Vol"
+    ]
+   },
+   "changed": [
+    [
+     3,
+     "desc[2]",
+     "checkpoint_map@22"
+    ],
+    [
+     4,
+     "desc[3]",
+     "nx_superblock@22"
+    ],
+    [
+     91,
+     "data[82]",
+     "spaceman@22"
+    ],
+    [
+     92,
+     "data[83]",
+     "nx_reaper@22"
+    ],
+    [
+     93,
+     "data[84]",
+     "btree/spaceman_free_queue@22"
+    ],
+    [
+     94,
+     "data[85]",
+     "btree/spaceman_free_queue@22"
+    ],
+    [
+     149,
+     "pool[0]",
+     "spaceman_cib@22"
+    ],
+    [
+     150,
+     "pool[1]",
+     "raw"
+    ],
+    [
+     336,
+     "main",
+     "raw"
+    ],
+    [
+     337,
+     "main",
+     "btree/blockreftree@22"
+    ],
+    [
+     338,
+     "main",
+     "btree_node/fstree@22"
+    ],
+    [
+     339,
+     "main",
+     "omap@22"
+    ],
+    [
+     340,
+     "main",
+     "btree/omap@22"
+    ],
+    [
+     341,
+     "main",
+     "btree/fstree@22"
+    ],
+    [
+     342,
+     "main",
+     "btree_node/fstree@22"
+    ],
+    [
+     343,
+     "main",
+     "fs@22"
+    ],
+    [
+     344,
+     "main",
+     "omap@22"
+    ],
+    [
+     345,
+     "main",
+     "btree/omap@22"
+    ]
+   ]
+  },
+  {
+   "step": "21",
+   "xid": 23,
+   "block0_xid": 2,
+   "block0_differs": [
+    "o_cksum",
+    "offset 16",
+    "offset 88",
+    "offset 96",
+    "offset 128",
+    "offset 136",
+    "offset 144",
+    "offset 160",
+    "nx_counters[0]"
+   ],
+   "desc": [
+    4,
+    2
+   ],
+   "data": [
+    86,
+    4
+   ],
+   "wraps": false,
+   "ring_xids": [
+    20,
+    21,
+    22,
+    23
+   ],
+   "incomplete": {},
+   "stale": {
+    "20": [
+     "chunk-info block 151 now holds xid 23"
+    ]
+   },
+   "map_blocks": 1,
+   "mappings": 4,
+   "info": {
+    "ok": true,
+    "volumes": [
+     "Vol"
+    ]
+   },
+   "changed": [
+    [
+     5,
+     "desc[4]",
+     "checkpoint_map@23"
+    ],
+    [
+     6,
+     "desc[5]",
+     "nx_superblock@23"
+    ],
+    [
+     95,
+     "data[86]",
+     "spaceman@23"
+    ],
+    [
+     96,
+     "data[87]",
+     "nx_reaper@23"
+    ],
+    [
+     97,
+     "data[88]",
+     "btree/spaceman_free_queue@23"
+    ],
+    [
+     98,
+     "data[89]",
+     "btree/spaceman_free_queue@23"
+    ],
+    [
+     151,
+     "pool[2]",
+     "spaceman_cib@23"
+    ],
+    [
+     152,
+     "pool[3]",
+     "raw"
+    ],
+    [
+     346,
+     "main",
+     "raw"
+    ],
+    [
+     347,
+     "main",
+     "btree/blockreftree@23"
+    ],
+    [
+     348,
+     "main",
+     "btree_node/fstree@23"
+    ],
+    [
+     349,
+     "main",
+     "omap@23"
+    ],
+    [
+     350,
+     "main",
+     "btree/omap@23"
+    ],
+    [
+     351,
+     "main",
+     "btree/fstree@23"
+    ],
+    [
+     352,
+     "main",
+     "btree_node/fstree@23"
+    ],
+    [
+     353,
+     "main",
+     "fs@23"
+    ],
+    [
+     354,
+     "main",
+     "omap@23"
+    ],
+    [
+     355,
+     "main",
+     "btree/omap@23"
+    ]
+   ]
+  },
+  {
+   "step": "22",
+   "xid": 24,
+   "block0_xid": 2,
+   "block0_differs": [
+    "o_cksum",
+    "offset 16",
+    "offset 88",
+    "offset 96",
+    "offset 128",
+    "offset 136",
+    "offset 144",
+    "offset 160",
+    "nx_counters[0]"
+   ],
+   "desc": [
+    6,
+    2
+   ],
+   "data": [
+    90,
+    4
+   ],
+   "wraps": false,
+   "ring_xids": [
+    21,
+    22,
+    23,
+    24
+   ],
+   "incomplete": {},
+   "stale": {
+    "21": [
+     "chunk-info block 153 now holds xid 24"
+    ]
+   },
+   "map_blocks": 1,
+   "mappings": 4,
+   "info": {
+    "ok": true,
+    "volumes": [
+     "Vol"
+    ]
+   },
+   "changed": [
+    [
+     7,
+     "desc[6]",
+     "checkpoint_map@24"
+    ],
+    [
+     8,
+     "desc[7]",
+     "nx_superblock@24"
+    ],
+    [
+     99,
+     "data[90]",
+     "spaceman@24"
+    ],
+    [
+     100,
+     "data[91]",
+     "nx_reaper@24"
+    ],
+    [
+     101,
+     "data[92]",
+     "btree/spaceman_free_queue@24"
+    ],
+    [
+     102,
+     "data[93]",
+     "btree/spaceman_free_queue@24"
+    ],
+    [
+     153,
+     "pool[4]",
+     "spaceman_cib@24"
+    ],
+    [
+     154,
+     "pool[5]",
+     "raw"
+    ],
+    [
+     356,
+     "main",
+     "raw"
+    ],
+    [
+     357,
+     "main",
+     "btree/blockreftree@24"
+    ],
+    [
+     358,
+     "main",
+     "btree_node/fstree@24"
+    ],
+    [
+     359,
+     "main",
+     "omap@24"
+    ],
+    [
+     360,
+     "main",
+     "btree/omap@24"
+    ],
+    [
+     361,
+     "main",
+     "btree/fstree@24"
+    ],
+    [
+     362,
+     "main",
+     "btree_node/fstree@24"
+    ],
+    [
+     363,
+     "main",
+     "fs@24"
+    ],
+    [
+     364,
+     "main",
+     "omap@24"
+    ],
+    [
+     365,
+     "main",
+     "btree/omap@24"
+    ]
+   ]
+  },
+  {
+   "step": "23",
+   "xid": 25,
+   "block0_xid": 2,
+   "block0_differs": [
+    "o_cksum",
+    "offset 16",
+    "offset 88",
+    "offset 96",
+    "offset 128",
+    "offset 136",
+    "offset 144",
+    "offset 160",
+    "nx_counters[0]"
+   ],
+   "desc": [
+    0,
+    2
+   ],
+   "data": [
+    94,
+    4
+   ],
+   "wraps": false,
+   "ring_xids": [
+    22,
+    23,
+    24,
+    25
+   ],
+   "incomplete": {},
+   "stale": {
+    "22": [
+     "chunk-info block 149 now holds xid 25"
+    ]
+   },
+   "map_blocks": 1,
+   "mappings": 4,
+   "info": {
+    "ok": true,
+    "volumes": [
+     "Vol"
+    ]
+   },
+   "changed": [
+    [
+     1,
+     "desc[0]",
+     "checkpoint_map@25"
+    ],
+    [
+     2,
+     "desc[1]",
+     "nx_superblock@25"
+    ],
+    [
+     103,
+     "data[94]",
+     "spaceman@25"
+    ],
+    [
+     104,
+     "data[95]",
+     "nx_reaper@25"
+    ],
+    [
+     105,
+     "data[96]",
+     "btree/spaceman_free_queue@25"
+    ],
+    [
+     106,
+     "data[97]",
+     "btree/spaceman_free_queue@25"
+    ],
+    [
+     149,
+     "pool[0]",
+     "spaceman_cib@25"
+    ],
+    [
+     150,
+     "pool[1]",
+     "raw"
+    ],
+    [
+     366,
+     "main",
+     "raw"
+    ],
+    [
+     367,
+     "main",
+     "btree/blockreftree@25"
+    ],
+    [
+     368,
+     "main",
+     "btree_node/fstree@25"
+    ],
+    [
+     369,
+     "main",
+     "omap@25"
+    ],
+    [
+     370,
+     "main",
+     "btree/omap@25"
+    ],
+    [
+     371,
+     "main",
+     "btree_node/fstree@25"
+    ],
+    [
+     372,
+     "main",
+     "btree/fstree@25"
+    ],
+    [
+     373,
+     "main",
+     "fs@25"
+    ],
+    [
+     374,
+     "main",
+     "omap@25"
+    ],
+    [
+     375,
+     "main",
+     "btree/omap@25"
+    ]
+   ]
+  },
+  {
+   "step": "24",
+   "xid": 26,
+   "block0_xid": 2,
+   "block0_differs": [
+    "o_cksum",
+    "offset 16",
+    "offset 88",
+    "offset 96",
+    "offset 128",
+    "offset 144",
+    "offset 160",
+    "nx_counters[0]"
+   ],
+   "desc": [
+    2,
+    2
+   ],
+   "data": [
+    98,
+    4
+   ],
+   "wraps": false,
+   "ring_xids": [
+    23,
+    24,
+    25,
+    26
+   ],
+   "incomplete": {},
+   "stale": {
+    "23": [
+     "chunk-info block 151 now holds xid 26"
+    ]
+   },
+   "map_blocks": 1,
+   "mappings": 4,
+   "info": {
+    "ok": true,
+    "volumes": [
+     "Vol"
+    ]
+   },
+   "changed": [
+    [
+     3,
+     "desc[2]",
+     "checkpoint_map@26"
+    ],
+    [
+     4,
+     "desc[3]",
+     "nx_superblock@26"
+    ],
+    [
+     107,
+     "data[98]",
+     "spaceman@26"
+    ],
+    [
+     108,
+     "data[99]",
+     "nx_reaper@26"
+    ],
+    [
+     109,
+     "data[100]",
+     "btree/spaceman_free_queue@26"
+    ],
+    [
+     110,
+     "data[101]",
+     "btree/spaceman_free_queue@26"
+    ],
+    [
+     151,
+     "pool[2]",
+     "spaceman_cib@26"
+    ],
+    [
+     152,
+     "pool[3]",
+     "raw"
+    ],
+    [
+     376,
+     "main",
+     "raw"
+    ],
+    [
+     377,
+     "main",
+     "btree/blockreftree@26"
+    ],
+    [
+     378,
+     "main",
+     "btree_node/fstree@26"
+    ],
+    [
+     379,
+     "main",
+     "omap@26"
+    ],
+    [
+     380,
+     "main",
+     "btree/omap@26"
+    ],
+    [
+     381,
+     "main",
+     "btree_node/fstree@26"
+    ],
+    [
+     382,
+     "main",
+     "btree/fstree@26"
+    ],
+    [
+     383,
+     "main",
+     "fs@26"
+    ],
+    [
+     384,
+     "main",
+     "omap@26"
+    ],
+    [
+     385,
+     "main",
+     "btree/omap@26"
+    ]
+   ]
+  },
+  {
+   "step": "25",
+   "xid": 27,
+   "block0_xid": 2,
+   "block0_differs": [
+    "o_cksum",
+    "offset 16",
+    "offset 88",
+    "offset 96",
+    "offset 128",
+    "offset 136",
+    "offset 144",
+    "offset 160",
+    "nx_counters[0]"
+   ],
+   "desc": [
+    4,
+    2
+   ],
+   "data": [
+    102,
+    4
+   ],
+   "wraps": false,
+   "ring_xids": [
+    24,
+    25,
+    26,
+    27
+   ],
+   "incomplete": {},
+   "stale": {
+    "24": [
+     "chunk-info block 153 now holds xid 27"
+    ]
+   },
+   "map_blocks": 1,
+   "mappings": 4,
+   "info": {
+    "ok": true,
+    "volumes": [
+     "Vol"
+    ]
+   },
+   "changed": [
+    [
+     5,
+     "desc[4]",
+     "checkpoint_map@27"
+    ],
+    [
+     6,
+     "desc[5]",
+     "nx_superblock@27"
+    ],
+    [
+     111,
+     "data[102]",
+     "spaceman@27"
+    ],
+    [
+     112,
+     "data[103]",
+     "nx_reaper@27"
+    ],
+    [
+     113,
+     "data[104]",
+     "btree/spaceman_free_queue@27"
+    ],
+    [
+     114,
+     "data[105]",
+     "btree/spaceman_free_queue@27"
+    ],
+    [
+     153,
+     "pool[4]",
+     "spaceman_cib@27"
+    ],
+    [
+     154,
+     "pool[5]",
+     "raw"
+    ],
+    [
+     386,
+     "main",
+     "raw"
+    ],
+    [
+     387,
+     "main",
+     "btree/blockreftree@27"
+    ],
+    [
+     388,
+     "main",
+     "btree_node/fstree@27"
+    ],
+    [
+     389,
+     "main",
+     "omap@27"
+    ],
+    [
+     390,
+     "main",
+     "btree/omap@27"
+    ],
+    [
+     391,
+     "main",
+     "btree_node/fstree@27"
+    ],
+    [
+     392,
+     "main",
+     "btree/fstree@27"
+    ],
+    [
+     393,
+     "main",
+     "btree_node/fstree@27"
+    ],
+    [
+     394,
+     "main",
+     "fs@27"
+    ],
+    [
+     395,
+     "main",
+     "omap@27"
+    ],
+    [
+     396,
+     "main",
+     "btree/omap@27"
+    ]
+   ]
+  },
+  {
+   "step": "26",
+   "xid": 28,
+   "block0_xid": 2,
+   "block0_differs": [
+    "o_cksum",
+    "offset 16",
+    "offset 88",
+    "offset 96",
+    "offset 128",
+    "offset 136",
+    "offset 144",
+    "offset 160",
+    "nx_counters[0]"
+   ],
+   "desc": [
+    6,
+    2
+   ],
+   "data": [
+    106,
+    4
+   ],
+   "wraps": false,
+   "ring_xids": [
+    25,
+    26,
+    27,
+    28
+   ],
+   "incomplete": {},
+   "stale": {
+    "25": [
+     "chunk-info block 149 now holds xid 28"
+    ]
+   },
+   "map_blocks": 1,
+   "mappings": 4,
+   "info": {
+    "ok": true,
+    "volumes": [
+     "Vol"
+    ]
+   },
+   "changed": [
+    [
+     7,
+     "desc[6]",
+     "checkpoint_map@28"
+    ],
+    [
+     8,
+     "desc[7]",
+     "nx_superblock@28"
+    ],
+    [
+     115,
+     "data[106]",
+     "spaceman@28"
+    ],
+    [
+     116,
+     "data[107]",
+     "nx_reaper@28"
+    ],
+    [
+     117,
+     "data[108]",
+     "btree/spaceman_free_queue@28"
+    ],
+    [
+     118,
+     "data[109]",
+     "btree/spaceman_free_queue@28"
+    ],
+    [
+     149,
+     "pool[0]",
+     "spaceman_cib@28"
+    ],
+    [
+     150,
+     "pool[1]",
+     "raw"
+    ],
+    [
+     397,
+     "main",
+     "raw"
+    ],
+    [
+     398,
+     "main",
+     "btree/blockreftree@28"
+    ],
+    [
+     399,
+     "main",
+     "btree_node/fstree@28"
+    ],
+    [
+     400,
+     "main",
+     "omap@28"
+    ],
+    [
+     401,
+     "main",
+     "btree/omap@28"
+    ],
+    [
+     402,
+     "main",
+     "btree/fstree@28"
+    ],
+    [
+     403,
+     "main",
+     "btree_node/fstree@28"
+    ],
+    [
+     404,
+     "main",
+     "fs@28"
+    ],
+    [
+     405,
+     "main",
+     "omap@28"
+    ],
+    [
+     406,
+     "main",
+     "btree/omap@28"
+    ]
+   ]
+  },
+  {
+   "step": "27",
+   "xid": 29,
+   "block0_xid": 2,
+   "block0_differs": [
+    "o_cksum",
+    "offset 16",
+    "offset 88",
+    "offset 96",
+    "offset 128",
+    "offset 136",
+    "offset 144",
+    "offset 160",
+    "nx_counters[0]"
+   ],
+   "desc": [
+    0,
+    2
+   ],
+   "data": [
+    110,
+    4
+   ],
+   "wraps": false,
+   "ring_xids": [
+    26,
+    27,
+    28,
+    29
+   ],
+   "incomplete": {},
+   "stale": {
+    "26": [
+     "chunk-info block 151 now holds xid 29"
+    ]
+   },
+   "map_blocks": 1,
+   "mappings": 4,
+   "info": {
+    "ok": true,
+    "volumes": [
+     "Vol"
+    ]
+   },
+   "changed": [
+    [
+     1,
+     "desc[0]",
+     "checkpoint_map@29"
+    ],
+    [
+     2,
+     "desc[1]",
+     "nx_superblock@29"
+    ],
+    [
+     119,
+     "data[110]",
+     "spaceman@29"
+    ],
+    [
+     120,
+     "data[111]",
+     "nx_reaper@29"
+    ],
+    [
+     121,
+     "data[112]",
+     "btree/spaceman_free_queue@29"
+    ],
+    [
+     122,
+     "data[113]",
+     "btree/spaceman_free_queue@29"
+    ],
+    [
+     151,
+     "pool[2]",
+     "spaceman_cib@29"
+    ],
+    [
+     152,
+     "pool[3]",
+     "raw"
+    ],
+    [
+     407,
+     "main",
+     "raw"
+    ],
+    [
+     408,
+     "main",
+     "btree/blockreftree@29"
+    ],
+    [
+     409,
+     "main",
+     "btree_node/fstree@29"
+    ],
+    [
+     410,
+     "main",
+     "omap@29"
+    ],
+    [
+     411,
+     "main",
+     "btree/omap@29"
+    ],
+    [
+     412,
+     "main",
+     "btree/fstree@29"
+    ],
+    [
+     413,
+     "main",
+     "btree_node/fstree@29"
+    ],
+    [
+     414,
+     "main",
+     "fs@29"
+    ],
+    [
+     415,
+     "main",
+     "omap@29"
+    ],
+    [
+     416,
+     "main",
+     "btree/omap@29"
+    ]
+   ]
+  },
+  {
+   "step": "28",
+   "xid": 30,
+   "block0_xid": 2,
+   "block0_differs": [
+    "o_cksum",
+    "offset 16",
+    "offset 88",
+    "offset 96",
+    "offset 128",
+    "offset 144",
+    "offset 160",
+    "nx_counters[0]"
+   ],
+   "desc": [
+    2,
+    2
+   ],
+   "data": [
+    114,
+    4
+   ],
+   "wraps": false,
+   "ring_xids": [
+    27,
+    28,
+    29,
+    30
+   ],
+   "incomplete": {},
+   "stale": {
+    "27": [
+     "chunk-info block 153 now holds xid 30"
+    ]
+   },
+   "map_blocks": 1,
+   "mappings": 4,
+   "info": {
+    "ok": true,
+    "volumes": [
+     "Vol"
+    ]
+   },
+   "changed": [
+    [
+     3,
+     "desc[2]",
+     "checkpoint_map@30"
+    ],
+    [
+     4,
+     "desc[3]",
+     "nx_superblock@30"
+    ],
+    [
+     123,
+     "data[114]",
+     "spaceman@30"
+    ],
+    [
+     124,
+     "data[115]",
+     "nx_reaper@30"
+    ],
+    [
+     125,
+     "data[116]",
+     "btree/spaceman_free_queue@30"
+    ],
+    [
+     126,
+     "data[117]",
+     "btree/spaceman_free_queue@30"
+    ],
+    [
+     153,
+     "pool[4]",
+     "spaceman_cib@30"
+    ],
+    [
+     154,
+     "pool[5]",
+     "raw"
+    ],
+    [
+     417,
+     "main",
+     "raw"
+    ],
+    [
+     418,
+     "main",
+     "btree/blockreftree@30"
+    ],
+    [
+     419,
+     "main",
+     "btree_node/fstree@30"
+    ],
+    [
+     420,
+     "main",
+     "omap@30"
+    ],
+    [
+     421,
+     "main",
+     "btree/omap@30"
+    ],
+    [
+     422,
+     "main",
+     "btree/fstree@30"
+    ],
+    [
+     423,
+     "main",
+     "btree_node/fstree@30"
+    ],
+    [
+     424,
+     "main",
+     "fs@30"
+    ],
+    [
+     425,
+     "main",
+     "omap@30"
+    ],
+    [
+     426,
+     "main",
+     "btree/omap@30"
+    ]
+   ]
+  },
+  {
+   "step": "29",
+   "xid": 31,
+   "block0_xid": 2,
+   "block0_differs": [
+    "o_cksum",
+    "offset 16",
+    "offset 88",
+    "offset 96",
+    "offset 128",
+    "offset 136",
+    "offset 144",
+    "offset 160",
+    "nx_counters[0]"
+   ],
+   "desc": [
+    4,
+    2
+   ],
+   "data": [
+    118,
+    4
+   ],
+   "wraps": false,
+   "ring_xids": [
+    28,
+    29,
+    30,
+    31
+   ],
+   "incomplete": {},
+   "stale": {
+    "28": [
+     "chunk-info block 149 now holds xid 31"
+    ]
+   },
+   "map_blocks": 1,
+   "mappings": 4,
+   "info": {
+    "ok": true,
+    "volumes": [
+     "Vol"
+    ]
+   },
+   "changed": [
+    [
+     5,
+     "desc[4]",
+     "checkpoint_map@31"
+    ],
+    [
+     6,
+     "desc[5]",
+     "nx_superblock@31"
+    ],
+    [
+     127,
+     "data[118]",
+     "spaceman@31"
+    ],
+    [
+     128,
+     "data[119]",
+     "nx_reaper@31"
+    ],
+    [
+     129,
+     "data[120]",
+     "btree/spaceman_free_queue@31"
+    ],
+    [
+     130,
+     "data[121]",
+     "btree/spaceman_free_queue@31"
+    ],
+    [
+     149,
+     "pool[0]",
+     "spaceman_cib@31"
+    ],
+    [
+     150,
+     "pool[1]",
+     "raw"
+    ],
+    [
+     427,
+     "main",
+     "raw"
+    ],
+    [
+     428,
+     "main",
+     "btree/blockreftree@31"
+    ],
+    [
+     429,
+     "main",
+     "btree_node/fstree@31"
+    ],
+    [
+     430,
+     "main",
+     "omap@31"
+    ],
+    [
+     431,
+     "main",
+     "btree/omap@31"
+    ],
+    [
+     432,
+     "main",
+     "btree/fstree@31"
+    ],
+    [
+     433,
+     "main",
+     "btree_node/fstree@31"
+    ],
+    [
+     434,
+     "main",
+     "btree_node/fstree@31"
+    ],
+    [
+     435,
+     "main",
+     "fs@31"
+    ],
+    [
+     436,
+     "main",
+     "omap@31"
+    ],
+    [
+     437,
+     "main",
+     "btree/omap@31"
+    ]
+   ]
+  },
+  {
+   "step": "30",
+   "xid": 32,
+   "block0_xid": 2,
+   "block0_differs": [
+    "o_cksum",
+    "offset 16",
+    "offset 88",
+    "offset 96",
+    "offset 128",
+    "offset 136",
+    "offset 144",
+    "offset 160",
+    "nx_counters[0]"
+   ],
+   "desc": [
+    6,
+    2
+   ],
+   "data": [
+    122,
+    4
+   ],
+   "wraps": true,
+   "ring_xids": [
+    29,
+    30,
+    31,
+    32
+   ],
+   "incomplete": {},
+   "stale": {
+    "29": [
+     "chunk-info block 151 now holds xid 32"
+    ]
+   },
+   "map_blocks": 1,
+   "mappings": 4,
+   "info": {
+    "ok": true,
+    "volumes": [
+     "Vol"
+    ]
+   },
+   "changed": [
+    [
+     7,
+     "desc[6]",
+     "checkpoint_map@32"
+    ],
+    [
+     8,
+     "desc[7]",
+     "nx_superblock@32"
+    ],
+    [
+     9,
+     "data[0]",
+     "btree/spaceman_free_queue@32"
+    ],
+    [
+     10,
+     "data[1]",
+     "btree/spaceman_free_queue@32"
+    ],
+    [
+     131,
+     "data[122]",
+     "spaceman@32"
+    ],
+    [
+     132,
+     "data[123]",
+     "nx_reaper@32"
+    ],
+    [
+     151,
+     "pool[2]",
+     "spaceman_cib@32"
+    ],
+    [
+     152,
+     "pool[3]",
+     "raw"
+    ],
+    [
+     438,
+     "main",
+     "raw"
+    ],
+    [
+     439,
+     "main",
+     "btree/blockreftree@32"
+    ],
+    [
+     440,
+     "main",
+     "btree_node/fstree@32"
+    ],
+    [
+     441,
+     "main",
+     "omap@32"
+    ],
+    [
+     442,
+     "main",
+     "btree/omap@32"
+    ],
+    [
+     443,
+     "main",
+     "btree_node/fstree@32"
+    ],
+    [
+     444,
+     "main",
+     "btree/fstree@32"
+    ],
+    [
+     445,
+     "main",
+     "btree_node/fstree@32"
+    ],
+    [
+     446,
+     "main",
+     "fs@32"
+    ],
+    [
+     447,
+     "main",
+     "omap@32"
+    ],
+    [
+     448,
+     "main",
+     "btree/omap@32"
+    ]
+   ]
+  },
+  {
+   "step": "unmount",
+   "xid": 34,
+   "block0_xid": 34,
+   "block0_differs": [
+    "o_cksum",
+    "nx_counters[0]"
+   ],
+   "desc": [
+    2,
+    2
+   ],
+   "data": [
+    6,
+    4
+   ],
+   "wraps": false,
+   "ring_xids": [
+    31,
+    32,
+    33,
+    34
+   ],
+   "incomplete": {},
+   "stale": {
+    "31": [
+     "chunk-info block 149 now holds xid 34"
+    ]
+   },
+   "map_blocks": 1,
+   "mappings": 4,
+   "info": {
+    "ok": true,
+    "volumes": [
+     "Vol"
+    ]
+   },
+   "changed": [
+    [
+     0,
+     "block0",
+     "nx_superblock@34"
+    ],
+    [
+     1,
+     "desc[0]",
+     "checkpoint_map@33"
+    ],
+    [
+     2,
+     "desc[1]",
+     "nx_superblock@33"
+    ],
+    [
+     3,
+     "desc[2]",
+     "checkpoint_map@34"
+    ],
+    [
+     4,
+     "desc[3]",
+     "nx_superblock@34"
+    ],
+    [
+     11,
+     "data[2]",
+     "spaceman@33"
+    ],
+    [
+     12,
+     "data[3]",
+     "nx_reaper@33"
+    ],
+    [
+     13,
+     "data[4]",
+     "btree/spaceman_free_queue@33"
+    ],
+    [
+     14,
+     "data[5]",
+     "btree/spaceman_free_queue@33"
+    ],
+    [
+     15,
+     "data[6]",
+     "spaceman@34"
+    ],
+    [
+     16,
+     "data[7]",
+     "nx_reaper@34"
+    ],
+    [
+     17,
+     "data[8]",
+     "btree/spaceman_free_queue@34"
+    ],
+    [
+     18,
+     "data[9]",
+     "btree/spaceman_free_queue@34"
+    ],
+    [
+     149,
+     "pool[0]",
+     "spaceman_cib@34"
+    ],
+    [
+     150,
+     "pool[1]",
+     "raw"
+    ],
+    [
+     153,
+     "pool[4]",
+     "spaceman_cib@33"
+    ],
+    [
+     154,
+     "pool[5]",
+     "raw"
+    ],
+    [
+     449,
+     "main",
+     "raw"
+    ],
+    [
+     450,
+     "main",
+     "btree/blockreftree@33"
+    ],
+    [
+     451,
+     "main",
+     "raw"
+    ],
+    [
+     452,
+     "main",
+     "btree_node/fstree@33"
+    ],
+    [
+     453,
+     "main",
+     "omap@33"
+    ],
+    [
+     454,
+     "main",
+     "btree/omap@33"
+    ],
+    [
+     455,
+     "main",
+     "btree_node/fstree@33"
+    ],
+    [
+     456,
+     "main",
+     "btree/fstree@33"
+    ],
+    [
+     457,
+     "main",
+     "btree_node/fstree@33"
+    ],
+    [
+     458,
+     "main",
+     "fs@33"
+    ],
+    [
+     459,
+     "main",
+     "omap@33"
+    ],
+    [
+     460,
+     "main",
+     "btree/omap@33"
+    ],
+    [
+     461,
+     "main",
+     "fs@34"
+    ],
+    [
+     462,
+     "main",
+     "omap@34"
+    ],
+    [
+     463,
+     "main",
+     "btree/omap@34"
+    ]
+   ]
+  },
+  {
+   "step": "detach",
+   "xid": 34,
+   "block0_xid": 34,
+   "block0_differs": [
+    "o_cksum",
+    "nx_counters[0]"
+   ],
+   "desc": [
+    2,
+    2
+   ],
+   "data": [
+    6,
+    4
+   ],
+   "wraps": false,
+   "ring_xids": [
+    31,
+    32,
+    33,
+    34
+   ],
+   "incomplete": {},
+   "stale": {
+    "31": [
+     "chunk-info block 149 now holds xid 34"
+    ]
+   },
+   "map_blocks": 1,
+   "mappings": 4,
+   "info": {
+    "ok": true,
+    "volumes": [
+     "Vol"
+    ]
+   },
+   "changed": []
+  }
+ ]
+}
