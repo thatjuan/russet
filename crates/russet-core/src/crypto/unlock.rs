@@ -363,6 +363,28 @@ fn classify(container: &Container, volume: &ApfsSuperblock) -> Result<Classified
     Ok(Classified::Software(keys))
 }
 
+/// Where the volume keybag of volume `uuid` is, from the container keybag; `None` when the
+/// container has no keybag or no entry for the volume.
+pub(crate) fn volume_keybag_location(
+    container: &Container,
+    uuid: &[u8; 16],
+) -> Result<Option<Prange>> {
+    let locker = container.keylocker();
+    if locker.block_count.get() == 0 {
+        return Ok(None);
+    }
+    let bag = Keybag::read(
+        container.blocks(),
+        locker,
+        &container.uuid(),
+        TYPE_CONTAINER_KEYBAG,
+    )?;
+    Ok(bag
+        .get(uuid, TAG_VOLUME_UNLOCK_RECORDS)
+        .and_then(|d| Prange::read_from_prefix(d).ok())
+        .map(|(p, _)| p))
+}
+
 /// Reads the container keybag, the volume's wrapped key in it, and its volume keybag.
 fn read_keys(container: &Container, volume: &ApfsSuperblock) -> Result<VolumeKeys> {
     let blocks = container.blocks();

@@ -13,8 +13,9 @@ use crate::cache::NodeCache;
 use crate::device::{AlignedBuf, Blocks};
 use crate::ondisk::btree::{NODE_FIXED_KV_SIZE, NODE_HASHED, NODE_LEAF, NODE_ROOT, OFF_INVALID};
 use crate::ondisk::object::{TYPE_BTREE, TYPE_BTREE_NODE};
-use crate::ondisk::{BtreeInfo, KvLoc, KvOff, NodeHeader, parse};
+use crate::ondisk::{BtreeInfo, KvLoc, KvOff, NodeHeader, ObjHeader, parse};
 use crate::{Result, checksum, corrupt};
+use zerocopy::FromBytes;
 use zerocopy::little_endian::U16;
 
 /// A tree may have at most this many levels, so a corrupt tree cannot loop forever.
@@ -205,6 +206,10 @@ impl Node {
     pub fn size(&self) -> usize {
         self.bytes.len()
     }
+    /// The object header at the start of the node.
+    pub fn header(&self) -> Option<&ObjHeader> {
+        ObjHeader::ref_from_prefix(&self.bytes).ok().map(|(h, _)| h)
+    }
     /// The tree info of a root node.
     pub fn info(&self) -> Option<&BtreeInfo> {
         self.info.as_ref()
@@ -371,7 +376,7 @@ impl BTree {
 
 /// Reads a root node. Its size is only known from its own footer, so try one block
 /// first and then each larger power of two until the checksum and the footer agree.
-fn read_root(blocks: &Blocks, addr: u64) -> Result<Node> {
+pub(crate) fn read_root(blocks: &Blocks, addr: u64) -> Result<Node> {
     let mut size = blocks.block_size() as usize;
     loop {
         let bytes = blocks.read(addr, size, "B-tree root")?;

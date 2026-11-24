@@ -36,6 +36,8 @@ pub struct Container {
     omap: Omap,
     /// The checkpoint's mapping of the space manager: its address and size in bytes.
     spaceman: Option<(u64, u32)>,
+    /// Every ephemeral object of the checkpoint.
+    mappings: Vec<CheckpointMapping>,
 }
 
 /// Which volume to open: by position in the container's volume list, or by name.
@@ -115,6 +117,7 @@ impl Container {
             sb,
             omap,
             spaceman,
+            mappings,
         })
     }
 
@@ -148,6 +151,10 @@ impl Container {
     }
     pub fn blocks(&self) -> &Blocks {
         &self.blocks
+    }
+    /// The ephemeral objects of the checkpoint in use, as its mapping blocks list them.
+    pub fn checkpoint_mappings(&self) -> &[CheckpointMapping] {
+        &self.mappings
     }
 
     /// The volume superblocks, with their index in the volume list.
@@ -224,6 +231,12 @@ impl Container {
 
     /// The start of the checkpoint's space manager, up to its free queues.
     pub fn space_manager(&self) -> Result<SpacemanHead> {
+        let (_, buf) = self.space_manager_object()?;
+        Ok(*parse::<SpacemanHead>(&buf, "space manager", 0)?)
+    }
+
+    /// The whole space manager object, verified, and its address.
+    pub fn space_manager_object(&self) -> Result<(u64, AlignedBuf)> {
         let (addr, size) = self
             .spaceman
             .ok_or(corrupt("space manager mapping", self.sb.spaceman_oid.get()))?;
@@ -236,7 +249,7 @@ impl Container {
         if !checksum::verify(&buf) || head.header.kind() != TYPE_SPACEMAN {
             return Err(corrupt("space manager", addr));
         }
-        Ok(*head)
+        Ok((addr, buf))
     }
 }
 
