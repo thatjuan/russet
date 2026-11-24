@@ -522,8 +522,11 @@ fn rewrapped(data: &[u8], blob: &KeyBlob, secret: &[u8]) -> Option<Vec<u8>> {
     Some(out)
 }
 
-/// Where `needle` first occurs in `haystack`.
+/// Where `needle`, which is not empty, first occurs in `haystack`.
 fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+    if needle.is_empty() {
+        return None;
+    }
     haystack.windows(needle.len()).position(|w| w == needle)
 }
 
