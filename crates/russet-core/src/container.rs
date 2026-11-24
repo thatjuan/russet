@@ -11,7 +11,7 @@ use crate::device::{ALIGN, AlignedBuf, BlockDevice, Blocks};
 use crate::omap::Omap;
 use crate::ondisk::checkpoint::MAP_LAST;
 use crate::ondisk::object::{TYPE_CHECKPOINT_MAP, TYPE_FS, TYPE_MASK, TYPE_NX_SUPERBLOCK};
-use crate::ondisk::snapshot::{SpacemanHead, TYPE_SPACEMAN};
+use crate::ondisk::snapshot::{SFQ_MAIN, SpacemanHead, TYPE_SPACEMAN};
 use crate::ondisk::superblock::{INCOMPAT_FUSION, INCOMPAT_VERSION2, NX_MAGIC, XP_NONCONTIGUOUS};
 use crate::ondisk::volume::{
     APFS_MAGIC, FS_UNENCRYPTED, INCOMPAT_CASE_INSENSITIVE, INCOMPAT_INCOMPLETE_RESTORE,
@@ -213,7 +213,8 @@ impl Container {
         snapshot::list(tree.as_ref())
     }
 
-    /// The free blocks of the main device, from the space manager of the checkpoint.
+    /// The free blocks of the main device, from the space manager of the checkpoint: its
+    /// free count plus the blocks in its free queue, which macOS also counts as free.
     pub fn free_blocks(&self) -> Result<u64> {
         let (addr, size) = self
             .spaceman
@@ -228,7 +229,8 @@ impl Container {
             return Err(corrupt("space manager", addr));
         }
         let [main, _] = &head.devices;
-        Ok(main.free_count.get())
+        let queued = head.free_queues.get(SFQ_MAIN).map_or(0, |q| q.count.get());
+        Ok(main.free_count.get().saturating_add(queued))
     }
 }
 

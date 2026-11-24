@@ -157,3 +157,37 @@ fn a_file_without_a_container_is_refused() {
     let err = Container::open(dev).err().unwrap();
     assert!(matches!(err, Error::Unsupported(_)), "{err}");
 }
+
+/// Free blocks come from the space manager. The expected values are what macOS 27's
+/// `diskutil apfs list` reports for the attached images: "Capacity Not Allocated" for
+/// the container and "Capacity Consumed" for each volume, divided by the block size.
+#[test]
+fn statfs_matches_what_macos_reports() {
+    for (name, free, used) in [
+        ("plain-cs", 9968, &[114][..]),
+        ("multi", 312_729, &[112, 114, 252]),
+    ] {
+        let container = Arc::new(open(&fixture(name)));
+        assert_eq!(container.free_blocks().unwrap(), free, "{name}");
+        for (info, &used) in container.volumes().unwrap().iter().zip(used) {
+            let key = info.encrypted.then(|| {
+                let sb = container.volume_superblock_at(info.index).unwrap();
+                russet_core::unlock(&container, &sb, b"test-passphrase-3", None).unwrap()
+            });
+            let volume = russet_core::Volume::open(Arc::clone(&container), info, key, None);
+            let volume = volume.unwrap();
+            let fs = volume.statfs().unwrap();
+            assert_eq!((fs.blocks, fs.free_blocks), (container.block_count(), free));
+            assert_eq!(fs.used_blocks, used, "{name} {}", info.name);
+            let sb = volume.superblock();
+            let others = [
+                &sb.num_directories,
+                &sb.num_symlinks,
+                &sb.num_other_fsobjects,
+            ];
+            let others: u64 = others.iter().map(|n| n.get()).sum();
+            assert_eq!(fs.files, info.file_count + others);
+            assert_eq!(volume.notice(), None);
+        }
+    }
+}

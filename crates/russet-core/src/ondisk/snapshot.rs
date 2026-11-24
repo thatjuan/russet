@@ -1,4 +1,4 @@
-//! Records of a volume's snapshot metadata tree, and the space manager's header.
+//! Records of a volume's snapshot metadata tree, and the start of the space manager.
 
 use zerocopy::little_endian::{U16, U32, U64};
 use zerocopy::{FromBytes, Immutable, IntoBytes, KnownLayout, Unaligned};
@@ -55,7 +55,24 @@ pub struct SpacemanDevice {
     pub reserved2: U64,
 }
 
-/// The start of the space manager (`spaceman_phys_t`), up to its two devices.
+/// One of the space manager's free queues (`spaceman_free_queue_t`): blocks freed but
+/// not yet returned to the bitmap.
+#[derive(FromBytes, IntoBytes, KnownLayout, Immutable, Unaligned, Clone, Copy, Debug)]
+#[repr(C)]
+pub struct SpacemanFreeQueue {
+    pub count: U64,
+    pub tree_oid: U64,
+    pub oldest_xid: U64,
+    pub tree_node_limit: U16,
+    pub pad16: U16,
+    pub pad32: U32,
+    pub reserved: U64,
+}
+
+/// The free queue of the main device's blocks; 0 is the internal pool's, 2 Fusion tier 2's.
+pub const SFQ_MAIN: usize = 1;
+
+/// The start of the space manager (`spaceman_phys_t`), up to its free queues.
 #[derive(FromBytes, IntoBytes, KnownLayout, Immutable, Unaligned, Clone, Copy, Debug)]
 #[repr(C)]
 pub struct SpacemanHead {
@@ -65,6 +82,16 @@ pub struct SpacemanHead {
     pub chunks_per_cib: U32,
     pub cibs_per_cab: U32,
     pub devices: [SpacemanDevice; 2],
+    pub flags: U32,
+    pub ip_bm_tx_multiplier: U32,
+    pub ip_block_count: U64,
+    pub ip_bm_size_in_blocks: U32,
+    pub ip_bm_block_count: U32,
+    pub ip_bm_base: U64,
+    pub ip_base: U64,
+    pub fs_reserve_block_count: U64,
+    pub fs_reserve_alloc_count: U64,
+    pub free_queues: [SpacemanFreeQueue; 3],
 }
 
 #[cfg(test)]
@@ -76,5 +103,7 @@ mod tests {
         assert_eq!(size_of::<SnapMetaVal>(), 50);
         assert_eq!(size_of::<SpacemanDevice>(), 48);
         assert_eq!(std::mem::offset_of!(SpacemanHead, devices), 48);
+        assert_eq!(std::mem::offset_of!(SpacemanHead, free_queues), 200);
+        assert_eq!(size_of::<SpacemanFreeQueue>(), 40);
     }
 }
