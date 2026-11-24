@@ -45,6 +45,7 @@ pub fn first_volume(container: &russet_core::Container) -> russet_core::VolumeIn
 }
 
 /// Forging fixtures in memory: every fixture has 4096-byte blocks.
+#[allow(clippy::arithmetic_side_effects, clippy::indexing_slicing)]
 pub mod forge {
     use russet_core::checksum::fletcher64;
 
