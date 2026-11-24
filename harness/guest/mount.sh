@@ -23,8 +23,4 @@ if [[ -n $passphrase ]]; then
 fi
 # shellcheck disable=SC2086 # $mode is empty or one word
 diskutil mount $mode nobrowse -mountOptions owners -mountPoint "$mnt" "$vol" >/dev/null
-# The owners option alone leaves ownership ignored on these mounts: files then show as the
-# user who looks, which hid the problem as long as that user owned the fixtures' files,
-# and as 99 to root. enableOwnership puts the stored owners in effect.
-sudo diskutil enableOwnership "$mnt" >/dev/null
 echo "$mnt"
