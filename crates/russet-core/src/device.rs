@@ -177,7 +177,9 @@ impl FileDevice<ReadWrite> {
     /// Opens `path` read-write, held exclusively: a block device with `O_EXCL`, which
     /// the kernel refuses while it is mounted or held by another exclusive opener, and
     /// an image file with an exclusive `flock`, which a second `open_rw` fails to take,
-    /// from this process or another, until this device is dropped. Writes use `O_DIRECT`
+    /// from this process or another, until this device is dropped. A process started
+    /// while the device is open shares the hold until it executes its program, since it
+    /// starts with a copy of the descriptor. Writes use `O_DIRECT`
     /// where the file system allows it, as large reads do; `flush` is `fdatasync`.
     pub fn open_rw(path: impl AsRef<Path>) -> io::Result<Self> {
         let path = path.as_ref();

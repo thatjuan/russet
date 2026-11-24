@@ -9,6 +9,7 @@
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::{Mutex, MutexGuard};
 
 use russet_core::device::{ALIGN, AlignedBuf, FileDevice, WriteStats};
 use russet_core::{BlockDevice, WritableDevice};
@@ -52,6 +53,18 @@ impl Drop for Image {
     }
 }
 
+/// Held by every test that starts a child process, for its whole run. A process started
+/// while another test holds an image open with `open_rw` gets a copy of that descriptor,
+/// and with it the hold, until it executes its program; a test that drops its device
+/// and opens the image again at that moment finds it still held.
+static SPAWNING: Mutex<()> = Mutex::new(());
+
+fn spawning() -> MutexGuard<'static, ()> {
+    SPAWNING
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
 /// Runs the test `name` of this binary in a child process with `CHILD` set to `path`,
 /// under `wrapper` if given, and says whether it passed.
 fn run_child(name: &str, path: &Path, wrapper: &[&str]) -> bool {
@@ -74,6 +87,7 @@ fn run_child(name: &str, path: &Path, wrapper: &[&str]) -> bool {
 
 #[test]
 fn a_second_writer_is_refused_in_this_process_and_another() {
+    let _spawning = spawning();
     let path = Image::new("held", 4);
     let first = FileDevice::open_rw(&path).unwrap();
     let again = FileDevice::open_rw(&path).err().unwrap();
@@ -142,6 +156,7 @@ fn flush_is_fdatasync() {
         eprintln!("skipped: no {}", strace.display());
         return;
     }
+    let _spawning = spawning();
     let path = Image::new("flush", 2);
     let trace = path.with_extension("strace");
     let out = trace.to_str().unwrap();
