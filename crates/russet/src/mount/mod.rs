@@ -17,10 +17,12 @@ use std::sync::atomic::Ordering;
 
 use clap::{Args, ValueEnum};
 use fuser::{Config, MountOption, Session, SessionACL};
-use log::{info, warn};
+use log::{debug, info, warn};
 use nix::sys::signal::{SigSet, Signal};
 use nix::unistd::ForkResult;
-use russet_core::{Container, EncryptionState, Error, FileDevice, Volume, VolumeKey, unlock};
+use russet_core::{
+    CacheSizes, Container, EncryptionState, Error, FileDevice, Volume, VolumeKey, unlock,
+};
 
 use crate::secret::{Secret, read_key_file};
 
@@ -51,6 +53,11 @@ pub struct MountArgs {
     /// FUSE worker threads [default: one per CPU, at most 16].
     #[arg(long, value_parser = clap::value_parser!(u16).range(1..))]
     threads: Option<u16>,
+    /// MiB for the caches of decoded nodes and per-file state, split 4 to 1; the
+    /// object-map translation cache scales with it.
+    #[arg(long, value_name = "N", default_value_t = CacheSizes::DEFAULT_MB,
+          value_parser = clap::value_parser!(u64).range(CacheSizes::MIN_MB..))]
+    cache_mb: u64,
     /// Stay in the foreground and log to standard error.
     #[arg(long)]
     foreground: bool,
@@ -263,14 +270,14 @@ fn serve(
     signals: SigSet,
 ) -> Result<(), Failure> {
     let result = open_and_mount(args, prepared);
-    let mut session = match (result, ready) {
-        (Ok(session), Some(mut ready)) => {
+    let (mut session, volume) = match (result, ready) {
+        (Ok(mounted), Some(mut ready)) => {
             ready.write_all(&[0])?;
             drop(ready);
             quiet()?;
-            session
+            mounted
         }
-        (Ok(session), None) => session,
+        (Ok(mounted), None) => mounted,
         (Err(failure), Some(mut ready)) => {
             eprintln!("russet: {}", failure.message);
             let _ = ready.write_all(&[failure.code]);
@@ -279,6 +286,7 @@ fn serve(
         (Err(failure), None) => return Err(failure),
     };
     let mut unmounter = session.unmount_callable();
+    let stats = Arc::clone(&volume);
     std::thread::Builder::new()
         .name("signals".into())
         .spawn(move || {
@@ -290,6 +298,7 @@ fn serve(
                             fs::REQUESTS.load(Ordering::Relaxed),
                             fs::XATTR_REQUESTS.load(Ordering::Relaxed),
                         );
+                        info!("caches: {}", stats.cache_stats());
                     }
                     Ok(signal) => {
                         info!("{signal}: unmounting");
@@ -306,10 +315,15 @@ fn serve(
             }
         })?;
     session.run()?;
+    debug!("caches at unmount: {}", volume.cache_stats());
     Ok(())
 }
 
-fn open_and_mount(args: &MountArgs, prepared: Prepared) -> Result<Session<fs::RussetFs>, Failure> {
+/// Mounts the volume; returns the session and the volume it serves.
+fn open_and_mount(
+    args: &MountArgs,
+    prepared: Prepared,
+) -> Result<(Session<fs::RussetFs>, Arc<Volume>), Failure> {
     let Prepared {
         container,
         index,
@@ -326,7 +340,8 @@ fn open_and_mount(args: &MountArgs, prepared: Prepared) -> Result<Session<fs::Ru
     };
     let from_key_file = args.secret.key_file.is_some();
     let block_size = container.block_size();
-    let volume = Volume::open(container, index, key).map_err(|err| match err {
+    let sizes = CacheSizes::from_mb(args.cache_mb);
+    let volume = Volume::open_sized(container, index, key, sizes).map_err(|err| match err {
         Error::Corrupt { .. } if from_key_file => Failure {
             code: 4,
             message: format!("the key file does not decrypt the volume ({err})"),
@@ -362,17 +377,19 @@ fn open_and_mount(args: &MountArgs, prepared: Prepared) -> Result<Session<fs::Ru
     };
     config.n_threads = Some(threads);
     config.clone_fd = true;
-    let fs = fs::RussetFs::new(volume, owner, block_size);
+    let volume = Arc::new(volume);
+    let fs = fs::RussetFs::new(Arc::clone(&volume), owner, block_size);
     let session = Session::new(fs, &mountpoint, &config).map_err(|err| Failure {
         code: 1,
         message: format!("cannot mount on {}: {err}", mountpoint.display()),
     })?;
     info!(
-        "mounted {} on {} with {threads} threads",
+        "mounted {} on {} with {threads} threads and {} MiB of caches",
         args.device.display(),
-        mountpoint.display()
+        mountpoint.display(),
+        args.cache_mb
     );
-    Ok(session)
+    Ok((session, volume))
 }
 
 /// Detaches a background server from the terminal and from the directory it started in.

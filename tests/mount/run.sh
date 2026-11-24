@@ -170,6 +170,10 @@ ls -l "$mnt/bigdir" >/dev/null
 second=$(served)
 echo "requests after the first ls -l: $first, after the second: $second" \
     "(and $(xattr_served) for extended attributes)"
+# A cold listing with attributes reads each catalog node once, not once per entry.
+grep -o 'caches: nodes: [^;]*' "$work/cache.log" | tail -1
+misses=$(grep -o 'nodes: [0-9]* hits, [0-9]* misses' "$work/cache.log" | tail -1 | awk '{print $4}')
+[[ -n $misses && $misses -lt 1000 ]] || fail "listing bigdir read ${misses:-?} nodes"
 [[ $first -gt 0 && $first -eq $second ]] || fail "the second ls -l sent $((second - first)) requests"
 unmount_and_wait "$pid"
 
