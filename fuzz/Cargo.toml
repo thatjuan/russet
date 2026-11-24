@@ -1,5 +1,5 @@
 [package]
-name = "russet-codecs-fuzz"
+name = "russet-fuzz"
 version = "0.0.0"
 publish = false
 edition = "2024"
@@ -10,6 +10,7 @@ cargo-fuzz = true
 [dependencies]
 libfuzzer-sys = "0.4"
 russet-codecs = { path = "../crates/russet-codecs" }
+russet-core = { path = "../crates/russet-core" }
 
 # Not part of the main workspace: cargo-fuzz builds it with nightly.
 [workspace]
@@ -38,6 +39,62 @@ bench = false
 [[bin]]
 name = "decode_lzbitmap"
 path = "fuzz_targets/decode_lzbitmap.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "container_open"
+path = "fuzz_targets/container_open.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "btree_node"
+path = "fuzz_targets/btree_node.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "catalog_walk"
+path = "fuzz_targets/catalog_walk.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "catalog_record"
+path = "fuzz_targets/catalog_record.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "keybag"
+path = "fuzz_targets/keybag.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "unlock"
+path = "fuzz_targets/unlock.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "decmpfs"
+path = "fuzz_targets/decmpfs.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "gpt"
+path = "fuzz_targets/gpt.rs"
 test = false
 doc = false
 bench = false

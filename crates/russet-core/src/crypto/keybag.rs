@@ -121,7 +121,7 @@ pub const BLOB_HARDWARE: u32 = 0x1;
 pub const BLOB_CORESTORAGE: u32 = 0x2;
 
 /// The six bytes that precede the salt in the key-blob HMAC key.
-const HMAC_COOKIE: [u8; 6] = [0x01, 0x16, 0x20, 0x17, 0x15, 0x05];
+pub(crate) const HMAC_COOKIE: [u8; 6] = [0x01, 0x16, 0x20, 0x17, 0x15, 0x05];
 
 /// PBKDF2 parameters of an unlock record.
 #[derive(Clone)]

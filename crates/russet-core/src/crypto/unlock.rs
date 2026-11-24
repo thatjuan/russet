@@ -107,6 +107,14 @@ impl VolumeKey {
         VolumeKey(Zeroizing::new(bytes))
     }
 
+    /// Whether this is the all-zero key in a build made by `cargo fuzz`, which sets
+    /// `cfg(fuzzing)`. `Volume::open` then reads the encrypted volume's metadata and
+    /// data without decrypting, so that the fuzz seeds can hold them in plaintext and
+    /// mutations reach the catalog decoders. Always false in other builds.
+    pub(crate) fn is_fuzzing_plaintext(&self) -> bool {
+        cfg!(fuzzing) && self.0.iter().all(|&b| b == 0)
+    }
+
     /// The XTS cipher for this volume's metadata and file data.
     pub fn xts(&self) -> Xts {
         let (key1, key2) = self.0.split_at(16);
@@ -194,7 +202,7 @@ fn unwrap_volume_key(records: &[&KeyBlob], vek: &KeyBlob, secret: &[u8]) -> Resu
 
 /// PBKDF2-HMAC-SHA256 over `secret`, then RFC 3394 unwrap of the record's KEK. `None`
 /// when the integrity check fails, which means the secret is wrong for this record.
-fn unwrap_kek(secret: &[u8], record: &KeyBlob) -> Option<Zeroizing<Vec<u8>>> {
+pub(crate) fn unwrap_kek(secret: &[u8], record: &KeyBlob) -> Option<Zeroizing<Vec<u8>>> {
     let kdf = record.kdf.as_ref()?;
     let len = if record.flags & BLOB_CORESTORAGE != 0 {
         16
@@ -204,6 +212,9 @@ fn unwrap_kek(secret: &[u8], record: &KeyBlob) -> Option<Zeroizing<Vec<u8>>> {
     let mut derived = Zeroizing::new([0u8; 32]);
     let derived = derived.get_mut(..len)?;
     let rounds = u32::try_from(kdf.iterations).ok()?;
+    // A fuzzing build derives with one round, so that each input runs in microseconds;
+    // its seeds are rewrapped to match (`fuzz::rewrap_for_fuzzing`).
+    let rounds = if cfg!(fuzzing) { 1 } else { rounds };
     pbkdf2::pbkdf2_hmac::<Sha256>(secret, &kdf.salt, rounds, derived);
     key_unwrap(derived, record.wrapped.get(..len.checked_add(8)?)?)
 }
@@ -388,7 +399,7 @@ fn read_keys(container: &Container, volume: &ApfsSuperblock) -> Result<VolumeKey
     Ok(VolumeKeys { vek, records })
 }
 
-fn record_kind(user: &[u8; 16], volume: &[u8; 16]) -> RecordKind {
+pub(crate) fn record_kind(user: &[u8; 16], volume: &[u8; 16]) -> RecordKind {
     match *user {
         u if &u == volume => RecordKind::DiskUser,
         PERSONAL_RECOVERY => RecordKind::PersonalRecoveryKey,

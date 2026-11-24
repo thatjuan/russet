@@ -5,3 +5,10 @@ fixtures/out/*.img
 fixtures/out/*.dmg
 fixtures/out/*.raw
 fixtures/codecs/raw/
+
+# Fuzzing state, kept on spider between runs.
+fuzz/corpus/
+fuzz/artifacts/
+fuzz/coverage/
+fuzz/logs/
+fuzz/Cargo.lock

@@ -61,6 +61,11 @@ impl Omap {
         })
     }
 
+    /// The tree, keyed by `OmapKey`.
+    pub(crate) fn tree(&self) -> &BTree {
+        &self.tree
+    }
+
     /// `om_flags` (`ondisk::omap::OMAP_*`).
     pub fn flags(&self) -> u32 {
         self.flags

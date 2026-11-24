@@ -1,7 +1,7 @@
 #!/bin/bash
 # Builds the macOS-made APFS test images into fixtures/out/, as the normal user.
 #
-#   fixtures/make.sh all | <name>...
+#   fixtures/make.sh all | tiny | <name>...
 #
 # Each image is created, filled by content.py, detached and checked, then
 # reattached read-only for fsck_apfs and manifest.py, and finally gzipped.
@@ -87,7 +87,8 @@ build() {
 	rm "$img"
 }
 
-[[ $# -gt 0 ]] || fail "usage: make.sh all | <name>... (images: ${all[*]})"
+[[ $# -gt 0 ]] || fail "usage: make.sh all | tiny | <name>... (images: ${all[*]})"
+[[ $1 == tiny ]] && exec "$here/make-tiny.sh"
 [[ $1 == all ]] && set -- "${all[@]}"
 mkdir -p "$out"
 for name in "$@"; do build "$name"; done

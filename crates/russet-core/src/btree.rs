@@ -433,7 +433,13 @@ impl Cursor<'_> {
 
     /// Steps to the following entry, climbing to the nearest level that has one and
     /// descending to the leftmost leaf below it. Clears the path at the end.
+    ///
+    /// Each key must follow the one before. Index entries that share a child would
+    /// otherwise make a scan visit that subtree once per path to it, which a few
+    /// corrupt nodes turn into billions of entries.
     fn advance(&mut self) -> Result<bool> {
+        // The leaf being left, kept only when the step crosses into another one.
+        let mut left: Option<(Arc<Node>, usize)> = None;
         loop {
             let next_level = self
                 .path
@@ -443,6 +449,9 @@ impl Cursor<'_> {
                 self.path.clear();
                 return Ok(false);
             };
+            if left.is_none() && level.saturating_add(1) < self.path.len() {
+                left = self.path.last().map(|(leaf, i)| (Arc::clone(leaf), *i));
+            }
             self.path.truncate(level.saturating_add(1));
             let Some((node, index)) = self.path.last_mut() else {
                 return Ok(false);
@@ -455,8 +464,30 @@ impl Cursor<'_> {
                 (node, index) = (child, 0);
             }
             if !node.is_empty() {
+                self.check_order(left.as_ref())?;
                 return Ok(true);
             }
+        }
+    }
+
+    /// Checks that the entry under the cursor follows the previous one: the entry before
+    /// it in its leaf, or the entry `left` when the cursor has just crossed leaves. Keys
+    /// the comparator calls equal must at least differ in their bytes.
+    fn check_order(&self, left: Option<&(Arc<Node>, usize)>) -> Result<()> {
+        let Some((leaf, index)) = self.path.last() else {
+            return Ok(());
+        };
+        let before = match left {
+            Some((node, i)) => node.key(*i),
+            None => index.checked_sub(1).and_then(|i| leaf.key(i)),
+        };
+        let (Some(before), Some(key)) = (before, leaf.key(*index)) else {
+            return Ok(());
+        };
+        match (self.tree.cmp)(before, key) {
+            Ordering::Less => Ok(()),
+            Ordering::Equal if before != key => Ok(()),
+            _ => Err(corrupt("B-tree key order", leaf.addr)),
         }
     }
 }
@@ -473,31 +504,47 @@ pub(crate) mod tests {
     /// laid out the way the reference describes: table of contents, keys growing up,
     /// values growing down from the info footer.
     pub(crate) fn fixed_leaf(entries: &[([u8; 16], [u8; 16])]) -> Vec<u8> {
+        let entries: Vec<_> = entries.iter().map(|(k, v)| (*k, v.to_vec())).collect();
+        fixed_node(true, 0, &entries)
+    }
+
+    /// A node of a tree with fixed 16-byte keys and values at `level`: a leaf holds the
+    /// values given, an index node 8-byte child identifiers. A root ends in the info.
+    fn fixed_node(root: bool, level: u16, entries: &[([u8; 16], Vec<u8>)]) -> Vec<u8> {
         let size = 4096;
         let mut node = vec![0u8; size];
         let toc_len = 4 * entries.len().max(1);
         let key_start = HEADER_LEN + toc_len;
-        let value_end = size - INFO_LEN;
+        let value_end = if root { size - INFO_LEN } else { size };
+        let mut vals_len = 0;
         for (i, (k, v)) in entries.iter().enumerate() {
-            let (k_off, v_off) = (16 * i, 16 * (i + 1));
+            vals_len += v.len();
+            let (k_off, v_off) = (16 * i, vals_len);
             let at = HEADER_LEN + 4 * i;
             node[at..at + 2].copy_from_slice(&(k_off as u16).to_le_bytes());
             node[at + 2..at + 4].copy_from_slice(&(v_off as u16).to_le_bytes());
             node[key_start + k_off..][..16].copy_from_slice(k);
-            node[value_end - v_off..][..16].copy_from_slice(v);
+            node[value_end - v_off..][..v.len()].copy_from_slice(v);
         }
         let keys_len = 16 * entries.len();
-        let vals_len = 16 * entries.len();
+        let kind = if root { TYPE_BTREE } else { TYPE_BTREE_NODE };
+        let mut flags = NODE_FIXED_KV_SIZE;
+        if root {
+            flags |= NODE_ROOT;
+        }
+        if level == 0 {
+            flags |= NODE_LEAF;
+        }
         let header = NodeHeader {
             header: crate::ondisk::ObjHeader {
                 checksum: 0.into(),
                 oid: 100.into(),
                 xid: 1.into(),
-                type_and_flags: (TYPE_BTREE | 0x4000_0000).into(),
+                type_and_flags: (kind | 0x4000_0000).into(),
                 subtype: 0x0b.into(),
             },
-            flags: (NODE_ROOT | NODE_LEAF | NODE_FIXED_KV_SIZE).into(),
-            level: 0.into(),
+            flags: flags.into(),
+            level: level.into(),
             nkeys: (entries.len() as u32).into(),
             table_space: Nloc {
                 off: 0.into(),
@@ -517,17 +564,19 @@ pub(crate) mod tests {
             },
         };
         node[..HEADER_LEN].copy_from_slice(header.as_bytes());
-        let info = BtreeInfo {
-            flags: 0x10.into(),
-            node_size: (size as u32).into(),
-            key_size: 16.into(),
-            val_size: 16.into(),
-            longest_key: 16.into(),
-            longest_val: 16.into(),
-            key_count: (entries.len() as u64).into(),
-            node_count: 1.into(),
-        };
-        node[value_end..].copy_from_slice(info.as_bytes());
+        if root {
+            let info = BtreeInfo {
+                flags: 0x10.into(),
+                node_size: (size as u32).into(),
+                key_size: 16.into(),
+                val_size: 16.into(),
+                longest_key: 16.into(),
+                longest_val: 16.into(),
+                key_count: (entries.len() as u64).into(),
+                node_count: 1.into(),
+            };
+            node[value_end..].copy_from_slice(info.as_bytes());
+        }
         stamp(&mut node);
         node
     }
@@ -638,6 +687,37 @@ pub(crate) mod tests {
         assert_eq!(reads, 1);
         let stats = tree.nodes.stats();
         assert_eq!((stats.misses, stats.hits), (1, 15));
+    }
+
+    /// Index nodes whose entries all point at one child make a tree with few nodes and
+    /// exponentially many paths: four levels of 100 entries list 10^8 entries. A scan
+    /// must stop at the first entry that does not follow the one before it.
+    #[test]
+    fn a_child_shared_by_every_entry_ends_the_scan() {
+        let index = |child: u64| -> Vec<_> {
+            (0..100)
+                .map(|i| (key(i), child.to_le_bytes().to_vec()))
+                .collect()
+        };
+        let leaf: Vec<_> = (0..100).map(|i| (key(i), vec![i as u8; 16])).collect();
+        let mut image = vec![0u8; 4096];
+        image.extend(fixed_node(true, 3, &index(2)));
+        image.extend(fixed_node(false, 2, &index(3)));
+        image.extend(fixed_node(false, 1, &index(4)));
+        image.extend(fixed_node(false, 0, &leaf));
+        let blocks = Blocks::new(Arc::new(crate::MemDevice::new(image)), 4096);
+        let tree = BTree::open(blocks, node_cache(1 << 20), 1, by_first_u64, Ok).unwrap();
+
+        let mut seen = 0;
+        let result = tree.scan(&key(0), |_, _, _| {
+            seen += 1;
+            Ok(seen < 1_000_000)
+        });
+        assert!(
+            matches!(result, Err(crate::Error::Corrupt { block: 4, .. })),
+            "{result:?} after {seen} entries"
+        );
+        assert_eq!(seen, 100);
     }
 
     #[test]

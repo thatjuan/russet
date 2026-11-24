@@ -6,12 +6,13 @@
     clippy::panic
 )]
 
-use std::cmp::Ordering;
 use std::path::Path;
 use std::sync::Arc;
 
 use russet_core::cache::node_cache;
+use russet_core::catalog::compare_keys;
 use russet_core::container::uuid_string;
+use russet_core::names::NameRule;
 use russet_core::omap::Omap;
 use russet_core::ondisk::object::TYPE_NX_SUPERBLOCK;
 use russet_core::ondisk::omap::VAL_ENCRYPTED;
@@ -125,12 +126,13 @@ fn catalog_roots_resolve_and_walk() {
                 let entry = omap.lookup(oid, xid)?;
                 entry.map(|e| e.paddr).ok_or(Error::NotFound)
             };
-            // Every key compares greater, so the cursor starts before the first record.
+            // The empty key sorts before every record, so the cursor starts before the
+            // first one. Every fixture has hashed directory keys.
             let tree = BTree::open(
                 blocks.clone(),
                 node_cache(1 << 20),
                 sb.root_tree_oid.get(),
-                |_, _| Ordering::Greater,
+                compare_keys(NameRule::CaseInsensitive),
                 resolve,
             )
             .unwrap();
