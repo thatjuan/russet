@@ -313,7 +313,20 @@ Each run drops the page cache and remounts first, repeats three times, and recor
 
 Baselines: linux-apfs-rw and apfs-fuse. Spider has Secure Boot on, so the kernel module is measured in a KVM guest there, with the raw device measured in the same guest.
 
-Provisional targets, replaced by measured ones after the baseline: sequential reads at 90% of the device on plain volumes and 80% on encrypted ones, compressed reads limited by the device or by all cores decoding, and a cold walk no slower than twice the kernel module's.
+Targets, measured on spider with images on its NVMe ([bench/results/2026-11-23-baseline.md](bench/results/2026-11-23-baseline.md)): for each workload, the better of the two tools and its ratio to the raw device in the same environment. Sequential and compressed reads are compared with the device's sequential MiB/s, small files and random reads with its random 4 KiB IOPS. Only apfs-fuse reads encrypted volumes, so the encrypted column is a floor.
+
+| Workload | Plain volume | Encrypted volume |
+|---|---|---|
+| W1 sequential read | 3,967 MiB/s, 0.99 (linux-apfs-rw) | 407 MiB/s, 0.10 (apfs-fuse) |
+| W2 small files | 65,795 files/s, 1.24 (linux-apfs-rw) | 27,689 files/s, 0.38 (apfs-fuse) |
+| W3 cold walk | 187,908 entries/s (apfs-fuse) | 172,976 entries/s (apfs-fuse) |
+| W4 zlib | 2,522 MiB/s, 0.63 (linux-apfs-rw) | 301 MiB/s, 0.07 (apfs-fuse) |
+| W4 LZVN | 3,704 MiB/s, 0.92 (linux-apfs-rw) | 456 MiB/s, 0.11 (apfs-fuse) |
+| W4 LZFSE | 3,926 MiB/s, 0.98 (linux-apfs-rw) | none: apfs-fuse fails one file |
+| W4 LZBITMAP | 2,423 MiB/s, 0.60 (linux-apfs-rw) | 340 MiB/s, 0.08 (apfs-fuse) |
+| W5 random 4 KiB | 57,475 IOPS, 1.08, p99 234 µs (linux-apfs-rw) | 18,608 IOPS, 0.26, p99 545 µs (apfs-fuse) |
+
+An external SSD formatted by macOS has not been measured yet.
 
 ## Supported systems
 

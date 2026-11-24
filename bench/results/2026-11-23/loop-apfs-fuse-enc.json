@@ -1,0 +1,243 @@
+{
+ "label": "apfs-fuse enc",
+ "kernel": "7.3.0-10-generic",
+ "host": "spider",
+ "cpu": "AMD Ryzen 9 9955HX 16-Core Processor",
+ "cpus": 32,
+ "device": "/dev/loop4p1: loop on /srv/russet/bench/bench-enc.img (direct I/O 1), on CT1000E100SSD8",
+ "mount": "/mnt/russet-bench/root",
+ "remount": "umount /mnt/russet-bench 2>/dev/null; while pgrep -x apfs-fuse >/dev/null; do sleep 0.1; done\n    echo 3 > /proc/sys/vm/drop_caches; /home/user/bench-tools/apfs-fuse/build/apfs-fuse -o vol=1,pass=bench-passphrase /dev/loop4p1 /mnt/russet-bench",
+ "driver": "apfs-fuse",
+ "runs": [
+  {
+   "workload": "W1",
+   "run": 1,
+   "wall_s": 20.445341,
+   "reader_user_s": 0.34,
+   "reader_sys_s": 2.79,
+   "driver_cpu_s": 19.24,
+   "bytes": 8589934592,
+   "bw_mib_s": 408.8232355117798,
+   "iops": 408.823236,
+   "p50_us": 2408.448,
+   "p99_us": 2768.896
+  },
+  {
+   "workload": "W1",
+   "run": 2,
+   "wall_s": 20.69691,
+   "reader_user_s": 0.46,
+   "reader_sys_s": 2.76,
+   "driver_cpu_s": 19.34,
+   "bytes": 8589934592,
+   "bw_mib_s": 406.9143648147583,
+   "iops": 406.914365,
+   "p50_us": 2408.448,
+   "p99_us": 2768.896
+  },
+  {
+   "workload": "W1",
+   "run": 3,
+   "wall_s": 20.696241,
+   "reader_user_s": 0.41,
+   "reader_sys_s": 2.82,
+   "driver_cpu_s": 19.48,
+   "bytes": 8589934592,
+   "bw_mib_s": 403.2686815261841,
+   "iops": 403.268682,
+   "p50_us": 2441.216,
+   "p99_us": 2768.896
+  },
+  {
+   "workload": "W2",
+   "run": 1,
+   "wall_s": 3.673922,
+   "reader_user_s": 0.05,
+   "reader_sys_s": 1.09,
+   "driver_cpu_s": 1.93,
+   "files": 100000,
+   "bytes": 409600000
+  },
+  {
+   "workload": "W2",
+   "run": 2,
+   "wall_s": 3.611561,
+   "reader_user_s": 0.04,
+   "reader_sys_s": 1.1,
+   "driver_cpu_s": 1.92,
+   "files": 100000,
+   "bytes": 409600000
+  },
+  {
+   "workload": "W2",
+   "run": 3,
+   "wall_s": 3.592954,
+   "reader_user_s": 0.03,
+   "reader_sys_s": 1.14,
+   "driver_cpu_s": 1.89,
+   "files": 100000,
+   "bytes": 409600000
+  },
+  {
+   "workload": "W3",
+   "run": 1,
+   "wall_s": 2.902144,
+   "reader_user_s": 0.12,
+   "reader_sys_s": 0.96,
+   "driver_cpu_s": 1.31,
+   "entries": 500000
+  },
+  {
+   "workload": "W3",
+   "run": 2,
+   "wall_s": 2.775358,
+   "reader_user_s": 0.09,
+   "reader_sys_s": 0.93,
+   "driver_cpu_s": 1.27,
+   "entries": 500000
+  },
+  {
+   "workload": "W3",
+   "run": 3,
+   "wall_s": 2.890575,
+   "reader_user_s": 0.1,
+   "reader_sys_s": 1.0,
+   "driver_cpu_s": 1.33,
+   "entries": 500000
+  },
+  {
+   "workload": "W4-zlib",
+   "run": 1,
+   "wall_s": 3.377701,
+   "reader_user_s": 0.01,
+   "reader_sys_s": 0.47,
+   "driver_cpu_s": 3.33,
+   "files": 60,
+   "bytes": 1059692900
+  },
+  {
+   "workload": "W4-zlib",
+   "run": 2,
+   "wall_s": 3.357513,
+   "reader_user_s": 0.0,
+   "reader_sys_s": 0.46,
+   "driver_cpu_s": 3.31,
+   "files": 60,
+   "bytes": 1059692900
+  },
+  {
+   "workload": "W4-zlib",
+   "run": 3,
+   "wall_s": 3.346076,
+   "reader_user_s": 0.0,
+   "reader_sys_s": 0.44,
+   "driver_cpu_s": 3.3,
+   "files": 60,
+   "bytes": 1059692900
+  },
+  {
+   "workload": "W4-lzvn",
+   "run": 1,
+   "wall_s": 2.217792,
+   "reader_user_s": 0.0,
+   "reader_sys_s": 0.46,
+   "driver_cpu_s": 2.16,
+   "files": 60,
+   "bytes": 1059692900
+  },
+  {
+   "workload": "W4-lzvn",
+   "run": 2,
+   "wall_s": 2.208431,
+   "reader_user_s": 0.0,
+   "reader_sys_s": 0.51,
+   "driver_cpu_s": 2.16,
+   "files": 60,
+   "bytes": 1059692900
+  },
+  {
+   "workload": "W4-lzvn",
+   "run": 3,
+   "wall_s": 2.21965,
+   "reader_user_s": 0.0,
+   "reader_sys_s": 0.45,
+   "driver_cpu_s": 2.16,
+   "files": 60,
+   "bytes": 1059692900
+  },
+  {
+   "workload": "W4-lzfse",
+   "run": 1,
+   "error": "apfs-fuse enc W4-lzfse: 5 read errors, first: readtree: /mnt/russet-bench/root/comp/lzfse/1/mozilla: Input/output error"
+  },
+  {
+   "workload": "W4-lzbitmap",
+   "run": 1,
+   "wall_s": 2.986789,
+   "reader_user_s": 0.01,
+   "reader_sys_s": 0.47,
+   "driver_cpu_s": 2.93,
+   "files": 60,
+   "bytes": 1059692900
+  },
+  {
+   "workload": "W4-lzbitmap",
+   "run": 2,
+   "wall_s": 2.970719,
+   "reader_user_s": 0.0,
+   "reader_sys_s": 0.48,
+   "driver_cpu_s": 2.91,
+   "files": 60,
+   "bytes": 1059692900
+  },
+  {
+   "workload": "W4-lzbitmap",
+   "run": 3,
+   "wall_s": 2.962223,
+   "reader_user_s": 0.0,
+   "reader_sys_s": 0.46,
+   "driver_cpu_s": 2.91,
+   "files": 60,
+   "bytes": 1059692900
+  },
+  {
+   "workload": "W5",
+   "run": 1,
+   "wall_s": 30.445104,
+   "reader_user_s": 0.6,
+   "reader_sys_s": 1.31,
+   "driver_cpu_s": 6.92,
+   "bytes": 2278408192,
+   "bw_mib_s": 72.42623138427734,
+   "iops": 18541.115296,
+   "p50_us": 468.992,
+   "p99_us": 552.96
+  },
+  {
+   "workload": "W5",
+   "run": 2,
+   "wall_s": 30.332615,
+   "reader_user_s": 0.69,
+   "reader_sys_s": 1.28,
+   "driver_cpu_s": 6.94,
+   "bytes": 2286600192,
+   "bw_mib_s": 72.68663883209229,
+   "iops": 18607.779741,
+   "p50_us": 468.992,
+   "p99_us": 544.768
+  },
+  {
+   "workload": "W5",
+   "run": 3,
+   "wall_s": 30.44415,
+   "reader_user_s": 0.51,
+   "reader_sys_s": 1.31,
+   "driver_cpu_s": 6.93,
+   "bytes": 2290163712,
+   "bw_mib_s": 72.79991626739502,
+   "iops": 18636.778774,
+   "p50_us": 468.992,
+   "p99_us": 544.768
+  }
+ ]
+}
