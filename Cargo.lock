@@ -710,6 +710,7 @@ dependencies = [
  "flate2",
  "russet-core",
  "serde_json",
+ "sha2",
  "zeroize",
 ]
 

@@ -11,7 +11,7 @@ use std::ops::Range;
 use std::sync::{Arc, Mutex};
 
 use crate::device::{AlignedBuf, Blocks};
-use crate::ondisk::btree::{NODE_FIXED_KV_SIZE, NODE_LEAF, NODE_ROOT, OFF_INVALID};
+use crate::ondisk::btree::{NODE_FIXED_KV_SIZE, NODE_HASHED, NODE_LEAF, NODE_ROOT, OFF_INVALID};
 use crate::ondisk::object::{TYPE_BTREE, TYPE_BTREE_NODE};
 use crate::ondisk::{BtreeInfo, KvLoc, KvOff, NodeHeader, parse};
 use crate::{Result, checksum, corrupt};
@@ -25,6 +25,8 @@ const HEADER_LEN: usize = size_of::<NodeHeader>();
 const INFO_LEN: usize = size_of::<BtreeInfo>();
 /// A child pointer is an 8-byte object identifier, possibly followed by a hash.
 const CHILD_LEN: usize = 8;
+/// The room for a child hash in a hashed tree (`BTREE_NODE_HASH_SIZE_MAX`).
+const CHILD_HASH_LEN: usize = 64;
 
 /// Orders two keys.
 pub type KeyCmp = dyn Fn(&[u8], &[u8]) -> Ordering + Send + Sync;
@@ -107,10 +109,16 @@ impl Node {
                 },
                 None => sizes.ok_or(bad("B-tree fixed sizes"))?,
             };
-            // Index nodes of a fixed-size tree hold child identifiers, not values.
+            // Index nodes of a fixed-size tree hold child identifiers, not values, each
+            // followed by a child hash in a hashed tree (`btn_index_node_val_t`).
+            let index_val = if flags & NODE_HASHED != 0 {
+                CHILD_LEN.saturating_add(CHILD_HASH_LEN)
+            } else {
+                CHILD_LEN
+            };
             Some(FixedSizes {
                 key: sizes.key,
-                val: if is_leaf { sizes.val } else { CHILD_LEN },
+                val: if is_leaf { sizes.val } else { index_val },
             })
         } else {
             None
@@ -295,6 +303,32 @@ impl BTree {
             let child = self.child(&node, index)?;
             path.push((node, index));
             node = child;
+        }
+    }
+
+    /// Calls `f` with each entry from `start` on (an entry equal to `start` included)
+    /// and the address of its leaf, until `f` returns false or the tree ends.
+    pub fn scan(
+        &self,
+        start: &[u8],
+        mut f: impl FnMut(&[u8], &[u8], u64) -> Result<bool>,
+    ) -> Result<()> {
+        let mut cursor = self.seek(start)?;
+        if cursor
+            .entry()
+            .is_none_or(|(k, _)| (self.cmp)(k, start) != Ordering::Equal)
+        {
+            cursor.next()?;
+        }
+        loop {
+            let at = cursor.addr();
+            let Some((k, v)) = cursor.entry() else {
+                return Ok(());
+            };
+            if !f(k, v, at)? {
+                return Ok(());
+            }
+            cursor.next()?;
         }
     }
 

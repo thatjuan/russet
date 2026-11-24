@@ -42,6 +42,13 @@ pub const INO_EXT_TYPE_DSTREAM: u8 = 8;
 pub const INO_EXT_TYPE_SPARSE_BYTES: u8 = 13;
 pub const INO_EXT_TYPE_RDEV: u8 = 14;
 
+/// The length bits of a file extent's `len_and_flags`; the top 8 bits are flags, none
+/// defined.
+pub const FILE_EXTENT_LEN_MASK: u64 = 0x00ff_ffff_ffff_ffff;
+
+/// `bsd_flags` bit of a file whose data is compressed (`UF_COMPRESSED`).
+pub const UF_COMPRESSED: u32 = 0x20;
+
 pub const XATTR_DATA_STREAM: u16 = 0x0001;
 pub const XATTR_DATA_EMBEDDED: u16 = 0x0002;
 
@@ -102,6 +109,44 @@ pub struct Dstream {
     pub total_bytes_read: U64,
 }
 
+/// A file extent record's value (`j_file_extent_val_t`). The key is the header with the
+/// owning stream's identifier, then the 64-bit logical offset in bytes.
+#[derive(FromBytes, IntoBytes, KnownLayout, Immutable, Unaligned, Clone, Copy, Debug)]
+#[repr(C)]
+pub struct FileExtentVal {
+    pub len_and_flags: U64,
+    /// 0 for a hole.
+    pub phys_block_num: U64,
+    /// On a one-key volume, the XTS tweak of the extent's first block, in blocks; 0 for
+    /// plaintext.
+    pub crypto_id: U64,
+}
+
+/// A sealed volume's file-extent tree key (`fext_tree_key_t`).
+#[derive(FromBytes, IntoBytes, KnownLayout, Immutable, Unaligned, Clone, Copy, Debug)]
+#[repr(C)]
+pub struct FextKey {
+    pub private_id: U64,
+    pub logical_addr: U64,
+}
+
+/// A sealed volume's file-extent tree value (`fext_tree_val_t`); always plaintext.
+#[derive(FromBytes, IntoBytes, KnownLayout, Immutable, Unaligned, Clone, Copy, Debug)]
+#[repr(C)]
+pub struct FextVal {
+    pub len_and_flags: U64,
+    pub phys_block_num: U64,
+}
+
+/// The data of an attribute stored as a data stream (`j_xattr_dstream_t`).
+#[derive(FromBytes, IntoBytes, KnownLayout, Immutable, Unaligned, Clone, Copy, Debug)]
+#[repr(C)]
+pub struct XattrDstream {
+    /// The identifier that owns the stream's extents.
+    pub xattr_obj_id: U64,
+    pub dstream: Dstream,
+}
+
 /// The count and total size of the extended fields after an inode or directory entry
 /// (`xf_blob_t`). An array of `XField` follows, then the data of each field in the same
 /// order, each padded to a multiple of eight bytes.
@@ -130,6 +175,9 @@ mod tests {
         assert_eq!(size_of::<InodeVal>(), 92);
         assert_eq!(size_of::<DrecVal>(), 18);
         assert_eq!(size_of::<Dstream>(), 40);
+        assert_eq!(size_of::<FileExtentVal>(), 24);
+        assert_eq!(size_of::<XattrDstream>(), 48);
+        assert_eq!(size_of::<FextKey>() + size_of::<FextVal>(), 32);
         assert_eq!(std::mem::offset_of!(InodeVal, mode), 80);
     }
 }

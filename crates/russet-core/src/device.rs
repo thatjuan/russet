@@ -232,6 +232,39 @@ impl Blocks {
         Blocks::new(dev, self.block_size)
     }
 
+    /// The size of the device in bytes.
+    pub fn device_len(&self) -> u64 {
+        self.dev.len()
+    }
+
+    /// Fills `buf` from byte `offset` of the device, with no copy. `offset` and the
+    /// length of `buf` must be multiples of the block size and `buf` must start on a
+    /// 4096-byte boundary; a range outside the device is `Corrupt`, named after `what`
+    /// at block `block`.
+    pub fn read_into(
+        &self,
+        offset: u64,
+        buf: &mut [u8],
+        what: &'static str,
+        block: u64,
+    ) -> Result<()> {
+        let bs = u64::from(self.block_size);
+        let len = buf.len() as u64;
+        if !(offset.is_multiple_of(bs) && len.is_multiple_of(bs))
+            || !buf.as_ptr().addr().is_multiple_of(ALIGN)
+        {
+            return Err(io::Error::from(io::ErrorKind::InvalidInput).into());
+        }
+        if offset
+            .checked_add(len)
+            .is_none_or(|end| end > self.dev.len())
+        {
+            return Err(corrupt(what, block));
+        }
+        self.dev.read_at(offset, buf)?;
+        Ok(())
+    }
+
     /// Reads one block and verifies its Fletcher-64 checksum.
     pub fn read_object(&self, addr: u64, what: &'static str) -> Result<AlignedBuf> {
         let buf = self.read(addr, self.block_size as usize, what)?;
