@@ -92,7 +92,7 @@ Opening a container:
 2. Scan the descriptor area. Among the container superblocks with a valid checksum, take the one with the highest xid whose checkpoint is complete. If the newest is damaged, fall back to the one before it.
 3. From that superblock take the container object map, the volume list (`nx_fs_oid`) and the keybag location.
 
-A descriptor area that is not contiguous is refused in the first version. The space manager and reaper are not read, except for one free-space counter for `statfs`.
+A descriptor or data area that is not contiguous is refused in the first version. The space manager and reaper are not read, except for the free count of `statfs`: the space manager's free blocks of the main device plus the blocks in its main free queue, which macOS also reports as not allocated. The space manager is an ephemeral object, found through the mapping blocks of the checkpoint in use.
 
 ### B-trees
 
@@ -133,7 +133,11 @@ pub enum Mapping {
 
 ### Snapshots and volume choice
 
-A volume is chosen by name or by its index in the container. A snapshot is chosen by name or xid: the snapshot metadata tree gives the superblock saved for it, and the mount then resolves every object at that xid.
+A volume is chosen by name or by its index in the container. The command line tries a name first and then an index; with no `--volume`, a container of one volume opens that one, and a container of several is a usage error that lists them. Two volumes of the requested name are refused as ambiguous.
+
+A snapshot is chosen by name or xid. The volume's snapshot metadata tree holds a name record per snapshot, which gives its xid, and a metadata record keyed by that xid, which gives the physical address of the volume superblock saved when the snapshot was taken. The volume opens from that superblock, through the live volume's object map with every lookup at the snapshot's xid, so objects written later are invisible. Listing follows the name records, oldest snapshot first. A snapshot flagged dataless is refused. No fixture has a snapshot yet (`fixtures/README.md`), so this path is tested against a snapshot tree forged into `plain-cs`.
+
+`statfs` reports the container's blocks and free blocks, the volume's used blocks from its superblock, and its files, directories, symlinks and other objects from the superblock's counters, as of the snapshot when one is open.
 
 ## Caches
 
@@ -255,10 +259,11 @@ russet info  <device>
 russet mount <device> <mountpoint> [--volume NAME|N] [--snapshot NAME|XID]
              [--passphrase-fd N | --passphrase-file PATH | --key-file PATH] [--user UUID]
              [--owner mounter|disk] [--allow-other] [--threads N] [--cache-mb N] [--foreground]
-russet verify <device> --manifest FILE [volume and secret options as for mount]
+russet verify <device> --manifest FILE [--volume NAME|N] [--snapshot NAME|XID]
+             [--passphrase-fd N | --passphrase-file PATH | --key-file PATH] [--user UUID]
 ```
 
-`info` lists the container's volumes with role, case sensitivity, encryption state, unlock records, snapshots, and for any volume that cannot be mounted, the reason. `mount` detaches once the mount is ready unless `--foreground` is given. `verify` reads a whole volume through the library, without FUSE, and compares it with a fixture manifest.
+`info` lists the container's volumes with role, case sensitivity, encryption state, unlock records, snapshots, and for any volume that cannot be mounted, the reason. `mount` detaches once the mount is ready unless `--foreground` is given, and asks for the passphrase on the terminal when no secret option is given. `verify` reads a whole volume through the library, without FUSE, and compares it with a fixture manifest; it never prompts.
 
 ## Errors and refusals
 
@@ -275,21 +280,30 @@ pub enum Error {
 }
 ```
 
-Refused at mount, each with a message that names the cause:
+`Unsupported` has one variant per reason, each with a message a person can act on. `Volume::open` raises every one that can be judged before files are read; `russet info` shows the same reason beside a volume it cannot open.
 
-- not a container, or no valid checkpoint;
-- a container or volume feature bit this version does not know (the message lists the bits);
-- Fusion containers;
-- a non-contiguous checkpoint area;
-- keys bound to a Secure Enclave;
-- per-file keys;
-- encryption, decryption or key rolling in progress;
-- an incomplete restore;
-- a dataless snapshot.
+| Variant | Raised when |
+|---|---|
+| `NotApfs` | no `NXSB` magic at byte 32 and no GPT partition of the APFS type |
+| `NoValidCheckpoint` | no container superblock with a complete checkpoint |
+| `NonContiguousCheckpoint` | the checkpoint descriptor or data area is flagged non-contiguous |
+| `Fusion` | the container has the Fusion feature |
+| `UnknownContainerFeature(bits)` | an incompatible container feature this version does not know |
+| `UnknownVolumeFeature(bits)` | an incompatible volume feature this version does not know, on the live volume or the chosen snapshot |
+| `IncompleteRestore` | the volume has the incomplete-restore feature |
+| `HardwareBound` | a key record carries the hardware flag, or the container does not use software crypto |
+| `PerFileKeys` | an encrypted volume without the one-key flag |
+| `EncryptionInTransition` | an encryption-rolling state object is present, or the object map is flagged encrypting, decrypting or key rolling |
+| `DatalessSnapshot` | the chosen snapshot is flagged dataless |
+| `AmbiguousName(name)` | two volumes have the requested name |
+| `CompressionType(n)` | a decmpfs type this version does not decode; at read time, for that file only |
+| `LargeAttribute(bytes)` | an attribute too large for `Volume::xattr`, which `Volume::xattr_read` reads instead; at read time |
 
-At run time, a corrupt object fails only the request that touched it, with `EIO` and one rate-limited log line that gives the block address. A compression type the driver does not know yields `EIO` on read while the file still lists with its size. A sealed volume mounts with one notice that hashes are not checked.
+The message for `HardwareBound` is: "this volume's keys are held by the Secure Enclave of the Mac that created it and cannot be unlocked on another machine".
 
-Exit codes: 2 for usage, 3 for unsupported or not a container, 4 for a wrong or missing secret, 5 for a volume that cannot be unlocked off its Mac.
+At run time, a corrupt object fails only the request that touched it, with `EIO` and one rate-limited log line that gives the block address. A compression type the driver does not know yields `EIO` on read while the file still lists with its size. A sealed volume opens with one notice, from `Volume::notice`, that hashes are not checked; `mount` and `verify` print it once.
+
+Exit codes: 2 for usage, among them a volume or snapshot that is not found, 3 for `Unsupported`, `NotApfs` included, 4 for `Locked` and `WrongSecret`, 5 for `HardwareBound`. Messages go to standard error on one line, without a backtrace.
 
 ## Tests
 
