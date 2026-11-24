@@ -33,15 +33,19 @@ fill() { as_user python3 "$here/content.py" "$@"; }
 
 unlock() { diskutil apfs unlockVolume "$1" -user disk -passphrase "$2" -nomount >/dev/null; }
 
-# snapshot <mount point> <name>: snapshot the volume mounted there.
+# snapshot <mount point> <name>: snapshot the volume mounted there. The kernel may
+# also want a snapshot entitlement, which python3 lacks; Apple's apfs_systemsnapshot
+# has one, so it is the fallback. Either way only that one volume is touched.
 snapshot() {
-	python3 - "$1" "$2" <<-'EOF'
+	python3 - "$1" "$2" <<-'EOF' && return 0
 		import ctypes, os, sys
 		libc = ctypes.CDLL(None, use_errno=True)
 		fd = os.open(sys.argv[1], os.O_RDONLY)
 		if libc.fs_snapshot_create(fd, sys.argv[2].encode(), 0) != 0:
-		    sys.exit(f"fs_snapshot_create {sys.argv[2]}: {os.strerror(ctypes.get_errno())} (run with sudo)")
+		    sys.exit(f"fs_snapshot_create {sys.argv[2]}: {os.strerror(ctypes.get_errno())}")
 	EOF
+	/System/Library/Filesystems/apfs.fs/Contents/Resources/apfs_systemsnapshot -s "$2" -v "$1" >&2 ||
+		fail "could not create snapshot $2 (run with sudo)"
 }
 
 # walk <json> <mount point> <volume> [manifest.py options]: write a manifest, and stop
