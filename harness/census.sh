@@ -21,12 +21,15 @@ if [[ $# -eq 0 ]]; then
 	set -- $("$here/guest/census-op.sh" 2>&1 | awk 'NR > 1 { print $1 }')
 fi
 
+# Built before the lock is taken, so the VMs wait for nothing but the census itself. A
+# shell started by ssh may not have rustup's cargo on its PATH.
+PATH=$PATH:$HOME/.cargo/bin
+(cd "$root" && cargo build -q -p russet)
+russet=$root/target/debug/russet
+
 # shellcheck source-path=SCRIPTDIR source=lock.sh
 source "$here/lock.sh"
 harness_lock "$@"
-
-(cd "$root" && cargo build -q -p russet)
-russet=$root/target/debug/russet
 
 status=0
 for vm in "${vms[@]}"; do
