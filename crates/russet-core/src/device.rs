@@ -1,5 +1,6 @@
 //! Block access: the `BlockDevice` trait, its file and in-memory implementations, a view
-//! that starts at an offset (a partition), and `Blocks`, which reads and checks objects.
+//! that starts at an offset (a partition), one that decrypts what it reads, and `Blocks`,
+//! which reads and checks objects.
 
 use std::fs::File;
 use std::io::{self, Seek, SeekFrom};
@@ -10,11 +11,13 @@ use std::sync::Arc;
 
 use aligned_vec::{AVec, ConstAlign};
 
+use crate::crypto::xts::{UNIT, Xts};
 use crate::{Result, checksum, corrupt};
 
 /// The unit of every device read: offsets, lengths and buffer addresses are multiples of it.
 pub const ALIGN: usize = 4096;
 const ALIGN_U64: u64 = ALIGN as u64;
+const UNIT_U64: u64 = UNIT as u64;
 
 /// A zero-filled heap buffer whose start is 4096-aligned, as `O_DIRECT` requires.
 pub struct AlignedBuf(AVec<u8, ConstAlign<ALIGN>>);
@@ -167,6 +170,25 @@ impl BlockDevice for OffsetDevice {
     }
 }
 
+/// Another device whose bytes are XTS-encrypted with the unit number of their byte offset
+/// divided by 512: block `b` of a container starts at unit `b × block size / 512`, the
+/// tweak of encrypted metadata.
+struct XtsDevice {
+    inner: Arc<dyn BlockDevice>,
+    xts: Xts,
+}
+
+impl BlockDevice for XtsDevice {
+    fn read_at(&self, offset: u64, buf: &mut [u8]) -> io::Result<()> {
+        self.inner.read_at(offset, buf)?;
+        self.xts.decrypt_units(offset / UNIT_U64, buf);
+        Ok(())
+    }
+    fn len(&self) -> u64 {
+        self.inner.len()
+    }
+}
+
 /// Reads whole blocks of a container, and objects whose checksum it verifies.
 #[derive(Clone)]
 pub struct Blocks {
@@ -198,6 +220,16 @@ impl Blocks {
         let mut buf = AlignedBuf::zeroed(len);
         self.dev.read_at(start, &mut buf)?;
         Ok(buf)
+    }
+
+    /// The same blocks, decrypted with `xts` as encrypted metadata is: for a volume's
+    /// catalog nodes.
+    pub fn decrypted(&self, xts: Xts) -> Blocks {
+        let dev = Arc::new(XtsDevice {
+            inner: Arc::clone(&self.dev),
+            xts,
+        });
+        Blocks::new(dev, self.block_size)
     }
 
     /// Reads one block and verifies its Fletcher-64 checksum.
