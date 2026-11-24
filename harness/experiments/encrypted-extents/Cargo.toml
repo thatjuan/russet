@@ -1,0 +1,25 @@
+[package]
+name = "russet-encpatch"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Lists and patches file extents of an encrypted APFS volume, for the encrypted-extent experiment"
+publish = false
+
+[[bin]]
+name = "encpatch"
+path = "src/main.rs"
+
+[dependencies]
+aes = "0.9.4"
+russet-core = { version = "0.1.0", path = "../../../crates/russet-core" }
+serde_json = "1"
+zerocopy = "0.8"
+
+# A test tool: the binaries' lint set.
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
