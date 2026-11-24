@@ -1,0 +1,40 @@
+{
+ "label": "russet after-16",
+ "kernel": "7.3.0-10-generic",
+ "host": "spider",
+ "cpu": "AMD Ryzen 9 9955HX 16-Core Processor",
+ "cpus": 32,
+ "device": "/dev/loop3p1: loop on /srv/russet/bench/bench-plain.img (direct I/O 1), on CT1000E100SSD8",
+ "mount": "/mnt/russet-bench",
+ "remount": "pid=$(pgrep -n -x russet) && grep VmHWM /proc/$pid/status >>/tmp/russet13-out/after-16-W3.hwm\n    umount /mnt/russet-bench 2>/dev/null; while pgrep -x russet >/dev/null; do sleep 0.1; done\n    echo 3 > /proc/sys/vm/drop_caches; /home/user/build/apfs-linux/thatjuan/issue-13/target/release/russet mount /dev/loop3p1 /mnt/russet-bench --cache-mb 16",
+ "driver": "russet",
+ "runs": [
+  {
+   "workload": "W3",
+   "run": 1,
+   "wall_s": 4.555129,
+   "reader_user_s": 0.11,
+   "reader_sys_s": 0.95,
+   "driver_cpu_s": 1.65,
+   "entries": 500000
+  },
+  {
+   "workload": "W3",
+   "run": 2,
+   "wall_s": 5.576624,
+   "reader_user_s": 0.15,
+   "reader_sys_s": 1.33,
+   "driver_cpu_s": 2.08,
+   "entries": 500000
+  },
+  {
+   "workload": "W3",
+   "run": 3,
+   "wall_s": 5.903206,
+   "reader_user_s": 0.13,
+   "reader_sys_s": 1.34,
+   "driver_cpu_s": 2.42,
+   "entries": 500000
+  }
+ ]
+}
