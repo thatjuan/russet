@@ -6,11 +6,14 @@ use std::path::Path;
 
 use russet_model::{Errno, Op};
 
+/// Each op a writer applied, with the result it answered.
+pub type Applied = Vec<(Op, Result<(), Errno>)>;
+
 /// Applies operations to an unmounted image.
 pub trait Writer {
     /// Applies `ops` to `image` in order and returns, for each op it applied, the op and
     /// its result. The model then applies exactly those, so it tracks what was done.
-    fn apply(&mut self, image: &Path, ops: &[Op]) -> Result<Vec<(Op, Result<(), Errno>)>, String>;
+    fn apply(&mut self, image: &Path, ops: &[Op]) -> Result<Applied, String>;
 }
 
 /// Applies nothing: the model stays as it was, and the round trip tests macOS and the
