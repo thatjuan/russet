@@ -1,8 +1,10 @@
-//! The `russet` command line. `info` and `verify` work; `mount` is a stub for now.
+//! The `russet` command line: `info`, `mount` (Linux only) and `verify`.
 
+#[cfg(target_os = "linux")]
+mod mount;
+mod secret;
 mod verify;
 
-use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -12,7 +14,6 @@ use russet_core::{
     Container, EncryptionState, Error, FileDevice, RecordKind, UnlockRecord, Unsupported, Volume,
     VolumeInfo, container::uuid_string, unlock,
 };
-use zeroize::Zeroizing;
 
 /// Reads APFS volumes on Linux, read-only.
 #[derive(Parser)]
@@ -34,7 +35,7 @@ enum Command {
     },
     /// Mount a volume read-only.
     #[cfg(target_os = "linux")]
-    Mount,
+    Mount(mount::MountArgs),
     /// Read a whole volume and compare it with a fixture manifest.
     Verify {
         /// An image file, a block device or a partition.
@@ -57,26 +58,28 @@ fn main() -> ExitCode {
             passphrase_fd,
         } => verify(&device, &manifest, passphrase_fd),
         #[cfg(target_os = "linux")]
-        Command::Mount => {
-            eprintln!("russet mount: not implemented");
-            ExitCode::FAILURE
-        }
+        Command::Mount(args) => mount::mount(args),
     }
 }
 
-/// Prints an error and maps it to the exit codes in DESIGN.md.
+/// Prints an error and exits with its code.
 fn report(result: Result<(), Error>) -> ExitCode {
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
             eprintln!("russet: {err}");
-            match err {
-                Error::Unsupported(Unsupported::HardwareBound) => ExitCode::from(5),
-                Error::Unsupported(_) => ExitCode::from(3),
-                Error::WrongSecret { .. } | Error::Locked => ExitCode::from(4),
-                _ => ExitCode::FAILURE,
-            }
+            ExitCode::from(exit_code(&err))
         }
+    }
+}
+
+/// The exit code for an error, as DESIGN.md "Errors and refusals" lists them.
+fn exit_code(err: &Error) -> u8 {
+    match err {
+        Error::Unsupported(Unsupported::HardwareBound) => 5,
+        Error::Unsupported(_) => 3,
+        Error::WrongSecret { .. } | Error::Locked => 4,
+        _ => 1,
     }
 }
 
@@ -97,9 +100,9 @@ fn verify(device: &Path, manifest: &Path, passphrase_fd: Option<i32>) -> ExitCod
         let container = Arc::new(Container::open(Arc::new(FileDevice::open(device)?))?);
         let key = match passphrase_fd {
             Some(fd) => {
-                let secret = read_secret(fd)?;
+                let secret = secret::Secret::from_fd(fd)?;
                 let sb = container.volume_superblock_at(0)?;
-                Some(unlock(&container, &sb, &secret, None)?)
+                Some(unlock(&container, &sb, secret.as_bytes(), None)?)
             }
             None => None,
         };
@@ -117,17 +120,6 @@ fn verify(device: &Path, manifest: &Path, passphrase_fd: Option<i32>) -> ExitCod
         }
         Err(err) => report(Err(err)),
     }
-}
-
-/// Reads a secret from file descriptor `fd` to its end, without one trailing newline.
-fn read_secret(fd: i32) -> std::io::Result<Zeroizing<Vec<u8>>> {
-    // Room for any passphrase, so reading does not reallocate and leave copies behind.
-    let mut secret = Zeroizing::new(Vec::with_capacity(4096));
-    std::fs::File::open(format!("/dev/fd/{fd}"))?.read_to_end(&mut secret)?;
-    if secret.last() == Some(&b'\n') {
-        secret.pop();
-    }
-    Ok(secret)
 }
 
 fn info(path: &Path, json: bool) -> Result<(), Error> {
