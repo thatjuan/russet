@@ -1,0 +1,7 @@
+host: 7.3.0-10-generic, AMD Ryzen 9 9955HX 16-Core Processor, 32 threads, 28 GiB
+images on: /dev/md0p1 (CT1000E100SSD8)
+fio: fio-3.41
+apfs-fuse: 66b86bd 2023-03-12
+qemu: QEMU emulator version 11.0.3 (Debian 1:11.0.3+ds-2ubuntu2)
+guest: 7.3.0-10-generic, 16 vCPUs, 11 GiB
+linux-apfs-rw: apfs-dkms	0.3.21-1ubuntu1, module 0.3.21?

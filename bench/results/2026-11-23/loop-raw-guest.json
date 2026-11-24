@@ -1,0 +1,89 @@
+{
+ "label": "raw device (guest)",
+ "kernel": "7.3.0-10-generic",
+ "host": "russet-bench",
+ "cpu": "AMD Ryzen 9 9955HX 16-Core Processor",
+ "cpus": 16,
+ "device": "/dev/vdb1:  0x1af4",
+ "raw": true,
+ "runs": [
+  {
+   "workload": "W1",
+   "run": 1,
+   "wall_s": 2.32949,
+   "reader_user_s": 0.1,
+   "reader_sys_s": 0.26,
+   "driver_cpu_s": null,
+   "bytes": 8589934592,
+   "bw_mib_s": 4013.718765258789,
+   "iops": 4013.718765,
+   "p50_us": 4292.608,
+   "p99_us": 4751.36
+  },
+  {
+   "workload": "W1",
+   "run": 2,
+   "wall_s": 2.327839,
+   "reader_user_s": 0.11,
+   "reader_sys_s": 0.25,
+   "driver_cpu_s": null,
+   "bytes": 8589934592,
+   "bw_mib_s": 4021.6003923416138,
+   "iops": 4021.600393,
+   "p50_us": 4292.608,
+   "p99_us": 4685.824
+  },
+  {
+   "workload": "W1",
+   "run": 3,
+   "wall_s": 2.327129,
+   "reader_user_s": 0.11,
+   "reader_sys_s": 0.25,
+   "driver_cpu_s": null,
+   "bytes": 8589934592,
+   "bw_mib_s": 4021.6003923416138,
+   "iops": 4021.600393,
+   "p50_us": 4292.608,
+   "p99_us": 4685.824
+  },
+  {
+   "workload": "W5",
+   "run": 1,
+   "wall_s": 30.194599,
+   "reader_user_s": 7.09,
+   "reader_sys_s": 19.86,
+   "driver_cpu_s": null,
+   "bytes": 7093522432,
+   "bw_mib_s": 225.48948860168457,
+   "iops": 57725.309156,
+   "p50_us": 123.392,
+   "p99_us": 236.544
+  },
+  {
+   "workload": "W5",
+   "run": 2,
+   "wall_s": 30.199856,
+   "reader_user_s": 7.19,
+   "reader_sys_s": 19.2,
+   "driver_cpu_s": null,
+   "bytes": 6510661632,
+   "bw_mib_s": 206.9614601135254,
+   "iops": 52982.133929,
+   "p50_us": 121.344,
+   "p99_us": 254.976
+  },
+  {
+   "workload": "W5",
+   "run": 3,
+   "wall_s": 30.327906,
+   "reader_user_s": 5.71,
+   "reader_sys_s": 16.05,
+   "driver_cpu_s": null,
+   "bytes": 5611577344,
+   "bw_mib_s": 178.35751247406006,
+   "iops": 45659.523413,
+   "p50_us": 121.344,
+   "p99_us": 252.928
+  }
+ ]
+}
