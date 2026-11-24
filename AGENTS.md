@@ -41,7 +41,7 @@ cargo xtask spider -- cargo xtask check
 cargo xtask spider -- ./target/debug/russet --version
 ```
 
-`cargo xtask spider` copies the working tree to `user@spider:~/build/apfs-linux/<branch>/` with `rsync -a --delete`, leaving out `target/` and `.git`, then runs the command there with `~/.cargo/bin` on `PATH`. The remote `target/` survives between runs, so rebuilds there are incremental.
+`cargo xtask spider` copies the working tree to `user@spider:~/build/russet/<branch>/` with `rsync -a --delete`, leaving out `target/` and `.git`, then runs the command there with `~/.cargo/bin` on `PATH`. The remote `target/` survives between runs, so rebuilds there are incremental.
 
 The toolchain is pinned to Rust 1.98.1 in `rust-toolchain.toml`. On the Mac, Homebrew's `cargo` is 1.98.1 and ignores that file; keep the pin equal to it, or put rustup's proxies first on `PATH` before raising it.
 
