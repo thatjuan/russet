@@ -3,6 +3,7 @@
 //! alignment 1, so reading one is a checked cast of a byte slice (`parse`).
 
 pub mod btree;
+pub mod catalog;
 pub mod checkpoint;
 pub mod keybag;
 pub mod object;

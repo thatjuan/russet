@@ -10,8 +10,6 @@ use std::cmp::Ordering;
 use std::path::Path;
 use std::sync::Arc;
 
-mod common;
-use common::{fixture, manifest};
 use russet_core::container::uuid_string;
 use russet_core::omap::Omap;
 use russet_core::ondisk::object::TYPE_NX_SUPERBLOCK;
@@ -26,6 +24,9 @@ const FIXTURES: [&str; 6] = [
     "enc-rolled",
     "compressed",
 ];
+
+mod common;
+use common::{fixture, manifest};
 
 fn open(path: &Path) -> Container {
     Container::open(Arc::new(FileDevice::open(path).unwrap())).unwrap()

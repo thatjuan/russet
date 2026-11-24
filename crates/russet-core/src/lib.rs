@@ -15,17 +15,22 @@
 )]
 
 pub mod btree;
+pub mod catalog;
 pub mod checksum;
 pub mod container;
 pub mod crypto;
 pub mod device;
 pub mod gpt;
+pub mod names;
 pub mod omap;
 pub mod ondisk;
+pub mod volume;
 
+pub use catalog::{DirCursor, DirEntry, FileKind, Inode, InodeId};
 pub use container::{Container, VolumeInfo};
 pub use crypto::{EncryptionState, RecordKind, UnlockRecord, VolumeKey, unlock};
 pub use device::{BlockDevice, FileDevice, MemDevice};
+pub use volume::Volume;
 
 /// Every failure the library reports.
 #[derive(Debug, thiserror::Error)]
@@ -69,6 +74,9 @@ pub enum Unsupported {
     PerFileKeys,
     #[error("encryption, decryption or key rolling is in progress on the volume")]
     InTransition,
+    /// A symlink target stored as a data stream; read once #7 reads streams.
+    #[error("symlink target stored as a data stream")]
+    StreamedSymlink,
 }
 
 pub type Result<T, E = Error> = std::result::Result<T, E>;

@@ -1,5 +1,6 @@
-//! Shared by the integration tests: the fixture images in `fixtures/out/`.
-#![allow(clippy::unwrap_used, dead_code)]
+//! Fixture images and manifests, shared by the integration tests of russet-core and
+//! russet (which includes this file by path).
+#![allow(dead_code, clippy::unwrap_used)]
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;

@@ -9,6 +9,8 @@ repository.workspace = true
 aes = { version = "0.9.4", features = ["zeroize"] }
 aes-kw = "0.3.1"
 aligned-vec = "0.6"
+caseless = "0.2"
+crc32c = "0.6"
 hmac = "0.13.0"
 pbkdf2 = "0.13.0"
 rayon = "1.12.0"
