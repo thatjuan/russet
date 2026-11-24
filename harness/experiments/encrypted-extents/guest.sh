@@ -13,7 +13,9 @@
 #   after.img                the image after all of it, kept for encpatch
 #
 # Every step runs whatever the one before it did, so a variant macOS rejects still reports
-# each verdict. Runs as the harness account, which has passwordless sudo.
+# each verdict. Runs as the harness account, which has passwordless sudo; the walks and the
+# writes run as root, since the volume's stored owners are not the harness account and
+# macOS's own .fseventsd is root's.
 set -uo pipefail
 [[ $# -eq 5 ]] || { echo "usage: guest.sh <image> <name> <passphrase> <patched path> <offset>" >&2; exit 2; }
 image=$1 name=$2 pass=$3 target=$4 offset=$5
@@ -37,10 +39,10 @@ check() { # check <n>: fsck, then a read-only walk
 	mkdir -p "$mnt"
 	unlock
 	if diskutil mount readOnly nobrowse -mountOptions owners -mountPoint "$mnt" "$vol" >"$out/mount$1.txt" 2>&1; then
-		python3 "$h/manifest.py" --image "$name" --root "$mnt" --device "$vol" --container-offset "$offset" \
+		sudo python3 "$h/manifest.py" --image "$name" --root "$mnt" --device "$vol" --container-offset "$offset" \
 			--passphrase "$pass" -o "$out/manifest$1.json" 2>"$out/manifest$1.err" || true
 		# The patched file once more, alone, in case the walk stopped before it.
-		{ shasum -a 256 "$mnt$target" || echo "read failed: $?"; } >"$out/target$1.txt" 2>&1
+		{ sudo shasum -a 256 "$mnt$target" || echo "read failed: $?"; } >"$out/target$1.txt" 2>&1
 		diskutil unmount "$mnt" >/dev/null 2>&1 || diskutil unmount force "$mnt" >/dev/null 2>&1
 	fi
 }
@@ -49,7 +51,7 @@ check 1
 {
 	unlock
 	if diskutil mount nobrowse -mountOptions owners -mountPoint "$mnt" "$vol"; then
-		python3 - "$mnt" "$target" <<-'PY'
+		sudo python3 - "$mnt" "$target" <<-'PY'
 			import fcntl, os, sys
 			mnt, target = sys.argv[1], sys.argv[2]
 			fd = os.open(os.path.join(mnt, "new.txt"), os.O_WRONLY | os.O_CREAT, 0o644)
