@@ -1,5 +1,5 @@
 //! Reads APFS containers and volumes: block access, on-disk types, B-trees, the catalog,
-//! file data, unlock and decryption. No FUSE types; builds on Linux and macOS.
+//! file data, unlock, decryption and transparent compression. No FUSE types; builds on Linux and macOS.
 //!
 //! Every byte from the disk is hostile, so the crate forbids `unsafe` and denies the
 //! Clippy lints that can panic (set in the workspace manifest). Tests may use them.
@@ -20,6 +20,7 @@ pub mod checksum;
 pub mod container;
 pub mod crypto;
 pub mod data;
+mod decmpfs;
 pub mod device;
 pub mod gpt;
 pub mod names;
@@ -76,9 +77,9 @@ pub enum Unsupported {
     PerFileKeys,
     #[error("encryption, decryption or key rolling is in progress on the volume")]
     InTransition,
-    /// A compressed file's content; read once #9 decodes it.
-    #[error("compressed file content")]
-    Compressed,
+    /// A compressed file of a decmpfs type this reader does not decode.
+    #[error("compression type {0}")]
+    CompressionType(u32),
     /// An attribute too large for `Volume::xattr`; `Volume::xattr_read` reads it.
     #[error("extended attribute of {0} bytes is too large to read whole")]
     LargeAttribute(u64),

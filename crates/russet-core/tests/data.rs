@@ -12,7 +12,7 @@ mod common;
 use std::sync::Arc;
 
 use common::{fixture, manifest};
-use russet_core::{Container, Error, FileDevice, InodeId, Mapping, Unsupported, Volume, unlock};
+use russet_core::{Container, Error, FileDevice, InodeId, Mapping, Volume, unlock};
 use sha2::{Digest, Sha256};
 
 const KIB: usize = 1024;
@@ -192,14 +192,4 @@ fn unaligned_reads_of_the_megabyte_file() {
         assert_eq!(n, end - offset);
         assert_eq!(&buf[1..=n], &whole[offset..end], "{offset} {len}");
     }
-}
-
-#[test]
-fn compressed_files_wait_for_their_codecs() {
-    let v = open("compressed");
-    let id = resolve(&v, "aa-zlib/text-3k");
-    assert!(matches!(
-        v.read(id, 0, &mut [0; 16]),
-        Err(Error::Unsupported(Unsupported::Compressed))
-    ));
 }

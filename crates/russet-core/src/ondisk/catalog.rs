@@ -54,6 +54,10 @@ pub const XATTR_DATA_EMBEDDED: u16 = 0x0002;
 
 /// The extended attribute that holds a symlink's target.
 pub const SYMLINK_EA_NAME: &[u8] = b"com.apple.fs.symlink";
+/// The attribute that describes a compressed file's content.
+pub const DECMPFS_EA_NAME: &[u8] = b"com.apple.decmpfs";
+/// The resource fork, which holds the chunks of some compressed files.
+pub const RESOURCE_FORK_EA_NAME: &[u8] = b"com.apple.ResourceFork";
 
 /// The fixed part of an inode record's value (`j_inode_val_t`); extended fields follow.
 #[derive(FromBytes, IntoBytes, KnownLayout, Immutable, Unaligned, Clone, Copy, Debug)]
