@@ -121,10 +121,18 @@ pub fn report(img: &Image, ranges: bool) -> Result<Value> {
             "index": u32_at(&b, 32), "chunk_count": count, "chunks": chunks,
         }));
     }
-    let cabs: Vec<u64> = {
+    let cabs: Vec<Value> = {
         let mut v: Vec<u64> = main_cibs.iter().filter_map(|(cab, _)| *cab).collect();
         v.dedup();
-        v
+        v.into_iter()
+            .map(|addr| {
+                let b = img.block(addr)?;
+                Ok(json!({
+                    "addr": addr, "header": describe(&b),
+                    "index": u32_at(&b, 32), "cib_count": u32_at(&b, 36),
+                }))
+            })
+            .collect::<Result<_>>()?
     };
 
     // The internal pool's bitmap: the slot in use, from the u16 array at bitmap_offset.
