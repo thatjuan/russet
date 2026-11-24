@@ -1,0 +1,141 @@
+# macOS round-trip harness
+
+Two macOS VMs on main-mac, made with VMPal, and the scripts that drive them from spider or from a Mac. Every experiment and round trip in [WRITE-DESIGN.md](../docs/WRITE-DESIGN.md#verification) runs in them: they can be reset, the harness account has passwordless `sudo`, and nothing needs a person once they are set up.
+
+| VM | macOS | CPUs, memory, disk | Folder on main-mac |
+|---|---|---|---|
+| `russet-macos27` | 27.2.1 (26B131) | 4, 8 GiB, 100 GB limit | `/Volumes/ExtendedStorage/VMPal/russet-macos27.vmpal` |
+| `russet-macos26` | 26.6.2 (25G83) | 4, 8 GiB, 100 GB limit | `/Volumes/ExtendedStorage/VMPal/russet-macos26.vmpal` |
+
+Each has an administrator account `russet` with passwordless `sudo`, SSH on, Spotlight off on every volume and on volumes attached later, automatic updates off, no sleep, and the Command Line Tools (for `python3`). Its display is fixed at 1280×800 at 1x, it shares no folder of the Mac's, and it has one snapshot, `clean`, taken shut down after setup. VMPal keeps the account's password; nothing in the harness needs it.
+
+Apple's licence allows two macOS guests running at once on one Mac. `mac.sh start` refuses when two other macOS VMs are running, and the scripts start a VM only for the work at hand and shut it down afterwards.
+
+## Using it
+
+```sh
+harness/roundtrip.sh fixtures/out/plain-ci.img.gz fixtures/out/plain-ci.manifest.json
+```
+
+This runs one image through `russet-macos27` and then `russet-macos26`. For each, it reverts the VM to `clean`, pushes the image, attaches it without mounting, runs `fsck_apfs -n -W -l`, mounts the first volume read-only with owners on, writes a manifest with `fixtures/manifest.py`, detaches, pulls the manifest and fsck output into `target/harness/<vm>/`, shuts the VM down, and compares the manifest with the expected one. `compare.py` ignores what macOS adds by itself (the header's macOS version, and anything under `.fseventsd`) and lists every other difference. Name VMs after the manifest to use only those.
+
+The pieces, for experiments that need other steps:
+
+| Command | Does |
+|---|---|
+| `vm.sh start <vm>` | Start it in the background and wait for its SSH |
+| `vm.sh stop <vm>` | Shut it down |
+| `vm.sh revert <vm>` | Shut it down, revert to `clean`, start it, and copy `guest/` to `~/harness/` in it |
+| `vm.sh push <vm> <image>` | Copy a file into `~/images/` in the guest, keeping its holes; prints the guest path |
+| `vm.sh pull <vm> <guest path> [<dir>]` | Copy a file or folder out of the guest, keeping holes |
+| `vm.sh run <vm> <command...>` | Run a command as `russet` in the guest; each argument stays one argument |
+
+In the guest, `~/harness/` holds:
+
+| Script | Does |
+|---|---|
+| `attach.sh <image>` | Attach a raw image without mounting; print its container, such as `disk5` (volumes are `disk5s1` and on) |
+| `fsck.sh <device>` | `fsck_apfs -n -W -l`, with `-F` when the container holds an unlocked encrypted volume |
+| `mount.sh [-w] [-p <passphrase>] <volume> [<mount point>]` | Mount with stored owners, read-only unless `-w`, unlocking first with `-p`; print the mount point |
+| `manifest.py` | The fixtures' manifest walker, `fixtures/manifest.py`, which `guest/manifest.py` links to |
+| `detach.sh <image>` | Unmount and detach an attached image |
+| `check.sh <image> <name> <offset> [<passphrase>]` | The guest's half of `roundtrip.sh`: attach, check, mount, manifest, detach |
+
+A run of `vm.sh run` has root through `sudo`, so an experiment can mount read-write, run `fsck_apfs` on a device it did not attach, or copy the raw image file aside after each commit.
+
+## Timings
+
+Measured from spider on 2026-11-24 with `plain-ci` (100 MiB), over four runs of `roundtrip.sh` for both VMs (the shutdown over the last three):
+
+| Step | `russet-macos27` | `russet-macos26` |
+|---|---|---|
+| Revert to `clean` and boot to SSH | 19 to 23 s | 27 to 29 s |
+| Round trip: push, check, pull | 3 to 7 s | 5 to 7 s |
+| Shut down | 10 to 11 s | 8 to 9 s |
+
+One `roundtrip.sh` for both VMs takes about 80 s, most of it booting and shutting down; the round trip itself is the cost of each further image in the same boot. The very first round trip from spider took 15 s.
+
+## How it reaches the VMs
+
+```
+spider ──ssh──▶ main-mac: .local/bin/russet-mac <verb> <vm>  (mac.sh) ──▶ vmpal start, stop, revert
+spider ──ssh, ProxyCommand "ssh main-mac .local/bin/russet-mac connect <vm>"──▶ nc ──▶ guest:22 as russet
+```
+
+`vm.sh` asks main-mac only through `mac.sh`, which takes five verbs (`state`, `start`, `stop`, `revert`, `connect`) and only VMs named `russet-macos<N>`. Lifecycle verbs call the `vmpal` command line. `connect` looks up the guest's address on the Mac's local VM network (192.168.128.x) and joins it to the guest's SSH port with `nc`, so guest SSH runs end to end from spider, through main-mac's `sshd`, without port forwarding and without the harness knowing guest addresses. Pushes and pulls are `tar` streams over that SSH: GNU tar's `-S` on spider and bsdtar in the guest both keep holes, so a 2 GiB sparse file with one byte of data crosses in a fraction of a second and stays sparse at the other end.
+
+The harness authenticates with `~/.ssh/russet-harness` on the host that runs it, to main-mac and to the guests alike. The guests accept the keys of spider and main-mac. Guest host keys go in `~/.ssh/russet-harness_known_hosts` under the VM's name, which stays the same across reverts.
+
+On main-mac itself, VMPal offers two other ways in: `vmpal exec <vm> -- <command>` and `vmpal cp <file> <vm>:<path>` (or the VMPal MCP tools), which work while VMPal Tools run in the guest. Setup uses them before SSH is on. `vmpal cp` keeps holes too, but it copies only files already on main-mac, and `exec` reads output as UTF-8 text, so the harness uses SSH.
+
+### What was set up for spider
+
+On spider:
+
+- `~/.ssh/russet-harness` and `.pub`, an ed25519 key without a passphrase, comment `russet-harness@spider`.
+- main-mac's ed25519 host key, appended to `~/.ssh/known_hosts` with `ssh-keyscan -t ed25519 main-mac`.
+
+On main-mac:
+
+- spider's public key, appended as one line to `~/.ssh/authorized_keys`, unrestricted.
+- The gate, installed as `~/.local/bin/russet-mac` with `install -m 755 harness/mac.sh ~/.local/bin/russet-mac`. Reinstall it after changing `mac.sh`. A copy at a fixed path, rather than a link into a checkout, keeps what spider runs from changing with whatever branch is checked out.
+- `~/.ssh/russet-harness`, main-mac's own harness key, used only for the guests.
+
+To undo it: delete the `russet-harness@spider` line from main-mac's `~/.ssh/authorized_keys`, remove `~/.local/bin/russet-mac` and `~/.ssh/russet-harness*` there, and remove `~/.ssh/russet-harness*` and the main-mac line of `~/.ssh/known_hosts` on spider.
+
+The key could instead be limited to the gate, since `mac.sh` also reads its verb from `SSH_ORIGINAL_COMMAND` and `vm.sh` needs nothing else from main-mac:
+
+```
+restrict,from="<spider's addresses>",command="/Users/user/.local/bin/russet-mac" ssh-ed25519 AAAA... russet-harness@spider
+```
+
+### Running it on main-mac
+
+`vm.sh` on main-mac uses `harness/mac.sh` from the checkout directly. macOS's Local Network privacy setting keeps apps from reaching the VM networks until allowed, so the terminal app needs Local Network access in System Settings › Privacy & Security, or `nc` fails with "No route to host". Commands that run under `sshd`, as spider's do, are not affected; `ssh localhost` gives a session that works.
+
+## Making a VM from nothing
+
+Run on main-mac, as the user logged in there, in a session with Local Network access. `vmpal` is `/Applications/VMPal.app/Contents/Helpers/VMPalMachine.app/Contents/MacOS/VMPalMachine --cli` when it is not on `PATH`. Take ExtendedStorage's path from `mount | grep ExtendedStorage`, and stop if it is not mounted. VMPal keeps the system it installs from as a Base OS file in `~/Library/Application Support/VMPal/Base OS/` on the boot disk, whatever the VM's location.
+
+`russet-macos27`, from the macOS 27.2.1 Base OS that VMPal keeps, takes about 10 minutes to a desktop that runs commands. VMPal makes the account and keeps its password:
+
+```sh
+vmpal create "baseOS:macOS 27.2.1 (26B131)" --name russet-macos27 --cpus 4 --memory 8 --disk 100 \
+  --location /Volumes/ExtendedStorage/VMPal --user russet
+vmpal set russet-macos27 --display 1280x800@1x --unshare Downloads \
+  --settings '{"firstStart": {"fullName": "russet", "logInAutomatically": true, "remoteLogin": true}}'
+vmpal wait russet-macos27
+```
+
+`firstStart` has to be set before the first boot, which comes after the install; `setup-guest.sh` turns SSH on in case it was too late.
+
+`russet-macos26` installs from Apple's restore image. VMPal's own download of it stalled at 15.3 of 19.8 GB, so the image was fetched with `curl`, which resumes, and checked against the SHA-256 that ipsw.me lists for build 25G83:
+
+```sh
+cd /Volumes/ExtendedStorage/development/installers
+curl -fC - -O https://updates.cdn-apple.com/2026SummerFCS/fullrestores/140-75212/A2A24B94-1FC1-45A3-93F7-C51B02AF1F4D/UniversalMac_26.6.2_25G83_Restore.ipsw
+shasum -a 256 UniversalMac_26.6.2_25G83_Restore.ipsw  # 885503b7f4b06609e9a512f2befd40f59730640a3f1233e3892d60affdd51c95
+vmpal create --file UniversalMac_26.6.2_25G83_Restore.ipsw --name russet-macos26 --cpus 4 --memory 8 --disk 100 \
+  --location /Volumes/ExtendedStorage/VMPal
+vmpal set russet-macos26 --display 1280x800@1x --unshare Downloads
+```
+
+The install takes about 10 minutes. macOS 26 then sets its account up in Setup Assistant, in the VM's window (VMPal's `vmpal ui` or MCP tools can drive it): language English, country Canada, set up as new, the default languages, no accessibility features, then the account, full name and account name `russet`, with a generated password of 20 letters and digits and the Apple Account reset box cleared; sign in later, skip, agree to the licence, adult, no Location Services, the default time zone, no analytics, Screen Time later, no FileVault, the default look, and updates only downloaded. Give VMPal the password with `vmpal set russet-macos26 --user russet --account-password-file <file>`. VMPal Tools do not install themselves in an account made by hand: open My Shared Files › VMPal Tools › Install VMPal Tools in the guest's Finder, and deny the Accessibility request that follows (the harness does not use the screen). About 5 minutes in all.
+
+Then, for either VM:
+
+```sh
+vm=russet-macos27  # or russet-macos26
+# The harness keys of main-mac and spider.
+vmpal exec "$vm" -- /bin/sh -c 'mkdir -p ~/.ssh && chmod 700 ~/.ssh && printf "%s\n" "$0" "$1" > ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys' \
+  "$(cat ~/.ssh/russet-harness.pub)" "$(ssh user@spider cat .ssh/russet-harness.pub)"
+# Passwordless sudo, SSH, Spotlight, updates, sleep and the Command Line Tools, given the password VMPal keeps.
+vmpal cp ./harness/setup-guest.sh "${vm}:setup-guest.sh"
+PW=$(vmpal info "$vm" --show-password --json | python3 -c 'import json, sys; print(json.load(sys.stdin)["account"]["password"])') \
+  vmpal exec "$vm" --env PW --timeout 30m -- /bin/sh -c 'printf "%s\n" "$PW" | sudo -S -p "" bash setup-guest.sh; s=$?; rm setup-guest.sh; exit $s'
+# The snapshot, taken shut down.
+vmpal stop "$vm"
+vmpal snapshot "$vm" clean
+```
+
+`setup-guest.sh` took 93 s on `russet-macos26`, most of it the Command Line Tools download; on `russet-macos27` it was not timed but looked similar. Each step after that is a minute or less.
