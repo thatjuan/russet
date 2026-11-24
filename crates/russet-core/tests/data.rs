@@ -28,7 +28,8 @@ fn open(name: &str) -> Volume {
         let sb = container.volume_superblock_at(0).unwrap();
         unlock(&container, &sb, p.as_bytes(), None).unwrap()
     });
-    Volume::open(container, 0, key).unwrap()
+    let volume = common::first_volume(&container);
+    Volume::open(container, &volume, key, None).unwrap()
 }
 
 fn resolve(v: &Volume, path: &str) -> InodeId {

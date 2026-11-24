@@ -13,10 +13,24 @@ pub const FS_UNENCRYPTED: u64 = 0x1;
 pub const FS_ONEKEY: u64 = 0x8;
 
 pub const INCOMPAT_CASE_INSENSITIVE: u64 = 0x01;
+/// At least one snapshot has no data of its own.
+pub const INCOMPAT_DATALESS_SNAPS: u64 = 0x02;
 /// The keys have been rolled at least once. Not by itself a reason to refuse.
 pub const INCOMPAT_ENC_ROLLED: u64 = 0x04;
 pub const INCOMPAT_NORMALIZATION_INSENSITIVE: u64 = 0x08;
+/// A restore into the volume started and did not finish.
+pub const INCOMPAT_INCOMPLETE_RESTORE: u64 = 0x10;
 pub const INCOMPAT_SEALED_VOLUME: u64 = 0x20;
+/// Reserved by the reference, and part of its supported set.
+pub const INCOMPAT_RESERVED_40: u64 = 0x40;
+/// Every incompatible feature the reference lists; any other bit is refused.
+pub const INCOMPAT_KNOWN: u64 = INCOMPAT_CASE_INSENSITIVE
+    | INCOMPAT_DATALESS_SNAPS
+    | INCOMPAT_ENC_ROLLED
+    | INCOMPAT_NORMALIZATION_INSENSITIVE
+    | INCOMPAT_INCOMPLETE_RESTORE
+    | INCOMPAT_SEALED_VOLUME
+    | INCOMPAT_RESERVED_40;
 
 /// A program that formatted or modified the volume (`apfs_modified_by_t`).
 #[derive(FromBytes, IntoBytes, KnownLayout, Immutable, Unaligned, Clone, Copy, Debug)]

@@ -62,7 +62,8 @@ fn allocations_on_second_read(name: &str) -> u64 {
         let sb = container.volume_superblock_at(0).unwrap();
         unlock(&container, &sb, p.as_bytes(), None).unwrap()
     });
-    let volume = Volume::open(container, 0, key).unwrap();
+    let info = common::first_volume(&container);
+    let volume = Volume::open(container, &info, key, None).unwrap();
     let files: Vec<InodeId> = m["entries"]
         .as_array()
         .unwrap()

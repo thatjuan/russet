@@ -20,7 +20,9 @@ use sha2::{Digest, Sha256};
 const CHUNK: usize = 64 << 10;
 
 fn open(dev: Arc<dyn BlockDevice>) -> Volume {
-    Volume::open(Arc::new(Container::open(dev).unwrap()), 0, None).unwrap()
+    let container = Arc::new(Container::open(dev).unwrap());
+    let volume = common::first_volume(&container);
+    Volume::open(container, &volume, None, None).unwrap()
 }
 
 fn resolve(v: &Volume, path: &str) -> InodeId {

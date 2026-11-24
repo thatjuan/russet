@@ -10,23 +10,39 @@ use crate::crypto::{EncryptionState, encryption_state};
 use crate::device::{ALIGN, AlignedBuf, BlockDevice, Blocks};
 use crate::omap::Omap;
 use crate::ondisk::checkpoint::MAP_LAST;
-use crate::ondisk::object::{TYPE_CHECKPOINT_MAP, TYPE_FS, TYPE_NX_SUPERBLOCK};
+use crate::ondisk::object::{TYPE_CHECKPOINT_MAP, TYPE_FS, TYPE_MASK, TYPE_NX_SUPERBLOCK};
+use crate::ondisk::snapshot::{SFQ_MAIN, SpacemanHead, TYPE_SPACEMAN};
 use crate::ondisk::superblock::{INCOMPAT_FUSION, INCOMPAT_VERSION2, NX_MAGIC, XP_NONCONTIGUOUS};
 use crate::ondisk::volume::{
-    APFS_MAGIC, FS_UNENCRYPTED, INCOMPAT_CASE_INSENSITIVE, INCOMPAT_NORMALIZATION_INSENSITIVE,
-    INCOMPAT_SEALED_VOLUME,
+    APFS_MAGIC, FS_UNENCRYPTED, INCOMPAT_CASE_INSENSITIVE, INCOMPAT_INCOMPLETE_RESTORE,
+    INCOMPAT_KNOWN, INCOMPAT_NORMALIZATION_INSENSITIVE, INCOMPAT_SEALED_VOLUME,
 };
-use crate::ondisk::{ApfsSuperblock, CheckpointMap, NxSuperblock, Prange, c_string, parse};
-use crate::{Result, Unsupported, checksum, corrupt, gpt};
+use crate::ondisk::{
+    ApfsSuperblock, CheckpointMap, CheckpointMapping, NxSuperblock, Prange, c_string, parse,
+};
+use crate::snapshot::{self, SnapshotInfo};
+use crate::{Error, Result, Unsupported, checksum, corrupt, gpt};
 
 const MIN_BLOCK_SIZE: u32 = 4096;
 const MAX_BLOCK_SIZE: u32 = 65536;
+/// The largest ephemeral object read, in bytes: the space manager of a large container
+/// spans several blocks.
+const MAX_EPHEMERAL_BYTES: u32 = 1 << 20;
 
 /// An open container at its newest valid checkpoint.
 pub struct Container {
     blocks: Blocks,
     sb: Box<NxSuperblock>,
     omap: Omap,
+    /// The checkpoint's mapping of the space manager: its address and size in bytes.
+    spaceman: Option<(u64, u32)>,
+}
+
+/// Which volume to open: by position in the container's volume list, or by name.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum VolumeSelector {
+    Index(usize),
+    Name(String),
 }
 
 /// What `russet info` shows about one volume.
@@ -48,6 +64,8 @@ pub struct VolumeInfo {
     pub file_count: u64,
     pub allocated_blocks: u64,
     pub snapshot_count: u64,
+    /// Why the volume cannot be opened, if it cannot. `Volume::open` raises the same.
+    pub refusal: Option<Unsupported>,
     /// The first "modified by" entry, tool name and version; the formatting tool when
     /// there is none.
     pub last_modified_by: String,
@@ -65,7 +83,7 @@ impl Container {
             return Err(corrupt("container block size", 0));
         }
         let blocks = Blocks::new(dev, block_size);
-        let (addr, sb) = newest_checkpoint(&blocks, &block0)?;
+        let (addr, sb, mappings) = newest_checkpoint(&blocks, &block0)?;
         if sb.block_size.get() != block_size {
             return Err(corrupt("container block size", addr));
         }
@@ -75,8 +93,15 @@ impl Container {
             return Err(Unsupported::Fusion.into());
         }
         if incompat & !INCOMPAT_VERSION2 != 0 {
-            return Err(Unsupported::ContainerFeatures(incompat & !INCOMPAT_VERSION2).into());
+            return Err(Unsupported::UnknownContainerFeature(incompat & !INCOMPAT_VERSION2).into());
         }
+        let spaceman_oid = sb.spaceman_oid.get();
+        let spaceman = mappings
+            .iter()
+            .find(|m| {
+                m.oid.get() == spaceman_oid && m.type_and_flags.get() & TYPE_MASK == TYPE_SPACEMAN
+            })
+            .map(|m| (m.paddr.get(), m.size.get()));
 
         // The container's map locates only volume superblocks and a few other objects.
         let omap = Omap::open(
@@ -85,7 +110,12 @@ impl Container {
             node_cache(SMALL_NODE_BYTES),
             1024,
         )?;
-        Ok(Container { blocks, sb, omap })
+        Ok(Container {
+            blocks,
+            sb,
+            omap,
+            spaceman,
+        })
     }
 
     pub fn block_size(&self) -> u32 {
@@ -144,15 +174,7 @@ impl Container {
             .omap
             .lookup(oid, self.xid())?
             .ok_or(corrupt("volume superblock mapping", self.sb.omap_oid.get()))?;
-        let at = entry.paddr;
-        let buf = self.blocks.read_object(at, "volume superblock")?;
-        let sb = ApfsSuperblock::read_from_prefix(&buf)
-            .map(|(sb, _)| Box::new(sb))
-            .map_err(|_| corrupt("volume superblock", at))?;
-        if sb.magic.get() != APFS_MAGIC || sb.header.kind() != TYPE_FS {
-            return Err(corrupt("volume superblock magic", at));
-        }
-        Ok(sb)
+        read_volume_superblock(&self.blocks, entry.paddr)
     }
 
     pub fn volumes(&self) -> Result<Vec<VolumeInfo>> {
@@ -161,6 +183,79 @@ impl Container {
             .map(|(index, sb)| Ok(volume_info(*index, sb, encryption_state(self, sb)?)))
             .collect()
     }
+
+    /// The volume `selector` names: `NotFound` when none does, `AmbiguousName` when two
+    /// volumes have the name.
+    pub fn find_volume(&self, selector: &VolumeSelector) -> Result<VolumeInfo> {
+        let mut found = self.volumes()?.into_iter().filter(|v| match selector {
+            VolumeSelector::Index(index) => v.index == *index,
+            VolumeSelector::Name(name) => &v.name == name,
+        });
+        let first = found.next().ok_or(Error::NotFound)?;
+        match found.next() {
+            Some(_) => Err(Unsupported::AmbiguousName(first.name).into()),
+            None => Ok(first),
+        }
+    }
+
+    /// The snapshots of `volume`, oldest first. The snapshot metadata tree is not
+    /// encrypted, so this works on a locked volume too.
+    pub fn snapshots(&self, volume: &VolumeInfo) -> Result<Vec<SnapshotInfo>> {
+        let sb = self.volume_superblock_at(volume.index)?;
+        let nodes = node_cache(SMALL_NODE_BYTES);
+        let omap = Arc::new(Omap::open(
+            self.blocks.clone(),
+            sb.omap_oid.get(),
+            nodes.clone(),
+            64,
+        )?);
+        let tree = snapshot::tree(&self.blocks, nodes, &omap, self.xid(), &sb)?;
+        snapshot::list(tree.as_ref())
+    }
+
+    /// The free blocks of the main device, from the space manager of the checkpoint: its
+    /// free count plus the blocks in its free queue, which macOS also counts as free.
+    pub fn free_blocks(&self) -> Result<u64> {
+        let (addr, size) = self
+            .spaceman
+            .ok_or(corrupt("space manager mapping", self.sb.spaceman_oid.get()))?;
+        let bs = self.block_size();
+        if size == 0 || size > MAX_EPHEMERAL_BYTES || !size.is_multiple_of(bs) {
+            return Err(corrupt("space manager size", addr));
+        }
+        let buf = self.blocks.read(addr, size as usize, "space manager")?;
+        let head: &SpacemanHead = parse(&buf, "space manager", addr)?;
+        if !checksum::verify(&buf) || head.header.kind() != TYPE_SPACEMAN {
+            return Err(corrupt("space manager", addr));
+        }
+        let [main, _] = &head.devices;
+        let queued = head.free_queues.get(SFQ_MAIN).map_or(0, |q| q.count.get());
+        Ok(main.free_count.get().saturating_add(queued))
+    }
+}
+
+/// Reads the volume superblock at physical block `at`, checking its checksum, magic
+/// and type.
+pub(crate) fn read_volume_superblock(blocks: &Blocks, at: u64) -> Result<Box<ApfsSuperblock>> {
+    let buf = blocks.read_object(at, "volume superblock")?;
+    let sb = ApfsSuperblock::read_from_prefix(&buf)
+        .map(|(sb, _)| Box::new(sb))
+        .map_err(|_| corrupt("volume superblock", at))?;
+    if sb.magic.get() != APFS_MAGIC || sb.header.kind() != TYPE_FS {
+        return Err(corrupt("volume superblock magic", at));
+    }
+    Ok(sb)
+}
+
+/// Why a volume, live or at a snapshot, cannot be read, judged from its superblock.
+pub(crate) fn feature_refusal(sb: &ApfsSuperblock) -> Option<Unsupported> {
+    let incompat = sb.incompatible_features.get();
+    if incompat & !INCOMPAT_KNOWN != 0 {
+        return Some(Unsupported::UnknownVolumeFeature(
+            incompat & !INCOMPAT_KNOWN,
+        ));
+    }
+    (incompat & INCOMPAT_INCOMPLETE_RESTORE != 0).then_some(Unsupported::IncompleteRestore)
 }
 
 /// Formats a UUID the way macOS shows it: bytes in stored order, 8-4-4-4-12, upper case.
@@ -180,6 +275,7 @@ pub fn uuid_string(uuid: &[u8; 16]) -> String {
 fn volume_info(index: usize, sb: &ApfsSuperblock, encryption: EncryptionState) -> VolumeInfo {
     let incompat = sb.incompatible_features.get();
     let fs_flags = sb.fs_flags.get();
+    let refusal = feature_refusal(sb).or_else(|| encryption.refusal());
     VolumeInfo {
         index,
         name: c_string(&sb.volname),
@@ -195,6 +291,7 @@ fn volume_info(index: usize, sb: &ApfsSuperblock, encryption: EncryptionState) -
         file_count: sb.num_files.get(),
         allocated_blocks: sb.alloc_count.get(),
         snapshot_count: sb.num_snapshots.get(),
+        refusal,
         last_modified_by: last_modified_by(sb),
     }
 }
@@ -213,23 +310,27 @@ fn last_modified_by(sb: &ApfsSuperblock) -> String {
 /// Reads the copy of the superblock at block 0, which locates the checkpoint area.
 fn read_block_zero(dev: &dyn BlockDevice) -> Result<NxSuperblock> {
     if dev.len() < ALIGN as u64 {
-        return Err(Unsupported::NotAContainer.into());
+        return Err(Unsupported::NotApfs.into());
     }
     let mut buf = AlignedBuf::zeroed(ALIGN);
     dev.read_at(0, &mut buf)?;
     let sb: &NxSuperblock = parse(&buf, "container superblock", 0)?;
     if sb.magic.get() != NX_MAGIC {
-        return Err(Unsupported::NotAContainer.into());
+        return Err(Unsupported::NotApfs.into());
     }
     Ok(sb.clone())
 }
 
+/// A checkpoint superblock, its address, and the ephemeral objects its mapping blocks
+/// list.
+type Checkpoint = (u64, Box<NxSuperblock>, Vec<CheckpointMapping>);
+
 /// Scans the checkpoint descriptor area and returns the superblock with the highest
-/// xid whose checkpoint-mapping blocks are all present and valid, with its address.
-fn newest_checkpoint(blocks: &Blocks, block0: &NxSuperblock) -> Result<(u64, Box<NxSuperblock>)> {
+/// xid whose checkpoint-mapping blocks are all present and valid.
+fn newest_checkpoint(blocks: &Blocks, block0: &NxSuperblock) -> Result<Checkpoint> {
     let desc_blocks = block0.xp_desc_blocks.get();
-    if desc_blocks & XP_NONCONTIGUOUS != 0 {
-        return Err(Unsupported::NonContiguousCheckpoints.into());
+    if (desc_blocks | block0.xp_data_blocks.get()) & XP_NONCONTIGUOUS != 0 {
+        return Err(Unsupported::NonContiguousCheckpoint.into());
     }
     let base = block0.xp_desc_base.get();
     let mut candidates = Vec::new();
@@ -250,8 +351,8 @@ fn newest_checkpoint(blocks: &Blocks, block0: &NxSuperblock) -> Result<(u64, Box
     }
     candidates.sort_by_key(|(_, sb)| std::cmp::Reverse(sb.header.xid.get()));
     for (addr, sb) in candidates {
-        if checkpoint_maps_valid(blocks, block0, &sb)? {
-            return Ok((addr, sb));
+        if let Some(mappings) = checkpoint_mappings(blocks, block0, &sb)? {
+            return Ok((addr, sb, mappings));
         }
     }
     Err(Unsupported::NoValidCheckpoint.into())
@@ -259,11 +360,12 @@ fn newest_checkpoint(blocks: &Blocks, block0: &NxSuperblock) -> Result<(u64, Box
 
 /// A checkpoint is `xp_desc_len` descriptor blocks from `xp_desc_index`, wrapping at the
 /// end of the area: mapping blocks, the last flagged `MAP_LAST`, then the superblock.
-fn checkpoint_maps_valid(
+/// Returns the mappings when every mapping block is present and valid.
+fn checkpoint_mappings(
     blocks: &Blocks,
     block0: &NxSuperblock,
     sb: &NxSuperblock,
-) -> Result<bool> {
+) -> Result<Option<Vec<CheckpointMapping>>> {
     let area_len = u64::from(block0.xp_desc_blocks.get());
     let (first, len) = (
         u64::from(sb.xp_desc_index.get()),
@@ -271,26 +373,32 @@ fn checkpoint_maps_valid(
     );
     let maps = len.saturating_sub(1);
     if first >= area_len || len > area_len || maps == 0 {
-        return Ok(false);
+        return Ok(None);
     }
+    let mut mappings = Vec::new();
     let base = block0.xp_desc_base.get();
     for k in 0..maps {
         let index = first.saturating_add(k).checked_rem(area_len).unwrap_or(0);
         let addr = base.saturating_add(index);
         let buf = blocks.read(addr, blocks.block_size() as usize, "checkpoint map")?;
         if !checksum::verify(&buf) {
-            return Ok(false);
+            return Ok(None);
         }
         let Ok(map) = parse::<CheckpointMap>(&buf, "checkpoint map", addr) else {
-            return Ok(false);
+            return Ok(None);
         };
         let is_last = map.flags.get() & MAP_LAST != 0;
         if map.header.kind() != TYPE_CHECKPOINT_MAP
             || map.header.xid.get() != sb.header.xid.get()
             || is_last != (k.saturating_add(1) == maps)
         {
-            return Ok(false);
+            return Ok(None);
         }
+        let listed = buf.get(size_of::<CheckpointMap>()..).unwrap_or_default();
+        let (listed, _) =
+            <[CheckpointMapping]>::ref_from_prefix_with_elems(listed, map.count.get() as usize)
+                .map_err(|_| corrupt("checkpoint map count", addr))?;
+        mappings.extend_from_slice(listed);
     }
-    Ok(true)
+    Ok(Some(mappings))
 }

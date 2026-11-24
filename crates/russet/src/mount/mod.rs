@@ -20,11 +20,12 @@ use fuser::{Config, MountOption, Session, SessionACL};
 use log::{debug, info, warn};
 use nix::sys::signal::{SigSet, Signal};
 use nix::unistd::ForkResult;
-use russet_core::{
-    CacheSizes, Container, EncryptionState, Error, FileDevice, Volume, VolumeKey, unlock,
-};
+use russet_core::{CacheSizes, Container, Error, FileDevice, SnapshotSelector, Volume, VolumeInfo};
 
-use crate::secret::{Secret, read_key_file};
+use crate::open::{
+    Failure, Unlock, VolumeArgs, choose_snapshot, choose_volume, given_secret, volume_key,
+};
+use crate::secret::Secret;
 
 /// Worker threads when `--threads` is not given: one per CPU, at most this many.
 const MAX_DEFAULT_THREADS: usize = 16;
@@ -39,14 +40,8 @@ pub struct MountArgs {
     device: PathBuf,
     /// An existing directory to mount on.
     mountpoint: PathBuf,
-    /// The volume, by name or by index in the container; the first one by default.
-    #[arg(long, value_name = "NAME|N")]
-    volume: Option<String>,
     #[command(flatten)]
-    secret: SecretArgs,
-    /// Unlock with this unlock record only.
-    #[arg(long, value_name = "UUID", value_parser = parse_uuid)]
-    user: Option<[u8; 16]>,
+    select: VolumeArgs,
     /// Whose uid and gid every file shows: the user who mounted, or the stored ones.
     #[arg(long, value_enum, default_value_t = Owner::Mounter)]
     owner: Owner,
@@ -67,59 +62,16 @@ pub struct MountArgs {
     foreground: bool,
 }
 
-/// Where an encrypted volume's secret comes from; the terminal when none is given.
-#[derive(Args)]
-#[group(multiple = false)]
-struct SecretArgs {
-    /// Read the passphrase from this file descriptor, up to the first newline.
-    #[arg(long, value_name = "N")]
-    passphrase_fd: Option<i32>,
-    /// Read the passphrase from this file, up to the first newline.
-    #[arg(long, value_name = "PATH")]
-    passphrase_file: Option<PathBuf>,
-    /// Read the 32-byte volume key from this file.
-    #[arg(long, value_name = "PATH")]
-    key_file: Option<PathBuf>,
-}
-
 #[derive(Clone, Copy, ValueEnum)]
 enum Owner {
     Mounter,
     Disk,
 }
 
-/// Why the mount failed, with the exit code it maps to.
-struct Failure {
-    code: u8,
-    message: String,
-}
-
-impl From<Error> for Failure {
-    fn from(err: Error) -> Failure {
-        Failure {
-            code: crate::exit_code(&err),
-            message: err.to_string(),
-        }
-    }
-}
-
-impl From<std::io::Error> for Failure {
-    fn from(err: std::io::Error) -> Failure {
-        Error::Io(err).into()
-    }
-}
-
 impl From<nix::Error> for Failure {
     fn from(err: nix::Error) -> Failure {
         std::io::Error::from(err).into()
     }
-}
-
-/// What the volume needs to be opened.
-enum Unlock {
-    None,
-    Passphrase(Secret),
-    Key(VolumeKey),
 }
 
 pub fn mount(args: MountArgs) -> ExitCode {
@@ -169,7 +121,8 @@ fn harden() {
 struct Prepared {
     device: Arc<FileDevice>,
     container: Arc<Container>,
-    index: usize,
+    volume: VolumeInfo,
+    snapshot: Option<SnapshotSelector>,
     unlock: Unlock,
     mountpoint: PathBuf,
 }
@@ -185,66 +138,27 @@ fn prepare(args: &MountArgs) -> Result<Prepared, Failure> {
     })?;
     let device = Arc::new(device);
     let container = Arc::new(Container::open(Arc::clone(&device) as _)?);
-    let volumes = container.volumes()?;
-    let chosen = match &args.volume {
-        None => volumes.first(),
-        Some(wanted) => volumes.iter().find(|v| &v.name == wanted).or_else(|| {
-            let index = wanted.parse::<usize>().ok()?;
-            volumes.iter().find(|v| v.index == index)
-        }),
-    };
-    let Some(volume) = chosen else {
-        return Err(Failure {
-            code: 2,
-            message: match &args.volume {
-                Some(wanted) => format!("the container has no volume {wanted:?}"),
-                None => "the container has no volumes".into(),
-            },
-        });
-    };
-    let unlock = match &volume.encryption {
-        EncryptionState::Unencrypted => Unlock::None,
-        EncryptionState::Software { .. } => read_secret(&args.secret, &volume.name)?,
-        EncryptionState::HardwareBound => {
-            return Err(Error::Unsupported(russet_core::Unsupported::HardwareBound).into());
+    let select = &args.select;
+    let volume = choose_volume(&container, select.volume.as_deref())?;
+    let snapshot = choose_snapshot(&container, &volume, select.snapshot.as_deref())?;
+    let unlock = match given_secret(&select.secret, &volume)? {
+        Some(unlock) => unlock,
+        None if volume.encrypted => {
+            let prompt = format!("Passphrase for {}: ", volume.name);
+            Unlock::Passphrase(Secret::prompt(&prompt).map_err(|err| Failure {
+                code: 4,
+                message: format!("cannot read the secret: {err}"),
+            })?)
         }
-        EncryptionState::PerFileKeys => {
-            return Err(Error::Unsupported(russet_core::Unsupported::PerFileKeys).into());
-        }
-        EncryptionState::InTransition => {
-            return Err(Error::Unsupported(russet_core::Unsupported::InTransition).into());
-        }
+        None => Unlock::None,
     };
     Ok(Prepared {
         device,
-        index: volume.index,
         container,
+        volume,
+        snapshot,
         unlock,
         mountpoint,
-    })
-}
-
-fn read_secret(from: &SecretArgs, volume: &str) -> Result<Unlock, Failure> {
-    let secret_error = |err: std::io::Error| Failure {
-        code: 4,
-        message: format!("cannot read the secret: {err}"),
-    };
-    Ok(match from {
-        SecretArgs {
-            key_file: Some(path),
-            ..
-        } => Unlock::Key(read_key_file(path).map_err(secret_error)?),
-        SecretArgs {
-            passphrase_fd: Some(fd),
-            ..
-        } => Unlock::Passphrase(Secret::from_fd(*fd).map_err(secret_error)?),
-        SecretArgs {
-            passphrase_file: Some(path),
-            ..
-        } => Unlock::Passphrase(Secret::from_file(path).map_err(secret_error)?),
-        _ => Unlock::Passphrase(
-            Secret::prompt(&format!("Passphrase for {volume}: ")).map_err(secret_error)?,
-        ),
     })
 }
 
@@ -352,28 +266,26 @@ fn open_and_mount(
     let Prepared {
         device: _,
         container,
-        index,
+        volume,
+        snapshot,
         unlock: secret,
         mountpoint,
     } = prepared;
-    let key = match secret {
-        Unlock::None => None,
-        Unlock::Passphrase(secret) => {
-            let sb = container.volume_superblock_at(index)?;
-            Some(unlock(&container, &sb, secret.as_bytes(), args.user)?)
-        }
-        Unlock::Key(key) => Some(key),
-    };
-    let from_key_file = args.secret.key_file.is_some();
+    let key = volume_key(&container, &volume, secret, args.select.user)?;
+    let from_key_file = args.select.secret.key_file.is_some();
     let block_size = container.block_size();
     let sizes = CacheSizes::from_mb(args.cache_mb);
-    let volume = Volume::open_sized(container, index, key, sizes).map_err(|err| match err {
+    let opened = Volume::open_sized(container, &volume, key, snapshot.as_ref(), sizes);
+    let volume = opened.map_err(|err| match err {
         Error::Corrupt { .. } if from_key_file => Failure {
             code: 4,
             message: format!("the key file does not decrypt the volume ({err})"),
         },
         err => err.into(),
     })?;
+    if let Some(notice) = volume.notice() {
+        eprintln!("russet: notice: {notice}");
+    }
     let owner = match args.owner {
         Owner::Mounter => Some((
             nix::unistd::getuid().as_raw(),
@@ -476,34 +388,9 @@ fn quiet() -> Result<(), Failure> {
     Ok(())
 }
 
-/// A UUID as `russet info` prints it, hyphens optional.
-fn parse_uuid(text: &str) -> Result<[u8; 16], String> {
-    let hex: Vec<u8> = text.bytes().filter(|&b| b != b'-').collect();
-    let bad = || format!("{text:?} is not a UUID");
-    if hex.len() != 32 {
-        return Err(bad());
-    }
-    let mut uuid = [0u8; 16];
-    for (byte, pair) in uuid.iter_mut().zip(hex.as_chunks::<2>().0) {
-        let pair = std::str::from_utf8(pair).map_err(|_| bad())?;
-        *byte = u8::from_str_radix(pair, 16).map_err(|_| bad())?;
-    }
-    Ok(uuid)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn uuids_parse_with_or_without_hyphens() {
-        let want = [
-            0xEB, 0xC6, 0xC0, 0x64, 0, 0, 0x11, 0xAA, 0xAA, 0x11, 0, 0x30, 0x65, 0x43, 0xEC, 0xAC,
-        ];
-        assert_eq!(parse_uuid("EBC6C064-0000-11AA-AA11-00306543ECAC"), Ok(want));
-        assert_eq!(parse_uuid("ebc6c064000011aaaa1100306543ecac"), Ok(want));
-        assert!(parse_uuid("EBC6C064").is_err());
-    }
 
     #[test]
     fn the_newest_mount_on_a_point_gives_the_device() {

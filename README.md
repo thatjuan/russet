@@ -17,7 +17,7 @@ russet mount disk.img ~/mnt                          # asks for the passphrase i
 sudo russet mount /dev/sdb2 /mnt/mac --allow-other
 ```
 
-`russet mount` returns once the mount is ready and the server keeps running in the background; `--foreground` keeps it attached and logging. Unmount with `fusermount3 -u ~/mnt`, or `sudo umount /mnt/mac`, and the server exits. `--volume` picks a volume by name or index, `--passphrase-fd` and `--passphrase-file` read the passphrase without a prompt, and `--owner disk` shows the stored owners instead of the user who mounted. `tests/mount/run.sh` checks every fixture through a mount on spider.
+`russet mount` returns once the mount is ready and the server keeps running in the background; `--foreground` keeps it attached and logging. Unmount with `fusermount3 -u ~/mnt`, or `sudo umount /mnt/mac`, and the server exits. `--volume` picks a volume by name or index and is required when the container has several, `--snapshot` opens a snapshot by name or xid (`russet info` lists them), `--passphrase-fd` and `--passphrase-file` read the passphrase without a prompt, and `--owner disk` shows the stored owners instead of the user who mounted. `tests/mount/run.sh` checks every fixture through a mount on spider.
 
 ## Performance
 

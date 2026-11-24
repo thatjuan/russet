@@ -6,18 +6,14 @@
 
 use std::fs::File;
 use std::io::{self, Read};
-#[cfg(target_os = "linux")]
 use std::path::Path;
 
-#[cfg(target_os = "linux")]
 use russet_core::VolumeKey;
-#[cfg(target_os = "linux")]
 use zeroize::Zeroize;
 use zeroize::Zeroizing;
 
 /// The size of a secret's buffer; a passphrase must be shorter.
 const MAX_SECRET: usize = 4096;
-#[cfg(target_os = "linux")]
 const KEY_LEN: usize = 32;
 
 /// A passphrase or key in locked, zeroed-on-drop memory.
@@ -43,7 +39,6 @@ impl Secret {
     }
 
     /// The passphrase in `path`, up to its first newline.
-    #[cfg(target_os = "linux")]
     pub fn from_file(path: &Path) -> io::Result<Secret> {
         Secret::read_line(File::open(path)?)
     }
@@ -84,7 +79,6 @@ impl Secret {
 }
 
 /// The 32-byte volume key in `path`, which must hold exactly that.
-#[cfg(target_os = "linux")]
 pub fn read_key_file(path: &Path) -> io::Result<VolumeKey> {
     let mut secret = Secret::locked();
     let mut file = File::open(path)?;
