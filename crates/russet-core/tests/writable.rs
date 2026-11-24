@@ -16,12 +16,40 @@ use russet_core::{BlockDevice, WritableDevice};
 /// Set to an image path, this asks the child tests below to act on it.
 const CHILD: &str = "RUSSET_WRITABLE_CHILD";
 
-/// A new image of `blocks` 4 KiB blocks under the test's scratch directory.
-fn image(name: &str, blocks: usize) -> PathBuf {
-    let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("writable-{name}.img"));
-    let bytes: Vec<u8> = (0..blocks * ALIGN).map(|i| (i % 253) as u8).collect();
-    std::fs::write(&path, bytes).unwrap();
-    path
+/// A new image of `blocks` 4 KiB blocks in the system's temporary directory, removed
+/// with what else it names (`with_extension`) when dropped. Not under
+/// `CARGO_TARGET_TMPDIR`, which may sit on a network share: macOS's SMB client grants
+/// a second exclusive `flock` on the same file.
+struct Image(PathBuf);
+
+impl Image {
+    fn new(name: &str, blocks: usize) -> Self {
+        let file = format!("russet-writable-{name}-{}.img", std::process::id());
+        let path = std::env::temp_dir().join(file);
+        let bytes: Vec<u8> = (0..blocks * ALIGN).map(|i| (i % 253) as u8).collect();
+        std::fs::write(&path, bytes).unwrap();
+        Self(path)
+    }
+}
+
+impl std::ops::Deref for Image {
+    type Target = Path;
+    fn deref(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl AsRef<Path> for Image {
+    fn as_ref(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for Image {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+        let _ = std::fs::remove_file(self.0.with_extension("strace"));
+    }
 }
 
 /// Runs the test `name` of this binary in a child process with `CHILD` set to `path`,
@@ -46,7 +74,7 @@ fn run_child(name: &str, path: &Path, wrapper: &[&str]) -> bool {
 
 #[test]
 fn a_second_writer_is_refused_in_this_process_and_another() {
-    let path = image("held", 4);
+    let path = Image::new("held", 4);
     let first = FileDevice::open_rw(&path).unwrap();
     let again = FileDevice::open_rw(&path).err().unwrap();
     assert_eq!(again.kind(), std::io::ErrorKind::ResourceBusy);
@@ -72,7 +100,7 @@ fn child_cannot_open_rw() {
 
 #[test]
 fn writes_reach_the_file_and_a_failed_write_is_fatal() {
-    let path = image("fatal", 4);
+    let path = Image::new("fatal", 4);
     let dev = FileDevice::open_rw(&path).unwrap();
     let mut block = AlignedBuf::zeroed(ALIGN);
     block.fill(0xa5);
@@ -114,7 +142,7 @@ fn flush_is_fdatasync() {
         eprintln!("skipped: no {}", strace.display());
         return;
     }
-    let path = image("flush", 2);
+    let path = Image::new("flush", 2);
     let trace = path.with_extension("strace");
     let out = trace.to_str().unwrap();
     let wrapper = [
