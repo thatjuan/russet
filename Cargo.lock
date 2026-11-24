@@ -1040,6 +1040,7 @@ dependencies = [
  "rayon",
  "rpassword",
  "russet-core",
+ "russet-damage",
  "serde_json",
  "sha2",
  "zerocopy",
@@ -1080,6 +1081,15 @@ dependencies = [
  "unicode-normalization",
  "zerocopy",
  "zeroize",
+]
+
+[[package]]
+name = "russet-damage"
+version = "0.1.0"
+dependencies = [
+ "flate2",
+ "russet-core",
+ "zerocopy",
 ]
 
 [[package]]

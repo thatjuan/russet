@@ -215,7 +215,7 @@ pub fn volume_key(
 }
 
 /// A UUID as `russet info` prints it, hyphens optional.
-fn parse_uuid(text: &str) -> Result<[u8; 16], String> {
+pub fn parse_uuid(text: &str) -> Result<[u8; 16], String> {
     let hex: Vec<u8> = text.bytes().filter(|&b| b != b'-').collect();
     let bad = || format!("{text:?} is not a UUID");
     if hex.len() != 32 {

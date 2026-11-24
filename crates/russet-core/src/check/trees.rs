@@ -117,17 +117,14 @@ impl Tree<'_> {
                     None => continue,
                 },
             };
+            // The header first: a mapping to another node shows as that node's identifier.
+            self.check_header(&node, &pending, addr, findings);
             if !seen.insert(addr) {
-                findings.add(
-                    Invariant::Allocation,
-                    Some(addr),
-                    Some(pending.oid),
-                    format!("{}: node reached twice", self.what),
-                );
+                let msg = format!("{}: node reached twice", self.what);
+                findings.add(Invariant::Allocation, Some(addr), Some(pending.oid), msg);
                 continue;
             }
             walked.nodes.push(addr);
-            self.check_header(&node, &pending, addr, findings);
             self.check_keys(&node, &pending, addr, findings);
             if node.is_leaf() {
                 keys = keys.saturating_add(node.len() as u64);

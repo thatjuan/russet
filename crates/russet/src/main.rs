@@ -1,4 +1,4 @@
-//! The `russet` command line: `info`, `mount` (Linux only), `verify` and `census`.
+//! The `russet` command line: `info`, `mount` (Linux only), `verify`, `census` and `check`.
 
 mod census;
 #[cfg(target_os = "linux")]
@@ -17,7 +17,10 @@ use russet_core::{
     VolumeInfo, container::uuid_string,
 };
 
-use open::{Failure, Unlock, VolumeArgs, choose_snapshot, choose_volume, given_secret, volume_key};
+use open::{
+    Failure, SecretArgs, Unlock, VolumeArgs, choose_snapshot, choose_volume, given_secret,
+    parse_uuid, volume_key,
+};
 
 /// Reads APFS volumes on Linux, read-only.
 #[derive(Parser)]
@@ -49,6 +52,23 @@ enum Command {
         manifest: PathBuf,
         #[command(flatten)]
         select: VolumeArgs,
+    },
+    /// Check every invariant of a container's metadata; exit 1 on any finding.
+    Check {
+        /// An image file, a block device or a partition.
+        device: PathBuf,
+        /// Print JSON instead of text.
+        #[arg(long)]
+        json: bool,
+        /// The encrypted volume the secret unlocks, by name or index; with none, the only
+        /// encrypted volume. Other encrypted volumes are checked locked.
+        #[arg(long, value_name = "NAME|N")]
+        volume: Option<String>,
+        #[command(flatten)]
+        secret: SecretArgs,
+        /// Unlock with this unlock record only.
+        #[arg(long, value_name = "UUID", value_parser = parse_uuid)]
+        user: Option<[u8; 16]>,
     },
     /// List every record and field that differs between two states of one volume.
     Census {
@@ -92,8 +112,86 @@ fn main() -> ExitCode {
             default_sigpipe();
             census(&before, &after, json, compare.as_deref(), &select)
         }
+        Command::Check {
+            device,
+            json,
+            volume,
+            secret,
+            user,
+        } => {
+            default_sigpipe();
+            check(&device, json, volume.as_deref(), &secret, user)
+        }
         #[cfg(target_os = "linux")]
         Command::Mount(args) => mount::mount(args),
+    }
+}
+
+/// Runs the full invariant checker on `device`, unlocking one encrypted volume with the
+/// secret the options give. Exits 1 on any finding.
+fn check(
+    device: &Path,
+    json: bool,
+    volume: Option<&str>,
+    secret: &SecretArgs,
+    user: Option<[u8; 16]>,
+) -> ExitCode {
+    let result = (|| {
+        let container = Container::open(Arc::new(FileDevice::open(device)?))?;
+        let mut keys = Vec::new();
+        let encrypted: Vec<VolumeInfo> = container
+            .volumes()?
+            .into_iter()
+            .filter(|v| v.encrypted)
+            .collect();
+        let target = match volume {
+            Some(_) => Some(choose_volume(&container, volume)?),
+            None => match encrypted.as_slice() {
+                [only] => Some(only.clone()),
+                _ => None,
+            },
+        };
+        if let Some(target) = target
+            && let Some(secret) = given_secret(secret, &target)?
+            && let Some(key) = volume_key(&container, &target, secret, user)?
+        {
+            keys.push((target.index, key));
+        }
+        Ok::<_, Failure>(russet_core::check::full(&container, &keys))
+    })();
+    let report = match result {
+        Ok(report) => report,
+        Err(failure) => return fail(failure),
+    };
+    if json {
+        let findings: Vec<serde_json::Value> = report
+            .findings
+            .iter()
+            .map(|f| {
+                serde_json::json!({
+                    "invariant": f.invariant.id(),
+                    "name": f.invariant.name(),
+                    "block": f.block,
+                    "object": f.object,
+                    "message": f.message,
+                })
+            })
+            .collect();
+        let out = serde_json::json!({ "findings": findings, "notes": report.notes });
+        println!("{out:#}");
+    } else {
+        for finding in &report.findings {
+            println!("{finding}");
+        }
+        for note in &report.notes {
+            println!("note: {note}");
+        }
+        println!("{} findings", report.findings.len());
+    }
+    if report.is_clean() {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
     }
 }
 

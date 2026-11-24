@@ -11,12 +11,13 @@ russet info <DEVICE> [--json]
 russet mount <DEVICE> <MOUNTPOINT> [OPTIONS]
 russet verify <DEVICE> --manifest <FILE> [OPTIONS]
 russet census <BEFORE> <AFTER> [--json] [--compare <FILE>] [OPTIONS]
+russet check <DEVICE> [--json] [OPTIONS]
 russet --version
 ```
 
 ## Description
 
-russet reads Apple File System containers from a block device, a partition, a whole disk with a GUID partition table, or a raw image file. `info` describes a container, `mount` serves one of its volumes read-only over FUSE, `verify` reads a whole volume and compares it with a fixture manifest, and `census` lists what changed between two states of one volume.
+russet reads Apple File System containers from a block device, a partition, a whole disk with a GUID partition table, or a raw image file. `info` describes a container, `mount` serves one of its volumes read-only over FUSE, `verify` reads a whole volume and compares it with a fixture manifest, `census` lists what changed between two states of one volume, and `check` checks every invariant of a container's metadata.
 
 `<DEVICE>` is the image file or device. A device node normally belongs to root, so reading one needs root or membership of the group that owns it.
 
@@ -96,6 +97,19 @@ With `--compare`, it reads a census of the same change written earlier with `--j
 | `--key-file <PATH>` | As for `mount`. |
 | `--user <UUID>` | As for `mount`. |
 
+## russet check
+
+Checks every invariant of the container's metadata, as the writer does before a commit: objects and their checksums, types, identifiers and xids; that the blocks referenced equal the blocks allocated; the free counts; every object-map mapping; B-tree order and counts; directory entries, names, hashes, child and link counts; data streams and volume counters; the free queues; and the encryption pattern of extents. Each finding is printed with its invariant's number and name, the block or object concerned, and what is wrong, followed by notes on what could not be checked. It exits 1 if anything is found. An encrypted volume without its secret is checked as far as its plaintext structures go, and a note says so.
+
+| Option | Meaning |
+|---|---|
+| `--json` | Print `{"findings": [{"invariant", "name", "block", "object", "message"}], "notes": [...]}` instead of text. |
+| `--volume <NAME\|N>` | The encrypted volume the secret unlocks. Without it, the secret goes to the container's only encrypted volume. |
+| `--passphrase-fd <N>` | As for `mount`. |
+| `--passphrase-file <PATH>` | As for `mount`. |
+| `--key-file <PATH>` | As for `mount`. |
+| `--user <UUID>` | As for `mount`. |
+
 ## Environment
 
 `RUST_LOG` sets the log level of a `--foreground` server, for example `RUST_LOG=debug`. A background server logs warnings only, to nowhere once it has detached.
@@ -105,7 +119,7 @@ With `--compare`, it reads a census of the same change written earlier with `--j
 | Code | Meaning |
 |---|---|
 | 0 | Success. |
-| 1 | An I/O error, a corrupt volume, a failed mount, or a difference found by `verify` or `census --compare`. |
+| 1 | An I/O error, a corrupt volume, a failed mount, a difference found by `verify` or `census --compare`, or a finding of `check`. |
 | 2 | A usage error, including a volume or snapshot that does not exist and a mount point that cannot be used. |
 | 3 | A volume russet cannot read: not APFS, a Fusion drive, per-file keys, encryption in progress, an unknown feature, and the other refusals `info` reports. |
 | 4 | A wrong or missing password, recovery key or key file. |

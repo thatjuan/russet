@@ -1,0 +1,26 @@
+[package]
+name = "russet-damage"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Writes deliberately damaged copies of APFS fixtures, one fault per checker invariant"
+publish = false
+
+[[bin]]
+name = "damage"
+path = "src/main.rs"
+
+[dependencies]
+russet-core = { version = "0.1.0", path = "../../crates/russet-core" }
+zerocopy = "0.8"
+
+[dev-dependencies]
+flate2 = "1"
+
+# A test tool, not a parser the mount relies on: the binaries' lint set.
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
