@@ -17,6 +17,7 @@ use crate::{Result, checksum, corrupt};
 /// The unit of every device read: offsets, lengths and buffer addresses are multiples of it.
 pub const ALIGN: usize = 4096;
 const ALIGN_U64: u64 = ALIGN as u64;
+const UNIT_U64: u64 = UNIT as u64;
 
 /// A zero-filled heap buffer whose start is 4096-aligned, as `O_DIRECT` requires.
 pub struct AlignedBuf(AVec<u8, ConstAlign<ALIGN>>);
@@ -180,7 +181,7 @@ struct XtsDevice {
 impl BlockDevice for XtsDevice {
     fn read_at(&self, offset: u64, buf: &mut [u8]) -> io::Result<()> {
         self.inner.read_at(offset, buf)?;
-        self.xts.decrypt_units(offset / UNIT as u64, buf);
+        self.xts.decrypt_units(offset / UNIT_U64, buf);
         Ok(())
     }
     fn len(&self) -> u64 {
