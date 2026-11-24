@@ -7,7 +7,7 @@
 #
 # For each target: a static binary from the `dist` profile, linked against glibc with
 # `crt-static` (musl's allocator and memcpy cost a quarter of the speed on compressed
-# reads; see bench/results/2026-11-23-release.md), its symbols split into
+# reads; see bench/results/2026-11-24-release.md), its symbols split into
 # dist/russet-<version>-<target>.debug, and dist/russet-<version>-<target>.tar.gz
 # with the stripped binary, LICENSE, THIRD-PARTY-NOTICES.md and README.md, plus its
 # .sha256. Paths are fixed inside the container and remapped, and the archive's

@@ -252,6 +252,8 @@ Extended attributes are exposed under their own names (`com.apple.quarantine`), 
 
 Once the device is open and the mount is made, the server needs nothing else from the system. It then sets `no_new_privs`, drops capabilities and applies a Landlock rule set that denies all file-system access. A bug in the parser is then confined to a process that can read one device.
 
+The rules are per thread on Linux 6.12, so the main thread confines itself before it starts the FUSE workers, which inherit the rules, and each decoding thread confines itself as it starts. The workers share one `/dev/fuse` descriptor, because cloning it opens the device again. A confined server cannot unmount: as root it lacks `CAP_SYS_ADMIN`, and `no_new_privs` and Landlock keep it from running `fusermount3`. So the process forks before the unlock, and the parent, which stays unconfined and holds only the mount point, unmounts lazily when the server asks (on `SIGTERM`, `SIGINT` or `SIGHUP`), when the parent gets one of those signals, and when the server dies. Letting the kernel end the mount when the server closes `/dev/fuse` was not enough: the mount stays behind, and every access to it fails.
+
 ## Command line
 
 ```
