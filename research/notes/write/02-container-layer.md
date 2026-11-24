@@ -180,7 +180,7 @@ We conclude: copy the whole block, change the documented fields in the table, ad
 
 ## Open format questions
 
-1. In what order does macOS write and flush a checkpoint, and is block 0 written at every commit or only at unmount?
+1. In what order does macOS write and flush a checkpoint, and is block 0 written at every commit or only at unmount? Answered for macOS 27 and 26 in [docs/format/commit.md](../../../docs/format/commit.md).
 2. When may a free-queue entry be released: once its xid is below the current one, or later? What forces release on the main queue, and what does `sfq_tree_node_limit` bound?
 3. What does `SM_FLAG_VERSIONED` change, and what are `ci_xid` and the internal-pool bitmap's xid used for at mount?
 4. When do allocation zones become non-zero, and must a writer honour or update them?
@@ -188,7 +188,7 @@ We conclude: copy the whole block, change the documented fields in the table, ad
 6. Under snapshots, which mappings and blocks must be kept, and how are `om_most_recent_snap` and the snapshot tree maintained on each write?
 7. Which operations add reaper work, and what must a mounting writer do with a non-idle reaper?
 8. What are the six fields past offset 1056 of the volume superblock, and does `fsck_apfs` check them?
-9. How does a checkpoint with more than 101 ephemeral objects lay out its map blocks, and how does the data area wrap?
+9. How does a checkpoint with more than 101 ephemeral objects lay out its map blocks, and how does the data area wrap? The wrap is answered for macOS 27 and 26 in [docs/format/commit.md](../../../docs/format/commit.md); no workload produced a second map block.
 10. Does `fsck_apfs` verify `nx_counters`, and may a foreign writer raise `nx_newest_mounted_version`?
 
 No MIT-licensed incremental writer exists to answer these: go-apfs-v2 builds whole images, and its README lists distinct transaction ids and incremental checkpoints as planned work [G1].
