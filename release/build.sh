@@ -5,7 +5,9 @@
 #
 #   build.sh <version>
 #
-# For each target: a static binary from the `dist` profile, its symbols split into
+# For each target: a static binary from the `dist` profile, linked against glibc with
+# `crt-static` (musl's allocator and memcpy cost a quarter of the speed on compressed
+# reads; see bench/results/2026-11-23-release.md), its symbols split into
 # dist/russet-<version>-<target>.debug, and dist/russet-<version>-<target>.tar.gz
 # with the stripped binary, LICENSE, THIRD-PARTY-NOTICES.md and README.md, plus its
 # .sha256. Paths are fixed inside the container and remapped, and the archive's
@@ -15,13 +17,11 @@ version=$1
 : "${SOURCE_DATE_EPOCH:?set it to the commit time}"
 cd /src
 objcopy="$(rustc --print sysroot)/lib/rustlib/x86_64-unknown-linux-gnu/bin/llvm-objcopy"
-export RUSTFLAGS="--remap-path-prefix=/src=. --remap-path-prefix=$CARGO_HOME=/cargo"
-# Both targets link with the bundled lld against the musl that rustup ships.
-export CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld
-export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld
+export RUSTFLAGS="-C target-feature=+crt-static --remap-path-prefix=/src=. --remap-path-prefix=$CARGO_HOME=/cargo"
+export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc
 stage=$(mktemp -d)
 
-for target in x86_64-unknown-linux-musl aarch64-unknown-linux-musl; do
+for target in x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu; do
     cargo build --locked --profile dist -p russet --target "$target"
     name=russet-$version-$target
     mkdir "$stage/$name"
