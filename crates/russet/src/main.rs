@@ -2,6 +2,7 @@
 
 mod verify;
 
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -9,8 +10,9 @@ use std::sync::Arc;
 use clap::{Parser, Subcommand};
 use russet_core::{
     Container, EncryptionState, Error, FileDevice, RecordKind, UnlockRecord, Unsupported, Volume,
-    VolumeInfo, container::uuid_string,
+    VolumeInfo, container::uuid_string, unlock,
 };
+use zeroize::Zeroizing;
 
 /// Reads APFS volumes on Linux, read-only.
 #[derive(Parser)]
@@ -78,7 +80,8 @@ fn report(result: Result<(), Error>) -> ExitCode {
     }
 }
 
-/// Compares the first volume of `device` with `manifest`; exits 1 on any difference.
+/// Compares the first volume of `device` with `manifest`, unlocking it with the
+/// passphrase read from `passphrase_fd`; exits 1 on any difference.
 fn verify(device: &Path, manifest: &Path, passphrase_fd: Option<i32>) -> ExitCode {
     let manifest: serde_json::Value = match std::fs::read(manifest)
         .map_err(|e| e.to_string())
@@ -90,14 +93,17 @@ fn verify(device: &Path, manifest: &Path, passphrase_fd: Option<i32>) -> ExitCod
             return ExitCode::from(2);
         }
     };
-    if passphrase_fd.is_some() {
-        // Wiring the passphrase through unlock arrives with #26.
-        eprintln!("russet: unlocking encrypted volumes is not implemented yet");
-        return ExitCode::from(4);
-    }
     let result = (|| {
-        let container = Container::open(Arc::new(FileDevice::open(device)?))?;
-        let volume = Volume::open(Arc::new(container), 0, None)?;
+        let container = Arc::new(Container::open(Arc::new(FileDevice::open(device)?))?);
+        let key = match passphrase_fd {
+            Some(fd) => {
+                let secret = read_secret(fd)?;
+                let sb = container.volume_superblock_at(0)?;
+                Some(unlock(&container, &sb, &secret, None)?)
+            }
+            None => None,
+        };
+        let volume = Volume::open(container, 0, key)?;
         verify::verify(&volume, &manifest)
     })();
     match result {
@@ -111,6 +117,17 @@ fn verify(device: &Path, manifest: &Path, passphrase_fd: Option<i32>) -> ExitCod
         }
         Err(err) => report(Err(err)),
     }
+}
+
+/// Reads a secret from file descriptor `fd` to its end, without one trailing newline.
+fn read_secret(fd: i32) -> std::io::Result<Zeroizing<Vec<u8>>> {
+    // Room for any passphrase, so reading does not reallocate and leave copies behind.
+    let mut secret = Zeroizing::new(Vec::with_capacity(4096));
+    std::fs::File::open(format!("/dev/fd/{fd}"))?.read_to_end(&mut secret)?;
+    if secret.last() == Some(&b'\n') {
+        secret.pop();
+    }
+    Ok(secret)
 }
 
 fn info(path: &Path, json: bool) -> Result<(), Error> {
