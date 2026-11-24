@@ -79,12 +79,15 @@ measure g /opt/bench/run.sh --mount $mnt --label "'linux-apfs-rw plain'" --devic
 g cat /opt/bench/out/raw.json >"$out/loop-raw-guest.json"
 g cat /opt/bench/out/plain.json >"$out/loop-linux-apfs-rw-plain.json"
 
-# The module has no decryption; record what a mount of the encrypted volume says.
+# The module has no decryption; record what a mount of the encrypted volume
+# (index 1: its default volume was deleted) and a read of one file say, then
+# keep the guest's kernel log.
 g umount $mnt
 {
   echo "linux-apfs-rw on the encrypted volume:"
-  g sh -c "'mount -t apfs -o ro /dev/vdc1 $mnt; echo exit status \$?; dmesg | grep -i apfs | tail -5; umount $mnt 2>/dev/null; true'" 2>&1
+  g sh -c "'mount -t apfs -o ro,vol=1 /dev/vdc1 $mnt; echo mount exit status \$?; ls $mnt; head -c 16 $mnt/seq/seq.bin | od -An -tx1; umount $mnt 2>/dev/null; true'" 2>&1
 } >"$out/linux-apfs-rw-enc.txt"
+g dmesg >"$out/guest-dmesg.txt"
 
 {
   echo "host: $(uname -r), $(lscpu | sed -n 's/^Model name: *//p'), $(nproc) threads, $(free -g | awk '/^Mem/ { print $2 }') GiB"
@@ -93,6 +96,6 @@ g umount $mnt
   echo "apfs-fuse: $(git -C "$HOME/bench-tools/apfs-fuse" log -1 --format='%h %cd' --date=short)"
   echo "qemu: $(qemu-system-x86_64 --version | head -1)"
   echo "guest: $(g uname -r), $(g nproc) vCPUs, $(g free -g | awk '/^Mem/ { print $2 }') GiB"
-  echo "linux-apfs-rw: $(g dpkg-query -W -f '${Package} ${Version}' apfs-dkms)"
+  echo "linux-apfs-rw: $(g dpkg-query -W apfs-dkms), module $(g modinfo -F version apfs)"
 } >"$out/versions.txt"
 cat "$out/versions.txt"

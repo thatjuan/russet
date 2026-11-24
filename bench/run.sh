@@ -16,7 +16,9 @@
 #   W2        read every file under small/, 8 readers                   files/s, MiB/s
 #   W3        find tree/ -type f -printf '%s\n'                         entries/s
 #   W4-<c>    read every file under comp/<c>/, 8 readers                MiB/s
-#   W5        fio random 4 KiB reads of rand/, 8 jobs, 30 s, buffered   IOPS, p50, p99
+#   W5        fio random 4 KiB reads of rand/, buffered, 8 jobs, 30 s   IOPS, p50, p99
+#             at most; each job reads its own eighth of the file, every
+#             block once, so the page cache cannot serve a repeat
 #
 # A run fails if the tool reports an error or the bytes or files read differ
 # from dataset.manifest.json. The failure is recorded in the result file, the
@@ -75,11 +77,14 @@ read_errors() {
 # Runs workload $1 once, cold, and appends its record. It runs in a subshell,
 # so die ends only this run; errexit is off there, so every failure must die.
 run_once() {
-  local w=$1 run=$2 me=$BASHPID cpu0 cpu1 t0 t1 pid= drv0 drv=null m key file=
+  local w=$1 run=$2 me=$BASHPID cpu0 cpu1 t0 t1 pid= drv0 drv=null m key file= part
   bash -c "$remount" >&2 || die "remount failed"
   case $w in
     W1) file=$(only_file "$mount/seq") || die "$label W1: no seq/ file" ;;
-    W5) file=$(only_file "$mount/rand") || die "$label W5: no rand/ file" ;;
+    W5)
+      file=$(only_file "$mount/rand") || die "$label W5: no rand/ file"
+      part=$(($(stat -c %s "$file") / 8))
+      ;;
   esac
   if [[ -n $driver ]]; then
     pid=$(pgrep -n -x "$driver") || die "no $driver process after remount"
@@ -96,8 +101,8 @@ run_once() {
     W3) find "$mount/tree/" -type f -printf '%s\n' >"$scratch/out" || die "$label W3: find failed" ;;
     W4-*) "$readtree" "$mount/comp/${w#W4-}" 8 >"$scratch/out" 2>"$scratch/err" || read_errors ;;
     W5)
-      fio --name=W5 --filename="$file" --readonly --rw=randread --bs=4k \
-        --ioengine=psync --direct=0 --numjobs=8 --time_based --runtime=30 --group_reporting \
+      fio --name=W5 --filename="$file" --readonly --rw=randread --bs=4k --size="$part" \
+        --offset_increment="$part" --ioengine=psync --direct=0 --numjobs=8 --runtime=30 --group_reporting \
         --percentile_list=50:99 --output-format=json --output="$scratch/out" >&2 || die "$label W5: fio failed"
       ;;
     *) die "unknown workload $w" ;;
