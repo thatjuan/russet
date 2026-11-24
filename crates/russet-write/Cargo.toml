@@ -1,0 +1,13 @@
+[package]
+name = "russet-write"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Writes APFS volumes: the layers between the writer and the medium"
+
+[dependencies]
+russet-core = { version = "0.1.0", path = "../russet-core" }
+
+[lints]
+workspace = true
