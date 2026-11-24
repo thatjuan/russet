@@ -27,3 +27,11 @@ unwrap_used = "deny"
 expect_used = "deny"
 panic = "deny"
 arithmetic_side_effects = "deny"
+
+# The release binaries of `cargo xtask release`. Symbols go into a separate file there.
+[profile.dist]
+inherits = "release"
+opt-level = 3
+lto = "thin"
+panic = "abort"
+debug = "line-tables-only"

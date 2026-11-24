@@ -29,6 +29,9 @@ enum Task {
     /// Run one fuzz target on spider for `seconds` with `fuzz/run.sh`, e.g.
     /// `cargo xtask fuzz catalog_walk 3600`.
     Fuzz { target: String, seconds: u64 },
+    /// Build the static release archives into `dist/`: in a container on Linux, and
+    /// from a Mac by running this on spider and copying `dist/` back.
+    Release,
 }
 
 fn main() -> ExitCode {
@@ -39,6 +42,7 @@ fn main() -> ExitCode {
         Task::Fuzz { target, seconds } => {
             spider(&root, &["fuzz/run.sh".into(), seconds.to_string(), target])
         }
+        Task::Release => release(&root),
     };
     if ok {
         ExitCode::SUCCESS
@@ -88,6 +92,84 @@ fn spider(root: &Path, command: &[String]) -> bool {
             .args(FUZZ_STATE.map(|dir| format!("--exclude=/fuzz/{dir}/")))
             .args([&source, &dest]))
         && run(Command::new("ssh").args([SPIDER, &remote]))
+}
+
+/// The image `release/Dockerfile` builds, and the volumes that keep its build state.
+const RELEASE_IMAGE: &str = "russet-release:1.98.1";
+const RELEASE_VOLUMES: [&str; 2] = [
+    "russet-release-target:/target",
+    "russet-release-registry:/usr/local/cargo/registry",
+];
+
+/// Builds the archives with `release/build.sh` in the release image, or on a Mac asks
+/// spider to and fetches the result. `SOURCE_DATE_EPOCH` defaults to the commit time.
+fn release(root: &Path) -> bool {
+    let epoch = std::env::var("SOURCE_DATE_EPOCH").ok().or_else(|| {
+        let out = Command::new("git")
+            .args(["log", "-1", "--format=%ct"])
+            .current_dir(root)
+            .output()
+            .ok()?;
+        Some(String::from_utf8(out.stdout).ok()?.trim().to_owned()).filter(|e| !e.is_empty())
+    });
+    let Some(epoch) = epoch else {
+        eprintln!("xtask: set SOURCE_DATE_EPOCH; there is no git history to take it from");
+        return false;
+    };
+    if !cfg!(target_os = "linux") {
+        let Some(branch) = current_branch(root) else {
+            return false;
+        };
+        let command = [
+            "env",
+            &format!("SOURCE_DATE_EPOCH={epoch}"),
+            "cargo",
+            "xtask",
+            "release",
+        ];
+        return spider(root, &command.map(String::from))
+            && run(Command::new("rsync")
+                .arg("-a")
+                .arg(format!("{SPIDER}:build/russet/{branch}/dist/"))
+                .arg(root.join("dist/")));
+    }
+    let dist = root.join("dist");
+    if let Err(err) = std::fs::create_dir_all(&dist) {
+        eprintln!("xtask: {}: {err}", dist.display());
+        return false;
+    }
+    let id = |flag| {
+        Command::new("id")
+            .arg(flag)
+            .output()
+            .ok()
+            .and_then(|out| String::from_utf8(out.stdout).ok())
+            .map_or_else(|| "0".into(), |id| id.trim().to_owned())
+    };
+    let mut docker = Command::new("docker");
+    docker
+        .args(["run", "--rm"])
+        .arg("-v")
+        .arg(format!("{}:/src:ro", root.display()))
+        .arg("-v")
+        .arg(format!("{}:/dist", dist.display()));
+    for volume in RELEASE_VOLUMES {
+        docker.args(["-v", volume]);
+    }
+    docker
+        .args(["-e", "CARGO_TARGET_DIR=/target"])
+        .args(["-e", &format!("SOURCE_DATE_EPOCH={epoch}")])
+        .args(["-e", &format!("HOST_UID={}", id("-u"))])
+        .args(["-e", &format!("HOST_GID={}", id("-g"))])
+        .args([
+            RELEASE_IMAGE,
+            "/src/release/build.sh",
+            env!("CARGO_PKG_VERSION"),
+        ]);
+    run(Command::new("docker")
+        .args(["build", "-q", "-t", RELEASE_IMAGE])
+        .arg(root.join("release")))
+        && run(&mut docker)
 }
 
 fn current_branch(root: &Path) -> Option<String> {

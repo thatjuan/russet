@@ -1,0 +1,42 @@
+#!/bin/sh
+# Builds the release archives inside the image of release/Dockerfile. Run by
+# `cargo xtask release`, which mounts the source read-only at /src and the output
+# directory at /dist:
+#
+#   build.sh <version>
+#
+# For each target: a static binary from the `dist` profile, its symbols split into
+# dist/russet-<version>-<target>.debug, and dist/russet-<version>-<target>.tar.gz
+# with the stripped binary, LICENSE, THIRD-PARTY-NOTICES.md and README.md, plus its
+# .sha256. Paths are fixed inside the container and remapped, and the archive's
+# times come from SOURCE_DATE_EPOCH, so the same commit gives the same bytes.
+set -eu
+version=$1
+: "${SOURCE_DATE_EPOCH:?set it to the commit time}"
+cd /src
+objcopy="$(rustc --print sysroot)/lib/rustlib/x86_64-unknown-linux-gnu/bin/llvm-objcopy"
+export RUSTFLAGS="--remap-path-prefix=/src=. --remap-path-prefix=$CARGO_HOME=/cargo"
+# Both targets link with the bundled lld against the musl that rustup ships.
+export CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld
+export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld
+stage=$(mktemp -d)
+
+for target in x86_64-unknown-linux-musl aarch64-unknown-linux-musl; do
+    cargo build --locked --profile dist -p russet --target "$target"
+    name=russet-$version-$target
+    mkdir "$stage/$name"
+    cd /dist
+    rm -f "$name.debug"
+    "$objcopy" --only-keep-debug "$CARGO_TARGET_DIR/$target/dist/russet" "$name.debug"
+    "$objcopy" --strip-all --add-gnu-debuglink="$name.debug" \
+        "$CARGO_TARGET_DIR/$target/dist/russet" "$stage/$name/russet"
+    cp /src/LICENSE /src/THIRD-PARTY-NOTICES.md /src/README.md "$stage/$name/"
+    chmod 0755 "$stage/$name/russet"
+    chmod 0644 "$stage/$name"/*.md "$stage/$name/LICENSE"
+    tar -C "$stage" --sort=name --owner=0 --group=0 --numeric-owner \
+        --mtime="@$SOURCE_DATE_EPOCH" -cf - "$name" | gzip -9n >"$name.tar.gz"
+    sha256sum "$name.tar.gz" >"$name.tar.gz.sha256"
+    chown "${HOST_UID:-0}:${HOST_GID:-0}" "$name.debug" "$name.tar.gz" "$name.tar.gz.sha256"
+    cd /src
+done
+cat /dist/*.sha256
