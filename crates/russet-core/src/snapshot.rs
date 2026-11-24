@@ -101,12 +101,15 @@ pub(crate) fn list(tree: Option<&BTree>) -> Result<Vec<SnapshotInfo>> {
         }
         Ok(true)
     })?;
+    // Sorted for a binary search, so that a tree of many records is not quadratic.
+    metadata.sort_by_key(|(oid, _)| *oid);
     let mut out = names
         .into_iter()
         .map(|(name, xid, at)| {
             let (_, meta) = metadata
-                .iter()
-                .find(|(oid, _)| *oid == xid)
+                .binary_search_by_key(&xid, |(oid, _)| *oid)
+                .ok()
+                .and_then(|i| metadata.get(i))
                 .ok_or(corrupt("snapshot without metadata", at))?;
             Ok(SnapshotInfo {
                 name,
