@@ -60,8 +60,8 @@ pub struct Volume {
     container: Arc<Container>,
     /// The superblock read from: the live one, or the one saved for the snapshot.
     sb: Box<ApfsSuperblock>,
-    /// The live volume's snapshot metadata tree.
-    snapshots: Option<BTree>,
+    /// The live superblock, whose snapshot metadata tree lists the snapshots.
+    live: Box<ApfsSuperblock>,
     rule: NameRule,
     blocks: Blocks,
     catalog: BTree,
@@ -222,11 +222,11 @@ impl Volume {
         let nodes = node_cache(sizes.node_bytes);
         let omap = Omap::open(blocks.clone(), omap_addr, nodes.clone(), sizes.translations)?;
         let omap = Arc::new(omap);
-        let snapshots = snapshot::tree(&blocks, nodes.clone(), &omap, container.xid(), &live)?;
         let (sb, xid) = match snapshot {
-            None => (live, container.xid()),
+            None => (live.clone(), container.xid()),
             Some(selector) => {
-                let found = snapshot::find(&snapshot::list(snapshots.as_ref())?, selector)?;
+                let tree = snapshot::tree(&blocks, nodes.clone(), &omap, container.xid(), &live)?;
+                let found = snapshot::find(&snapshot::list(tree.as_ref())?, selector)?;
                 if found.dataless {
                     return Err(Unsupported::DatalessSnapshot.into());
                 }
@@ -295,7 +295,7 @@ impl Volume {
         Ok(Volume {
             container,
             sb,
-            snapshots,
+            live,
             rule,
             blocks,
             catalog,
@@ -322,7 +322,15 @@ impl Volume {
 
     /// The volume's snapshots, oldest first; the same at a snapshot as on the live volume.
     pub fn snapshots(&self) -> Result<Vec<SnapshotInfo>> {
-        snapshot::list(self.snapshots.as_ref())
+        let xid = self.container.xid();
+        let tree = snapshot::tree(
+            &self.blocks,
+            self.nodes.clone(),
+            &self.omap,
+            xid,
+            &self.live,
+        )?;
+        snapshot::list(tree.as_ref())
     }
 
     /// Space and file counts: the container's size and free blocks, and this volume's
