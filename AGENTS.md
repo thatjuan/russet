@@ -16,6 +16,15 @@ Where the licence allows, these may also be ported, keeping their notice.
 - go-apfs-v2 (MIT), hashcat's APFS module and `apfs2hashcat.py` (MIT), and libarchive (BSD-2-Clause, for the zlib resource-fork layout).
 - go-apfs (Apache-2.0), for facts only. Do not port from it.
 
+### Sources you may read for facts only
+
+Take the fact, describe it in our own prose in `docs/format/`, and write code from that page. Do not port, paste or paraphrase code or struct listings from any of these.
+
+- go-apfs-v2's image writer. The rest of go-apfs-v2 stays portable under MIT, but its README says the writer began as a study of a GPL tool, so nothing is ported from it.
+- Apple's XNU source (APSL-2.0), for how the kernel treats a volume: flags, version checks, `fsync` behaviour.
+- The message strings in macOS's `fsck_apfs` binary, as a list of what that tool checks.
+- J. T. Sylve's "APFS Internals" prose series.
+
 ### Projects you must never open, fetch, search or quote
 
 linux-apfs-rw, apfsprogs, apfs-fuse and its forks, libfsapfs, dissect.apfs, The Sleuth Kit, drat, 7-Zip, and Paragon's SDK.
