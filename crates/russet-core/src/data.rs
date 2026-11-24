@@ -504,7 +504,14 @@ mod tests {
         let mut image = vec![0u8; BS as usize];
         image.extend(leaf);
         let blocks = Blocks::new(Arc::new(MemDevice::new(image)), BS as u32);
-        let tree = crate::btree::BTree::open(blocks, 1, compare_fext_keys, Ok).unwrap();
+        let tree = crate::btree::BTree::open(
+            blocks,
+            crate::cache::node_cache(1 << 20),
+            1,
+            compare_fext_keys,
+            Ok,
+        )
+        .unwrap();
 
         let mut found = Vec::new();
         tree.scan(&fext_key(5, 0), |k, v, at| {

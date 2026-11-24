@@ -142,10 +142,14 @@ A mounted volume never changes, so cached entries are never invalidated; they ar
 | Cache | Key | Value | Default size |
 |---|---|---|---|
 | Nodes | physical address | decoded, verified `Node` | 256 MiB |
-| Translations | object identifier | physical address and flags | 262,144 entries |
-| Files | inode identifier | attributes, extent list, or compression index | 64 MiB |
+| Translations | object identifier and xid | physical address and flags | 262,144 entries |
+| Files | inode identifier | extent list, or compression index and the fork's extents | 64 MiB |
 
-All three are `quick_cache` caches, which are concurrent and sized by weight. `--cache-mb` sets the total and keeps the proportions. A file's extent list is loaded with one range scan the first time the file is read.
+All three are `quick_cache` caches, which are concurrent and sized by weight: a node by its size, a translation as 1, a file by the bytes it holds. Two threads that miss on the same key load it once, and a failed load is not kept. `--cache-mb N` (default 320, at least 16) splits N MiB 4 to 1 between nodes and files and scales the translation count by N / 320. Each volume's object map, catalog and file-extent tree share one node cache.
+
+A file's extent list is loaded with one range scan the first time the file is read. A list of more than 8 MiB, or more than half a shard of the files cache under a small budget, is not kept whole: the file keeps a window of up to 4,096 extents around its last read and loads another when a read falls outside it.
+
+Each cache counts hits, misses and evictions. `russet mount` logs them on `SIGUSR1` and, at debug level, at unmount.
 
 The kernel does the rest. Because nothing changes, the server gives directory entries and attributes an unlimited lifetime, caches failed lookups too, and keeps file pages across opens.
 

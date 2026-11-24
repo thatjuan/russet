@@ -1,12 +1,12 @@
 //! An open volume: its catalog, read through the volume's object map, and the calls the
 //! FUSE server and `russet verify` make on it.
 
-use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use zerocopy::FromBytes;
 
 use crate::btree::BTree;
+use crate::cache::{Cache, CacheSizes, NodeCache, VolumeCacheStats, Weight, node_cache};
 use crate::catalog::{
     DirCursor, DirEntry, DrecKey, Inode, InodeId, compare_keys, decode_drec, decode_inode,
     hashed_drec_key, key_header, named_key, plain_key, split_key,
@@ -34,6 +34,16 @@ use crate::{Container, Error, Result, Unsupported, VolumeKey, corrupt};
 /// The largest attribute value `Volume::xattr` returns whole; read larger ones, such
 /// as big resource forks, with `Volume::xattr_read`.
 pub const MAX_XATTR_LEN: u64 = 64 << 20;
+/// The most bytes of extents a file's cached state holds whole. A more fragmented file
+/// keeps only a window of extents around its last read.
+const MAX_WHOLE_EXTENTS: u64 = 8 << 20;
+/// The most extents in one such window.
+const MAX_WINDOW: usize = 4096;
+/// A file's cached state, without the bytes it holds, rounded up.
+const STATE_OVERHEAD: u64 = 64;
+/// The files cache is split into shards of at least this much, so that one file's
+/// state of up to `MAX_WHOLE_EXTENTS` fits in a shard.
+const FILE_SHARD: u64 = 2 * MAX_WHOLE_EXTENTS;
 
 /// A volume opened for reading. Every call takes `&self`, and the volume can be shared
 /// between threads.
@@ -47,10 +57,15 @@ pub struct Volume {
     /// The volume key's XTS on an encrypted volume, for file extents with a nonzero
     /// `crypto_id`.
     xts: Option<Xts>,
-    /// Each stream's extents, loaded with one range scan. #13 sizes it.
-    extents: Mutex<HashMap<u64, Arc<[Extent]>>>,
-    /// Each compressed file's content index, by inode, built on its first read.
-    compressed: Mutex<HashMap<u64, Arc<Compressed>>>,
+    /// The volume's object map, whose translations the catalog resolver caches.
+    omap: Arc<Omap>,
+    /// The nodes of the object map, catalog and file-extent trees.
+    nodes: NodeCache,
+    /// How to read each file, by inode, built on its first read.
+    files: Cache<u64, Arc<Content>>,
+    /// The most extents a stream's `Extents::Whole` holds, and one window's size.
+    whole_extents: usize,
+    window_extents: usize,
 }
 
 /// An attribute's value: in its record, or in a data stream.
@@ -59,23 +74,95 @@ enum XattrValue {
     Stream(StreamId),
 }
 
-/// How to read a compressed file's content.
-enum Compressed {
-    /// An inline payload, decoded once.
-    Inline(Vec<u8>),
-    /// Chunks in the resource fork; `codec` is `None` for the stored form.
+/// How to read a file's content: what the files cache holds for each inode read.
+enum Content {
+    /// An uncompressed data stream.
+    Stream(StreamId, Extents),
+    /// Bytes in memory: a compressed file's inline payload, decoded once, or a resource
+    /// fork stored in its attribute record.
+    Bytes(Vec<u8>),
+    /// A compressed file's chunks in its resource fork, which is a `Stream` or `Bytes`;
+    /// `codec` is `None` for the stored form.
     Fork {
         codec: Option<russet_codecs::Codec>,
         chunks: Box<[ChunkRef]>,
-        fork: XattrValue,
+        fork: Box<Content>,
         size: u64,
     },
 }
 
+impl Content {
+    /// The bytes the content holds in memory.
+    fn held(&self) -> u64 {
+        match self {
+            Content::Stream(_, extents) => extents.held(),
+            Content::Bytes(bytes) => bytes.len() as u64,
+            Content::Fork { chunks, fork, .. } => {
+                let chunks = (chunks.len() as u64).saturating_mul(size_of::<ChunkRef>() as u64);
+                chunks.saturating_add(fork.held())
+            }
+        }
+    }
+
+    /// The length of a resource fork.
+    fn len(&self) -> u64 {
+        match self {
+            Content::Stream(stream, _) => stream.size,
+            Content::Bytes(bytes) => bytes.len() as u64,
+            Content::Fork { size, .. } => *size,
+        }
+    }
+}
+
+impl Weight for Arc<Content> {
+    fn weight(&self) -> u64 {
+        self.held().saturating_add(STATE_OVERHEAD)
+    }
+}
+
+/// A stream's extents: all of them, or for a stream with more than `whole_extents`, the
+/// window around the last read.
+enum Extents {
+    Whole(Box<[Extent]>),
+    Windowed {
+        /// The most extents a window holds.
+        size: usize,
+        last: Mutex<Arc<Window>>,
+    },
+}
+
+impl Extents {
+    fn held(&self) -> u64 {
+        let count = match self {
+            Extents::Whole(all) => all.len(),
+            Extents::Windowed { size, .. } => *size,
+        };
+        (count as u64).saturating_mul(size_of::<Extent>() as u64)
+    }
+}
+
+/// Consecutive extents of a stream, which give the layout of its bytes in `[start, end)`.
+struct Window {
+    start: u64,
+    end: u64,
+    extents: Vec<Extent>,
+}
+
 impl Volume {
-    /// Opens volume `index` of `container` at the container's checkpoint. An encrypted
-    /// volume needs its key, from `crypto::unlock`; without one it is `Locked`.
+    /// Opens volume `index` of `container` at the container's checkpoint, with caches of
+    /// the default size. An encrypted volume needs its key, from `crypto::unlock`;
+    /// without one it is `Locked`.
     pub fn open(container: Arc<Container>, index: usize, key: Option<VolumeKey>) -> Result<Volume> {
+        Self::open_sized(container, index, key, CacheSizes::default())
+    }
+
+    /// `open`, with caches of `sizes`.
+    pub fn open_sized(
+        container: Arc<Container>,
+        index: usize,
+        key: Option<VolumeKey>,
+        sizes: CacheSizes,
+    ) -> Result<Volume> {
         let sb = container.volume_superblock_at(index)?;
         let encrypted = sb.fs_flags.get() & FS_UNENCRYPTED == 0;
         let blocks = container.blocks().clone();
@@ -86,7 +173,9 @@ impl Volume {
             (true, None) => return Err(Error::Locked),
         };
         let omap_addr = sb.omap_oid.get();
-        let omap = Arc::new(Omap::open(blocks.clone(), omap_addr)?);
+        let nodes = node_cache(sizes.node_bytes);
+        let omap = Omap::open(blocks.clone(), omap_addr, nodes.clone(), sizes.translations)?;
+        let omap = Arc::new(omap);
         let xid = container.xid();
         let catalog_omap = Arc::clone(&omap);
         // Every node is encrypted on an encrypted volume and none on a plain one; a
@@ -103,6 +192,7 @@ impl Volume {
         let rule = name_rule(&sb);
         let catalog = BTree::open(
             catalog_blocks,
+            nodes.clone(),
             sb.root_tree_oid.get(),
             compare_keys(rule),
             resolve,
@@ -113,15 +203,16 @@ impl Volume {
             let (root, cmp) = (sb.fext_tree_oid.get(), data::compare_fext_keys);
             Some(
                 if sb.fext_tree_type.get() & OBJ_STORAGE_MASK == OBJ_PHYSICAL {
-                    BTree::open(blocks.clone(), root, cmp, Ok)?
+                    BTree::open(blocks.clone(), nodes.clone(), root, cmp, Ok)?
                 } else {
+                    let omap = Arc::clone(&omap);
                     let resolve = move |oid| {
                         let entry = omap.lookup(oid, xid)?;
                         entry
                             .map(|e| e.paddr)
                             .ok_or(corrupt("file extent tree mapping", omap_addr))
                     };
-                    BTree::open(blocks.clone(), root, cmp, resolve)?
+                    BTree::open(blocks.clone(), nodes.clone(), root, cmp, resolve)?
                 },
             )
         } else {
@@ -131,6 +222,13 @@ impl Volume {
         // extent's crypto_id rather than the block address, so they read through the
         // plain blocks and `data::read_mappings` applies the XTS.
         let xts = key.as_ref().filter(|_| encrypted).map(VolumeKey::xts);
+        let file_shards = (sizes.file_bytes / FILE_SHARD).max(1) as usize;
+        let files = Cache::new(sizes.file_bytes, 1024, Some(file_shards));
+        let whole = files
+            .largest_value()
+            .saturating_sub(STATE_OVERHEAD)
+            .min(MAX_WHOLE_EXTENTS);
+        let whole_extents = whole.checked_div(size_of::<Extent>() as u64).unwrap_or(0) as usize;
         Ok(Volume {
             sb,
             rule,
@@ -138,9 +236,23 @@ impl Volume {
             catalog,
             fext,
             xts,
-            extents: Mutex::new(HashMap::new()),
-            compressed: Mutex::new(HashMap::new()),
+            omap,
+            nodes,
+            files,
+            whole_extents,
+            // Two extents at least, so that each new window reaches past the read that
+            // loaded it.
+            window_extents: (whole_extents / 2).clamp(2, MAX_WINDOW),
         })
+    }
+
+    /// The counters of the volume's caches.
+    pub fn cache_stats(&self) -> VolumeCacheStats {
+        VolumeCacheStats {
+            nodes: self.nodes.stats(),
+            translations: self.omap.stats(),
+            files: self.files.stats(),
+        }
     }
 
     pub fn root(&self) -> InodeId {
@@ -307,35 +419,84 @@ impl Volume {
     /// The physical layout of `[offset, offset + len)` of a data stream, clipped to the
     /// stream's size.
     pub fn map(&self, stream: StreamId, offset: u64, len: u64) -> Result<Vec<Mapping>> {
-        let extents = self.extents(stream.id)?;
+        self.map_extents(stream, &self.extents(stream.id)?, offset, len)
+    }
+
+    /// `map`, through extents already loaded. A window that does not cover the range is
+    /// replaced by one loaded from the range's start, as often as the range needs.
+    fn map_extents(
+        &self,
+        stream: StreamId,
+        extents: &Extents,
+        offset: u64,
+        len: u64,
+    ) -> Result<Vec<Mapping>> {
         let layout = Layout {
             block_size: self.blocks.block_size(),
             device_len: self.blocks.device_len(),
             // Sealed extents carry no crypto_id and are plaintext.
             encrypted: self.fext.is_none() && self.sb.fs_flags.get() & FS_UNENCRYPTED == 0,
         };
-        data::map_extents(&extents, stream.size, offset, len, &layout)
+        let (size, last) = match extents {
+            Extents::Whole(all) => {
+                return data::map_extents(all, stream.size, offset, len, &layout);
+            }
+            Extents::Windowed { size, last } => (*size, last),
+        };
+        let end = offset.saturating_add(len).min(stream.size);
+        let (mut pos, mut out) = (offset, Vec::new());
+        while pos < end {
+            let current = Arc::clone(&last.lock().unwrap_or_else(PoisonError::into_inner));
+            let window = if current.start <= pos && pos < current.end {
+                current
+            } else {
+                let window = Arc::new(self.window(stream.id, pos, size)?);
+                *last.lock().unwrap_or_else(PoisonError::into_inner) = Arc::clone(&window);
+                window
+            };
+            let stop = end.min(window.end);
+            let len = stop.saturating_sub(pos);
+            out.extend(data::map_extents(
+                &window.extents,
+                stream.size,
+                pos,
+                len,
+                &layout,
+            )?);
+            pos = stop;
+        }
+        Ok(out)
     }
 
     /// Reads file content from `offset` into `buf`; returns the bytes read, short only at
     /// the end of the file. A compressed file is decoded from the chunks the range
     /// covers; one of a type this reader does not decode is `Unsupported`.
     pub fn read(&self, id: InodeId, offset: u64, buf: &mut [u8]) -> Result<usize> {
-        let cached = self
-            .compressed
-            .lock()
-            .ok()
-            .and_then(|m| m.get(&id.0).cloned());
-        let index = match cached {
-            Some(index) => index,
-            None => match self.inode_and_decmpfs(id)? {
-                (_, Some(attr)) => self.index_compressed(id, &attr)?,
-                (inode, None) => return self.read_stream(inode.stream(), offset, buf),
-            },
-        };
-        match &*index {
-            Compressed::Inline(data) => Ok(copy_at(data, offset, buf)),
-            Compressed::Fork {
+        let content = self.files.get_or_load(&id.0, || {
+            Ok(Arc::new(match self.inode_and_decmpfs(id)? {
+                (_, Some(attr)) => self.compressed(id, &attr)?,
+                (inode, None) => {
+                    let stream = inode.stream();
+                    Content::Stream(stream, self.extents(stream.id)?)
+                }
+            }))
+        })?;
+        self.read_content(&content, offset, buf, id.0)
+    }
+
+    /// Reads `content` from `offset` into `buf`, like `read`; `id` is the file's inode,
+    /// for errors.
+    fn read_content(
+        &self,
+        content: &Content,
+        offset: u64,
+        buf: &mut [u8],
+        id: u64,
+    ) -> Result<usize> {
+        match content {
+            Content::Stream(stream, extents) => self.read_extents(*stream, extents, offset, buf),
+            Content::Bytes(bytes) => Ok(copy_at(bytes, offset, buf)),
+            Content::Fork {
                 codec,
                 chunks,
                 fork,
@@ -346,38 +507,35 @@ impl Volume {
                     return Ok(0);
                 }
                 let buf = buf.get_mut(..len).unwrap_or_default();
-                let mut read = |at, buf: &mut [u8]| self.read_value(fork, at, buf);
-                decmpfs::read_chunks(*codec, chunks, *size, offset, buf, &mut read, id.0)?;
+                // A fork is never itself a `Fork`, so this recurses once.
+                let mut read = |at, buf: &mut [u8]| self.read_content(fork, at, buf, id);
+                decmpfs::read_chunks(*codec, chunks, *size, offset, buf, &mut read, id)?;
                 Ok(len)
             }
         }
     }
 
-    /// Builds and caches the content index of compressed file `id`, whose
-    /// `com.apple.decmpfs` value is `attr`.
-    fn index_compressed(&self, id: InodeId, attr: &[u8]) -> Result<Arc<Compressed>> {
+    /// The content of compressed file `id`, whose `com.apple.decmpfs` value is `attr`:
+    /// its inline payload decoded, or the index of the chunks in its resource fork.
+    fn compressed(&self, id: InodeId, attr: &[u8]) -> Result<Content> {
         let header = decmpfs::header(attr, id.0)?;
         let (codec, payload) = decmpfs::codec(header.kind)?;
-        let index = Arc::new(if payload == Payload::Inline {
-            Compressed::Inline(decmpfs::decode_inline(codec, attr, id.0)?)
-        } else {
-            let fork = self
-                .xattr_value(id, RESOURCE_FORK_EA_NAME)?
-                .ok_or(corrupt("compressed file without a resource fork", id.0))?;
-            let mut read = |at, buf: &mut [u8]| self.read_value(&fork, at, buf);
-            let (size, fork_len) = (header.size, value_len(&fork));
-            let chunks = decmpfs::chunk_index(payload, size, fork_len, &mut read, id.0)?;
-            Compressed::Fork {
-                codec,
-                chunks: chunks.into(),
-                fork,
-                size,
-            }
-        });
-        if let Ok(mut cache) = self.compressed.lock() {
-            cache.insert(id.0, Arc::clone(&index));
+        if payload == Payload::Inline {
+            return Ok(Content::Bytes(decmpfs::decode_inline(codec, attr, id.0)?));
         }
-        Ok(index)
+        let fork = match self.xattr_value(id, RESOURCE_FORK_EA_NAME)? {
+            Some(XattrValue::Embedded(bytes)) => Content::Bytes(bytes),
+            Some(XattrValue::Stream(stream)) => Content::Stream(stream, self.extents(stream.id)?),
+            None => return Err(corrupt("compressed file without a resource fork", id.0)),
+        };
+        let mut read = |at, buf: &mut [u8]| self.read_content(&fork, at, buf, id.0);
+        let chunks = decmpfs::chunk_index(payload, header.size, fork.len(), &mut read, id.0)?;
+        Ok(Content::Fork {
+            codec,
+            chunks: chunks.into(),
+            fork: Box::new(fork),
+            size: header.size,
+        })
     }
 
     /// The names of `id`'s extended attributes, in key order. The symlink target and
@@ -466,9 +624,20 @@ impl Volume {
         }
     }
 
-    /// Reads a stream from `offset` into `buf` through `map`.
+    /// Reads a stream from `offset` into `buf`, loading its extents.
     fn read_stream(&self, stream: StreamId, offset: u64, buf: &mut [u8]) -> Result<usize> {
-        let mappings = self.map(stream, offset, buf.len() as u64)?;
+        self.read_extents(stream, &self.extents(stream.id)?, offset, buf)
+    }
+
+    /// Reads a stream from `offset` into `buf` through its extents.
+    fn read_extents(
+        &self,
+        stream: StreamId,
+        extents: &Extents,
+        offset: u64,
+        buf: &mut [u8],
+    ) -> Result<usize> {
+        let mappings = self.map_extents(stream, extents, offset, buf.len() as u64)?;
         // Each mapping lies inside the requested range, so the total fits in `buf`.
         let total = mappings.iter().map(Mapping::len).sum::<u64>() as usize;
         let buf = buf
@@ -506,32 +675,77 @@ impl Volume {
         }))
     }
 
-    /// The extents of stream `id`, from the cache or one range scan of the catalog, or
-    /// of the file-extent tree on a sealed volume.
-    fn extents(&self, id: u64) -> Result<Arc<[Extent]>> {
-        if let Some(found) = self.extents.lock().ok().and_then(|m| m.get(&id).cloned()) {
-            return Ok(found);
+    /// The extents of stream `id`, with one range scan: all of them, or an empty window
+    /// when there are more than `whole_extents`.
+    fn extents(&self, id: u64) -> Result<Extents> {
+        let (extents, more) = self.scan_extents(id, 0, self.whole_extents)?;
+        if !more {
+            return Ok(Extents::Whole(extents.into()));
         }
-        let (tree, start, decode): (_, _, data::DecodeExtent) = match &self.fext {
-            Some(fext) => (fext, data::fext_key(id, 0), data::fext_extent),
-            None => (&self.catalog, data::extent_key(id, 0), data::catalog_extent),
+        let empty = Window {
+            start: 0,
+            end: 0,
+            extents: Vec::new(),
         };
-        let (mut extents, mut at) = (Vec::new(), 0);
-        tree.scan(&start, |k, v, here| {
-            at = here;
-            Ok(match decode(k, v, here)? {
-                Some((owner, extent)) if owner == id => {
-                    extents.push(extent);
-                    true
-                }
-                _ => false,
-            })
-        })?;
-        let extents: Arc<[Extent]> = data::check_extents(extents, at)?.into();
-        if let Ok(mut cache) = self.extents.lock() {
-            cache.insert(id, Arc::clone(&extents));
+        Ok(Extents::Windowed {
+            size: self.window_extents,
+            last: Mutex::new(Arc::new(empty)),
+        })
+    }
+
+    /// Up to `size` extents of stream `id`, from the one that holds byte `from`.
+    fn window(&self, id: u64, from: u64, size: usize) -> Result<Window> {
+        let (extents, more) = self.scan_extents(id, from, size)?;
+        let end = match (more, extents.last()) {
+            (false, _) => u64::MAX,
+            (true, Some(last)) => last.logical.saturating_add(last.len),
+            (true, None) => from,
+        };
+        if end <= from {
+            return Err(corrupt("file extents", id));
         }
-        Ok(extents)
+        Ok(Window {
+            start: from,
+            end,
+            extents,
+        })
+    }
+
+    /// Up to `limit` extents of stream `id` in order, checked, from the last one that
+    /// starts at or before byte `from`, and whether more follow. The records are in the
+    /// catalog, or in the file-extent tree on a sealed volume.
+    fn scan_extents(&self, id: u64, from: u64, limit: usize) -> Result<(Vec<Extent>, bool)> {
+        let (tree, start, decode): (_, _, data::DecodeExtent) = match &self.fext {
+            Some(fext) => (fext, data::fext_key(id, from), data::fext_extent),
+            None => (
+                &self.catalog,
+                data::extent_key(id, from),
+                data::catalog_extent,
+            ),
+        };
+        // The cursor starts at the last record at or before the key, which is either an
+        // extent of the stream or a record before its first extent, or before the tree.
+        let mut cursor = tree.seek(&start)?;
+        let mut present = cursor.entry().is_some() || cursor.next()?.is_some();
+        let (mut extents, mut more, mut first, mut at) = (Vec::new(), false, true, 0);
+        while present {
+            at = cursor.addr();
+            let Some((k, v)) = cursor.entry() else { break };
+            match decode(k, v, at)? {
+                Some((owner, extent)) if owner == id => {
+                    if extents.len() >= limit {
+                        more = true;
+                        break;
+                    }
+                    extents.push(extent);
+                }
+                _ if first => {}
+                _ => break,
+            }
+            first = false;
+            present = cursor.next()?.is_some();
+        }
+        Ok((data::check_extents(extents, at)?, more))
     }
 
     /// How this volume compares names.

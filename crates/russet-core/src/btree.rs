@@ -6,10 +6,10 @@
 //! and a resolver supplied by the tree's user.
 
 use std::cmp::Ordering;
-use std::collections::HashMap;
 use std::ops::Range;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
+use crate::cache::NodeCache;
 use crate::device::{AlignedBuf, Blocks};
 use crate::ondisk::btree::{NODE_FIXED_KV_SIZE, NODE_HASHED, NODE_LEAF, NODE_ROOT, OFF_INVALID};
 use crate::ondisk::object::{TYPE_BTREE, TYPE_BTREE_NODE};
@@ -201,6 +201,10 @@ impl Node {
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }
+    /// The node size in bytes.
+    pub fn size(&self) -> usize {
+        self.bytes.len()
+    }
     /// The tree info of a root node.
     pub fn info(&self) -> Option<&BtreeInfo> {
         self.info.as_ref()
@@ -232,7 +236,8 @@ fn within(inner: &Range<usize>, outer: &Range<usize>) -> bool {
 }
 
 /// A B-tree read through a comparator for its keys and a resolver for its child
-/// identifiers (the identity for physical trees).
+/// identifiers (the identity for physical trees). Nodes below the root come from a node
+/// cache that the trees of one volume share.
 pub struct BTree {
     blocks: Blocks,
     root: Arc<Node>,
@@ -240,14 +245,15 @@ pub struct BTree {
     sizes: Option<FixedSizes>,
     cmp: Box<KeyCmp>,
     resolve: Box<Resolver>,
-    // Replaced by the sized, shared caches of #13.
-    cache: Mutex<HashMap<u64, Arc<Node>>>,
+    nodes: NodeCache,
 }
 
 impl BTree {
-    /// Opens the tree whose root has identifier `root`.
+    /// Opens the tree whose root has identifier `root`, keeping its other nodes in
+    /// `nodes`.
     pub fn open(
         blocks: Blocks,
+        nodes: NodeCache,
         root: u64,
         cmp: impl Fn(&[u8], &[u8]) -> Ordering + Send + Sync + 'static,
         resolve: impl Fn(u64) -> Result<u64> + Send + Sync + 'static,
@@ -265,7 +271,7 @@ impl BTree {
             sizes,
             cmp: Box::new(cmp),
             resolve: Box::new(resolve),
-            cache: Mutex::new(HashMap::new()),
+            nodes,
         })
     }
 
@@ -346,23 +352,20 @@ impl BTree {
     }
 
     fn node(&self, addr: u64) -> Result<Arc<Node>> {
-        if let Some(node) = self.cached(addr) {
-            return Ok(node);
-        }
-        let bytes = self.blocks.read(addr, self.node_size, "B-tree node")?;
-        let node = Node::decode(addr, bytes, self.sizes)?;
-        if node.is_root() {
-            return Err(corrupt("B-tree node flags", addr));
-        }
-        let node = Arc::new(node);
-        if let Ok(mut cache) = self.cache.lock() {
-            cache.insert(addr, Arc::clone(&node));
+        let node = self.nodes.get_or_load(&addr, || {
+            let bytes = self.blocks.read(addr, self.node_size, "B-tree node")?;
+            let node = Node::decode(addr, bytes, self.sizes)?;
+            if node.is_root() {
+                return Err(corrupt("B-tree node flags", addr));
+            }
+            Ok(Arc::new(node))
+        })?;
+        // The cache is keyed by address alone; a node another tree cached there, which
+        // only a corrupt image can produce, must still be the size this tree reads.
+        if node.size() != self.node_size {
+            return Err(corrupt("B-tree node size", addr));
         }
         Ok(node)
-    }
-
-    fn cached(&self, addr: u64) -> Option<Arc<Node>> {
-        self.cache.lock().ok()?.get(&addr).cloned()
     }
 }
 
@@ -461,6 +464,7 @@ impl Cursor<'_> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use crate::cache::node_cache;
     use crate::ondisk::btree::Nloc;
     use std::sync::Arc;
     use zerocopy::IntoBytes;
@@ -583,13 +587,66 @@ pub(crate) mod tests {
         assert!(Node::decode(9, buf(&bytes), None).is_err());
     }
 
+    /// Counts reads, each slow enough for the other threads to arrive meanwhile.
+    struct Counting {
+        inner: crate::MemDevice,
+        reads: std::sync::atomic::AtomicU64,
+    }
+
+    impl crate::BlockDevice for Counting {
+        fn read_at(&self, offset: u64, buf: &mut [u8]) -> std::io::Result<()> {
+            self.reads
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            self.inner.read_at(offset, buf)
+        }
+        fn len(&self) -> u64 {
+            self.inner.len()
+        }
+    }
+
+    #[test]
+    fn sixteen_threads_missing_one_node_read_it_once() {
+        let entries: Vec<_> = (1..=4).map(|i| (key(i), [i as u8; 16])).collect();
+        let root = fixed_leaf(&entries);
+        // Block 2: the same entries as a leaf below a root, with no info footer.
+        let mut leaf = root.clone();
+        leaf[24..28].copy_from_slice(&(TYPE_BTREE_NODE | 0x4000_0000).to_le_bytes());
+        leaf[32..34].copy_from_slice(&(NODE_LEAF | NODE_FIXED_KV_SIZE).to_le_bytes());
+        stamp(&mut leaf);
+        let mut image = vec![0u8; 4096];
+        image.extend(root);
+        image.extend(leaf);
+        let dev = Arc::new(Counting {
+            inner: crate::MemDevice::new(image),
+            reads: 0.into(),
+        });
+        let blocks = Blocks::new(dev.clone(), 4096);
+        let tree = BTree::open(blocks, node_cache(1 << 20), 1, by_first_u64, Ok).unwrap();
+        let before = dev.reads.load(std::sync::atomic::Ordering::Relaxed);
+
+        let barrier = std::sync::Barrier::new(16);
+        std::thread::scope(|s| {
+            for _ in 0..16 {
+                s.spawn(|| {
+                    barrier.wait();
+                    assert_eq!(tree.node(2).unwrap().len(), 4);
+                });
+            }
+        });
+        let reads = dev.reads.load(std::sync::atomic::Ordering::Relaxed) - before;
+        assert_eq!(reads, 1);
+        let stats = tree.nodes.stats();
+        assert_eq!((stats.misses, stats.hits), (1, 15));
+    }
+
     #[test]
     fn tree_seek_get_and_walk() {
         let entries: Vec<_> = (1..=4).map(|i| (key(i * 10), [i as u8; 16])).collect();
         let mut image = vec![0u8; 4096];
         image.extend(fixed_leaf(&entries));
         let blocks = Blocks::new(Arc::new(crate::MemDevice::new(image)), 4096);
-        let tree = BTree::open(blocks, 1, by_first_u64, Ok).unwrap();
+        let tree = BTree::open(blocks, node_cache(1 << 20), 1, by_first_u64, Ok).unwrap();
 
         assert_eq!(tree.get(&key(30)).unwrap(), Some(vec![3; 16]));
         assert_eq!(tree.get(&key(31)).unwrap(), None);

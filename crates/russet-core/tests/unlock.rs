@@ -6,6 +6,7 @@ use std::sync::Arc;
 mod common;
 use common::{fixture, manifest};
 use russet_core::btree::Node;
+use russet_core::cache::node_cache;
 use russet_core::crypto::xts::first_unit;
 use russet_core::ondisk::ApfsSuperblock;
 use russet_core::{
@@ -53,7 +54,7 @@ fn fixtures_unlock_with_their_passphrases() {
         let key = unlock(&container, &sb, passphrase.as_bytes(), None).unwrap();
 
         let blocks = container.blocks();
-        let omap = Omap::open(blocks.clone(), sb.omap_oid.get()).unwrap();
+        let omap = Omap::open(blocks.clone(), sb.omap_oid.get(), node_cache(1 << 20), 16).unwrap();
         let root = omap
             .lookup(sb.root_tree_oid.get(), container.xid())
             .unwrap()

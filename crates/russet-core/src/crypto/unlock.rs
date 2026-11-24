@@ -11,6 +11,7 @@ use zeroize::Zeroizing;
 
 use super::keybag::{BLOB_CORESTORAGE, BLOB_HARDWARE, KeyBlob, Keybag};
 use super::xts::{Xts, first_unit};
+use crate::cache::{SMALL_NODE_BYTES, node_cache};
 use crate::container::Container;
 use crate::omap::Omap;
 use crate::ondisk::keybag::{
@@ -288,7 +289,7 @@ fn catalog_root_decrypts(
 ) -> Result<bool> {
     let blocks = container.blocks();
     let omap_addr = volume.omap_oid.get();
-    let omap = Omap::open(blocks.clone(), omap_addr)?;
+    let omap = Omap::open(blocks.clone(), omap_addr, node_cache(SMALL_NODE_BYTES), 16)?;
     let root = omap
         .lookup(volume.root_tree_oid.get(), container.xid())?
         .ok_or(corrupt("catalog root mapping", omap_addr))?;
@@ -306,7 +307,12 @@ fn catalog_root_decrypts(
 }
 
 fn classify(container: &Container, volume: &ApfsSuperblock) -> Result<Classified> {
-    let omap = Omap::open(container.blocks().clone(), volume.omap_oid.get())?;
+    let omap = Omap::open(
+        container.blocks().clone(),
+        volume.omap_oid.get(),
+        node_cache(SMALL_NODE_BYTES),
+        16,
+    )?;
     if volume.er_state_oid.get() != 0
         || omap.flags() & (OMAP_ENCRYPTING | OMAP_DECRYPTING | OMAP_KEYROLLING) != 0
     {

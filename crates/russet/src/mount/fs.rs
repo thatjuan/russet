@@ -9,8 +9,8 @@ use std::collections::HashSet;
 use std::ffi::OsStr;
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use fuser::{
@@ -59,7 +59,7 @@ thread_local! {
 
 /// The file system served over FUSE.
 pub struct RussetFs {
-    volume: Volume,
+    volume: Arc<Volume>,
     /// The owner every inode is reported with; `None` reports the stored owner.
     owner: Option<(u32, u32)>,
     block_size: u32,
@@ -73,7 +73,7 @@ pub static REQUESTS: AtomicU64 = AtomicU64::new(0);
 pub static XATTR_REQUESTS: AtomicU64 = AtomicU64::new(0);
 
 impl RussetFs {
-    pub fn new(volume: Volume, owner: Option<(u32, u32)>, block_size: u32) -> Self {
+    pub fn new(volume: Arc<Volume>, owner: Option<(u32, u32)>, block_size: u32) -> Self {
         Self {
             volume,
             owner,
