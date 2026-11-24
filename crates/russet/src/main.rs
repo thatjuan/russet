@@ -1,5 +1,6 @@
-//! The `russet` command line: `info`, `mount` (Linux only) and `verify`.
+//! The `russet` command line: `info`, `mount` (Linux only), `verify` and `census`.
 
+mod census;
 #[cfg(target_os = "linux")]
 mod mount;
 mod open;
@@ -49,6 +50,22 @@ enum Command {
         #[command(flatten)]
         select: VolumeArgs,
     },
+    /// List every record and field that differs between two states of one volume.
+    Census {
+        /// The image before the change.
+        before: PathBuf,
+        /// The image after it.
+        after: PathBuf,
+        /// Print JSON instead of a table.
+        #[arg(long)]
+        json: bool,
+        /// Compare with another census of the same change, written with --json,
+        /// leaving out block addresses, xids, checksums and times; exits 1 if they differ.
+        #[arg(long, value_name = "CENSUS.json")]
+        compare: Option<PathBuf>,
+        #[command(flatten)]
+        select: VolumeArgs,
+    },
 }
 
 fn main() -> ExitCode {
@@ -64,6 +81,16 @@ fn main() -> ExitCode {
         } => {
             default_sigpipe();
             verify(&device, &manifest, &select)
+        }
+        Command::Census {
+            before,
+            after,
+            json,
+            compare,
+            select,
+        } => {
+            default_sigpipe();
+            census(&before, &after, json, compare.as_deref(), &select)
         }
         #[cfg(target_os = "linux")]
         Command::Mount(args) => mount::mount(args),
@@ -105,18 +132,8 @@ fn verify(device: &Path, manifest: &Path, select: &VolumeArgs) -> ExitCode {
             )));
         }
     };
-    let result = (|| {
-        let container = Arc::new(Container::open(Arc::new(FileDevice::open(device)?))?);
-        let volume = choose_volume(&container, select.volume.as_deref())?;
-        let snapshot = choose_snapshot(&container, &volume, select.snapshot.as_deref())?;
-        let secret = given_secret(&select.secret, &volume)?.unwrap_or(Unlock::None);
-        let key = volume_key(&container, &volume, secret, select.user)?;
-        let volume = Volume::open(container, &volume, key, snapshot.as_ref())?;
-        if let Some(notice) = volume.notice() {
-            eprintln!("russet: notice: {notice}");
-        }
-        Ok::<_, Failure>(verify::verify(&volume, &manifest)?)
-    })();
+    let result =
+        open_volume(device, select).and_then(|(_, volume)| Ok(verify::verify(&volume, &manifest)?));
     match result {
         Ok(found) => {
             println!("{found}");
@@ -128,6 +145,81 @@ fn verify(device: &Path, manifest: &Path, select: &VolumeArgs) -> ExitCode {
         }
         Err(failure) => fail(failure),
     }
+}
+
+/// Opens the volume or snapshot of `device` that `select` names, unlocking it with the
+/// secret it gives. It never prompts.
+fn open_volume(device: &Path, select: &VolumeArgs) -> Result<(Arc<Container>, Volume), Failure> {
+    let container = Arc::new(Container::open(Arc::new(FileDevice::open(device)?))?);
+    let volume = choose_volume(&container, select.volume.as_deref())?;
+    let snapshot = choose_snapshot(&container, &volume, select.snapshot.as_deref())?;
+    let secret = given_secret(&select.secret, &volume)?.unwrap_or(Unlock::None);
+    let key = volume_key(&container, &volume, secret, select.user)?;
+    let volume = Volume::open(Arc::clone(&container), &volume, key, snapshot.as_ref())?;
+    if let Some(notice) = volume.notice() {
+        eprintln!("russet: notice: {notice}");
+    }
+    Ok((container, volume))
+}
+
+/// Prints what differs between the same volume in `before` and `after`. With `compare`,
+/// prints what differs between that census and this one instead, and exits 1 if
+/// anything does.
+fn census(
+    before: &Path,
+    after: &Path,
+    json: bool,
+    compare: Option<&Path>,
+    select: &VolumeArgs,
+) -> ExitCode {
+    let theirs = match compare.map(read_census).transpose() {
+        Ok(theirs) => theirs,
+        Err(message) => return fail(Failure::usage(message)),
+    };
+    let read = |device: &Path| -> Result<census::State, Failure> {
+        let (container, volume) = open_volume(device, select)?;
+        Ok(census::State::read(&container, &volume)?)
+    };
+    let changes = match read(before).and_then(|b| Ok((b, read(after)?))) {
+        Ok((b, a)) => census::census(&b, &a),
+        Err(failure) => return fail(failure),
+    };
+    let Some(theirs) = theirs else {
+        if json {
+            println!("{:#}", census::to_json(&changes));
+        } else {
+            println!("{}", census::table(&changes));
+        }
+        return ExitCode::SUCCESS;
+    };
+    let (only_ours, only_theirs) = census::compare(&changes, &theirs);
+    if json {
+        println!(
+            "{:#}",
+            serde_json::json!({ "only_here": only_ours, "only_there": only_theirs })
+        );
+    } else {
+        for line in &only_ours {
+            println!("only here:  {line}");
+        }
+        for line in &only_theirs {
+            println!("only there: {line}");
+        }
+        println!("{} differences", only_ours.len() + only_theirs.len());
+    }
+    if only_ours.is_empty() && only_theirs.is_empty() {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
+}
+
+/// A census written by `russet census --json`.
+fn read_census(path: &Path) -> Result<Vec<census::Change>, String> {
+    let bytes = std::fs::read(path).map_err(|e| format!("census {}: {e}", path.display()))?;
+    let value: serde_json::Value =
+        serde_json::from_slice(&bytes).map_err(|e| format!("census {}: {e}", path.display()))?;
+    census::from_json(&value).map_err(|e| format!("{}: {e}", path.display()))
 }
 
 fn info(path: &Path, json: bool) -> Result<(), Error> {

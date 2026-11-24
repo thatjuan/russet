@@ -10,12 +10,13 @@ russet - mount APFS volumes on Linux, read-only
 russet info <DEVICE> [--json]
 russet mount <DEVICE> <MOUNTPOINT> [OPTIONS]
 russet verify <DEVICE> --manifest <FILE> [OPTIONS]
+russet census <BEFORE> <AFTER> [--json] [--compare <FILE>] [OPTIONS]
 russet --version
 ```
 
 ## Description
 
-russet reads Apple File System containers from a block device, a partition, a whole disk with a GUID partition table, or a raw image file. `info` describes a container, `mount` serves one of its volumes read-only over FUSE, and `verify` reads a whole volume and compares it with a fixture manifest.
+russet reads Apple File System containers from a block device, a partition, a whole disk with a GUID partition table, or a raw image file. `info` describes a container, `mount` serves one of its volumes read-only over FUSE, `verify` reads a whole volume and compares it with a fixture manifest, and `census` lists what changed between two states of one volume.
 
 `<DEVICE>` is the image file or device. A device node normally belongs to root, so reading one needs root or membership of the group that owns it.
 
@@ -66,7 +67,7 @@ A server confined that way cannot unmount, so its parent, the keeper, stays unco
 
 ## russet verify
 
-Opens the volume as `mount` does, without FUSE, reads every path, and compares each with the fixture manifest given by `--manifest`: type, mode, size, SHA-256 of the content, link count, symlink target, extended attributes and compression type. It prints a summary and exits 1 if anything differs. It never prompts, so an encrypted volume needs a secret option. It builds and runs on macOS too.
+Opens the volume as `mount` does, without FUSE, reads every path, and compares each with the fixture manifest given by `--manifest`: type, mode, owner, size, SHA-256 of the content, link count, inode number, the four times, BSD flags, symlink target, extended attributes, compression type, and what a lookup of the name in its other case and normalisation form finds. It prints a summary and exits 1 if anything differs. It never prompts, so an encrypted volume needs a secret option. It builds and runs on macOS too.
 
 | Option | Meaning |
 |---|---|
@@ -74,6 +75,23 @@ Opens the volume as `mount` does, without FUSE, reads every path, and compares e
 | `--volume <NAME\|N>` | As for `mount`. |
 | `--snapshot <NAME\|XID>` | As for `mount`. |
 | `--passphrase-fd <N>` | As for `mount`. |
+| `--passphrase-file <PATH>` | As for `mount`. |
+| `--key-file <PATH>` | As for `mount`. |
+| `--user <UUID>` | As for `mount`. |
+
+## russet census
+
+Opens the same volume in two images, `<BEFORE>` and `<AFTER>`, and lists every record added, removed or changed between them, with each field that differs. It covers the container superblock, the head of the space manager, the container's and the volume's object maps, the volume superblock, every catalog record and the extent-reference tree. Fields are named as in the on-disk structures; values are decimal, names are quoted, and other bytes are hex. It ends with the number of records that differ, and exits 0.
+
+With `--compare`, it reads a census of the same change written earlier with `--json`, takes out of both every block address, xid, checksum and time, and the changes left with nothing else, and prints what each has that the other lacks. It exits 1 if anything is left. This compares russet's writer with macOS: run the same operation on copies of one image, take the census of macOS's result with `--json`, and compare russet's against it.
+
+| Option | Meaning |
+|---|---|
+| `--json` | Print JSON instead of a table: `{"changes": [{"section", "change", "record", "fields": [{"name", "before", "after"}]}]}`; with `--compare`, `{"only_here", "only_there"}`. |
+| `--compare <FILE>` | The census to compare with. |
+| `--volume <NAME\|N>` | As for `mount`, in both images. |
+| `--snapshot <NAME\|XID>` | As for `mount`. |
+| `--passphrase-fd <N>` | As for `mount`; the same secret opens both images. |
 | `--passphrase-file <PATH>` | As for `mount`. |
 | `--key-file <PATH>` | As for `mount`. |
 | `--user <UUID>` | As for `mount`. |
@@ -87,7 +105,7 @@ Opens the volume as `mount` does, without FUSE, reads every path, and compares e
 | Code | Meaning |
 |---|---|
 | 0 | Success. |
-| 1 | An I/O error, a corrupt volume, a failed mount, or a difference found by `verify`. |
+| 1 | An I/O error, a corrupt volume, a failed mount, or a difference found by `verify` or `census --compare`. |
 | 2 | A usage error, including a volume or snapshot that does not exist and a mount point that cannot be used. |
 | 3 | A volume russet cannot read: not APFS, a Fusion drive, per-file keys, encryption in progress, an unknown feature, and the other refusals `info` reports. |
 | 4 | A wrong or missing password, recovery key or key file. |

@@ -12,6 +12,7 @@ libc = "0.2"
 russet-core = { version = "0.1.0", path = "../russet-core" }
 serde_json = "1"
 sha2 = "0.11.1"
+zerocopy = "0.8"
 zeroize = "1.9.2"
 
 [target.'cfg(target_os = "linux")'.dependencies]
