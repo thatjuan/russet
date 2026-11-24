@@ -71,6 +71,9 @@ pub struct RussetFs {
 /// `ls -l` asks for each file's list.
 pub static REQUESTS: AtomicU64 = AtomicU64::new(0);
 pub static XATTR_REQUESTS: AtomicU64 = AtomicU64::new(0);
+/// Read requests and the bytes they asked for, to check the size the kernel sends.
+pub static READS: AtomicU64 = AtomicU64::new(0);
+pub static READ_BYTES: AtomicU64 = AtomicU64::new(0);
 
 impl RussetFs {
     pub fn new(volume: Arc<Volume>, owner: Option<(u32, u32)>, block_size: u32) -> Self {
@@ -347,6 +350,8 @@ impl Filesystem for RussetFs {
         reply: ReplyData,
     ) {
         self.count();
+        READS.fetch_add(1, Ordering::Relaxed);
+        READ_BYTES.fetch_add(size.into(), Ordering::Relaxed);
         READ_BUF.with_borrow_mut(|buf| {
             let size = size as usize;
             if buf.len() < size {

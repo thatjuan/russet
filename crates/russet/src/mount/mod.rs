@@ -163,6 +163,7 @@ fn harden() {
 /// The open container, the chosen volume and its secret: everything read before the
 /// fork, so that a prompt on the terminal happens in the foreground.
 struct Prepared {
+    device: Arc<FileDevice>,
     container: Arc<Container>,
     index: usize,
     unlock: Unlock,
@@ -178,7 +179,8 @@ fn prepare(args: &MountArgs) -> Result<Prepared, Failure> {
         code: 1,
         message: format!("{}: {err}", args.device.display()),
     })?;
-    let container = Arc::new(Container::open(Arc::new(device))?);
+    let device = Arc::new(device);
+    let container = Arc::new(Container::open(Arc::clone(&device) as _)?);
     let volumes = container.volumes()?;
     let chosen = match &args.volume {
         None => volumes.first(),
@@ -210,6 +212,7 @@ fn prepare(args: &MountArgs) -> Result<Prepared, Failure> {
         }
     };
     Ok(Prepared {
+        device,
         index: volume.index,
         container,
         unlock,
@@ -269,6 +272,7 @@ fn serve(
     ready: Option<File>,
     signals: SigSet,
 ) -> Result<(), Failure> {
+    let device = Arc::clone(&prepared.device);
     let result = open_and_mount(args, prepared);
     let (mut session, volume) = match (result, ready) {
         (Ok(mounted), Some(mut ready)) => {
@@ -298,6 +302,7 @@ fn serve(
                             fs::REQUESTS.load(Ordering::Relaxed),
                             fs::XATTR_REQUESTS.load(Ordering::Relaxed),
                         );
+                        info!("{}", read_stats(&device));
                         info!("caches: {}", stats.cache_stats());
                     }
                     Ok(signal) => {
@@ -319,12 +324,29 @@ fn serve(
     Ok(())
 }
 
+/// The read counters: requests and their average size, and the device reads behind
+/// them (metadata included).
+fn read_stats(device: &FileDevice) -> String {
+    let reads = fs::READS.load(Ordering::Relaxed);
+    let bytes = fs::READ_BYTES.load(Ordering::Relaxed);
+    let dev = device.stats();
+    let per = |n: u64| n as f64 / reads.max(1) as f64;
+    format!(
+        "{reads} read requests of {:.0} KiB on average; {} device reads of {} MiB, {:.2} per request",
+        per(bytes) / 1024.0,
+        dev.reads,
+        dev.bytes >> 20,
+        per(dev.reads),
+    )
+}
+
 /// Mounts the volume; returns the session and the volume it serves.
 fn open_and_mount(
     args: &MountArgs,
     prepared: Prepared,
 ) -> Result<(Session<fs::RussetFs>, Arc<Volume>), Failure> {
     let Prepared {
+        device: _,
         container,
         index,
         unlock: secret,

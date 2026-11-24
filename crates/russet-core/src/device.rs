@@ -8,6 +8,7 @@ use std::ops::{Deref, DerefMut};
 use std::os::unix::fs::FileExt;
 use std::path::Path;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use aligned_vec::{AVec, ConstAlign};
 
@@ -60,10 +61,19 @@ pub trait BlockDevice: Send + Sync {
     }
 }
 
-/// An image file or block device, read with `pread`.
+/// An image file or block device, read with `pread`. It counts its reads and bytes.
 pub struct FileDevice {
     file: File,
     len: u64,
+    reads: AtomicU64,
+    bytes: AtomicU64,
+}
+
+/// What a `FileDevice` has read so far.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DeviceStats {
+    pub reads: u64,
+    pub bytes: u64,
 }
 
 impl FileDevice {
@@ -97,12 +107,26 @@ impl FileDevice {
     fn from_file(file: File) -> io::Result<Self> {
         // Seeking to the end gives the size of block devices too, where metadata says 0.
         let len = (&file).seek(SeekFrom::End(0))?;
-        Ok(Self { file, len })
+        Ok(Self {
+            file,
+            len,
+            reads: AtomicU64::new(0),
+            bytes: AtomicU64::new(0),
+        })
+    }
+
+    pub fn stats(&self) -> DeviceStats {
+        DeviceStats {
+            reads: self.reads.load(Ordering::Relaxed),
+            bytes: self.bytes.load(Ordering::Relaxed),
+        }
     }
 }
 
 impl BlockDevice for FileDevice {
     fn read_at(&self, offset: u64, buf: &mut [u8]) -> io::Result<()> {
+        self.reads.fetch_add(1, Ordering::Relaxed);
+        self.bytes.fetch_add(buf.len() as u64, Ordering::Relaxed);
         self.file.read_exact_at(buf, offset)
     }
     fn len(&self) -> u64 {
