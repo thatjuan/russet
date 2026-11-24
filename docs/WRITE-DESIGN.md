@@ -1,6 +1,6 @@
 # Write support
 
-This is the design for writing to APFS volumes with russet. The evidence behind it is in [research/WRITE-REPORT.md](../research/WRITE-REPORT.md) and [research/notes/write/](../research/notes/write/); the decisions it rests on were taken on 2026-11-24 from that report's list. Only the device layers under [Code layout](#code-layout) and `russet-model` are built so far.
+This is the design for writing to APFS volumes with russet. The evidence behind it is in [research/WRITE-REPORT.md](../research/WRITE-REPORT.md) and [research/notes/write/](../research/notes/write/); the decisions it rests on were taken on 2026-11-24 from that report's list. Built so far: the device layers under [Code layout](#code-layout), `russet-model`, and the full checker of `russet-core::check` ([format/checker.md](format/checker.md)).
 
 Five experiments on macOS come before any of the writer is built, and this document is revised from their findings before it is treated as fixed. Each section that depends on one says so; [Experiments first](#experiments-first) lists them.
 

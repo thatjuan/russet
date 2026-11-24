@@ -17,6 +17,7 @@
 pub mod btree;
 pub mod cache;
 pub mod catalog;
+pub mod check;
 pub mod checksum;
 pub mod container;
 pub mod crypto;

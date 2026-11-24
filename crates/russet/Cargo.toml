@@ -29,4 +29,5 @@ all = { level = "warn", priority = -1 }
 
 [dev-dependencies]
 flate2 = "1"
+russet-damage = { path = "../../harness/damage" }
 serde_json = "1"

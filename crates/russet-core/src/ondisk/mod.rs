@@ -9,6 +9,7 @@ pub mod keybag;
 pub mod object;
 pub mod omap;
 pub mod snapshot;
+pub mod spaceman;
 pub mod superblock;
 pub mod volume;
 
