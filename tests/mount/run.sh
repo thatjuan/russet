@@ -4,12 +4,14 @@
 #
 #   cargo xtask spider -- tests/mount/run.sh
 #
-# For each image in fixtures/out: decompress it, mount it from the image file (passing
-# the passphrase through a file descriptor when it has one), run check_mounted.py once
-# and then 16 times in parallel, unmount, and confirm the server has exited. Then:
-# plain-ci through a loop device opened with O_DIRECT, mounted by root with
-# --allow-other; a wrong passphrase; unmounting during a read; the kernel caches; and
-# that the passphrase shows up neither in ps, nor in the log, nor in a core dump.
+# For each image in fixtures/out and each of its manifests: decompress it, mount the
+# manifest's volume from the image file (passing the passphrase through a file
+# descriptor when it has one), run check_mounted.py once and then 16 times in
+# parallel, unmount, and confirm the server has exited. Then: a container of several
+# volumes without --volume; statfs; plain-ci through a loop device opened with
+# O_DIRECT, mounted by root with --allow-other; a wrong passphrase; unmounting during a
+# read; the kernel caches; and that the passphrase shows up neither in ps, nor in the
+# log, nor in a core dump.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -89,21 +91,39 @@ unmount_and_wait() {
     wait_gone "$1" 10 || fail "server $1 still running after unmount"
 }
 
+# Each image has one manifest, or one per volume (multi.ci, multi.cs, ...).
 for gz in "$root"/fixtures/out/*.img.gz; do
     name=$(basename "$gz" .img.gz)
-    manifest="$root/fixtures/out/$name.manifest.json"
     img="$work/$name.img"
-    gunzip -c "$gz" >"$img"
-    echo "== $name"
-    if ! mount_image "$img" "$manifest"; then
-        fail "$name: mount failed"
-        continue
-    fi
-    pid=$(server_pid "$img")
-    check "$manifest" | tail -1 || fail "$name: check"
-    check_parallel "$manifest" && echo "16 parallel checks passed" || fail "$name: parallel check"
-    unmount_and_wait "$pid"
+    gunzip -c "$gz" | cp --sparse=always /dev/stdin "$img"
+    for manifest in "$root/fixtures/out/$name".*manifest.json; do
+        echo "== $(basename "$manifest" .manifest.json)"
+        if ! mount_image "$img" "$manifest"; then
+            fail "$name: mount failed"
+            continue
+        fi
+        pid=$(server_pid "$img")
+        check "$manifest" | tail -1 || fail "$name: check"
+        check_parallel "$manifest" && echo "16 parallel checks passed" || fail "$name: parallel check"
+        df -B4096 --output=size,used,avail,itotal "$mnt" | tail -1
+        unmount_and_wait "$pid"
+    done
 done
+
+echo "== a container of several volumes needs --volume"
+status=0
+"$russet" mount "$work/multi.img" "$mnt" 2>"$work/multi.err" || status=$?
+[[ $status -eq 2 ]] || fail "mount without --volume exited $status, not 2"
+grep -q '0 "MultiCI", 1 "MultiCS", 2 "MultiEnc"' "$work/multi.err" || fail "the volumes are not listed: $(cat "$work/multi.err")"
+mountpoint -q "$mnt" && fail "mount without --volume left a mount"
+
+echo "== statfs gives the container's blocks and free blocks"
+mount_image "$work/plain-cs.img" "$root/fixtures/out/plain-cs.manifest.json"
+pid=$(server_pid "$work/plain-cs.img")
+# diskutil apfs list on macOS 27: 10240 blocks, 9968 not allocated.
+read -r size avail < <(df -B4096 --output=size,avail "$mnt" | tail -1)
+[[ $size -eq 10240 && $avail -eq 9968 ]] || fail "plain-cs: df shows $size blocks, $avail free"
+unmount_and_wait "$pid"
 
 echo "== plain-ci through a loop device, mounted by root"
 img="$work/plain-ci.img"
