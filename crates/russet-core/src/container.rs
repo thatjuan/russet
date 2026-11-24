@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use zerocopy::FromBytes;
 
+use crate::cache::{SMALL_NODE_BYTES, node_cache};
 use crate::crypto::{EncryptionState, encryption_state};
 use crate::device::{ALIGN, AlignedBuf, BlockDevice, Blocks};
 use crate::omap::Omap;
@@ -77,7 +78,13 @@ impl Container {
             return Err(Unsupported::ContainerFeatures(incompat & !INCOMPAT_VERSION2).into());
         }
 
-        let omap = Omap::open(blocks.clone(), sb.omap_oid.get())?;
+        // The container's map locates only volume superblocks and a few other objects.
+        let omap = Omap::open(
+            blocks.clone(),
+            sb.omap_oid.get(),
+            node_cache(SMALL_NODE_BYTES),
+            1024,
+        )?;
         Ok(Container { blocks, sb, omap })
     }
 

@@ -3,6 +3,7 @@
 use std::cmp::Ordering;
 
 use crate::btree::BTree;
+use crate::cache::{Cache, CacheStats, NodeCache, Weight};
 use crate::device::Blocks;
 use crate::ondisk::object::TYPE_OMAP;
 use crate::ondisk::omap::VAL_DELETED;
@@ -21,22 +22,31 @@ pub struct OmapEntry {
     pub size: u32,
 }
 
-/// An object map, read through its physical B-tree.
+/// An object map, read through its physical B-tree. Lookups are cached by identifier
+/// and xid, since a mounted volume never changes.
 pub struct Omap {
     tree: BTree,
     flags: u32,
+    translations: Cache<(u64, u64), Option<OmapEntry>>,
+}
+
+impl Weight for Option<OmapEntry> {
+    fn weight(&self) -> u64 {
+        1
+    }
 }
 
 impl Omap {
-    /// Opens the object map object at physical block `addr`.
-    pub fn open(blocks: Blocks, addr: u64) -> Result<Omap> {
+    /// Opens the object map object at physical block `addr`, keeping its tree's nodes in
+    /// `nodes` and up to `translations` lookups.
+    pub fn open(blocks: Blocks, addr: u64, nodes: NodeCache, translations: u64) -> Result<Omap> {
         let buf = blocks.read_object(addr, "object map")?;
         let omap: &OmapPhys = parse(&buf, "object map", addr)?;
         if omap.header.kind() != TYPE_OMAP {
             return Err(corrupt("object map type", addr));
         }
         // Object-map trees are physical: child identifiers are block addresses.
-        let tree = BTree::open(blocks, omap.tree_oid.get(), compare_keys, Ok)?;
+        let tree = BTree::open(blocks, nodes, omap.tree_oid.get(), compare_keys, Ok)?;
         let fixed = tree
             .root()
             .info()
@@ -47,6 +57,7 @@ impl Omap {
         Ok(Omap {
             tree,
             flags: omap.flags.get(),
+            translations: Cache::new(translations, 1, None),
         })
     }
 
@@ -58,6 +69,17 @@ impl Omap {
     /// The entry for `oid` with the greatest xid not above `xid`, or `None` when there is
     /// none or that entry records a deletion.
     pub fn lookup(&self, oid: u64, xid: u64) -> Result<Option<OmapEntry>> {
+        self.translations
+            .get_or_load(&(oid, xid), || self.search(oid, xid))
+    }
+
+    /// The translation cache's counters.
+    pub fn stats(&self) -> CacheStats {
+        self.translations.stats()
+    }
+
+    /// `lookup` without the cache.
+    fn search(&self, oid: u64, xid: u64) -> Result<Option<OmapEntry>> {
         let wanted = OmapKey {
             oid: oid.into(),
             xid: xid.into(),
@@ -153,7 +175,7 @@ mod tests {
         image.extend(phys);
         image.extend(fixed_leaf(entries));
         let blocks = Blocks::new(Arc::new(crate::MemDevice::new(image)), 4096);
-        Omap::open(blocks, 1).unwrap()
+        Omap::open(blocks, 1, crate::cache::node_cache(1 << 20), 16).unwrap()
     }
 
     #[test]

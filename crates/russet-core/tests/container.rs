@@ -10,6 +10,7 @@ use std::cmp::Ordering;
 use std::path::Path;
 use std::sync::Arc;
 
+use russet_core::cache::node_cache;
 use russet_core::container::uuid_string;
 use russet_core::omap::Omap;
 use russet_core::ondisk::object::TYPE_NX_SUPERBLOCK;
@@ -109,7 +110,8 @@ fn catalog_roots_resolve_and_walk() {
         let container = open(&path);
         let blocks = container.blocks().clone();
         for (_, sb) in container.volume_superblocks().unwrap() {
-            let omap = Omap::open(blocks.clone(), sb.omap_oid.get()).unwrap();
+            let omap =
+                Omap::open(blocks.clone(), sb.omap_oid.get(), node_cache(1 << 20), 1024).unwrap();
             let xid = container.xid();
             let root = omap.lookup(sb.root_tree_oid.get(), xid).unwrap().unwrap();
             if root.flags & VAL_ENCRYPTED != 0 {
@@ -126,6 +128,7 @@ fn catalog_roots_resolve_and_walk() {
             // Every key compares greater, so the cursor starts before the first record.
             let tree = BTree::open(
                 blocks.clone(),
+                node_cache(1 << 20),
                 sb.root_tree_oid.get(),
                 |_, _| Ordering::Greater,
                 resolve,

@@ -15,6 +15,7 @@
 )]
 
 pub mod btree;
+pub mod cache;
 pub mod catalog;
 pub mod checksum;
 pub mod container;
@@ -28,6 +29,7 @@ pub mod omap;
 pub mod ondisk;
 pub mod volume;
 
+pub use cache::{CacheSizes, CacheStats, VolumeCacheStats};
 pub use catalog::{DirCursor, DirEntry, FileKind, Inode, InodeId};
 pub use container::{Container, VolumeInfo};
 pub use crypto::{EncryptionState, RecordKind, UnlockRecord, VolumeKey, unlock};
