@@ -82,7 +82,7 @@ pub struct Volume {
 }
 
 /// An attribute's value: in its record, or in a data stream.
-enum XattrValue {
+pub(crate) enum XattrValue {
     Embedded(Vec<u8>),
     Stream(StreamId),
 }
@@ -212,10 +212,12 @@ impl Volume {
         let encrypted = live.fs_flags.get() & FS_UNENCRYPTED == 0;
         let blocks = container.blocks().clone();
         // Catalog nodes of an encrypted volume are read through the volume key.
-        let catalog_blocks = match (encrypted, &key) {
-            (false, _) => blocks.clone(),
-            (true, Some(key)) => blocks.decrypted(key.xts()),
-            (true, None) => return Err(Error::Locked),
+        // A fuzzing build reads the key of all zeros as "stored in plaintext".
+        let key = key.filter(|_| encrypted);
+        let catalog_blocks = match &key {
+            None if encrypted => return Err(Error::Locked),
+            Some(key) if !key.is_fuzzing_plaintext() => blocks.decrypted(key.xts()),
+            _ => blocks.clone(),
         };
         // The live volume's object map keeps the versions its snapshots need.
         let omap_addr = live.omap_oid.get();
@@ -284,7 +286,10 @@ impl Volume {
         // File extents decrypt with the same key, but their tweak comes from each
         // extent's crypto_id rather than the block address, so they read through the
         // plain blocks and `data::read_mappings` applies the XTS.
-        let xts = key.as_ref().filter(|_| encrypted).map(VolumeKey::xts);
+        let xts = key
+            .as_ref()
+            .filter(|key| !key.is_fuzzing_plaintext())
+            .map(VolumeKey::xts);
         let file_shards = (sizes.file_bytes / FILE_SHARD).max(1) as usize;
         let files = Cache::new(sizes.file_bytes, 1024, Some(file_shards));
         let whole = files
@@ -687,7 +692,7 @@ impl Volume {
     }
 
     /// `xattr` without hiding anything.
-    fn xattr_whole(&self, id: InodeId, name: &[u8]) -> Result<Option<Vec<u8>>> {
+    pub(crate) fn xattr_whole(&self, id: InodeId, name: &[u8]) -> Result<Option<Vec<u8>>> {
         Ok(match self.xattr_value(id, name)? {
             None => None,
             Some(XattrValue::Embedded(value)) => Some(value),
@@ -758,27 +763,10 @@ impl Volume {
             return Ok(None);
         };
         let cursor = self.catalog.seek(&key)?;
-        let (at, val) = match cursor.entry() {
-            Some((k, v)) if k == key.as_slice() => (cursor.addr(), v),
-            _ => return Ok(None),
-        };
-        let bad = || corrupt("extended attribute", at);
-        let (head, rest) = XattrVal::ref_from_prefix(val).map_err(|_| bad())?;
-        let data = rest
-            .get(..usize::from(head.xdata_len.get()))
-            .ok_or_else(bad)?;
-        let flags = head.flags.get();
-        Ok(Some(if flags & XATTR_DATA_EMBEDDED != 0 {
-            XattrValue::Embedded(data.to_vec())
-        } else if flags & XATTR_DATA_STREAM != 0 {
-            let (ds, _) = XattrDstream::ref_from_prefix(data).map_err(|_| bad())?;
-            XattrValue::Stream(StreamId {
-                id: ds.xattr_obj_id.get(),
-                size: ds.dstream.size.get(),
-            })
-        } else {
-            return Err(bad());
-        }))
+        match cursor.entry() {
+            Some((k, v)) if k == key.as_slice() => decode_xattr(v, cursor.addr()).map(Some),
+            _ => Ok(None),
+        }
     }
 
     /// The extents of stream `id`, with one range scan: all of them, or an empty window
@@ -865,8 +853,29 @@ impl Volume {
     }
 }
 
+/// Decodes an attribute record's value, found in block `at`.
+pub(crate) fn decode_xattr(val: &[u8], at: u64) -> Result<XattrValue> {
+    let bad = || corrupt("extended attribute", at);
+    let (head, rest) = XattrVal::ref_from_prefix(val).map_err(|_| bad())?;
+    let data = rest
+        .get(..usize::from(head.xdata_len.get()))
+        .ok_or_else(bad)?;
+    let flags = head.flags.get();
+    Ok(if flags & XATTR_DATA_EMBEDDED != 0 {
+        XattrValue::Embedded(data.to_vec())
+    } else if flags & XATTR_DATA_STREAM != 0 {
+        let (ds, _) = XattrDstream::ref_from_prefix(data).map_err(|_| bad())?;
+        XattrValue::Stream(StreamId {
+            id: ds.xattr_obj_id.get(),
+            size: ds.dstream.size.get(),
+        })
+    } else {
+        return Err(bad());
+    })
+}
+
 /// Copies `src` from `offset` into `buf`, as much as fits; returns the count.
-fn copy_at(src: &[u8], offset: u64, buf: &mut [u8]) -> usize {
+pub(crate) fn copy_at(src: &[u8], offset: u64, buf: &mut [u8]) -> usize {
     let src = usize::try_from(offset)
         .ok()
         .and_then(|start| src.get(start..))
@@ -887,7 +896,7 @@ fn value_len(value: &XattrValue) -> u64 {
 
 /// The name in an attribute key's tail (a 16-bit length, then the name and its NUL),
 /// without the NUL.
-fn xattr_key_name(tail: &[u8]) -> Option<&[u8]> {
+pub(crate) fn xattr_key_name(tail: &[u8]) -> Option<&[u8]> {
     let (len, name) = tail.split_first_chunk::<2>()?;
     let name = name.get(..usize::from(u16::from_le_bytes(*len)))?;
     name.strip_suffix(b"\0")

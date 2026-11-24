@@ -23,6 +23,8 @@ pub mod crypto;
 pub mod data;
 mod decmpfs;
 pub mod device;
+#[doc(hidden)]
+pub mod fuzz;
 pub mod gpt;
 pub mod names;
 pub mod omap;

@@ -17,6 +17,8 @@ thiserror = "2"
 # The binaries keep only `clippy::all` and declare that in their own manifests.
 [workspace.lints.rust]
 unsafe_code = "forbid"
+# `cargo fuzz` builds with `--cfg fuzzing`; russet-core keys two fuzzing shortcuts on it.
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(fuzzing)"] }
 
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
