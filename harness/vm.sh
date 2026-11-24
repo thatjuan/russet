@@ -11,8 +11,11 @@
 #
 # The VMs are russet-macos27 and russet-macos26. Lifecycle verbs go through mac.sh on main-mac;
 # everything else is SSH to the guest, with mac.sh as the ProxyCommand. Both authenticate with
-# the key ~/.ssh/russet-harness. Environment:
-#   RUSSET_MAC   how to reach main-mac (default user@main-mac); unused on main-mac itself
+# the key ~/.ssh/russet-harness. Each call takes the harness lock (lock.sh) unless the
+# script that runs it holds it already; a run of several calls takes it once with locked.sh.
+# Environment:
+#   RUSSET_MAC           how to reach main-mac (default user@main-mac); unused on main-mac itself
+#   RUSSET_HARNESS_WAIT  seconds to wait for the lock (default 3600)
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -81,6 +84,10 @@ sparse_create() { if tar --version 2>/dev/null | grep -q 'GNU tar'; then echo -c
 [[ $# -ge 2 ]] || fail "usage: vm.sh start|stop|revert|push|pull|run <vm> ..."
 verb=$1 vm=$2
 shift 2
+
+# shellcheck source-path=SCRIPTDIR source=lock.sh
+source "$here/lock.sh"
+harness_lock "$verb" "$vm"
 
 case $verb in
 start)

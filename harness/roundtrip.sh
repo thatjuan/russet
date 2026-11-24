@@ -9,7 +9,7 @@
 # mount, manifest, detach), pull its fsck output and manifest back, shut the VM down and
 # compare the manifest with compare.py. Results go to target/harness/<vm>/. Prints how long
 # the revert, the round trip itself (push to pull) and the shutdown took, and exits 1 if any
-# VM failed.
+# VM failed. It holds the harness lock (lock.sh) for the whole run.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -21,6 +21,10 @@ results=$(cd "$here/.." && pwd)/target/harness
 image=$1 expected=$2
 shift 2
 [[ $# -gt 0 ]] || set -- russet-macos27 russet-macos26
+
+# shellcheck source-path=SCRIPTDIR source=lock.sh
+source "$here/lock.sh"
+harness_lock "$image" "$@"
 
 name=$(basename "$image")
 name=${name%.gz}
