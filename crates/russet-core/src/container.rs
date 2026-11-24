@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use zerocopy::FromBytes;
 
+use crate::crypto::{EncryptionState, encryption_state};
 use crate::device::{ALIGN, AlignedBuf, BlockDevice, Blocks};
 use crate::omap::Omap;
 use crate::ondisk::checkpoint::MAP_LAST;
@@ -38,7 +39,9 @@ pub struct VolumeInfo {
     pub case_insensitive: bool,
     pub normalization_insensitive: bool,
     pub sealed: bool,
-    pub encrypted: bool, // refined into a full state by #5
+    /// Whether the volume is flagged encrypted; `encryption` says what that allows.
+    pub encrypted: bool,
+    pub encryption: EncryptionState,
     pub incompatible_features: u64,
     pub fs_flags: u64,
     pub file_count: u64,
@@ -147,10 +150,9 @@ impl Container {
 
     pub fn volumes(&self) -> Result<Vec<VolumeInfo>> {
         let sbs = self.volume_superblocks()?;
-        Ok(sbs
-            .iter()
-            .map(|(index, sb)| volume_info(*index, sb))
-            .collect())
+        sbs.iter()
+            .map(|(index, sb)| Ok(volume_info(*index, sb, encryption_state(self, sb)?)))
+            .collect()
     }
 }
 
@@ -168,7 +170,7 @@ pub fn uuid_string(uuid: &[u8; 16]) -> String {
     )
 }
 
-fn volume_info(index: usize, sb: &ApfsSuperblock) -> VolumeInfo {
+fn volume_info(index: usize, sb: &ApfsSuperblock, encryption: EncryptionState) -> VolumeInfo {
     let incompat = sb.incompatible_features.get();
     let fs_flags = sb.fs_flags.get();
     VolumeInfo {
@@ -180,6 +182,7 @@ fn volume_info(index: usize, sb: &ApfsSuperblock) -> VolumeInfo {
         normalization_insensitive: incompat & INCOMPAT_NORMALIZATION_INSENSITIVE != 0,
         sealed: incompat & INCOMPAT_SEALED_VOLUME != 0,
         encrypted: fs_flags & FS_UNENCRYPTED == 0,
+        encryption,
         incompatible_features: incompat,
         fs_flags,
         file_count: sb.num_files.get(),

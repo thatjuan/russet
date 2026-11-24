@@ -18,6 +18,7 @@ pub mod btree;
 pub mod catalog;
 pub mod checksum;
 pub mod container;
+pub mod crypto;
 pub mod device;
 pub mod gpt;
 pub mod names;
@@ -27,8 +28,9 @@ pub mod volume;
 
 pub use catalog::{DirCursor, DirEntry, FileKind, Inode, InodeId};
 pub use container::{Container, VolumeInfo};
+pub use crypto::{EncryptionState, RecordKind, UnlockRecord, VolumeKey, unlock};
 pub use device::{BlockDevice, FileDevice, MemDevice};
-pub use volume::{Volume, VolumeKey};
+pub use volume::Volume;
 
 /// Every failure the library reports.
 #[derive(Debug, thiserror::Error)]
@@ -47,6 +49,7 @@ pub enum Error {
     /// No unlock record accepted the secret.
     #[error("wrong secret ({records_tried} unlock records tried)")]
     WrongSecret { records_tried: usize },
+    /// Also returned when unlocking a volume that is not encrypted.
     #[error("not found")]
     NotFound,
 }
@@ -65,6 +68,12 @@ pub enum Unsupported {
     Fusion,
     #[error("unknown container incompatible features {0:#x}")]
     ContainerFeatures(u64),
+    #[error("the volume's keys are bound to the Secure Enclave of the Mac that made it")]
+    HardwareBound,
+    #[error("the volume uses per-file keys")]
+    PerFileKeys,
+    #[error("encryption, decryption or key rolling is in progress on the volume")]
+    InTransition,
     /// A symlink target stored as a data stream; read once #7 reads streams.
     #[error("symlink target stored as a data stream")]
     StreamedSymlink,

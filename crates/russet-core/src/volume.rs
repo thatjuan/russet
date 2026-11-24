@@ -18,7 +18,7 @@ use crate::ondisk::catalog::{
 use crate::ondisk::volume::{
     FS_UNENCRYPTED, INCOMPAT_CASE_INSENSITIVE, INCOMPAT_NORMALIZATION_INSENSITIVE,
 };
-use crate::{Container, Error, Result, Unsupported, corrupt};
+use crate::{Container, Error, Result, Unsupported, VolumeKey, corrupt};
 
 /// A volume opened for reading. Every call takes `&self`, and the volume can be shared
 /// between threads.
@@ -37,7 +37,7 @@ impl Volume {
             let Some(_key) = key else {
                 return Err(Error::Locked);
             };
-            return Err(Error::Locked); // decryption arrives with #5
+            return Err(Error::Locked); // decrypting catalog nodes arrives with #26
         }
         let blocks = container.blocks().clone();
         let omap_addr = sb.omap_oid.get();
@@ -207,9 +207,6 @@ impl Volume {
         &self.catalog
     }
 }
-
-/// A volume's decryption key, produced by unlocking it (#5).
-pub struct VolumeKey(());
 
 fn name_rule(sb: &ApfsSuperblock) -> NameRule {
     let incompat = sb.incompatible_features.get();

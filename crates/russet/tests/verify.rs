@@ -1,5 +1,5 @@
-//! `russet verify` against the fixture manifests. The encrypted fixtures follow once
-//! #5 can unlock them.
+//! `russet verify` against the fixture manifests. The encrypted fixtures follow with
+//! #26.
 #![allow(clippy::unwrap_used)]
 
 #[path = "../../russet-core/tests/common/mod.rs"]

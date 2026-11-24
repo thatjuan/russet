@@ -5,6 +5,11 @@ use zerocopy::{FromBytes, Immutable, IntoBytes, KnownLayout, Unaligned};
 
 use super::ObjHeader;
 
+/// `om_flags`: encryption, decryption or key rolling is in progress.
+pub const OMAP_ENCRYPTING: u32 = 0x2;
+pub const OMAP_DECRYPTING: u32 = 0x4;
+pub const OMAP_KEYROLLING: u32 = 0x8;
+
 /// The entry records a deletion: the object does not exist from this xid on.
 pub const VAL_DELETED: u32 = 0x1;
 /// The object is encrypted with the volume key.

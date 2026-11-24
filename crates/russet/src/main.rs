@@ -7,7 +7,10 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use clap::{Parser, Subcommand};
-use russet_core::{Container, Error, FileDevice, Volume, VolumeInfo, container::uuid_string};
+use russet_core::{
+    Container, EncryptionState, Error, FileDevice, RecordKind, UnlockRecord, Unsupported, Volume,
+    VolumeInfo, container::uuid_string,
+};
 
 /// Reads APFS volumes on Linux, read-only.
 #[derive(Parser)]
@@ -66,8 +69,9 @@ fn report(result: Result<(), Error>) -> ExitCode {
         Err(err) => {
             eprintln!("russet: {err}");
             match err {
+                Error::Unsupported(Unsupported::HardwareBound) => ExitCode::from(5),
                 Error::Unsupported(_) => ExitCode::from(3),
-                Error::Locked | Error::WrongSecret { .. } => ExitCode::from(4),
+                Error::WrongSecret { .. } | Error::Locked => ExitCode::from(4),
                 _ => ExitCode::FAILURE,
             }
         }
@@ -87,7 +91,7 @@ fn verify(device: &Path, manifest: &Path, passphrase_fd: Option<i32>) -> ExitCod
         }
     };
     if passphrase_fd.is_some() {
-        // Unlocking arrives with #5.
+        // Wiring the passphrase through unlock arrives with #26.
         eprintln!("russet: unlocking encrypted volumes is not implemented yet");
         return ExitCode::from(4);
     }
@@ -141,11 +145,7 @@ fn info(path: &Path, json: bool) -> Result<(), Error> {
         } else {
             "case-sensitive"
         };
-        let crypt = if v.encrypted {
-            "encrypted"
-        } else {
-            "unencrypted"
-        };
+        let crypt = state_name(&v.encryption);
         let sealed = if v.sealed { "  sealed" } else { "" };
         println!(
             "volume {}  {:?}  {}  role {}  {case}  {crypt}{sealed}  {} files  {} snapshots  modified by {:?}",
@@ -157,6 +157,14 @@ fn info(path: &Path, json: bool) -> Result<(), Error> {
             v.snapshot_count,
             v.last_modified_by,
         );
+        for r in records(&v.encryption) {
+            println!(
+                "  unlock record {}  {}  {} iterations",
+                uuid_string(&r.uuid),
+                kind_name(r.kind),
+                r.iterations
+            );
+        }
     }
     Ok(())
 }
@@ -172,6 +180,12 @@ fn volume_json(v: &VolumeInfo) -> serde_json::Value {
         "normalization_insensitive": v.normalization_insensitive,
         "sealed": v.sealed,
         "encrypted": v.encrypted,
+        "encryption": state_name(&v.encryption),
+        "unlock_records": records(&v.encryption).iter().map(|r| serde_json::json!({
+            "uuid": uuid_string(&r.uuid),
+            "kind": kind_name(r.kind),
+            "iterations": r.iterations,
+        })).collect::<Vec<_>>(),
         "incompatible_features": v.incompatible_features,
         "fs_flags": v.fs_flags,
         "file_count": v.file_count,
@@ -179,6 +193,34 @@ fn volume_json(v: &VolumeInfo) -> serde_json::Value {
         "snapshot_count": v.snapshot_count,
         "last_modified_by": v.last_modified_by,
     })
+}
+
+fn state_name(state: &EncryptionState) -> &'static str {
+    match state {
+        EncryptionState::Unencrypted => "unencrypted",
+        EncryptionState::Software { .. } => "software-encrypted",
+        EncryptionState::HardwareBound => "hardware-bound (cannot be unlocked off its Mac)",
+        EncryptionState::PerFileKeys => "per-file keys (unsupported)",
+        EncryptionState::InTransition => "encryption in progress (unsupported)",
+    }
+}
+
+fn records(state: &EncryptionState) -> &[UnlockRecord] {
+    match state {
+        EncryptionState::Software { records } => records,
+        _ => &[],
+    }
+}
+
+fn kind_name(kind: RecordKind) -> &'static str {
+    match kind {
+        RecordKind::DiskUser => "disk user",
+        RecordKind::User => "user",
+        RecordKind::PersonalRecoveryKey => "personal recovery key",
+        RecordKind::Institutional => "institutional (not supported)",
+        RecordKind::ICloud => "iCloud (not supported)",
+        RecordKind::Unknown => "unknown",
+    }
 }
 
 /// The name of a volume role. The low six bits are single-bit roles; above them is an

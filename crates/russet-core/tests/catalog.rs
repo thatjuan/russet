@@ -1,5 +1,5 @@
 //! Catalog reader tests against the unencrypted fixture images. The encrypted ones need
-//! the unlock path of #5.
+//! catalog decryption of #26.
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
