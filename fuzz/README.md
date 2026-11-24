@@ -46,8 +46,17 @@ Each input may use 2 GiB and 10 seconds. The builds have no sanitizer: russet-co
 
 For a failure: `cargo +nightly fuzz tmin <target> <artifact>` minimises it, then fix the bug and commit the minimised input as `crates/russet-core/tests/regress/<target>/<bug>`.
 
-## Coverage
+## Last run
 
-The `TOTAL` line of `llvm-cov report` over russet-core and russet-codecs for each target's corpus and seeds after its last clean hour, from `fuzz/coverage.sh`: regions, then functions, then lines, each as missed of total and the percentage covered.
+The clean hour of #15, on spider (Ryzen 9 9955HX, 32 threads) on 2026-11-24 from 04:53 to 05:54 UTC: all eight parser targets at once, four workers each, after an hour on the same targets and corpora that found nothing either. No target left a crash, timeout or out-of-memory input. Coverage is the `TOTAL` line of `llvm-cov report` over russet-core and russet-codecs for each target's corpus and seeds afterwards (`fuzz/coverage.sh`).
 
-COVERAGE-TABLE
+| Target | Inputs run | exec/s at the end | Regions | Functions | Lines |
+|---|---:|---:|---:|---:|---:|
+| `container_open` | 3,481,661 | 294 | 25.72% (1,184 of 4,603) | 31.12% (145 of 466) | 28.88% (991 of 3,432) |
+| `btree_node` | 1,354,406,606 | 136,145 | 12.25% (564 of 4,603) | 14.16% (66 of 466) | 13.11% (450 of 3,432) |
+| `catalog_walk` | 4,277,261 | 849 | 59.22% (2,726 of 4,603) | 65.24% (304 of 466) | 63.78% (2,189 of 3,432) |
+| `catalog_record` | 15,356,378 | 1,112 | 20.29% (934 of 4,603) | 19.31% (90 of 466) | 20.54% (705 of 3,432) |
+| `keybag` | 1,136,517,975 | 88,276 | 8.04% (370 of 4,603) | 10.30% (48 of 466) | 8.30% (285 of 3,432) |
+| `unlock` | 1,771,274 | 156 | 25.24% (1,162 of 4,603) | 31.12% (145 of 466) | 27.97% (960 of 3,432) |
+| `decmpfs` | 87,583,513 | 4,516 | 17.03% (784 of 4,603) | 12.66% (59 of 466) | 16.93% (581 of 3,432) |
+| `gpt` | 2,934,040,203 | 166,141 | 2.80% (129 of 4,603) | 3.43% (16 of 466) | 3.09% (106 of 3,432) |
