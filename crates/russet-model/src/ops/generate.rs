@@ -1,0 +1,408 @@
+//! Seeded sequences of operations, weighted towards the places writers break: names
+//! that collide under the volume's rules, names at the length limit, writes that
+//! straddle block boundaries, a rename of a file just created, a write after `fsync`.
+//!
+//! The same seed gives the same sequence on every platform: the generator uses only
+//! integer arithmetic on its own SplitMix64 stream and ordered collections.
+
+use russet_core::names::NameRule;
+
+use crate::content::{GOLDEN, splitmix64};
+use crate::model::{Kind, Model, Node, NodeId, ROOT, Step};
+use crate::names::{other_case, other_form};
+use crate::ops::Op;
+
+/// `length` operations for a volume at `step`, starting from an empty case-insensitive
+/// volume. Each is chosen against the state the ones before it reach.
+pub fn generate(seed: u64, step: Step, length: usize) -> Vec<Op> {
+    generate_from(&Model::new(NameRule::CaseInsensitive, step), seed, length)
+}
+
+/// `length` operations starting from `model`, at the model's step: on a fixture's
+/// model, the pre-existing objects are targets too.
+pub fn generate_from(model: &Model, seed: u64, length: usize) -> Vec<Op> {
+    let mut g = Generator {
+        model: model.clone(),
+        rng: Rng(seed),
+        created: None,
+        synced: None,
+    };
+    (0..length)
+        .map(|_| {
+            let op = g.next();
+            // The result is the model's business; the generator only follows the state.
+            let _ = g.model.apply(&op);
+            op
+        })
+        .collect()
+}
+
+/// SplitMix64: the state steps by `GOLDEN`, so neighbouring seeds give unrelated
+/// streams.
+struct Rng(u64);
+
+impl Rng {
+    fn next(&mut self) -> u64 {
+        let out = splitmix64(self.0);
+        self.0 = self.0.wrapping_add(GOLDEN);
+        out
+    }
+
+    /// A value in `0..n`; 0 when `n` is 0.
+    fn below(&mut self, n: u64) -> u64 {
+        self.next().checked_rem(n).unwrap_or(0)
+    }
+
+    /// True `percent` times in a hundred.
+    fn chance(&mut self, percent: u64) -> bool {
+        self.below(100) < percent
+    }
+
+    fn pick<'a, T>(&mut self, items: &'a [T]) -> Option<&'a T> {
+        items.get(usize::try_from(self.below(items.len() as u64)).ok()?)
+    }
+
+    /// An index into `weights`, chosen in proportion to them.
+    fn weighted(&mut self, weights: &[u64]) -> usize {
+        let mut x = self.below(weights.iter().sum());
+        for (i, w) in weights.iter().enumerate() {
+            if x < *w {
+                return i;
+            }
+            x -= w;
+        }
+        0
+    }
+}
+
+struct Generator {
+    model: Model,
+    rng: Rng,
+    /// The path of the object the last create made, for a rename right after.
+    created: Option<String>,
+    /// The file the last `fsync` was on, for a write right after.
+    synced: Option<String>,
+}
+
+/// The kinds of operation, in the order of `weights`.
+#[derive(Clone, Copy)]
+enum Pick {
+    Create,
+    Mkdir,
+    Symlink,
+    Write,
+    Truncate,
+    Setxattr,
+    Removexattr,
+    Chmod,
+    Utimens,
+    Rename,
+    Unlink,
+    Rmdir,
+    Link,
+    Fsync,
+    Commit,
+    Remount,
+}
+
+const PICKS: [Pick; 16] = [
+    Pick::Create,
+    Pick::Mkdir,
+    Pick::Symlink,
+    Pick::Write,
+    Pick::Truncate,
+    Pick::Setxattr,
+    Pick::Removexattr,
+    Pick::Chmod,
+    Pick::Utimens,
+    Pick::Rename,
+    Pick::Unlink,
+    Pick::Rmdir,
+    Pick::Link,
+    Pick::Fsync,
+    Pick::Commit,
+    Pick::Remount,
+];
+
+/// Short names, likely to meet again.
+const SHORT: [&str; 6] = ["a", "b", "c", "Doc", "file.txt", "x y"];
+/// Names whose case or normalisation rules are easy to get wrong.
+const TRICKY: [&str; 10] = [
+    "caf\u{e9}",
+    "cafe\u{301}",
+    "\u{df}",
+    "SS",
+    "\u{3a3}\u{3af}\u{3c3}\u{3c5}\u{3c6}\u{3bf}\u{3c2}",
+    "\u{1c5}",
+    "\u{fb01}le",
+    "\u{1f4c1}",
+    "\u{130}stanbul",
+    "\u{212b}ngstr\u{f6}m",
+];
+/// Lengths a write or attribute takes, around 4 KiB blocks.
+const LENGTHS: [u64; 8] = [1, 2, 511, 4095, 4096, 4097, 8193, 65536];
+/// Attribute names, passed to the volume as they are.
+const XATTRS: [&str; 3] = ["user.a", "user.b", "user.long-name-of-an-attribute"];
+
+impl Generator {
+    fn next(&mut self) -> Op {
+        // The boundaries the issue names, taken as soon as they arise.
+        if let Some(path) = self.created.take()
+            && self.rng.chance(30)
+        {
+            return Op::Rename {
+                to: self.new_path(),
+                from: path,
+            };
+        }
+        if let Some(path) = self.synced.take()
+            && self.rng.chance(50)
+        {
+            return self.write(path);
+        }
+        let d = self.model.step() >= Step::D;
+        let weights: [u64; 16] = [
+            14,
+            6,
+            4,
+            18,
+            5,
+            6,
+            3,
+            3,
+            3,
+            8,
+            6,
+            3,
+            u64::from(d) * 4,
+            6,
+            3,
+            1,
+        ];
+        match PICKS
+            .get(self.rng.weighted(&weights))
+            .copied()
+            .unwrap_or(Pick::Commit)
+        {
+            Pick::Create => {
+                let path = self.new_path();
+                self.created = Some(path.clone());
+                Op::Create {
+                    path,
+                    mode: *self
+                        .rng
+                        .pick(&[0o644, 0o600, 0o755, 0o4755])
+                        .unwrap_or(&0o644),
+                }
+            }
+            Pick::Mkdir => Op::Mkdir {
+                path: self.new_path(),
+                mode: 0o755,
+            },
+            Pick::Symlink => {
+                let long = "t/".repeat(500);
+                let too_long = "t".repeat(4096);
+                let targets = [
+                    "target",
+                    "../up",
+                    "/absolute/path",
+                    long.as_str(),
+                    too_long.as_str(),
+                ];
+                let target = self.rng.pick(&targets).copied().unwrap_or("t").to_owned();
+                Op::Symlink {
+                    path: self.new_path(),
+                    target,
+                }
+            }
+            Pick::Write => {
+                let path = self.target(|k| matches!(k, Kind::File(_)));
+                self.write(path)
+            }
+            Pick::Truncate => Op::Truncate {
+                path: self.target(|k| matches!(k, Kind::File(_))),
+                size: self.offset(),
+            },
+            Pick::Setxattr => {
+                let len = if self.rng.chance(20) {
+                    // Around the largest value an embedded attribute holds.
+                    3800 + self.rng.below(8)
+                } else {
+                    self.rng.below(64)
+                };
+                Op::Setxattr {
+                    path: self.target(|k| matches!(k, Kind::File(_) | Kind::Dir(_))),
+                    name: self.xattr_name(),
+                    len,
+                    seed: self.rng.next(),
+                }
+            }
+            Pick::Removexattr => Op::Removexattr {
+                path: self.target(|k| matches!(k, Kind::File(_) | Kind::Dir(_))),
+                name: self.xattr_name(),
+            },
+            Pick::Chmod => Op::Chmod {
+                path: self.target(|_| true),
+                mode: *self
+                    .rng
+                    .pick(&[0o600, 0o644, 0o700, 0o1777])
+                    .unwrap_or(&0o644),
+            },
+            Pick::Utimens => {
+                let times = [
+                    0,
+                    1,
+                    999_999_999,
+                    1_000_000_000,
+                    1_795_000_000_123_456_789,
+                    4_102_444_800_000_000_000,
+                ];
+                Op::Utimens {
+                    path: self.target(|_| true),
+                    atime_ns: *self.rng.pick(&times).unwrap_or(&0),
+                    mtime_ns: *self.rng.pick(&times).unwrap_or(&0),
+                }
+            }
+            Pick::Rename => {
+                let from = self.target(|_| true);
+                let to = if self.rng.chance(30) {
+                    // Onto something that exists, or onto another spelling of itself.
+                    match self.rng.below(2) {
+                        0 => self.target(|_| true),
+                        _ => respell(&from),
+                    }
+                } else {
+                    self.new_path()
+                };
+                Op::Rename { from, to }
+            }
+            Pick::Unlink => Op::Unlink {
+                path: self.target(|k| !matches!(k, Kind::Dir(_))),
+            },
+            Pick::Rmdir => Op::Rmdir {
+                path: self.target(|k| matches!(k, Kind::Dir(_))),
+            },
+            Pick::Link => Op::Link {
+                from: self.target(|k| matches!(k, Kind::File(_))),
+                to: self.new_path(),
+            },
+            Pick::Fsync => {
+                let path = self.target(|k| matches!(k, Kind::File(_) | Kind::Dir(_)));
+                self.synced = Some(path.clone());
+                Op::Fsync { path }
+            }
+            Pick::Commit => Op::Commit,
+            Pick::Remount => Op::Remount,
+        }
+    }
+
+    fn write(&mut self, path: String) -> Op {
+        Op::Write {
+            path,
+            offset: self.offset(),
+            len: *self.rng.pick(&LENGTHS).unwrap_or(&1),
+            seed: self.rng.next(),
+        }
+    }
+
+    /// An offset at, just before or just after a 4 KiB boundary, below 1 MiB.
+    fn offset(&mut self) -> u64 {
+        let block = self.rng.below(257) * 4096;
+        match self.rng.below(4) {
+            0 => block,
+            1 => block.saturating_sub(1),
+            2 => block + 1,
+            _ => self.rng.below(1 << 20),
+        }
+    }
+
+    fn xattr_name(&mut self) -> String {
+        self.rng
+            .pick(&XATTRS)
+            .copied()
+            .unwrap_or("user.a")
+            .to_owned()
+    }
+
+    /// A path for a new object: a name under some directory, often one that collides
+    /// with a sibling under the volume's rules.
+    fn new_path(&mut self) -> String {
+        let dirs = self.paths(|k| matches!(k, Kind::Dir(_)));
+        let dir = if self.rng.chance(25) {
+            String::new()
+        } else {
+            self.rng.pick(&dirs).cloned().unwrap_or_default()
+        };
+        let id = match dir.as_str() {
+            "" => Some(ROOT),
+            dir => self.model.resolve(dir).ok(),
+        };
+        let siblings = id.map(|id| self.names_in(id)).unwrap_or_default();
+        let name = match self.rng.below(100) {
+            0..40 => self.rng.pick(&SHORT).copied().unwrap_or("a").to_owned(),
+            40..55 => match self.rng.pick(&siblings) {
+                Some(sibling) => respell(sibling),
+                None => "Doc".to_owned(),
+            },
+            55..70 => self.rng.pick(&TRICKY).copied().unwrap_or("a").to_owned(),
+            70..80 => match self.rng.below(4) {
+                0 => "n".repeat(255),
+                1 => format!("{}x", "\u{e9}".repeat(127)),
+                2 => "N".repeat(255),
+                _ => "n".repeat(256),
+            },
+            _ => format!("f{}", self.rng.below(1000)),
+        };
+        join(&dir, &name)
+    }
+
+    /// The path of an existing object of a kind `want` accepts. Before step D most are
+    /// objects this session created, since changing the others is refused; one in five
+    /// is pre-existing, to see the refusal.
+    fn target(&mut self, want: impl Fn(&Kind) -> bool) -> String {
+        let fresh = self.model.step() < Step::D && !self.rng.chance(20);
+        let all = self.paths_where(|n| want(&n.kind) && (!fresh || n.created));
+        match self.rng.pick(&all) {
+            Some(path) => path.clone(),
+            None => self.new_path(),
+        }
+    }
+
+    fn paths(&self, want: impl Fn(&Kind) -> bool) -> Vec<String> {
+        self.paths_where(|n| want(&n.kind))
+    }
+
+    fn paths_where(&self, want: impl Fn(&Node) -> bool) -> Vec<String> {
+        self.model
+            .paths()
+            .into_iter()
+            .filter(|(_, id)| self.model.node(*id).is_some_and(&want))
+            .map(|(path, _)| path)
+            .collect()
+    }
+
+    fn names_in(&self, dir: NodeId) -> Vec<String> {
+        match self.model.node(dir).map(|n| &n.kind) {
+            Some(Kind::Dir(entries)) => entries.values().map(|e| e.name.clone()).collect(),
+            _ => Vec::new(),
+        }
+    }
+}
+
+/// The last component of `path` in its other case, else its other normalisation form,
+/// else with a suffix.
+fn respell(path: &str) -> String {
+    let (dir, name) = path.rsplit_once('/').unwrap_or(("", path));
+    let name = other_case(name)
+        .or_else(|| other_form(name))
+        .unwrap_or_else(|| format!("{name}2"));
+    join(dir, &name)
+}
+
+fn join(dir: &str, name: &str) -> String {
+    if dir.is_empty() {
+        name.to_owned()
+    } else {
+        format!("{dir}/{name}")
+    }
+}

@@ -1,0 +1,21 @@
+[package]
+name = "russet-model"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "The expected contents of an APFS volume after a sequence of operations"
+
+[dependencies]
+russet-core = { version = "0.1.0", path = "../russet-core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.11.1"
+unicode-normalization = "0.1.26"
+
+# Test support, not a parser of disk bytes: the binaries' lint set.
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
