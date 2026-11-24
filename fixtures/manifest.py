@@ -2,7 +2,7 @@
 """Walk a mounted volume and write its manifest as JSON.
 
     manifest.py --image NAME --root MOUNT --device diskNsM --container-offset N
-                [--passphrase P] -o OUT.json
+                [--passphrase P] [--snapshot NAME] -o OUT.json
 
 Mount the volume read-only with the "owners" option first, so that uid and gid
 are the stored values and nothing changes while it is walked. Each entry records
@@ -151,6 +151,7 @@ def main():
     parser.add_argument("--device", required=True, help="volume device, e.g. disk7s1")
     parser.add_argument("--container-offset", type=int, required=True)
     parser.add_argument("--passphrase")
+    parser.add_argument("--snapshot", help="the snapshot mounted at --root, if not the live volume")
     parser.add_argument("-o", "--output", required=True)
     args = parser.parse_args()
 
@@ -160,6 +161,8 @@ def main():
         "container_offset": args.container_offset,
         "volume": volume_info(args.device, args.passphrase),
     }
+    if args.snapshot:
+        header["snapshot"] = args.snapshot
     entries = [entry(args.root, rel) for rel in sorted(walk(args.root))]
     # One entry per line keeps the file small and its diffs readable.
     with open(args.output, "w") as f:

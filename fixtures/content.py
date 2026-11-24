@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Fill a mounted volume with one of the fixture content matrices.
 
-    content.py full|small|compression <root> [--case-pair] [--marker]
+    content.py full|small|compression|edits-1|edits-2 <root> [--case-pair] [--marker]
 
 Every file's bytes come from random.Random(<seed string>), so a rerun writes the
 same data. Standard library only; macOS only (uses setxattr, cp -c, aa, ditto).
@@ -11,6 +11,7 @@ import argparse
 import ctypes
 import os
 import random
+import shutil
 import subprocess
 import tempfile
 
@@ -213,9 +214,31 @@ def compression(root):
         subprocess.run(["ditto", "--hfsCompression", tree, f"{root}/ditto"], check=True)
 
 
+def edits(root, step):
+    """Changes made between snapshots, to a small matrix written to <root>/a.
+
+    Step 1 (between snap-a and snap-b) deletes, rewrites, appends, renames and
+    changes a mode. Step 2 (after snap-b) rewrites a/files/size-4097 a second time,
+    so that it has a different first block in snap-a, snap-b and the live volume.
+    """
+    a = f"{root}/a"
+    with open(f"{a}/files/size-4097", "r+b") as f:
+        f.write(random_bytes(f"edits-{step}/size-4097", 4096))
+    if step == 1:
+        os.remove(f"{a}/files/size-0")
+        shutil.rmtree(f"{a}/bigdir")
+        with open(f"{a}/files/size-1", "ab") as f:
+            f.write(b"appended\n")
+        os.chmod(f"{a}/modes/0644", 0o600)
+        os.rename(f"{a}/symlinks/relative", f"{a}/symlinks/renamed")
+    else:
+        shutil.rmtree(f"{root}/b/deep")
+        write(f"{root}/c/new", random_bytes("edits-2/new", 10000))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("matrix", choices=("full", "small", "compression"))
+    parser.add_argument("matrix", choices=("full", "small", "compression", "edits-1", "edits-2"))
     parser.add_argument("root", help="mount point of the volume to fill")
     parser.add_argument("--case-pair", action="store_true", help="add Case.txt and case.txt")
     parser.add_argument("--marker", action="store_true", help=f"add marker.txt ({MARKER!r} repeated)")
@@ -223,6 +246,8 @@ def main():
 
     if args.matrix == "compression":
         compression(args.root)
+    elif args.matrix.startswith("edits-"):
+        edits(args.root, int(args.matrix[-1]))
     else:
         matrix(args.root, small=args.matrix == "small")
     if args.case_pair:
