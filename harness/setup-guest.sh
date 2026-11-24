@@ -18,12 +18,6 @@ launchctl bootstrap system /System/Library/LaunchDaemons/ssh.plist 2>/dev/null |
 mdutil -a -i off >/dev/null
 defaults write /Library/Preferences/com.apple.SpotlightServer.plist ExternalVolumesIgnore -bool true
 
-# The build stays the one recorded in README.md: no automatic updates.
-softwareupdate --schedule off >/dev/null
-defaults write /Library/Preferences/com.apple.SoftwareUpdate AutomaticCheckEnabled -bool false
-defaults write /Library/Preferences/com.apple.SoftwareUpdate AutomaticDownload -bool false
-defaults write /Library/Preferences/com.apple.SoftwareUpdate AutomaticallyInstallMacOSUpdates -bool false
-
 # Never sleep: the harness reaches it over the network at any time.
 pmset -a sleep 0 displaysleep 0 disksleep 0
 
@@ -37,3 +31,10 @@ if ! xcode-select -p >/dev/null 2>&1; then
 	rm -f /tmp/.com.apple.dt.CommandLineTools.installondemand.in-progress
 fi
 python3 --version
+
+# The build stays the one recorded in README.md: no automatic checks, downloads or installs,
+# security responses included. Last, because installing the Command Line Tools rewrites this file.
+for key in AutomaticCheckEnabled AutomaticDownload AutomaticallyInstallMacOSUpdates CriticalUpdateInstall ConfigDataInstall; do
+	defaults write /Library/Preferences/com.apple.SoftwareUpdate "$key" -bool false
+done
+defaults write /Library/Preferences/com.apple.commerce AutoUpdate -bool false

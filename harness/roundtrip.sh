@@ -8,7 +8,8 @@
 # (gunzipped first if it ends in .gz), run guest/check.sh there (attach, fsck_apfs, read-only
 # mount, manifest, detach), pull its fsck output and manifest back, shut the VM down and
 # compare the manifest with compare.py. Results go to target/harness/<vm>/. Prints how long
-# the revert and the round trip itself (push to pull) took, and exits 1 if any VM failed.
+# the revert, the round trip itself (push to pull) and the shutdown took, and exits 1 if any
+# VM failed.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -55,8 +56,9 @@ for vm in "$@"; do
 		ok=no
 	t2=$(now)
 	"$here/vm.sh" stop "$vm"
+	t3=$(now)
 	if [[ $ok == yes ]] && python3 "$here/compare.py" "$expected" "$out/$name.manifest.json"; then
-		echo "$vm: $name passed (revert $(took "$t0" "$t1"), round trip $(took "$t1" "$t2"))"
+		echo "$vm: $name passed (revert $(took "$t0" "$t1"), round trip $(took "$t1" "$t2"), shut down $(took "$t2" "$t3"))"
 	else
 		echo "$vm: $name FAILED, see $out" >&2
 		status=1

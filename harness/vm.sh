@@ -10,8 +10,8 @@
 #   vm.sh run <vm> <command...>            run a command in the guest as russet, over SSH
 #
 # The VMs are russet-macos27 and russet-macos26. Lifecycle verbs go through mac.sh on main-mac;
-# everything else is SSH to the guest, with mac.sh as the ProxyCommand, authenticated by the
-# key ~/.ssh/russet-harness. Environment:
+# everything else is SSH to the guest, with mac.sh as the ProxyCommand. Both authenticate with
+# the key ~/.ssh/russet-harness. Environment:
 #   RUSSET_MAC   how to reach main-mac (default user@main-mac); unused on main-mac itself
 set -euo pipefail
 
@@ -28,11 +28,15 @@ fail() {
 # On main-mac the gate runs from this checkout; elsewhere it is the copy installed on main-mac.
 on_mac() { [[ $(uname) == Darwin && -x /Applications/VMPal.app/Contents/Helpers/VMPalMachine.app/Contents/MacOS/VMPalMachine ]]; }
 
+# The gate's path on main-mac, relative to the home folder SSH starts in.
+gate=.local/bin/russet-mac
+to_mac=(ssh -o BatchMode=yes -o IdentitiesOnly=yes -i "$key" "$mac_host")
+
 mac() {
 	if on_mac; then
 		"$here/mac.sh" "$@"
 	else
-		ssh -o BatchMode=yes "$mac_host" russet-mac "$@"
+		"${to_mac[@]}" "$gate" "$@"
 	fi
 }
 
@@ -40,7 +44,7 @@ proxy() {
 	if on_mac; then
 		printf '%q connect %q' "$here/mac.sh" "$1"
 	else
-		printf 'ssh -o BatchMode=yes %q russet-mac connect %q' "$mac_host" "$1"
+		printf '%q ' "${to_mac[@]}" "$gate" connect "$1"
 	fi
 }
 
@@ -94,14 +98,14 @@ revert)
 	;;
 push)
 	[[ $# -eq 1 && -f $1 ]] || fail "usage: vm.sh push <vm> <image>"
-	tar -C "$(dirname "$1")" "$(sparse_create)" - "$(basename "$1")" | guest "$vm" 'mkdir -p images && tar -C images -xSf -'
+	tar -C "$(dirname "$1")" "$(sparse_create)" - "$(basename "$1")" | guest "$vm" 'mkdir -p images && tar -C images -xmSf -'
 	echo "images/$(basename "$1")"
 	;;
 pull)
 	[[ $# -eq 1 || $# -eq 2 ]] || fail "usage: vm.sh pull <vm> <guest path> [<dir>]"
 	dest=${2:-.}
 	mkdir -p "$dest"
-	guest "$vm" "tar -C $(printf '%q' "$(dirname "$1")") -cf - $(printf '%q' "$(basename "$1")")" | tar -C "$dest" -xf -
+	guest "$vm" "tar -C $(printf '%q' "$(dirname "$1")") -cf - $(printf '%q' "$(basename "$1")")" | tar -C "$dest" -xmf -
 	;;
 run)
 	[[ $# -ge 1 ]] || fail "usage: vm.sh run <vm> <command...>"

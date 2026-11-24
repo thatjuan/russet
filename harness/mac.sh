@@ -7,7 +7,8 @@
 #   mac.sh revert <vm>     revert a shut-down VM to its snapshot "clean"
 #   mac.sh connect <vm>    join stdin and stdout to the guest's SSH port (an ssh ProxyCommand)
 #
-# vm.sh runs it directly on main-mac, and from other hosts as "ssh main-mac russet-mac <args>".
+# vm.sh runs it directly on main-mac, and from other hosts as "ssh main-mac .local/bin/russet-mac
+# <args>", where README.md says how to install it.
 # The arguments come from argv, or from SSH_ORIGINAL_COMMAND when an authorized_keys line
 # forces this script as its command; either way only the verbs above run, and only on the
 # VMs named russet-macos<N>. README.md has the authorized_keys line.
@@ -18,7 +19,7 @@ vmpal=/Applications/VMPal.app/Contents/Helpers/VMPalMachine.app/Contents/MacOS/V
 if [[ $# -eq 0 && -n ${SSH_ORIGINAL_COMMAND:-} ]]; then
 	# Words only, no shell: VM names and verbs have no spaces or quotes.
 	read -r -a words <<<"$SSH_ORIGINAL_COMMAND"
-	[[ ${words[0]} == russet-mac ]] && words=("${words[@]:1}")
+	[[ ${words[0]##*/} == russet-mac ]] && words=("${words[@]:1}")
 	set -- "${words[@]}"
 fi
 
