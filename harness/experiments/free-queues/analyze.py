@@ -2,7 +2,7 @@
 """analyze.py <run dir> <output prefix>: summarize one run of guest.py.
 
 Reads every copy in <run dir> with `probe spaceman --ranges` (target/debug/probe) and writes
-<output prefix>.json (the series and every release) and <output prefix>.txt (the tables the
+<output prefix>.json.gz (the series and every release) and <output prefix>.txt (the tables the
 report quotes):
 
 - per copy: xid, the space manager's free count, bits set in the chunk bitmaps, statfs's
@@ -15,6 +15,7 @@ report quotes):
   count reached.
 """
 import collections
+import gzip
 import json
 import os
 import subprocess
@@ -98,8 +99,9 @@ def main():
             "unset_bits_max": max(r[qname]["unset_bits"] for r in rows),
         }
     errors = collections.Counter(r["error"] for r in rows if r["error"])
-    json.dump({"rows": rows, "releases": releases, "summary": summary,
-               "errors": dict(errors)}, open(prefix + ".json", "w"), indent=1)
+    with gzip.open(prefix + ".json.gz", "wt") as f:
+        json.dump({"rows": rows, "releases": releases, "summary": summary,
+                   "errors": dict(errors)}, f, indent=1)
 
     out = [f"run {run}: {len(rows)} copies, xids {rows[0]['xid']}..{rows[-1]['xid']}",
            f"errors: {dict(errors) or 'none'}", ""]
