@@ -1,7 +1,6 @@
 //! `russet verify`: walk a volume through the library and compare it with a fixture
 //! manifest (see `fixtures/README.md`): metadata, the SHA-256 of each file's content and
-//! each attribute's size and SHA-256. Compressed files are counted as not yet checked
-//! until #9.
+//! each attribute's size and SHA-256, and each compressed file's decmpfs type.
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -27,13 +26,12 @@ struct Found {
 }
 
 /// The outcome of a comparison: one line per difference, the number of entries
-/// compared, and the number of compressed files whose size, content and attributes are
-/// left for #9.
+/// compared, and how many of them were compressed files.
 #[derive(Default)]
 pub struct Report {
     pub differences: Vec<String>,
     pub checked: usize,
-    pub compressed_unchecked: usize,
+    pub compressed: usize,
 }
 
 impl std::fmt::Display for Report {
@@ -43,10 +41,10 @@ impl std::fmt::Display for Report {
         }
         write!(
             f,
-            "{} entries checked, {} differences; not yet checked: {} compressed files",
+            "{} entries checked ({} compressed), {} differences",
             self.checked,
+            self.compressed,
             self.differences.len(),
-            self.compressed_unchecked,
         )
     }
 }
@@ -149,16 +147,18 @@ fn compare(
     let target = have.target.as_deref().map(String::from_utf8_lossy);
     check("symlink_target", &want["symlink_target"], target.into());
 
-    if inode.is_compressed() {
-        report.compressed_unchecked += 1;
-    } else {
-        if inode.kind == FileKind::File {
-            check("size", &want["size"], inode.size.into());
-            let content = hash(buf, |offset, buf| volume.read(inode.id, offset, buf));
-            check("sha256", &want["sha256"], content.into());
-        }
-        check("xattrs", &want["xattrs"], xattrs(volume, inode.id, buf));
+    report.compressed += usize::from(inode.is_compressed());
+    check(
+        "decmpfs_type",
+        &want["decmpfs_type"],
+        inode.compression.into(),
+    );
+    if inode.kind == FileKind::File {
+        check("size", &want["size"], inode.size.into());
+        let content = hash(buf, |offset, buf| volume.read(inode.id, offset, buf));
+        check("sha256", &want["sha256"], content.into());
     }
+    check("xattrs", &want["xattrs"], xattrs(volume, inode.id, buf));
     if !diff.is_empty() {
         report.differences.push(format!("{path}:{diff}"));
     }
