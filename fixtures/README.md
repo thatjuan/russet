@@ -80,12 +80,15 @@ Every volume also holds what macOS adds on its own: a `com.apple.provenance` att
 
 - `path` is relative to the volume root, spelled as `os.listdir` returns it and written with `ensure_ascii`, so NFC and NFD names stay distinct.
 - `type` is `file`, `dir`, `symlink` or `fifo`.
-- `mode` is the permission bits; `uid`, `gid`, `nlink`, `inode` and `mtime_ns` come from `lstat`.
+- `mode` is the permission bits; `uid`, `gid`, `nlink`, `inode`, `flags` (BSD flags, `st_flags`) and the times `mtime_ns`, `atime_ns`, `ctime_ns` and `btime_ns` (creation) come from `lstat`, the times read from `struct stat` itself because Python gives the creation time only as a float.
 - `size` is the data length of a file or the target length of a symlink, and `null` for directories and FIFOs.
 - `sha256` is of a file's content as read through macOS, so decompressed; `null` for anything but files.
 - `symlink_target` is the link text.
 - `decmpfs_type` is the `compression_type` field of `com.apple.decmpfs`, read with `getxattr` and `XATTR_SHOWCOMPRESSION`, or `null`.
+- `other_case` and `other_form` record what macOS finds when the entry's name is looked up in its directory spelled another way: in upper case (lower case if it is upper case already), and in NFD (NFC if it is NFD already). Each is `{"name": <that spelling>, "found": <the stored name it finds, or null>}`, or `null` when the spelling is the name itself. `russet-model` computes the same spellings.
 - `xattrs` maps each attribute that `listxattr` shows to its size and SHA-256. `com.apple.decmpfs` is never listed, and neither is the resource fork of a compressed file; any other resource fork appears as `com.apple.ResourceFork`.
+
+`rewalk.sh all | <name>...` writes the manifests of the committed images again with the current `manifest.py`, attaching each image read-only, so the images do not change. It stops if any field the old manifest had would change.
 
 The live volume of `snapshots` and `enc-snap` has the manifest `<image>.manifest.json`, and each snapshot has `<image>.<snapshot>.manifest.json`, walked through a read-only `mount_apfs -s` mount, whose header adds `"snapshot": "<name>"`. `multi` has one manifest per volume: `multi.ci`, `multi.cs` and `multi.enc`.
 
