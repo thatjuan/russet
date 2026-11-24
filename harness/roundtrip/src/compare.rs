@@ -15,6 +15,12 @@ fn allowed_path(path: &str) -> bool {
 /// tracks creates (fixtures/README.md).
 const ALLOWED_XATTRS: &[&str] = &["com.apple.provenance"];
 
+/// macOS's unknown owner. The fixtures' files are stored with it (they were written on a
+/// mount without owners), and macOS shows such a file as owned by whoever looks: the
+/// templates' manifests, walked by their maker, say 501, and the guest's walk, as root,
+/// says 99. An owner of 99 therefore matches any expected owner, as in `russet verify`.
+const UNKNOWN_OWNER: u64 = 99;
+
 /// Header fields that describe where the manifest was written, not the volume.
 const IGNORED_HEADER: &[&str] = &["image", "macos", "entries"];
 
@@ -53,6 +59,7 @@ pub fn differences(expected: &Value, actual: &Value) -> Vec<String> {
             let got = &a[field];
             let differs = match field.as_str() {
                 "xattrs" => xattrs_differ(value, got),
+                "uid" | "gid" if got.as_u64() == Some(UNKNOWN_OWNER) => false,
                 _ => !value.is_null() && value != got,
             };
             if differs {
