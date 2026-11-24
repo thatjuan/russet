@@ -34,7 +34,7 @@ pub use catalog::{DirCursor, DirEntry, FileKind, Inode, InodeId};
 pub use container::{Container, VolumeInfo};
 pub use crypto::{EncryptionState, RecordKind, UnlockRecord, VolumeKey, unlock};
 pub use data::{Mapping, StreamId};
-pub use device::{BlockDevice, FileDevice, MemDevice};
+pub use device::{BlockDevice, DeviceStats, FileDevice, MemDevice};
 pub use volume::Volume;
 
 /// Every failure the library reports.

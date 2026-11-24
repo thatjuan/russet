@@ -8,6 +8,8 @@ use aes::cipher::{BlockCipherDecrypt, BlockCipherEncrypt, KeyInit};
 /// The XTS data unit, 512 bytes whatever the container's block size.
 pub const UNIT: usize = 512;
 const BLOCKS_PER_UNIT: usize = UNIT / 16;
+/// Units decrypted per call into the cipher: 4 KiB, one block of most containers.
+const BATCH: usize = 8;
 
 /// An XTS-AES-128 key pair. Identical halves are accepted, since keybags use the UUID
 /// as both keys. The expanded keys are zeroed on drop.
@@ -29,25 +31,36 @@ impl Xts {
     pub fn decrypt_units(&self, first_unit: u64, data: &mut [u8]) {
         let (units, _) = data.as_chunks_mut::<UNIT>();
         let mut unit_no = first_unit;
-        for unit in units {
-            self.decrypt_unit(unit_no, unit);
-            unit_no = unit_no.wrapping_add(1);
+        for batch in units.chunks_mut(BATCH) {
+            self.decrypt_batch(unit_no, batch);
+            unit_no = unit_no.wrapping_add(batch.len() as u64);
         }
     }
 
-    /// One unit: the tweak is the unit number, little-endian in the low half of the
-    /// block, encrypted with key 2; the 32 cipher blocks are decrypted in one batch so
-    /// the AES pipeline stays full.
-    fn decrypt_unit(&self, unit_no: u64, unit: &mut [u8; UNIT]) {
-        let mut t = Array::from(u128::from(unit_no).to_le_bytes());
-        self.tweak.encrypt_block(&mut t);
-        let mut t = u128::from_le_bytes(t.0);
-        let mut tweaks = [0u128; BLOCKS_PER_UNIT];
-        for slot in &mut tweaks {
-            *slot = t;
-            t = times_x(t);
+    /// Up to `BATCH` consecutive units. Each tweak is the unit number, little-endian in
+    /// the low half of the block, encrypted with key 2; all the tweaks, then all the
+    /// cipher blocks, go through the cipher in one call each, because every call costs a
+    /// fixed set-up (the VAES backend broadcasts the round keys) and keeps the pipeline
+    /// full only for long runs.
+    fn decrypt_batch(&self, first_unit: u64, units: &mut [[u8; UNIT]]) {
+        let mut starts = [Array::default(); BATCH];
+        let starts = starts.get_mut(..units.len()).unwrap_or_default();
+        for (no, start) in (first_unit..).zip(starts.iter_mut()) {
+            *start = Array::from(u128::from(no).to_le_bytes());
         }
-        let (blocks, _) = unit.as_chunks_mut::<16>();
+        self.tweak.encrypt_blocks(starts);
+        let mut tweaks = [0u128; BATCH * BLOCKS_PER_UNIT];
+        for (start, slots) in starts
+            .iter()
+            .zip(tweaks.as_chunks_mut::<BLOCKS_PER_UNIT>().0)
+        {
+            let mut t = u128::from_le_bytes(start.0);
+            for slot in slots {
+                *slot = t;
+                t = times_x(t);
+            }
+        }
+        let (blocks, _) = units.as_flattened_mut().as_chunks_mut::<16>();
         xor_tweaks(blocks, &tweaks);
         self.data
             .decrypt_blocks(Array::cast_slice_from_core_mut(blocks));
@@ -157,6 +170,20 @@ mod tests {
         xts.decrypt_units(42, &mut second);
         assert_eq!(&two[UNIT..], &second[..]);
         assert_ne!(&two[..UNIT], &second[..]);
+    }
+
+    #[test]
+    fn batches_match_unit_by_unit_decryption() {
+        let xts = Xts::new(&[3; 16], &[4; 16]);
+        let units = BATCH + 3;
+        let ctx: Vec<u8> = (0..units * UNIT).map(|i| (i * 7) as u8).collect();
+        let mut all = ctx.clone();
+        xts.decrypt_units(1000, &mut all);
+        for (i, want) in all.chunks(UNIT).enumerate() {
+            let mut one = ctx[i * UNIT..(i + 1) * UNIT].to_vec();
+            xts.decrypt_units(1000 + i as u64, &mut one);
+            assert_eq!(one, want, "unit {i}");
+        }
     }
 
     #[test]

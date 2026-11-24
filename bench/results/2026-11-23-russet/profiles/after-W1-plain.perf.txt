@@ -1,0 +1,15 @@
+    42.61%  [k] __pi_memcpy                                                                                                                                                                                                                                                                                      -      -            
+                       0x77c462aac4e2
+    14.31%  [k] gup_fast_pgd_range                                                                                                                                                                                                                                                                               -      -            
+                                             0x77c462aac4e2
+     3.79%  [k] __iov_iter_get_pages_alloc                                                                                                                                                                                                                                                                       -      -            
+                                  0x77c462aac4e2
+     3.67%  [k] fuse_copy_fill                                                                                                                                                                                                                                                                                   -      -            
+                       0x77c462aac4e2
+     3.21%  [k] fuse_copy_folio                                                                                                                                                                                                                                                                                  -      -            
+                                  0x77c462aac4e2
+     3.19%  [k] gup_fast                                                                                                                                                                                                                                                                                         -      -            
+                                             0x77c462aac4e2
+     2.22%  [k] gup_fast_pte_range                                                                                                                                                                                                                                                                               -      -            
+                                                        0x77c462aac4e2
+     2.05%  [k] mod_node_page_state                                                                                                                                                                                                                                                                              -      -            

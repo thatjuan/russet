@@ -78,7 +78,7 @@ pub trait BlockDevice: Send + Sync {
 }
 ```
 
-`FileDevice` wraps a file descriptor and uses `pread`, which is safe to call from many threads. It opens with `O_DIRECT` and falls back to buffered reads where the file system refuses that flag. Direct reads keep the kernel from caching the same bytes twice, once encrypted under the block device and once decrypted under the mount. `MemDevice` wraps a byte slice for tests and fuzzing.
+`FileDevice` uses `pread`, which is safe to call from many threads, on two descriptors of the device. Reads of 128 KiB or more use one opened with `O_DIRECT`, so the kernel does not cache a file's bytes twice, once encrypted under the block device and once decrypted under the mount. Smaller reads, which are metadata nodes, small files and random 4 KiB reads, use a buffered one: the device's read-ahead then brings in the neighbouring blocks they usually want next. Measured on spider, all-direct reads left a cold tree walk waiting on one 4 KiB node read at a time and small files at the device's random-read latency; all-buffered reads cost four times the CPU on large files. Where the file system refuses `O_DIRECT`, every read is buffered. `MemDevice` wraps a byte slice for tests and fuzzing.
 
 When the device starts with a GPT, the opener finds the partition whose type is `7C3457EF-0000-11AA-AA11-00306543ECAC` and reads the container from there. A device that starts with a container (`NXSB` at byte 32) is used as is.
 
@@ -188,7 +188,7 @@ The cipher is XTS-AES-128: the 32-byte VEK is two 16-byte keys. The unit is 512 
 
 Catalog nodes are decrypted when the object map marks them encrypted. File extents are decrypted unless `crypto_id` is zero. Container metadata, object maps and volume superblocks are plaintext.
 
-`russet-core` implements XTS over the `aes` crate, which uses AES-NI and VAES when the CPU has them, processing a 512-byte unit as batches of blocks. The requirement is 2 GB/s on one core of spider for 512-byte units; several requests decrypt on several cores at once.
+`russet-core` implements XTS over the `aes` crate, which uses AES-NI and VAES when the CPU has them, passing eight 512-byte units (4 KiB, 256 cipher blocks) to the cipher per call, because each call has a fixed cost: the VAES backend broadcasts the round keys every time. The requirement is 2 GB/s on one core of spider for 512-byte units; it runs at 7.5 GiB/s there, and several requests decrypt on several cores at once.
 
 ### Handling secrets
 
@@ -210,7 +210,7 @@ A compressed file has no data stream. Its content is described by the `com.apple
 
 Odd types are inline; even types use the resource fork.
 
-Reading never decompresses a whole file. A request maps to the chunks it covers; the server reads their compressed bytes with one device read, since they are adjacent in the fork, and decompresses them in parallel on a `rayon` pool. One core decodes LZFSE at about 0.7 GB/s and zlib at about 0.3, so parallel chunks are what keeps compressed files near device speed. The chunk index of a file is cached with the file.
+Reading never decompresses a whole file. A request maps to the chunks it covers; the server reads their compressed bytes with one device read, since they are adjacent in the fork, as whole pages into an aligned per-thread buffer, and decompresses them in parallel on a `rayon` pool. The pool has the CPUs the FUSE workers leave, and at least half of them: idle pool threads spin, and a pool as large as the machine beside 16 workers costs a quarter more CPU for the same speed. One core decodes LZFSE at about 0.7 GB/s and zlib at about 0.3, so parallel chunks are what keeps compressed files near device speed. The chunk index of a file is cached with the file.
 
 The file's size is the uncompressed size from the header. `com.apple.decmpfs`, and the resource fork of a compressed file, are hidden from attribute listings, as on macOS.
 
@@ -220,13 +220,15 @@ The server uses `fuser` in its pure-Rust mode, with several worker threads on cl
 
 Negotiated at start:
 
-- Requests of up to 1 MiB (`max_pages` 256) and read-ahead to match.
+- Requests of up to 1 MiB (`max_pages` 256).
 - Parallel directory operations and asynchronous reads, so the kernel sends several read-ahead requests at once and each worker reads and decrypts on its own core.
-- `readdirplus`, so listing a directory also fills the attribute cache.
+- `readdirplus` for every listing, so listing a directory also fills the attribute cache. Without the automatic mode, which the kernel offers: in it the kernel drops to plain listings and one lookup per name after the first few hundred entries of a directory, and a cold walk of 500,000 files took 301,804 requests instead of 4,009.
 - No `open` and no `opendir` round trips: the server answers them with `ENOSYS` once, and the kernel stops asking and keeps cached pages and directory listings across opens.
 - Unlimited lifetimes for entries and attributes, including negative entries. Symlink targets are cached.
 
-A read of a plain file finds the extents under the request, reads each physical run straight into an aligned buffer from a per-thread pool, decrypts in place when the volume is encrypted, and replies from that buffer. The kernel then holds the pages; the server keeps no copy.
+After the handshake the server sets the mount's read-ahead window, `/sys/class/bdi/<major:minor>/read_ahead_kb`, to 4096. The kernel starts every FUSE mount at 128 KiB whatever the server negotiates; it still sends 1 MiB requests for 1 MiB reads, but keeps only one in flight. Four in flight reach the device's sequential speed; 1 MiB of read-ahead gets 85% of it. Writing the value needs root, so an unprivileged mount prints the command instead.
+
+A read of a plain file finds the extents under the request, reads each physical run straight into the worker thread's aligned buffer, decrypts in place when the volume is encrypted, and replies from that buffer. A file's partial last block is read whole into the same buffer, and the list of runs is a per-thread vector, so a read whose file state is cached allocates nothing. The kernel then holds the pages; the server keeps no copy.
 
 Ownership: by default every file appears owned by the user who mounted, with the modes from disk, because user identifiers from a Mac mean nothing on another machine. `--owner=disk` shows the stored identifiers. The mount always uses `default_permissions`, `ro`, `nosuid` and `nodev`.
 
@@ -329,6 +331,8 @@ Targets, measured on spider with images on its NVMe ([bench/results/2026-11-23-b
 | W4 LZFSE | 3,926 MiB/s, 0.98 (linux-apfs-rw) | none: apfs-fuse fails one file |
 | W4 LZBITMAP | 2,423 MiB/s, 0.60 (linux-apfs-rw) | 340 MiB/s, 0.08 (apfs-fuse) |
 | W5 random 4 KiB | 57,475 IOPS, 1.08, p99 234 µs (linux-apfs-rw) | 18,608 IOPS, 0.26, p99 545 µs (apfs-fuse) |
+
+russet meets each of these on both images ([bench/results/2026-11-23-russet.md](bench/results/2026-11-23-russet.md)).
 
 An external SSD formatted by macOS has not been measured yet.
 

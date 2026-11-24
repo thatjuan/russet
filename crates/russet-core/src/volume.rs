@@ -1,6 +1,7 @@
 //! An open volume: its catalog, read through the volume's object map, and the calls the
 //! FUSE server and `russet verify` make on it.
 
+use std::cell::RefCell;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use zerocopy::FromBytes;
@@ -30,6 +31,12 @@ use crate::ondisk::volume::{
     INCOMPAT_SEALED_VOLUME,
 };
 use crate::{Container, Error, Result, Unsupported, VolumeKey, corrupt};
+
+thread_local! {
+    /// Each thread's list of the mappings under one read, reused so that reading
+    /// allocates nothing once the caches hold the file.
+    static MAPPINGS: RefCell<Vec<Mapping>> = const { RefCell::new(Vec::new()) };
+}
 
 /// The largest attribute value `Volume::xattr` returns whole; read larger ones, such
 /// as big resource forks, with `Volume::xattr_read`.
@@ -419,18 +426,22 @@ impl Volume {
     /// The physical layout of `[offset, offset + len)` of a data stream, clipped to the
     /// stream's size.
     pub fn map(&self, stream: StreamId, offset: u64, len: u64) -> Result<Vec<Mapping>> {
-        self.map_extents(stream, &self.extents(stream.id)?, offset, len)
+        let mut out = Vec::new();
+        self.map_extents(stream, &self.extents(stream.id)?, offset, len, &mut out)?;
+        Ok(out)
     }
 
-    /// `map`, through extents already loaded. A window that does not cover the range is
-    /// replaced by one loaded from the range's start, as often as the range needs.
+    /// `map`, through extents already loaded, appending to `out`. A window that does not
+    /// cover the range is replaced by one loaded from the range's start, as often as the
+    /// range needs.
     fn map_extents(
         &self,
         stream: StreamId,
         extents: &Extents,
         offset: u64,
         len: u64,
-    ) -> Result<Vec<Mapping>> {
+        out: &mut Vec<Mapping>,
+    ) -> Result<()> {
         let layout = Layout {
             block_size: self.blocks.block_size(),
             device_len: self.blocks.device_len(),
@@ -439,12 +450,12 @@ impl Volume {
         };
         let (size, last) = match extents {
             Extents::Whole(all) => {
-                return data::map_extents(all, stream.size, offset, len, &layout);
+                return data::map_extents(all, stream.size, offset, len, &layout, out);
             }
             Extents::Windowed { size, last } => (*size, last),
         };
         let end = offset.saturating_add(len).min(stream.size);
-        let (mut pos, mut out) = (offset, Vec::new());
+        let mut pos = offset;
         while pos < end {
             let current = Arc::clone(&last.lock().unwrap_or_else(PoisonError::into_inner));
             let window = if current.start <= pos && pos < current.end {
@@ -456,21 +467,16 @@ impl Volume {
             };
             let stop = end.min(window.end);
             let len = stop.saturating_sub(pos);
-            out.extend(data::map_extents(
-                &window.extents,
-                stream.size,
-                pos,
-                len,
-                &layout,
-            )?);
+            data::map_extents(&window.extents, stream.size, pos, len, &layout, out)?;
             pos = stop;
         }
-        Ok(out)
+        Ok(())
     }
 
     /// Reads file content from `offset` into `buf`; returns the bytes read, short only at
-    /// the end of the file. A compressed file is decoded from the chunks the range
-    /// covers; one of a type this reader does not decode is `Unsupported`.
+    /// the end of the file, where the rest of `buf` may be overwritten. A compressed file
+    /// is decoded from the chunks the range covers; one of a type this reader does not
+    /// decode is `Unsupported`.
     pub fn read(&self, id: InodeId, offset: u64, buf: &mut [u8]) -> Result<usize> {
         let content = self.files.get_or_load(&id.0, || {
             Ok(Arc::new(match self.inode_and_decmpfs(id)? {
@@ -637,14 +643,17 @@ impl Volume {
         offset: u64,
         buf: &mut [u8],
     ) -> Result<usize> {
-        let mappings = self.map_extents(stream, extents, offset, buf.len() as u64)?;
-        // Each mapping lies inside the requested range, so the total fits in `buf`.
-        let total = mappings.iter().map(Mapping::len).sum::<u64>() as usize;
-        let buf = buf
-            .get_mut(..total)
-            .ok_or(corrupt("file extents", stream.id))?;
-        data::read_mappings(&self.blocks, self.xts.as_ref(), &mappings, buf)?;
-        Ok(total)
+        MAPPINGS.with(|cell| {
+            // A nested read, which no caller makes, gets a fresh list instead of a panic.
+            let (mut reused, mut fresh) = (cell.try_borrow_mut(), Vec::new());
+            let mappings = reused.as_deref_mut().unwrap_or(&mut fresh);
+            mappings.clear();
+            self.map_extents(stream, extents, offset, buf.len() as u64, mappings)?;
+            // Each mapping lies inside the requested range, so the total fits in `buf`.
+            let total = mappings.iter().map(Mapping::len).sum::<u64>() as usize;
+            data::read_mappings(&self.blocks, self.xts.as_ref(), mappings, buf)?;
+            Ok(total)
+        })
     }
 
     fn xattr_value(&self, id: InodeId, name: &[u8]) -> Result<Option<XattrValue>> {

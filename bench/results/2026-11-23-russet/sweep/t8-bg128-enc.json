@@ -1,0 +1,91 @@
+{
+ "label": "russet t8-bg128 enc",
+ "kernel": "7.3.0-10-generic",
+ "host": "spider",
+ "cpu": "AMD Ryzen 9 9955HX 16-Core Processor",
+ "cpus": 32,
+ "device": "/dev/loop6p1: loop on /srv/russet/bench/bench-enc.img (direct I/O 1), on CT1000E100SSD8",
+ "mount": "/mnt/russet-bench",
+ "remount": "umount /mnt/russet-bench 2>/dev/null; while pgrep -x russet >/dev/null; do sleep 0.1; done\n    echo 3 > /proc/sys/vm/drop_caches; env RUSSET_MAX_BG=128 /home/user/russet-bench/exp/russet mount /dev/loop6p1 /mnt/russet-bench --passphrase-file /tmp/tmp.x0OSIWpPE3 --threads 8",
+ "driver": "russet",
+ "runs": [
+  {
+   "workload": "W1",
+   "run": 1,
+   "wall_s": 3.211162,
+   "reader_user_s": 0.44,
+   "reader_sys_s": 1.88,
+   "driver_cpu_s": 3.29,
+   "bytes": 8589934592,
+   "bw_mib_s": 3036.3232021331787,
+   "iops": 3036.323202,
+   "p50_us": 134.144,
+   "p99_us": 1433.6
+  },
+  {
+   "workload": "W1",
+   "run": 2,
+   "wall_s": 3.209439,
+   "reader_user_s": 0.36,
+   "reader_sys_s": 1.79,
+   "driver_cpu_s": 3.21,
+   "bytes": 8589934592,
+   "bw_mib_s": 3114.828896522522,
+   "iops": 3114.828897,
+   "p50_us": 129.536,
+   "p99_us": 1368.064
+  },
+  {
+   "workload": "W1",
+   "run": 3,
+   "wall_s": 2.957305,
+   "reader_user_s": 0.35,
+   "reader_sys_s": 1.81,
+   "driver_cpu_s": 3.15,
+   "bytes": 8589934592,
+   "bw_mib_s": 3186.308828353882,
+   "iops": 3186.308829,
+   "p50_us": 128.512,
+   "p99_us": 1482.752
+  },
+  {
+   "workload": "W5",
+   "run": 1,
+   "wall_s": 21.957547,
+   "reader_user_s": 0.97,
+   "reader_sys_s": 3.05,
+   "driver_cpu_s": 6.61,
+   "bytes": 4294967296,
+   "bw_mib_s": 191.0982542037964,
+   "iops": 48921.153308,
+   "p50_us": 150.528,
+   "p99_us": 234.496
+  },
+  {
+   "workload": "W5",
+   "run": 2,
+   "wall_s": 22.952617,
+   "reader_user_s": 0.84,
+   "reader_sys_s": 3.15,
+   "driver_cpu_s": 6.65,
+   "bytes": 4294967296,
+   "bw_mib_s": 182.62885665893555,
+   "iops": 46752.987337,
+   "p50_us": 150.528,
+   "p99_us": 234.496
+  },
+  {
+   "workload": "W5",
+   "run": 3,
+   "wall_s": 23.219796,
+   "reader_user_s": 0.96,
+   "reader_sys_s": 3.1,
+   "driver_cpu_s": 6.64,
+   "bytes": 4294967296,
+   "bw_mib_s": 179.6727638244629,
+   "iops": 45996.227574,
+   "p50_us": 150.528,
+   "p99_us": 234.496
+  }
+ ]
+}

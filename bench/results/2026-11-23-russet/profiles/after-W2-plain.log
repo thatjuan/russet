@@ -1,0 +1,17 @@
+[2026-11-24T02:04:27Z INFO  fuser::session] Mounting /mnt/russet-bench
+[2026-11-24T02:04:27Z INFO  russet::mount] mounted /dev/loop4p1 on /mnt/russet-bench with 16 threads, 16 decoders and 320 MiB of caches
+[2026-11-24T02:04:28Z WARN  fuser] [Not Implemented] flush(ino: INodeNo(
+        0x13acf,
+    ), fh: 0, lock_owner: LockOwner(8503739070999005040))
+[2026-11-24T02:04:28Z WARN  fuser] [Not Implemented] flush(ino: INodeNo(
+        0x13ac8,
+    ), fh: 0, lock_owner: LockOwner(8503739070999005040))
+[2026-11-24T02:04:28Z WARN  fuser] [Not Implemented] flush(ino: INodeNo(
+        0x13ac1,
+    ), fh: 0, lock_owner: LockOwner(8503739070999005040))
+[2026-11-24T02:04:28Z WARN  fuser] [Not Implemented] flush(ino: INodeNo(
+        0x13ac3,
+    ), fh: 0, lock_owner: LockOwner(8503739070999005040))
+[2026-11-24T02:04:30Z INFO  russet::mount] 102011 requests served, and 0 for extended attributes
+[2026-11-24T02:04:30Z INFO  russet::mount] 100000 read requests of 4 KiB on average; 109039 device reads of 425 MiB, 1.09 per request
+[2026-11-24T02:04:30Z INFO  russet::mount] caches: nodes: 930496 hits, 8887 misses, 0 evictions, 8887 entries weighing 36401152 of 268435456; translations: 913116 hits, 8756 misses, 0 evictions, 8756 entries weighing 8756 of 262144; files: 0 hits, 100000 misses, 0 evictions, 100000 entries weighing 9600000 of 67108864

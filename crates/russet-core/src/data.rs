@@ -153,20 +153,20 @@ pub(crate) fn check_extents(mut extents: Vec<Extent>, at: u64) -> Result<Vec<Ext
     Ok(extents)
 }
 
-/// The layout of `[offset, offset + len)` of a stream of `size` bytes, clipped to the
-/// size. Past the last extent is a hole. Neighbours that are contiguous on the device,
-/// with tweaks that follow on, are merged. An extent that reaches past the device is
-/// `Corrupt`.
+/// Appends to `out` the layout of `[offset, offset + len)` of a stream of `size` bytes,
+/// clipped to the size. Past the last extent is a hole. Neighbours that are contiguous
+/// on the device, with tweaks that follow on, are merged, with `out`'s last entry too.
+/// An extent that reaches past the device is `Corrupt`.
 pub(crate) fn map_extents(
     extents: &[Extent],
     size: u64,
     offset: u64,
     len: u64,
     layout: &Layout,
-) -> Result<Vec<Mapping>> {
+    out: &mut Vec<Mapping>,
+) -> Result<()> {
     let bs = u64::from(layout.block_size);
     let end = offset.saturating_add(len).min(size);
-    let mut out = Vec::new();
     let mut pos = offset;
     let mut next = extents.partition_point(|e| e.logical.saturating_add(e.len) <= pos);
     while pos < end {
@@ -215,9 +215,9 @@ pub(crate) fn map_extents(
             }
         };
         pos = pos.saturating_add(piece.len());
-        push_merged(&mut out, piece);
+        push_merged(out, piece);
     }
-    Ok(out)
+    Ok(())
 }
 
 fn push_merged(out: &mut Vec<Mapping>, piece: Mapping) {
@@ -257,10 +257,13 @@ fn follows(start: u64, tweak: Option<u64>, next: u64, next_tweak: Option<u64>) -
     }
 }
 
-/// Fills `buf` with the bytes `mappings` describe, which must total `buf.len()`: zeros
-/// for holes, device bytes for data, decrypted in place with `xts` where a mapping has
-/// a tweak (`Locked` without one). Whole aligned blocks are read straight into `buf`
-/// when it is 4096-aligned; anything else goes through one bounce buffer per call.
+/// Fills the start of `buf` with the bytes `mappings` describe, which must total at most
+/// `buf.len()`: zeros for holes, device bytes for data, decrypted in place with `xts`
+/// where a mapping has a tweak (`Locked` without one). Whole aligned blocks are read
+/// straight into `buf` when it is 4096-aligned; anything else goes through one bounce
+/// buffer per call. Where `buf` has room past the total, the last mapping is read on to
+/// the end of its block, so that a file's partial last block is read straight in too;
+/// the bytes past the total are then garbage.
 pub(crate) fn read_mappings(
     blocks: &Blocks,
     xts: Option<&Xts>,
@@ -269,8 +272,15 @@ pub(crate) fn read_mappings(
 ) -> Result<()> {
     let mut bounce = Bounce(None);
     let mut done = 0usize;
-    for mapping in mappings {
+    let last = mappings.len().saturating_sub(1);
+    for (i, mapping) in mappings.iter().enumerate() {
         let len = usize::try_from(mapping.len()).map_err(|_| corrupt("file extent", 0))?;
+        let len = match *mapping {
+            Mapping::Data { device_offset, .. } if i == last => {
+                padded(blocks, device_offset, len, buf.len().saturating_sub(done))
+            }
+            _ => len,
+        };
         let end = done.checked_add(len).ok_or(corrupt("file extent", 0))?;
         let part = buf
             .get_mut(done..end)
@@ -286,6 +296,19 @@ pub(crate) fn read_mappings(
         done = end;
     }
     Ok(())
+}
+
+/// `len` rounded up so that a read from `device_offset` ends on a block boundary, if that
+/// fits in `room` and on the device; `len` otherwise.
+fn padded(blocks: &Blocks, device_offset: u64, len: usize, room: usize) -> usize {
+    let bs = u64::from(blocks.block_size());
+    device_offset
+        .checked_add(len as u64)
+        .and_then(|end| end.checked_next_multiple_of(bs))
+        .filter(|&end| end <= blocks.device_len())
+        .and_then(|end| usize::try_from(end.saturating_sub(device_offset)).ok())
+        .filter(|&padded| padded <= room)
+        .unwrap_or(len)
 }
 
 /// A staging buffer allocated on first use and grown at most to `BOUNCE_MAX`.
@@ -404,6 +427,19 @@ mod tests {
             phys,
             crypto_id,
         }
+    }
+
+    /// `map_extents` into a new list.
+    fn map_extents(
+        extents: &[Extent],
+        size: u64,
+        offset: u64,
+        len: u64,
+        layout: &Layout,
+    ) -> Result<Vec<Mapping>> {
+        let mut out = Vec::new();
+        super::map_extents(extents, size, offset, len, layout, &mut out)?;
+        Ok(out)
     }
 
     fn data(device_offset: u64, len: u64, tweak: Option<u64>) -> Mapping {
@@ -583,6 +619,16 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn a_partial_last_block_is_read_whole_into_spare_room() {
+        let (blocks, bytes) = device();
+        let maps = map_extents(&[extent(0, BS, 5, 0)], 100, 0, BS, &layout(false)).unwrap();
+        let mut buf = AlignedBuf::zeroed(BS as usize);
+        read_mappings(&blocks, None, &maps, &mut buf).unwrap();
+        // The whole block arrived, past the 100 bytes asked for.
+        assert_eq!(&buf[..], &bytes[5 * BS as usize..6 * BS as usize]);
     }
 
     #[test]

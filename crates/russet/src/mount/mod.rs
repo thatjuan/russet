@@ -10,7 +10,7 @@ mod fs;
 
 use std::fs::File;
 use std::io::{Read, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -28,6 +28,10 @@ use crate::secret::{Secret, read_key_file};
 
 /// Worker threads when `--threads` is not given: one per CPU, at most this many.
 const MAX_DEFAULT_THREADS: usize = 16;
+/// The mount's read-ahead window in KiB. The kernel starts a FUSE mount at 128 KiB, which
+/// keeps one 1 MiB request in flight; 4 MiB keeps four, enough to reach the device's
+/// sequential speed (`bench/results/2026-11-23-russet.md`).
+const READ_AHEAD_KB: u32 = 4096;
 
 #[derive(Args)]
 pub struct MountArgs {
@@ -163,6 +167,7 @@ fn harden() {
 /// The open container, the chosen volume and its secret: everything read before the
 /// fork, so that a prompt on the terminal happens in the foreground.
 struct Prepared {
+    device: Arc<FileDevice>,
     container: Arc<Container>,
     index: usize,
     unlock: Unlock,
@@ -178,7 +183,8 @@ fn prepare(args: &MountArgs) -> Result<Prepared, Failure> {
         code: 1,
         message: format!("{}: {err}", args.device.display()),
     })?;
-    let container = Arc::new(Container::open(Arc::new(device))?);
+    let device = Arc::new(device);
+    let container = Arc::new(Container::open(Arc::clone(&device) as _)?);
     let volumes = container.volumes()?;
     let chosen = match &args.volume {
         None => volumes.first(),
@@ -210,6 +216,7 @@ fn prepare(args: &MountArgs) -> Result<Prepared, Failure> {
         }
     };
     Ok(Prepared {
+        device,
         index: volume.index,
         container,
         unlock,
@@ -269,6 +276,7 @@ fn serve(
     ready: Option<File>,
     signals: SigSet,
 ) -> Result<(), Failure> {
+    let device = Arc::clone(&prepared.device);
     let result = open_and_mount(args, prepared);
     let (mut session, volume) = match (result, ready) {
         (Ok(mounted), Some(mut ready)) => {
@@ -298,6 +306,7 @@ fn serve(
                             fs::REQUESTS.load(Ordering::Relaxed),
                             fs::XATTR_REQUESTS.load(Ordering::Relaxed),
                         );
+                        info!("{}", read_stats(&device));
                         info!("caches: {}", stats.cache_stats());
                     }
                     Ok(signal) => {
@@ -319,12 +328,29 @@ fn serve(
     Ok(())
 }
 
+/// The read counters: requests and their average size, and the device reads behind
+/// them (metadata included).
+fn read_stats(device: &FileDevice) -> String {
+    let reads = fs::READS.load(Ordering::Relaxed);
+    let bytes = fs::READ_BYTES.load(Ordering::Relaxed);
+    let dev = device.stats();
+    let per = |n: u64| n as f64 / reads.max(1) as f64;
+    format!(
+        "{reads} read requests of {:.0} KiB on average; {} device reads of {} MiB, {:.2} per request",
+        per(bytes) / 1024.0,
+        dev.reads,
+        dev.bytes >> 20,
+        per(dev.reads),
+    )
+}
+
 /// Mounts the volume; returns the session and the volume it serves.
 fn open_and_mount(
     args: &MountArgs,
     prepared: Prepared,
 ) -> Result<(Session<fs::RussetFs>, Arc<Volume>), Failure> {
     let Prepared {
+        device: _,
         container,
         index,
         unlock: secret,
@@ -355,12 +381,20 @@ fn open_and_mount(
         )),
         Owner::Disk => None,
     };
+    let cpus = std::thread::available_parallelism().map_or(1, |n| n.get());
     let threads = match args.threads {
         Some(n) => n.into(),
-        None => std::thread::available_parallelism()
-            .map_or(1, |n| n.get())
-            .min(MAX_DEFAULT_THREADS),
+        None => cpus.min(MAX_DEFAULT_THREADS),
     };
+    // Compressed chunks decode on this pool while the worker that asked waits, so the
+    // two together should not outnumber the CPUs by much; idle pool threads spin.
+    let decoders = cpus.saturating_sub(threads).max(cpus / 2).max(1);
+    if let Err(err) = rayon::ThreadPoolBuilder::new()
+        .num_threads(decoders)
+        .build_global()
+    {
+        debug!("decoding pool: {err}");
+    }
     let mut config = Config::default();
     config.mount_options = vec![
         MountOption::RO,
@@ -383,13 +417,53 @@ fn open_and_mount(
         code: 1,
         message: format!("cannot mount on {}: {err}", mountpoint.display()),
     })?;
+    raise_read_ahead(&mountpoint);
     info!(
-        "mounted {} on {} with {threads} threads and {} MiB of caches",
+        "mounted {} on {} with {threads} threads, {decoders} decoders and {} MiB of caches",
         args.device.display(),
         mountpoint.display(),
         args.cache_mb
     );
     Ok((session, volume))
+}
+
+/// Sets the read-ahead window of the mount's backing-device info, which the kernel
+/// limits to its default whatever the server negotiates. It must follow the FUSE
+/// handshake, which would clamp it again, and it needs root; without root it prints how.
+fn raise_read_ahead(mountpoint: &Path) {
+    let Some(dev) = std::fs::read_to_string("/proc/self/mountinfo")
+        .ok()
+        .and_then(|info| mount_device(&info, mountpoint))
+    else {
+        return;
+    };
+    let path = format!("/sys/class/bdi/{dev}/read_ahead_kb");
+    match std::fs::write(&path, READ_AHEAD_KB.to_string()) {
+        Ok(()) => debug!("read-ahead {READ_AHEAD_KB} KiB"),
+        Err(_) => eprintln!(
+            "russet: hint: sequential reads are faster after `echo {READ_AHEAD_KB} | sudo tee {path}`"
+        ),
+    }
+}
+
+/// The `major:minor` of the newest mount on `mountpoint`, from the text of
+/// `/proc/self/mountinfo`. It is read there because `stat` on the mount point would wait
+/// for this server to answer.
+fn mount_device(mountinfo: &str, mountpoint: &Path) -> Option<String> {
+    // The mount point is the fifth field, with space, tab, newline and backslash escaped
+    // as octal.
+    let escaped = mountpoint
+        .to_str()?
+        .replace('\\', "\\134")
+        .replace(' ', "\\040")
+        .replace('\t', "\\011")
+        .replace('\n', "\\012");
+    mountinfo.lines().rev().find_map(|line| {
+        let mut fields = line.split(' ');
+        let dev = fields.nth(2)?;
+        let point = fields.nth(1)?;
+        (point == escaped).then(|| dev.to_owned())
+    })
 }
 
 /// Detaches a background server from the terminal and from the directory it started in.
@@ -429,5 +503,17 @@ mod tests {
         assert_eq!(parse_uuid("EBC6C064-0000-11AA-AA11-00306543ECAC"), Ok(want));
         assert_eq!(parse_uuid("ebc6c064000011aaaa1100306543ecac"), Ok(want));
         assert!(parse_uuid("EBC6C064").is_err());
+    }
+
+    #[test]
+    fn the_newest_mount_on_a_point_gives_the_device() {
+        let info = "\
+22 1 259:2 / / rw - ext4 /dev/md0 rw
+40 22 0:61 / /mnt/a\\040b rw - fuse.russet x ro
+41 22 0:62 / /mnt/a\\040b rw - fuse.russet y ro
+";
+        let point = Path::new("/mnt/a b");
+        assert_eq!(mount_device(info, point).as_deref(), Some("0:62"));
+        assert_eq!(mount_device(info, Path::new("/mnt")), None);
     }
 }

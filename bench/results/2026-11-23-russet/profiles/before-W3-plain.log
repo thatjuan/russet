@@ -1,0 +1,5 @@
+[2026-11-24T02:05:18Z INFO  fuser::session] Mounting /mnt/russet-bench
+[2026-11-24T02:05:18Z INFO  russet::mount] mounted /dev/loop4p1 on /mnt/russet-bench with 16 threads and 320 MiB of caches
+[2026-11-24T02:05:25Z INFO  russet::mount] 301804 requests served, and 0 for extended attributes
+[2026-11-24T02:05:25Z INFO  russet::mount] 0 read requests of 0 KiB on average; 32470 device reads of 126 MiB, 32470.00 per request
+[2026-11-24T02:05:25Z INFO  russet::mount] caches: nodes: 2466172 hits, 32317 misses, 0 evictions, 32317 entries weighing 132370432 of 268435456; translations: 2402952 hits, 31846 misses, 0 evictions, 31846 entries weighing 31846 of 262144; files: 0 hits, 0 misses, 0 evictions, 0 entries weighing 0 of 67108864
