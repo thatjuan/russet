@@ -69,6 +69,10 @@ pub struct MountArgs {
     /// offers them (`fs.fuse.enable_uring=1`), falling back to `/dev/fuse` otherwise.
     #[arg(long, value_enum, default_value_t = Transport::DevFuse)]
     transport: Transport,
+    /// Hand reads to a pool of this many threads instead of answering them on the thread
+    /// that received them.
+    #[arg(long, value_name = "N")]
+    read_threads: Option<usize>,
 }
 
 #[derive(Clone, Copy, PartialEq, ValueEnum)]
@@ -429,7 +433,7 @@ fn open_and_mount(
     // One ring per worker thread, each serving its share of the per-CPU queues.
     config.io_uring = args.transport == Transport::Uring;
     let volume = Arc::new(volume);
-    let fs = fs::RussetFs::new(Arc::clone(&volume), owner, block_size);
+    let fs = fs::RussetFs::new(Arc::clone(&volume), owner, block_size, args.read_threads);
     let session = Session::new(fs, &mountpoint, &config).map_err(|err| Failure {
         code: 1,
         message: format!("cannot mount on {}: {err}", mountpoint.display()),

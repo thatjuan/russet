@@ -10,6 +10,7 @@ use std::ffi::OsStr;
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -64,7 +65,9 @@ pub struct RussetFs {
     /// The owner every inode is reported with; `None` reports the stored owner.
     owner: Option<(u32, u32)>,
     block_size: u32,
-    log: RateLimitedLog,
+    log: Arc<RateLimitedLog>,
+    /// Where reads go when the transport serves each queue from one thread.
+    reads: Option<ReadPool>,
 }
 
 /// Requests served, logged on `SIGUSR1` for the cache test in `tests/mount/run.sh`.
@@ -77,12 +80,20 @@ pub static READS: AtomicU64 = AtomicU64::new(0);
 pub static READ_BYTES: AtomicU64 = AtomicU64::new(0);
 
 impl RussetFs {
-    pub fn new(volume: Arc<Volume>, owner: Option<(u32, u32)>, block_size: u32) -> Self {
+    /// `read_threads` hands reads to a pool of that many threads, so that a transport
+    /// whose queue thread waits on each request can keep several in flight.
+    pub fn new(
+        volume: Arc<Volume>,
+        owner: Option<(u32, u32)>,
+        block_size: u32,
+        read_threads: Option<usize>,
+    ) -> Self {
         Self {
             volume,
             owner,
             block_size,
-            log: RateLimitedLog::default(),
+            log: Arc::default(),
+            reads: read_threads.map(ReadPool::new),
         }
     }
 
@@ -90,15 +101,8 @@ impl RussetFs {
         REQUESTS.fetch_add(1, Ordering::Relaxed);
     }
 
-    /// Logs `err` within the rate limit and returns the errno for it.
     fn errno(&self, err: &Error) -> Errno {
-        match err {
-            Error::NotFound => return Errno::ENOENT,
-            Error::Corrupt { block, .. } => self.log.corrupt(*block, err),
-            Error::Io(_) => self.log.line(err),
-            _ => {}
-        }
-        Errno::EIO
+        errno(&self.log, err)
     }
 
     /// The attributes of `inode` as the kernel sees them.
@@ -152,6 +156,88 @@ impl RussetFs {
             .checked_sub(DOT_ENTRIES)
             .filter(|&c| c > 0)
             .map(DirCursor)
+    }
+}
+
+/// Logs `err` within the rate limit and returns the errno for it.
+fn errno(log: &RateLimitedLog, err: &Error) -> Errno {
+    match err {
+        Error::NotFound => return Errno::ENOENT,
+        Error::Corrupt { block, .. } => log.corrupt(*block, err),
+        Error::Io(_) => log.line(err),
+        _ => {}
+    }
+    Errno::EIO
+}
+
+/// Answers a read into the calling thread's buffer.
+fn read(
+    volume: &Volume,
+    log: &RateLimitedLog,
+    ino: INodeNo,
+    offset: u64,
+    size: u32,
+    reply: ReplyData,
+) {
+    READ_BUF.with_borrow_mut(|buf| {
+        let size = size as usize;
+        if buf.len() < size {
+            *buf = AlignedBuf::zeroed(size);
+        }
+        let buf = &mut buf[..size];
+        match volume.read(inode_id(ino), offset, buf) {
+            Ok(n) => reply.data(&buf[..n]),
+            Err(err) => reply.error(errno(log, &err)),
+        }
+    });
+}
+
+type Job = Box<dyn FnOnce() + Send>;
+
+/// Threads that run jobs from one shared queue.
+struct ReadPool {
+    jobs: Mutex<Sender<Job>>,
+}
+
+impl ReadPool {
+    fn new(threads: usize) -> Self {
+        let (jobs, queue) = std::sync::mpsc::channel::<Job>();
+        let queue = Arc::new(Mutex::new(queue));
+        for i in 0..threads {
+            let queue: Arc<Mutex<Receiver<Job>>> = Arc::clone(&queue);
+            let spawned = std::thread::Builder::new()
+                .name(format!("read-{i}"))
+                .spawn(move || {
+                    loop {
+                        let job = match queue.lock() {
+                            Ok(queue) => queue.recv(),
+                            Err(_) => return,
+                        };
+                        match job {
+                            Ok(job) => job(),
+                            Err(_) => return,
+                        }
+                    }
+                });
+            if let Err(err) = spawned {
+                warn!("cannot start read thread {i}: {err}");
+            }
+        }
+        Self {
+            jobs: Mutex::new(jobs),
+        }
+    }
+
+    /// Runs `job` on the pool, or here if the pool has gone.
+    fn run(&self, job: Job) {
+        let job = match self.jobs.lock() {
+            Ok(jobs) => match jobs.send(job) {
+                Ok(()) => return,
+                Err(failed) => failed.0,
+            },
+            Err(_) => job,
+        };
+        job();
     }
 }
 
@@ -353,17 +439,15 @@ impl Filesystem for RussetFs {
         self.count();
         READS.fetch_add(1, Ordering::Relaxed);
         READ_BYTES.fetch_add(size.into(), Ordering::Relaxed);
-        READ_BUF.with_borrow_mut(|buf| {
-            let size = size as usize;
-            if buf.len() < size {
-                *buf = AlignedBuf::zeroed(size);
+        match &self.reads {
+            None => read(&self.volume, &self.log, ino, offset, size, reply),
+            Some(pool) => {
+                let (volume, log) = (Arc::clone(&self.volume), Arc::clone(&self.log));
+                pool.run(Box::new(move || {
+                    read(&volume, &log, ino, offset, size, reply)
+                }));
             }
-            let buf = &mut buf[..size];
-            match self.volume.read(inode_id(ino), offset, buf) {
-                Ok(n) => reply.data(&buf[..n]),
-                Err(err) => reply.error(self.errno(&err)),
-            }
-        });
+        }
     }
 
     fn readdir(
