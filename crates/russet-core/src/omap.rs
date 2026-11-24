@@ -78,6 +78,27 @@ impl Omap {
             .get_or_load(&(oid, xid), || self.search(oid, xid))
     }
 
+    /// Calls `f` with every record in key order, deleted ones included, until it returns
+    /// false.
+    pub fn records(&self, mut f: impl FnMut(u64, u64, OmapEntry) -> bool) -> Result<()> {
+        let first = OmapKey {
+            oid: 0.into(),
+            xid: 0.into(),
+        };
+        let at = self.tree.root().addr();
+        self.tree
+            .scan(zerocopy::IntoBytes::as_bytes(&first), |key, val, _| {
+                let key: &OmapKey = parse(key, "object map key", at)?;
+                let val: &OmapVal = parse(val, "object map value", at)?;
+                let entry = OmapEntry {
+                    paddr: val.paddr.get(),
+                    flags: val.flags.get(),
+                    size: val.size.get(),
+                };
+                Ok(f(key.oid.get(), key.xid.get(), entry))
+            })
+    }
+
     /// The translation cache's counters.
     pub fn stats(&self) -> CacheStats {
         self.translations.stats()
