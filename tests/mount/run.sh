@@ -9,9 +9,9 @@
 # descriptor when it has one), run check_mounted.py once and then 16 times in
 # parallel, unmount, and confirm the server has exited. Then: a container of several
 # volumes without --volume; statfs; plain-ci through a loop device opened with
-# O_DIRECT, mounted by root with --allow-other; a wrong passphrase; unmounting during a
-# read; the kernel caches; that the passphrase shows up neither in ps, nor in the
-# log, nor in a core dump; and the sandbox.
+# O_DIRECT, mounted by root with --allow-other, with its read-ahead window raised; a
+# wrong passphrase; unmounting during a read; the kernel caches; that the passphrase
+# shows up neither in ps, nor in the log, nor in a core dump; and the sandbox.
 #
 # RUSSET=<binary> tests that binary, a release build for example, instead of building
 # the debug one. The sandbox probe exists only in debug builds and is skipped then.
@@ -171,6 +171,9 @@ loop=$(sudo losetup --find --show --read-only --direct-io=on "$img")
 sudo "$russet" mount "$loop" "$mnt" --allow-other
 pid=$(pgrep -n -f "russet mount $loop ")
 check_confined "$pid" sudo
+dev=$(awk -v m="$mnt" '$5 == m { d = $3 } END { print d }' /proc/self/mountinfo)
+ra=$(cat "/sys/class/bdi/$dev/read_ahead_kb")
+[[ $ra -eq 4096 ]] || fail "loop: the read-ahead window is $ra KiB, not 4096"
 # Root owns every file, so read them as root; listing works for anyone.
 ls "$mnt/files" >/dev/null || fail "loop: other users cannot list the mount"
 sudo python3 "$here/check_mounted.py" "$mnt" "$manifest" | tail -1 || fail "loop: check"

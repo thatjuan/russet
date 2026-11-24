@@ -41,11 +41,13 @@ impl Keeper {
 }
 
 /// Forks. The child, which becomes the server, gets `held` back with its end of the
-/// pipe. The parent drops `held` and keeps `mountpoint` until the server exits, then
+/// pipe. The parent drops `held` and keeps `mountpoint` and the mount's `source` until
+/// the server exits, then
 /// exits with its code; when `detached`, it first lets go of the terminal and the
 /// working directory. `signals` must already be blocked.
 pub fn split<T>(
     mountpoint: &Path,
+    source: &str,
     detached: bool,
     signals: SigSet,
     held: T,
@@ -64,14 +66,14 @@ pub fn split<T>(
             if detached {
                 let _ = super::dev_null().and_then(|null| super::quiet(&null));
             }
-            let code = keep(mountpoint, child, File::from(read), signals);
+            let code = keep(mountpoint, source, child, File::from(read), signals);
             std::process::exit(code);
         }
     }
 }
 
 /// The keeper's loop; returns the server's exit code.
-fn keep(mountpoint: &Path, server: Pid, mut requests: File, signals: SigSet) -> i32 {
+fn keep(mountpoint: &Path, source: &str, server: Pid, mut requests: File, signals: SigSet) -> i32 {
     let signal_fd = match SignalFd::new(&signals) {
         Ok(fd) => Some(fd),
         Err(err) => {
@@ -102,7 +104,7 @@ fn keep(mountpoint: &Path, server: Pid, mut requests: File, signals: SigSet) -> 
             if let Some(Ok(sig)) = got.map(|info| Signal::try_from(info.ssi_signo as i32)) {
                 // Before the mount exists the server has the signal blocked and acts on
                 // it, by asking for the unmount, once it serves.
-                if sig == Signal::SIGUSR1 || !unmount(mountpoint) {
+                if sig == Signal::SIGUSR1 || !unmount(mountpoint, source) {
                     let _ = kill(server, sig);
                 }
             }
@@ -112,7 +114,7 @@ fn keep(mountpoint: &Path, server: Pid, mut requests: File, signals: SigSet) -> 
             match requests.read(&mut byte) {
                 Ok(0) | Err(_) => break,
                 Ok(_) => {
-                    unmount(mountpoint);
+                    unmount(mountpoint, source);
                 }
             }
         }
@@ -127,16 +129,16 @@ fn keep(mountpoint: &Path, server: Pid, mut requests: File, signals: SigSet) -> 
             Err(_) => break 1,
         }
     };
-    unmount(mountpoint);
+    unmount(mountpoint, source);
     code
 }
 
 /// Lazily unmounts the russet mount on `mountpoint`, if there is one; returns whether
 /// there was.
-fn unmount(mountpoint: &Path) -> bool {
+fn unmount(mountpoint: &Path, source: &str) -> bool {
     let mounted = std::fs::read_to_string("/proc/self/mountinfo")
         .ok()
-        .and_then(|info| super::russet_mount(&info, mountpoint))
+        .and_then(|info| super::russet_mount(&info, mountpoint, source))
         .is_some();
     if !mounted {
         return false;

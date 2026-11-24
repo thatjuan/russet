@@ -105,8 +105,13 @@ pub fn mount(args: MountArgs) -> ExitCode {
                 Some(detach()?)
             };
             let point = prepared.mountpoint.clone();
-            let ((prepared, ready), keeper) =
-                keeper::split(&point, !args.foreground, signals, (prepared, ready))?;
+            let ((prepared, ready), keeper) = keeper::split(
+                &point,
+                &source(&args),
+                !args.foreground,
+                signals,
+                (prepared, ready),
+            )?;
             serve(&args, prepared, ready, keeper, signals)
         });
     match outcome {
@@ -278,6 +283,11 @@ fn read_stats(device: &FileDevice) -> String {
     )
 }
 
+/// The mount's source in mountinfo: the device as given.
+fn source(args: &MountArgs) -> String {
+    args.device.display().to_string()
+}
+
 /// Starts the global pool that decodes compressed chunks, before the unlock, which uses
 /// it too; each of its threads confines itself as it starts. Returns its size.
 fn decoding_pool(args: &MountArgs) -> Result<usize, Failure> {
@@ -353,7 +363,7 @@ fn open_and_mount(
         MountOption::NoSuid,
         MountOption::NoDev,
         MountOption::DefaultPermissions,
-        MountOption::FSName(args.device.display().to_string()),
+        MountOption::FSName(source(args)),
         MountOption::Subtype("russet".into()),
     ];
     config.acl = if args.allow_other {
@@ -371,7 +381,7 @@ fn open_and_mount(
         code: 1,
         message: format!("cannot mount on {}: {err}", mountpoint.display()),
     })?;
-    raise_read_ahead(&mountpoint);
+    raise_read_ahead(&mountpoint, &source(args));
     info!(
         "mounted {} on {} with {threads} threads, {decoders} decoders and {} MiB of caches",
         args.device.display(),
@@ -384,10 +394,10 @@ fn open_and_mount(
 /// Sets the read-ahead window of the mount's backing-device info, which the kernel
 /// limits to its default whatever the server negotiates. It must follow the FUSE
 /// handshake, which would clamp it again, and it needs root; without root it prints how.
-fn raise_read_ahead(mountpoint: &Path) {
+fn raise_read_ahead(mountpoint: &Path, source: &str) {
     let Some(dev) = std::fs::read_to_string("/proc/self/mountinfo")
         .ok()
-        .and_then(|info| russet_mount(&info, mountpoint))
+        .and_then(|info| russet_mount(&info, mountpoint, source))
     else {
         return;
     };
@@ -401,25 +411,30 @@ fn raise_read_ahead(mountpoint: &Path) {
 }
 
 /// The `major:minor` of the newest mount on `mountpoint`, from the text of
-/// `/proc/self/mountinfo`, if it is a russet mount. It is read there because `stat` on
-/// the mount point would wait for this server to answer.
-fn russet_mount(mountinfo: &str, mountpoint: &Path) -> Option<String> {
-    // The mount point is the fifth field, with space, tab, newline and backslash escaped
-    // as octal.
-    let escaped = mountpoint
-        .to_str()?
-        .replace('\\', "\\134")
-        .replace(' ', "\\040")
-        .replace('\t', "\\011")
-        .replace('\n', "\\012");
+/// `/proc/self/mountinfo`, if it is a FUSE mount of `source`, the device russet names
+/// as the mount's source. It is read there because `stat` on the mount point would wait
+/// for this server to answer.
+fn russet_mount(mountinfo: &str, mountpoint: &Path, source: &str) -> Option<String> {
+    let point = escape(mountpoint.to_str()?);
     let newest = mountinfo
         .lines()
         .rev()
-        .find(|line| line.split(' ').nth(4) == Some(escaped.as_str()))?;
-    // The file-system type is the first field after the separator ` - `.
+        .find(|line| line.split(' ').nth(4) == Some(point.as_str()))?;
+    // After the separator ` - ` come the type and the source. A mount made by root
+    // has the type `fuse`, one made through fusermount3 `fuse.russet`.
     let (mount, fs) = newest.split_once(" - ")?;
     let dev = mount.split(' ').nth(2)?;
-    (fs.split(' ').next() == Some("fuse.russet")).then(|| dev.to_owned())
+    let mut fs = fs.split(' ');
+    let fuse = matches!(fs.next(), Some("fuse" | "fuse.russet"));
+    (fuse && fs.next() == Some(escape(source).as_str())).then(|| dev.to_owned())
+}
+
+/// A path as mountinfo writes it, with space, tab, newline and backslash in octal.
+fn escape(path: &str) -> String {
+    path.replace('\\', "\\134")
+        .replace(' ', "\\040")
+        .replace('\t', "\\011")
+        .replace('\n', "\\012")
 }
 
 fn dev_null() -> Result<File, Failure> {
@@ -444,15 +459,21 @@ mod tests {
     fn the_newest_mount_on_a_point_gives_the_device_if_it_is_russet() {
         let info = "\
 22 1 259:2 / / rw - ext4 /dev/md0 rw
-40 22 0:61 / /mnt/a\\040b rw - fuse.russet x ro
-41 22 0:62 / /mnt/a\\040b rw shared:1 - fuse.russet y ro
-42 22 0:63 / /mnt/c rw - fuse.russet z ro
-43 42 0:64 / /mnt/c rw - tmpfs tmpfs rw
+40 22 0:61 / /mnt/a\\040b rw - fuse.russet /x\\040y.img ro
+41 22 0:62 / /mnt/a\\040b rw shared:1 - fuse.russet /x\\040y.img ro
+42 22 0:63 / /mnt/c rw - fuse /dev/sdb2 ro
+43 22 0:64 / /mnt/d rw - fuse /dev/sdb2 ro
+44 43 0:65 / /mnt/d rw - tmpfs tmpfs rw
+45 22 0:66 / /mnt/e rw - fuse.other /dev/sdb2 ro
 ";
-        let point = Path::new("/mnt/a b");
-        assert_eq!(russet_mount(info, point).as_deref(), Some("0:62"));
-        assert_eq!(russet_mount(info, Path::new("/mnt")), None);
+        let mount = |point: &str, source| russet_mount(info, Path::new(point), source);
+        assert_eq!(mount("/mnt/a b", "/x y.img").as_deref(), Some("0:62"));
+        // A mount made by root has the type `fuse`.
+        assert_eq!(mount("/mnt/c", "/dev/sdb2").as_deref(), Some("0:63"));
+        assert_eq!(mount("/mnt/c", "/dev/sdc2"), None);
+        assert_eq!(mount("/mnt", "/dev/md0"), None);
         // Something else mounted over a russet mount hides it.
-        assert_eq!(russet_mount(info, Path::new("/mnt/c")), None);
+        assert_eq!(mount("/mnt/d", "/dev/sdb2"), None);
+        assert_eq!(mount("/mnt/e", "/dev/sdb2"), None);
     }
 }
