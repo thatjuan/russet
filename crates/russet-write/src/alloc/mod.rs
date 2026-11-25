@@ -104,6 +104,14 @@ pub struct Sealed {
     pub next_oid: u64,
 }
 
+/// The fewest entries a free-queue leaf holds once a split has made it: half of the 144
+/// its table has room for, less a margin for entries with values.
+const QUEUE_LEAF_FLOOR: u64 = 64;
+/// `queue_room`'s answer, with the pending retirements (blocks and runs) it was for.
+type RoomAnswer = ((u64, u64), Option<u64>);
+/// Below this many entries of quick room, `queue_room` rehearses the append instead.
+const QUEUE_EXACT_BELOW: u64 = 4096;
+
 /// The free blocks a writable mount keeps in step A: 64 MiB or 2% of the container,
 /// whichever is larger. The allocator refuses to go below it, and eligibility refuses a
 /// mount that starts below it.
@@ -132,6 +140,8 @@ pub struct Allocator {
     retired: Runs,
     free_count: u64,
     pending_checked: bool,
+    /// `queue_room`'s last answer, and the pending retirements it was for.
+    room: std::cell::Cell<Option<RoomAnswer>>,
 }
 
 impl Allocator {
@@ -217,6 +227,7 @@ impl Allocator {
             retired: Runs::default(),
             free_count,
             pending_checked: false,
+            room: std::cell::Cell::new(None),
         })
     }
 
@@ -423,6 +434,66 @@ impl Allocator {
         }
         candidate.append(self.xid, &runs, &self.queue_source)?;
         Ok((candidate.nodes(), candidate.reference.tree_node_limit.get()))
+    }
+
+    /// How many more one-block entries the main free queue takes, beyond this
+    /// transaction's retirements, before its bound refuses the commit; `None` when it
+    /// takes none. Far from the limit a quick bound answers: leaves split at their
+    /// midpoint, so each new leaf holds at least `QUEUE_LEAF_FLOOR` entries, and new
+    /// leaves may need a new root. Near it, rehearsals on a copy of the queue find the
+    /// exact room. The answer is kept until the pending retirements change.
+    pub(crate) fn queue_room(&self) -> Result<Option<u64>, Error> {
+        let key = (
+            self.retired.block_count(),
+            self.retired.iter().count() as u64,
+        );
+        if let Some((k, room)) = self.room.get()
+            && k == key
+        {
+            return Ok(room);
+        }
+        let limit = u64::from(self.main_queue.reference.tree_node_limit.get());
+        // Nodes allowed: limit - 2, after the committed ones and a new root.
+        let spare = limit
+            .saturating_sub(2)
+            .saturating_sub(self.main_queue.nodes())
+            .saturating_sub(1);
+        let quick = spare.saturating_mul(QUEUE_LEAF_FLOOR).saturating_sub(key.1);
+        let fits = |extra: u64| -> Result<bool, Error> {
+            let (nodes, limit) = self.project_main_queue(extra)?;
+            Ok(nodes.saturating_add(1) < u64::from(limit))
+        };
+        let room = if quick > QUEUE_EXACT_BELOW {
+            Some(quick)
+        } else if !fits(0)? {
+            None
+        } else {
+            // The largest count that fits: double, then halve the gap.
+            let (mut lo, mut hi) = (0u64, QUEUE_LEAF_FLOOR);
+            while fits(hi)? {
+                lo = hi;
+                hi = hi.saturating_mul(2);
+            }
+            while hi.saturating_sub(lo) > 1 {
+                let mid = lo.saturating_add(hi.saturating_sub(lo) / 2);
+                if fits(mid)? {
+                    lo = mid;
+                } else {
+                    hi = mid;
+                }
+            }
+            Some(lo)
+        };
+        self.room.set(Some((key, room)));
+        Ok(room)
+    }
+
+    /// The main free queue's node limit and its committed nodes.
+    pub(crate) fn main_queue_shape(&self) -> (u16, u64) {
+        (
+            self.main_queue.reference.tree_node_limit.get(),
+            self.main_queue.nodes(),
+        )
     }
 
     /// The nodes of the main free queue's tree as committed.

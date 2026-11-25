@@ -507,10 +507,9 @@ fn space_manager(container: &Container) -> Result<Vec<Refusal>, russet_core::Err
         && let Ok(room) = crate::txn::Txn::begin(container).and_then(|tx| tx.headroom())
         && !room.fits_another()
     {
-        let nodes = room.queue_nodes_after_another;
-        if nodes.saturating_add(1) >= u64::from(room.queue_limit) {
+        if room.queue_is_full() {
             refusals.push(Refusal::MainQueueNearLimit {
-                nodes,
+                nodes: room.queue_nodes,
                 limit: room.queue_limit,
             });
         } else {

@@ -123,8 +123,8 @@ fn the_projection_is_never_below_what_prepare_does() {
                 .unwrap()
                 .main_queue_nodes();
             assert!(
-                nodes <= room.queue_nodes,
-                "{name}/{seed}/{round}: {nodes} nodes > {room:?}"
+                nodes.saturating_add(1) < u64::from(room.queue_limit),
+                "{name}/{seed}/{round}: {nodes} nodes after a commit that fit: {room:?}"
             );
         }
     }
@@ -194,5 +194,21 @@ fn committing_when_another_operation_would_not_fit_never_meets_a_refused_commit(
     assert!(
         commits + 1 >= refused,
         "{commits} commits with the probe, {refused} without"
+    );
+}
+
+#[test]
+fn the_queue_room_is_exact_near_the_limit_and_safe_far_from_it() {
+    // plain-cs: a limit of 3, so the room comes from rehearsals; one more entry than
+    // the room no longer fits.
+    let session = Session::dry_run(MemDevice::new(image("plain-cs"))).unwrap();
+    let tx = session.begin_with_floor(0).unwrap();
+    let room = tx.headroom().unwrap().queue_room.unwrap();
+    let (nodes, limit) = tx.allocator.project_main_queue(room).unwrap();
+    assert!(nodes + 1 < u64::from(limit));
+    let (nodes, limit) = tx.allocator.project_main_queue(room + 1).unwrap();
+    assert!(
+        nodes + 1 >= u64::from(limit),
+        "room {room} is not the largest"
     );
 }

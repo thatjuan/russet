@@ -6,9 +6,10 @@
 //! that staged file data will make, and the object-map paths every changed catalog node
 //! will rewrite, are not yet known, so `Txn::headroom` bounds them from above: every
 //! staged record may split its leaf up to the root, every changed catalog node may
-//! rewrite a whole object-map path, and no retired block coalesces with another. The
-//! queue's node count is then found by rehearsing the append on a copy of the
-//! committed queue. The bound is never below what `prepare` does; a test checks it.
+//! rewrite a whole object-map path, and no retired block coalesces with another. How
+//! many entries the queue still takes is found once per transaction by rehearsing the
+//! append on a copy of the committed queue. The bound is never below what `prepare`
+//! does; a test checks it.
 
 use crate::btree::MutTree;
 
@@ -34,12 +35,15 @@ const OMAP_RECORD: u64 = 40;
 pub struct Headroom {
     /// The main free queue's node limit; a queue within one node of it is refused.
     pub queue_limit: u16,
-    /// The queue's nodes after a commit now, at most.
+    /// The queue's committed nodes.
     pub queue_nodes: u64,
-    /// The queue's nodes after one more operation and then a commit, at most.
-    pub queue_nodes_after_another: u64,
+    /// One-block entries the queue still takes beyond the pending retirements, or
+    /// `None` when it takes none.
+    pub queue_room: Option<u64>,
     /// Blocks a commit now retires to the queue, at most.
     pub retired: u64,
+    /// The same after one more operation.
+    pub retired_after_another: u64,
     /// Blocks a commit now allocates for metadata, at most.
     pub allocated: u64,
     /// The same after one more operation.
@@ -51,17 +55,22 @@ pub struct Headroom {
 impl Headroom {
     /// Whether a commit now would pass the queue's bound and the floor.
     pub fn fits_now(&self) -> bool {
-        self.queue_fits(self.queue_nodes) && self.allocated <= self.above_floor
+        self.queue_takes(self.retired) && self.allocated <= self.above_floor
     }
 
     /// Whether a commit after one more operation would still pass both.
     pub fn fits_another(&self) -> bool {
-        self.queue_fits(self.queue_nodes_after_another)
+        self.queue_takes(self.retired_after_another)
             && self.allocated_after_another <= self.above_floor
     }
 
-    fn queue_fits(&self, nodes: u64) -> bool {
-        nodes.saturating_add(1) < u64::from(self.queue_limit)
+    /// Whether the queue's bound, rather than the floor, stops another operation.
+    pub fn queue_is_full(&self) -> bool {
+        !self.queue_takes(self.retired_after_another)
+    }
+
+    fn queue_takes(&self, entries: u64) -> bool {
+        self.queue_room.is_some_and(|room| entries <= room)
     }
 }
 
@@ -186,13 +195,13 @@ impl Txn {
     pub fn headroom(&self) -> Result<Headroom, Error> {
         let now = self.cost();
         let another = now.add(self.cost_of_another());
-        let (queue_nodes, queue_limit) = self.allocator.project_main_queue(now.retired)?;
-        let (queue_nodes_after_another, _) = self.allocator.project_main_queue(another.retired)?;
+        let (queue_limit, queue_nodes) = self.allocator.main_queue_shape();
         Ok(Headroom {
             queue_limit,
             queue_nodes,
-            queue_nodes_after_another,
+            queue_room: self.allocator.queue_room()?,
             retired: now.retired,
+            retired_after_another: another.retired,
             allocated: now.allocated,
             allocated_after_another: another.allocated,
             above_floor: self.allocator.above_floor(),
