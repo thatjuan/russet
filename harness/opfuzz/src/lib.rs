@@ -1,5 +1,6 @@
 //! Seeded and coverage-guided operation sequences on isolated APFS fixtures.
 
+pub mod crash;
 mod image;
 mod writer;
 
@@ -98,6 +99,27 @@ impl Suite {
             .get_or_init(|| Template::load(fixture))
             .as_ref()
             .map_err(Clone::clone)
+    }
+
+    /// Records `ops` on `fixture` for the crash gate and judges every crash state.
+    pub fn crash(
+        &self,
+        fixture: Fixture,
+        ops: &[Op],
+    ) -> Result<(crash::Recorded, Vec<russet_write::crash::RunReport>), String> {
+        let template = self.template(fixture)?;
+        let recorded = crash::record(template, ops)?;
+        let reports = crash::judge(template, &recorded)?;
+        Ok((recorded, reports))
+    }
+
+    /// Judges a saved recording again.
+    pub fn crash_replay(
+        &self,
+        fixture: Fixture,
+        recorded: &crash::Recorded,
+    ) -> Result<Vec<russet_write::crash::RunReport>, String> {
+        crash::judge(self.template(fixture)?, recorded)
     }
 
     pub fn generate(
@@ -328,7 +350,7 @@ fn exercise(
 /// fixture, or free space within 1 MiB of `floor`. Nothing answered is lost, so the
 /// reference only stops changing.
 fn notice_read_only(
-    writer: &Writer,
+    writer: &Writer<Disk>,
     reference: &mut Reference,
     disk: &Arc<Disk>,
     floor: u64,
@@ -358,7 +380,7 @@ fn notice_read_only(
     Ok(())
 }
 
-fn publish(writer: &mut Writer, at: usize) -> Result<bool, Failure> {
+fn publish(writer: &mut Writer<Disk>, at: usize) -> Result<bool, Failure> {
     let result = writer.commit();
     assert_guard(writer, at)?;
     result.map_err(|e| {
@@ -379,7 +401,7 @@ fn publish(writer: &mut Writer, at: usize) -> Result<bool, Failure> {
     })
 }
 
-fn assert_guard(writer: &Writer, at: usize) -> Result<(), Failure> {
+fn assert_guard(writer: &Writer<Disk>, at: usize) -> Result<(), Failure> {
     if writer.refusals() != 0 {
         return Err(Failure::new(
             "guard",

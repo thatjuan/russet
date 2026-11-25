@@ -1,0 +1,180 @@
+//! Every crash state of every one- and two-operation step-A workload (#71).
+//!
+//! A workload runs once through the writer on a `RecordingDevice` over a copy of the
+//! template, as the operation harness drives it, with `fsync` marks where each returns.
+//! Its log is cut at every commit: a crash can only land between the state before a
+//! commit and the state after it. Each piece is judged on its own with
+//! `russet_write::crash::judge_log`, from the image the commits before it left and the
+//! model as of its first operation.
+
+use std::sync::Arc;
+
+use russet_core::MemDevice;
+use russet_model::Op;
+use russet_write::crash::{RunReport, judge_log};
+use russet_write::device::{Log, Op as DeviceOp, RecordingDevice};
+use serde::{Deserialize, Serialize};
+
+use crate::image::{Template, show};
+use crate::writer::Writer;
+
+/// The vocabulary: two directories, three names, two data sizes. On a case-insensitive
+/// volume `a` and `A` are one name; on any volume the two spellings of `café` are.
+const DIRS: [&str; 2] = ["", "empty"];
+const NAMES: [&str; 3] = ["a", "A", "caf\u{e9}"];
+const SIZES: [u64; 2] = [100, 20_000];
+
+/// Every step-A operation of the vocabulary.
+pub fn vocabulary() -> Vec<Op> {
+    let mut ops = Vec::new();
+    for dir in DIRS {
+        for name in NAMES {
+            let path = if dir.is_empty() {
+                name.to_owned()
+            } else {
+                format!("{dir}/{name}")
+            };
+            ops.push(Op::Create {
+                path: path.clone(),
+                mode: 0o644,
+            });
+            ops.push(Op::Mkdir {
+                path: path.clone(),
+                mode: 0o755,
+            });
+            ops.push(Op::Symlink {
+                path: path.clone(),
+                target: "a".into(),
+            });
+            for (seed, len) in (1..).zip(SIZES) {
+                ops.push(Op::Write {
+                    path: path.clone(),
+                    offset: 0,
+                    len,
+                    seed,
+                });
+            }
+        }
+    }
+    ops
+}
+
+/// Every workload of one operation, alone and followed by an `fsync` of its path, and
+/// of two, with and without an `fsync` of the first one's path between them.
+pub fn workloads() -> Vec<Vec<Op>> {
+    let vocabulary = vocabulary();
+    let fsync = |op: &Op| Op::Fsync {
+        path: op.path().unwrap_or_default().to_owned(),
+    };
+    let mut out = Vec::new();
+    for a in &vocabulary {
+        out.push(vec![a.clone()]);
+        out.push(vec![a.clone(), fsync(a)]);
+    }
+    for a in &vocabulary {
+        for b in &vocabulary {
+            out.push(vec![a.clone(), b.clone()]);
+            out.push(vec![a.clone(), fsync(a), b.clone()]);
+        }
+    }
+    out
+}
+
+/// One workload's run: its whole log and where each commit's piece begins.
+#[derive(Debug, Deserialize, Serialize)]
+pub struct Recorded {
+    pub ops: Vec<Op>,
+    #[serde(skip)]
+    pub log: Log,
+    /// Each piece as its first log entry and its first operation. The last piece runs
+    /// to the end of the log, the unmount's write of block 0 included.
+    pub pieces: Vec<(usize, usize)>,
+}
+
+/// Runs `ops` on a recording copy of `template` and returns the log, cut at commits.
+/// Every errno must be the model's.
+pub(crate) fn record(template: &Template, ops: &[Op]) -> Result<Recorded, String> {
+    let device = Arc::new(RecordingDevice::new(MemDevice::new(
+        template.image.to_vec(),
+    )));
+    let mut writer = Writer::mount(device.clone(), template.floor, template.waive_floor)?;
+    if writer.read_only().is_some() {
+        return Err("the template mounts read-only".into());
+    }
+    let mut model = template.model.clone();
+    let mut pieces = vec![(0, 0)];
+    let mut cut = |device: &RecordingDevice<MemDevice>, next_op: usize| {
+        let at = device.log().ops.len();
+        if pieces.last().is_some_and(|&(start, _)| start < at) {
+            pieces.push((at, next_op));
+        }
+    };
+    for (i, op) in ops.iter().enumerate() {
+        let result = writer.apply(op, false)?;
+        let mut committed = writer.committed_early();
+        if result.is_ok() && matches!(op, Op::Fsync { .. }) {
+            committed |= writer.commit().map_err(show)?;
+            device.mark_synced(i as u64);
+        }
+        let expected = model.apply(op).map_err(|e| e.code());
+        if result != expected {
+            return Err(format!(
+                "operation {i}: expected {expected:?}, got {result:?}\n{op}"
+            ));
+        }
+        if committed {
+            cut(&device, i + 1);
+        }
+    }
+    writer.commit().map_err(show)?;
+    writer.close()?;
+    drop(writer);
+    let log = device.log();
+    Ok(Recorded {
+        ops: ops.to_vec(),
+        log,
+        pieces,
+    })
+}
+
+/// Judges every crash state of every piece of `recorded`.
+pub(crate) fn judge(template: &Template, recorded: &Recorded) -> Result<Vec<RunReport>, String> {
+    let mut model = template.model.clone();
+    let mut image = template.image.to_vec();
+    let mut reports = Vec::new();
+    for (k, &(start, first)) in recorded.pieces.iter().enumerate() {
+        let (end, last) = recorded
+            .pieces
+            .get(k + 1)
+            .copied()
+            .unwrap_or((recorded.log.ops.len(), recorded.ops.len()));
+        let ops = recorded
+            .ops
+            .get(first..last)
+            .ok_or("piece outside the workload")?;
+        let piece = Log {
+            ops: recorded
+                .log
+                .ops
+                .get(start..end)
+                .ok_or("piece outside the log")?
+                .iter()
+                .map(|op| match op {
+                    // A mark names its operation within the piece.
+                    DeviceOp::Synced { op } => DeviceOp::Synced {
+                        op: op - first as u64,
+                    },
+                    op => op.clone(),
+                })
+                .collect(),
+        };
+        reports.push(judge_log(&piece, &image, &model, ops, &[])?);
+        let device = MemDevice::new(image);
+        piece.replay(&device).map_err(show)?;
+        image = device.to_vec();
+        for op in ops {
+            let _ = model.apply(op);
+        }
+    }
+    Ok(reports)
+}
