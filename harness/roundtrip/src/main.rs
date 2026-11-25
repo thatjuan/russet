@@ -34,7 +34,7 @@ use serde_json::Value;
 
 use chain::{Chain, Config, Plan};
 use vm::Vm;
-use writer::NoopWriter;
+use writer::{NoopWriter, RussetWriter, Writer};
 
 #[derive(Parser)]
 struct Cli {
@@ -60,8 +60,12 @@ enum Cmd {
         #[arg(long, default_value = "A", value_parser = ["A", "B", "C", "D"])]
         step: String,
         /// Templates, taken in turn for each chain.
-        #[arg(long, value_delimiter = ',', default_value = "plain-ci,plain-cs,gpt")]
+        /// Templates of 100 MiB or more, above the writer's free-space floor.
+        #[arg(long, value_delimiter = ',', default_value = "plain-ci,plain-cs-100")]
         templates: Vec<String>,
+        /// The Linux side's writer: russet's, or none, leaving macOS the only writer.
+        #[arg(long, default_value = "russet", value_parser = ["russet", "noop"])]
+        writer: String,
         /// Rounds per chain, on one image.
         #[arg(long, default_value_t = 5)]
         chain: u64,
@@ -160,7 +164,21 @@ fn step_of(name: &str) -> Step {
     }
 }
 
-fn config(root: &Path, step: Step, linux_ops: usize, macos_ops: usize) -> Result<Config, String> {
+/// The writer a run or a replay uses on the Linux side.
+fn writer_of(name: &str) -> Box<dyn Writer> {
+    match name {
+        "noop" => Box::new(NoopWriter),
+        _ => Box::new(RussetWriter),
+    }
+}
+
+fn config(
+    root: &Path,
+    step: Step,
+    linux_ops: usize,
+    macos_ops: usize,
+    writer: &str,
+) -> Result<Config, String> {
     let russet = std::env::current_exe()
         .map_err(|e| e.to_string())?
         .with_file_name("russet");
@@ -195,6 +213,7 @@ fn config(root: &Path, step: Step, linux_ops: usize, macos_ops: usize) -> Result
         macos_ops,
         commit,
         russet,
+        writer: writer.to_owned(),
     })
 }
 
@@ -215,6 +234,7 @@ fn main() -> ExitCode {
             macos_ops,
             seed,
             plant,
+            writer,
         } => {
             let releases = if releases.is_empty() {
                 vec!["27".into(), "26".into()]
@@ -226,7 +246,7 @@ fn main() -> ExitCode {
                     .duration_since(UNIX_EPOCH)
                     .map_or(1, |d| d.as_nanos() as u64)
             });
-            config(&root, step_of(&step), linux_ops, macos_ops).and_then(|cfg| {
+            config(&root, step_of(&step), linux_ops, macos_ops, &writer).and_then(|cfg| {
                 let targets = targets
                     .iter()
                     .filter_map(|t| t.split_once('='))
@@ -395,7 +415,7 @@ impl Run {
                 }
                 let mut tries = 0;
                 let verdict = loop {
-                    let mut verdict = chain.round(k, &vm, &mut NoopWriter);
+                    let mut verdict = chain.round(k, &vm, &mut *writer_of(&self.cfg.writer));
                     if verdict["verdict"] != "fail" || !interrupted(&verdict, &vm) {
                         break verdict;
                     }
@@ -492,6 +512,8 @@ fn replay(root: &Path, results: &Path, line: usize) -> Result<bool, String> {
         step_of(&text_of("step")?),
         num("linux_ops")? as usize,
         num("macos_ops")? as usize,
+        // Lines recorded before russet wrote were made with no writer.
+        row["writer"].as_str().unwrap_or("noop"),
     )?;
     let plan = Plan {
         release: text_of("release")?,
@@ -518,7 +540,7 @@ fn replay(root: &Path, results: &Path, line: usize) -> Result<bool, String> {
     vm.revert()?;
     let mut passed = true;
     for k in 1..=round {
-        let verdict = chain.round(k, &vm, &mut NoopWriter);
+        let verdict = chain.round(k, &vm, &mut *writer_of(&cfg.writer));
         println!("{verdict}");
         if verdict["verdict"] == "fail" {
             passed = false;
