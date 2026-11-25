@@ -243,19 +243,25 @@ impl<'a> Chain<'a> {
         }
         let mut mac_ops = directed.clone();
         mac_ops.extend(generate_from(&free, macos_seed, self.cfg.macos_ops));
-        // What the rewritten file must hold, if no later operation touches it.
+        // What the rewritten file must hold after macOS's later operations, which can reach
+        // it through a case or normalisation alias or a directory above it, so the model
+        // applies them rather than matching names.
         let rewritten = directed.first().and_then(Op::path).map(str::to_owned);
-        let untouched = rewritten.as_ref().filter(|p| {
-            !mac_ops
-                .iter()
-                .skip(directed.len())
-                .any(|op| mentions(op, p))
-        });
-        let promised = untouched.and_then(|p| {
-            free.entries()
+        let mut after = free.clone();
+        for op in mac_ops.iter().skip(directed.len()) {
+            let _ = after.apply(op);
+        }
+        // The path must still name the same node under the same spelling, since macOS's
+        // manifest is looked up by it, and that node must hold the same content.
+        let promised = rewritten.as_ref().and_then(|p| {
+            let sha = |m: &Model| m.entries().into_iter().find(|e| &e.path == p)?.sha256;
+            let node = free.resolve(p).ok()?;
+            let kept = after
+                .paths()
                 .into_iter()
-                .find(|e| &e.path == p)
-                .and_then(|e| e.sha256)
+                .any(|(q, id)| &q == p && id == node);
+            let content = sha(&free)?;
+            (kept && sha(&after).as_ref() == Some(&content)).then_some(content)
         });
         let ops_file = self.dir.join(format!("{name}.ops.jsonl"));
         let lines: String = mac_ops.iter().map(|op| op.to_line() + "\n").collect();
@@ -500,18 +506,6 @@ fn newest_xid(image: &Path) -> Result<u64, String> {
     Container::open(Arc::new(device))
         .map(|c| c.xid())
         .map_err(|e| e.to_string())
-}
-
-/// Whether `op` names `path`, or a directory above it.
-fn mentions(op: &Op, path: &str) -> bool {
-    let to = match op {
-        Op::Rename { to, .. } | Op::Link { to, .. } => Some(to.as_str()),
-        _ => None,
-    };
-    op.path()
-        .into_iter()
-        .chain(to)
-        .any(|p| p == path || path.starts_with(&format!("{p}/")))
 }
 
 /// The full checker's findings on `image`, as failures; `passphrase` unlocks an
