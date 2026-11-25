@@ -1,6 +1,5 @@
 //! Writes APFS containers. Kept out of `russet-core` so that a read-only build contains
-//! none of it; see `docs/WRITE-DESIGN.md`. So far it holds the device layers the writer
-//! reaches the medium through.
+//! none of it; see `docs/WRITE-DESIGN.md`.
 //!
 //! It keeps `russet-core`'s lint policy: no `unsafe`, no unchecked indexing or
 //! arithmetic, no panics. Tests may relax it.
@@ -15,6 +14,7 @@
     )
 )]
 
+pub mod btree;
 #[cfg(feature = "crash")]
 pub mod crash;
 pub mod device;

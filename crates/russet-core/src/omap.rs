@@ -133,7 +133,7 @@ impl Omap {
 }
 
 /// Orders keys by oid, then xid. Keys are 16 bytes; the tree's info guarantees it.
-fn compare_keys(a: &[u8], b: &[u8]) -> Ordering {
+pub fn compare_keys(a: &[u8], b: &[u8]) -> Ordering {
     let fields = |k: &[u8]| {
         let k = parse::<OmapKey>(k, "", 0).ok();
         k.map(|k| (k.oid.get(), k.xid.get()))

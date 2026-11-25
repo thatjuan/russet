@@ -190,6 +190,9 @@ impl Node {
     pub fn level(&self) -> u16 {
         self.level
     }
+    pub fn flags(&self) -> u16 {
+        self.flags
+    }
     pub fn is_leaf(&self) -> bool {
         self.flags & NODE_LEAF != 0
     }
