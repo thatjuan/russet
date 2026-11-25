@@ -9,7 +9,7 @@
 use std::sync::Arc;
 
 use russet_core::btree::Node;
-use russet_core::catalog::key_header;
+use russet_core::catalog::{compare_keys, key_header, split_key};
 use russet_core::check::Invariant;
 use russet_core::device::AlignedBuf;
 use russet_core::ondisk::catalog::{TYPE_DIR_REC, TYPE_FILE_EXTENT, TYPE_INODE};
@@ -47,10 +47,17 @@ pub enum Fault {
     QueuedClearBit,
     /// The encryption flag set on an extent of an unencrypted volume.
     CryptoFlag,
+    /// A catalog index entry's key lowered below its child's first key, still above the
+    /// previous child's keys.
+    IndexKeyBelow,
+    /// `INODE_NO_RSRC_FORK` cleared on an inode that has no resource fork.
+    NoRsrcForkFlag,
+    /// A catalog leaf below the root left with no records.
+    EmptyLeaf,
 }
 
 impl Fault {
-    pub const ALL: [Fault; 11] = [
+    pub const ALL: [Fault; 14] = [
         Fault::FutureXid,
         Fault::LeakedBlock,
         Fault::DoublyReferenced,
@@ -62,6 +69,9 @@ impl Fault {
         Fault::WrongAllocatedSize,
         Fault::QueuedClearBit,
         Fault::CryptoFlag,
+        Fault::IndexKeyBelow,
+        Fault::NoRsrcForkFlag,
+        Fault::EmptyLeaf,
     ];
 
     pub fn name(self) -> &'static str {
@@ -77,6 +87,9 @@ impl Fault {
             Fault::WrongAllocatedSize => "wrong-allocated-size",
             Fault::QueuedClearBit => "queued-clear-bit",
             Fault::CryptoFlag => "crypto-flag",
+            Fault::IndexKeyBelow => "index-key-below",
+            Fault::NoRsrcForkFlag => "no-rsrc-fork-flag",
+            Fault::EmptyLeaf => "empty-leaf",
         }
     }
 
@@ -91,9 +104,9 @@ impl Fault {
             Fault::LeakedBlock | Fault::DoublyReferenced => Invariant::Allocation,
             Fault::WrongCount => Invariant::Counts,
             Fault::DanglingMapping => Invariant::Mappings,
-            Fault::SwappedKeys => Invariant::Trees,
+            Fault::SwappedKeys | Fault::IndexKeyBelow | Fault::EmptyLeaf => Invariant::Trees,
             Fault::WrongHash | Fault::WrongChildCount => Invariant::Names,
-            Fault::WrongAllocatedSize => Invariant::Streams,
+            Fault::WrongAllocatedSize | Fault::NoRsrcForkFlag => Invariant::Streams,
             Fault::QueuedClearBit => Invariant::Queues,
             Fault::CryptoFlag => Invariant::Crypto,
         }
@@ -124,6 +137,13 @@ impl Fault {
                 "the first block of the main free queue is marked free, and the free counts raised by one"
             }
             Fault::CryptoFlag => "files/size-1's extent gets the encryption flag 0x01",
+            Fault::IndexKeyBelow => {
+                "the catalog root's first index entry after the first whose key has an object id is lowered to that id with the record type below it"
+            }
+            Fault::NoRsrcForkFlag => "files/size-1's inode loses INODE_NO_RSRC_FORK (0x8000)",
+            Fault::EmptyLeaf => {
+                "the catalog's last leaf is left with no records: its key count and table of contents emptied"
+            }
         }
     }
 }
@@ -208,6 +228,22 @@ impl Image {
         let cursor = self.volume.catalog().seek(key).map_err(err)?;
         let (k, v) = cursor.entry().ok_or("no such record")?;
         Ok((cursor.addr(), k.to_vec(), v.to_vec()))
+    }
+
+    /// The catalog node with virtual identifier `oid`: its address and contents.
+    fn catalog_node(&self, oid: u64) -> Result<(u64, Node)> {
+        let at = self
+            .volume
+            .omap()
+            .lookup(oid, self.container.xid())
+            .map_err(err)?
+            .ok_or("catalog node not mapped")?
+            .paddr;
+        let sizes = None;
+        Ok((
+            at,
+            Node::decode(at, aligned(self.block(at)?), sizes).map_err(err)?,
+        ))
     }
 
     fn inode_record(&self, path: &str) -> Result<(u64, Vec<u8>, Vec<u8>)> {
@@ -420,6 +456,74 @@ pub fn damage(image: &[u8], fault: Fault) -> Result<Vec<u8>> {
         Fault::CryptoFlag => {
             let (leaf, val) = img.first_extent("files/size-1")?;
             img.patch(leaf, &val, |v| v[7] |= 0x01)?;
+        }
+        Fault::IndexKeyBelow => {
+            let root = img.catalog_node(img.volume.superblock().root_tree_oid.get())?;
+            let (at, node) = root;
+            if node.is_leaf() {
+                return Err("the catalog has one node".into());
+            }
+            let cmp = compare_keys(img.volume.name_rule());
+            // An entry i whose key K = (oid, type, ...) can drop to (oid, type - 1), which
+            // stays above every key of the child before it.
+            let (i, lowered) = (1..node.len())
+                .find_map(|i| {
+                    let key = node.key(i)?;
+                    let (oid, kind, _) = split_key(key)?;
+                    let lowered = key_header(oid, kind.checked_sub(1)?).to_vec();
+                    let (_, prev) = img.catalog_node(node.child(i - 1)?).ok()?;
+                    let last = prev.key(prev.len().checked_sub(1)?)?;
+                    (cmp(last, &lowered) == std::cmp::Ordering::Less).then_some((i, lowered))
+                })
+                .ok_or("no index entry can be lowered")?;
+            let header = NodeHeader::read_from_prefix(img.block(at)?)
+                .map_err(|_| "node header")?
+                .0;
+            let toc = size_of::<NodeHeader>() + usize::from(header.table_space.off.get());
+            let keys = toc + usize::from(header.table_space.len.get());
+            let block = img.block_mut(at)?;
+            let entry = toc + 8 * i;
+            let k_off = usize::from(u16::from_le_bytes([block[entry], block[entry + 1]]));
+            block[entry + 2..entry + 4].copy_from_slice(&(lowered.len() as u16).to_le_bytes());
+            block[keys + k_off..keys + k_off + lowered.len()].copy_from_slice(&lowered);
+            img.fix(at)?;
+        }
+        Fault::NoRsrcForkFlag => {
+            let (leaf, _, val) = img.inode_record("files/size-1")?;
+            // internal_flags follows six u64 fields of the inode value.
+            img.patch(leaf, &val, |v| v[49] &= !0x80)?;
+        }
+        Fault::EmptyLeaf => {
+            let mut cursor = img
+                .volume
+                .catalog()
+                .seek(&key_header(u64::MAX >> 4, 0xf))
+                .map_err(err)?;
+            let mut leaf = cursor.addr();
+            while cursor.next().map_err(err)?.is_some() {
+                leaf = cursor.addr();
+            }
+            let node = Node::decode(leaf, aligned(img.block(leaf)?), None).map_err(err)?;
+            if node.is_root() {
+                return Err("the catalog has one node".into());
+            }
+            let header = NodeHeader::read_from_prefix(img.block(leaf)?)
+                .map_err(|_| "node header")?
+                .0;
+            let keys = size_of::<NodeHeader>()
+                + usize::from(header.table_space.off.get())
+                + usize::from(header.table_space.len.get());
+            let free = img.bs - keys;
+            let block = img.block_mut(leaf)?;
+            block[36..40].copy_from_slice(&0u32.to_le_bytes());
+            // Free space is the whole key and value area; the free lists are empty.
+            block[44..46].copy_from_slice(&0u16.to_le_bytes());
+            block[46..48].copy_from_slice(&(free as u16).to_le_bytes());
+            for at in [48, 52] {
+                block[at..at + 2].copy_from_slice(&0xffffu16.to_le_bytes());
+                block[at + 2..at + 4].copy_from_slice(&0u16.to_le_bytes());
+            }
+            img.fix(leaf)?;
         }
     }
     Ok(img.bytes)
