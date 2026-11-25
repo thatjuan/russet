@@ -57,6 +57,8 @@ pub struct Chain<'a> {
     image: PathBuf,
     model: Model,
     offset: u64,
+    /// The model before the current round, for `restore`.
+    saved_model: Option<Model>,
 }
 
 impl<'a> Chain<'a> {
@@ -77,6 +79,7 @@ impl<'a> Chain<'a> {
             image,
             model,
             offset,
+            saved_model: None,
         })
     }
 
@@ -84,6 +87,7 @@ impl<'a> Chain<'a> {
     /// known state; the caller ends it there.
     pub fn round(&mut self, k: u64, vm: &Vm, writer: &mut dyn Writer) -> Value {
         let started = Instant::now();
+        self.save();
         let (linux_seed, macos_seed) = self.plan.seeds(k);
         let mut failures = Vec::new();
         let mut macos = Value::Null;
@@ -227,6 +231,26 @@ impl<'a> Chain<'a> {
         Ok(())
     }
 
+    /// Keeps a copy of the image and model as they are before a round, for `restore`.
+    fn save(&mut self) {
+        self.saved_model = Some(self.model.clone());
+        let saved = self.image.with_extension("before.img");
+        if !copy_sparse(&self.image, &saved) {
+            let _ = std::fs::remove_file(&saved);
+        }
+    }
+
+    /// Puts the image and model back as they were before the last round, so that it can
+    /// run again after an interruption. Fails when there is nothing to put back.
+    pub fn restore(&mut self) -> Result<(), String> {
+        let saved = self.image.with_extension("before.img");
+        let model = self.saved_model.take().ok_or("no saved model")?;
+        std::fs::rename(&saved, &self.image)
+            .map_err(|e| format!("restoring {}: {e}", self.image.display()))?;
+        self.model = model;
+        Ok(())
+    }
+
     /// Removes the chain's files, once it has passed.
     pub fn clean(self) {
         let _ = std::fs::remove_dir_all(&self.dir);
@@ -265,6 +289,21 @@ fn plant(expected: &mut Value) {
     {
         entry["sha256"] = Value::from("0".repeat(64));
     }
+}
+
+/// Copies `from` to `to` keeping its holes; whether it worked.
+fn copy_sparse(from: &Path, to: &Path) -> bool {
+    let sparse = if cfg!(target_os = "linux") {
+        "--sparse=always"
+    } else {
+        "-c"
+    };
+    Command::new("cp")
+        .arg(sparse)
+        .arg(from)
+        .arg(to)
+        .status()
+        .is_ok_and(|s| s.success())
 }
 
 /// Gunzips `gz` into `out`, leaving zero-filled megabytes as holes.

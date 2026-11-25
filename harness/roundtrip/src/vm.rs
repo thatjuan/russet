@@ -41,6 +41,12 @@ impl Vm {
         }
     }
 
+    /// Whether the VM is running and answers over SSH. A VM that VMPal suspended or
+    /// stopped on its own (as when it relaunches to update itself) is not.
+    pub fn healthy(&self) -> bool {
+        self.sh("state", &[]).is_ok_and(|s| s == "running") && self.run(&["true"]).is_ok()
+    }
+
     /// Reverts to "clean" and starts it, with `guest/` copied in.
     pub fn revert(&self) -> Result<(), String> {
         self.sh("revert", &[]).map(|_| ())

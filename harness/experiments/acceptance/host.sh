@@ -25,7 +25,7 @@ to_host=(ssh -o BatchMode=yes -o IdentitiesOnly=yes -i "$HOME/.ssh/russet-harnes
 
 # shellcheck source=../../lock.sh
 source "$root/harness/lock.sh"
-harness_lock "$@"
+harness_lock_for host:main-mac "$@"
 
 "${to_host[@]}" 'mount | grep -q " on /Volumes/ExtendedStorage "' || {
 	echo "host.sh: ExtendedStorage is not mounted on $host" >&2

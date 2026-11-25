@@ -96,18 +96,53 @@ fn root() -> PathBuf {
         .unwrap_or_default()
 }
 
-/// Runs this process again under `harness/locked.sh` unless it holds the harness lock.
-fn hold_lock(root: &Path) {
+/// Runs this process again under `harness/locked.sh`, with the locks of `targets`, unless
+/// it holds them already.
+fn hold_lock(root: &Path, targets: &[String]) {
     if std::env::var_os("RUSSET_HARNESS_LOCKED").is_some() {
         return;
     }
     let exe = std::env::current_exe().unwrap_or_default();
-    let err = Command::new(root.join("harness/locked.sh"))
-        .arg(exe)
-        .args(std::env::args_os().skip(1))
-        .exec();
+    let mut cmd = Command::new(root.join("harness/locked.sh"));
+    for t in targets {
+        cmd.args(["--target", t]);
+    }
+    let err = cmd.arg(exe).args(std::env::args_os().skip(1)).exec();
     eprintln!("roundtrip: cannot run harness/locked.sh: {err}");
     std::process::exit(2);
+}
+
+/// The targets a command uses: each release's VM, or the target `--target` names for it;
+/// for a replay, the target its line records.
+fn targets_of(cmd: &Cmd) -> Vec<String> {
+    match cmd {
+        Cmd::Run {
+            releases, targets, ..
+        } => {
+            let releases: Vec<&str> = if releases.is_empty() {
+                vec!["27", "26"]
+            } else {
+                releases.iter().map(String::as_str).collect()
+            };
+            releases
+                .iter()
+                .map(|r| {
+                    targets
+                        .iter()
+                        .filter_map(|t| t.split_once('='))
+                        .find(|(rel, _)| rel == r)
+                        .map_or_else(|| format!("russet-macos{r}"), |(_, t)| t.to_owned())
+                })
+                .collect()
+        }
+        Cmd::Replay { results, line } => std::fs::read_to_string(results)
+            .ok()
+            .and_then(|text| text.lines().nth(line.saturating_sub(1)).map(str::to_owned))
+            .and_then(|l| serde_json::from_str::<Value>(&l).ok())
+            .and_then(|row| row["vm"].as_str().map(str::to_owned))
+            .into_iter()
+            .collect(),
+    }
 }
 
 fn step_of(name: &str) -> Step {
@@ -160,7 +195,7 @@ fn config(root: &Path, step: Step, linux_ops: usize, macos_ops: usize) -> Result
 fn main() -> ExitCode {
     let cli = Cli::parse();
     let root = root();
-    hold_lock(&root);
+    hold_lock(&root, &targets_of(&cli.command));
     let result = match cli.command {
         Cmd::Run {
             rounds,
@@ -250,7 +285,7 @@ impl Run {
             results.display()
         );
         let started = Instant::now();
-        let outcomes: Vec<Result<(u64, u64), String>> = std::thread::scope(|s| {
+        let outcomes: Vec<Result<(u64, u64, u64), String>> = std::thread::scope(|s| {
             let handles: Vec<_> = releases
                 .iter()
                 .map(|release| s.spawn(|| self.release(release, &dir, &file)))
@@ -267,7 +302,7 @@ impl Run {
         let mut all_passed = true;
         let mut errors = Vec::new();
         for (release, outcome) in releases.iter().zip(outcomes) {
-            let (done, failed) = match outcome {
+            let (done, failed, interrupted) = match outcome {
                 Ok(counts) => counts,
                 Err(e) => {
                     errors.push(format!("macOS {release}: {e}"));
@@ -276,7 +311,7 @@ impl Run {
             };
             all_passed &= failed == 0;
             eprintln!(
-                "roundtrip: macOS {release}: {done} round trips, {failed} failed, {:.0} an hour",
+                "roundtrip: macOS {release}: {done} round trips, {failed} failed, {interrupted} interrupted and run again, {:.0} an hour",
                 done as f64 / hours.max(1e-9)
             );
         }
@@ -292,7 +327,7 @@ impl Run {
         release: &str,
         dir: &Path,
         results: &Mutex<std::fs::File>,
-    ) -> Result<(u64, u64), String> {
+    ) -> Result<(u64, u64, u64), String> {
         let target = self
             .targets
             .iter()
@@ -304,6 +339,7 @@ impl Run {
             .plant
             .then(|| splitmix64(release_seed) % self.rounds.max(1));
         let (mut done, mut failed, mut in_batch, mut chain_no) = (0u64, 0u64, 0u64, 0u64);
+        let mut interruptions = 0u64;
         vm.revert()?;
         while done < self.rounds {
             let template = &self.templates[(chain_no as usize) % self.templates.len()];
@@ -333,7 +369,33 @@ impl Run {
                     vm.revert()?;
                     in_batch = 0;
                 }
-                let verdict = chain.round(k, &vm, &mut NoopWriter);
+                let mut tries = 0;
+                let verdict = loop {
+                    let mut verdict = chain.round(k, &vm, &mut NoopWriter);
+                    if verdict["verdict"] != "fail" || !interrupted(&verdict, &vm) {
+                        break verdict;
+                    }
+                    // The VM went away under the round, as when VMPal relaunches to update
+                    // itself: not a result about the volume. Record it, recover the VM
+                    // and run the round again from where it started, a few times at most.
+                    verdict["verdict"] = Value::from("interrupted");
+                    record(results, &verdict)?;
+                    interruptions += 1;
+                    tries += 1;
+                    eprintln!(
+                        "roundtrip: {release} chain {chain_no} round {k}: interrupted, recovering the VM ({tries} of {MAX_RETRIES})"
+                    );
+                    if tries > MAX_RETRIES {
+                        return Err(format!(
+                            "{}: round {k} of chain {chain_no} was interrupted {tries} times",
+                            vm.name
+                        ));
+                    }
+                    chain.restore()?;
+                    vm.stop()?;
+                    vm.revert()?;
+                    in_batch = 0;
+                };
                 done += 1;
                 in_batch += 1;
                 let fail = verdict["verdict"] == "fail";
@@ -355,8 +417,24 @@ impl Run {
             chain_no += 1;
         }
         vm.stop()?;
-        Ok((done, failed))
+        Ok((done, failed, interruptions))
     }
+}
+
+/// How many times one round is run again after interruptions before the run stops.
+const MAX_RETRIES: u32 = 3;
+
+/// Whether a failed round failed because its VM went away: a `vm.sh` step failed, and
+/// the VM is no longer running or answering. A failure inside a healthy VM, such as
+/// `fsck_apfs` rejecting the image, is a result.
+fn interrupted(verdict: &Value, vm: &Vm) -> bool {
+    let harness = verdict["failures"].as_array().is_some_and(|f| {
+        f.iter().any(|f| {
+            f.as_str()
+                .is_some_and(|f| f.starts_with("vm.sh") || f.starts_with("in the VM: vm.sh"))
+        })
+    });
+    harness && !vm.healthy()
 }
 
 fn record(results: &Mutex<std::fs::File>, verdict: &Value) -> Result<(), String> {

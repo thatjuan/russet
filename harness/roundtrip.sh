@@ -24,7 +24,7 @@ shift 2
 
 # shellcheck source-path=SCRIPTDIR source=lock.sh
 source "$here/lock.sh"
-harness_lock "$image" "$@"
+harness_lock_for "$*" "$image" "$@"
 
 name=$(basename "$image")
 name=${name%.gz}

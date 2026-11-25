@@ -39,7 +39,7 @@ done
 
 # shellcheck source-path=SCRIPTDIR source=lock.sh
 source "$here/lock.sh"
-harness_lock "$@"
+harness_lock_for "${vms[*]}" "$@"
 for vm in "${vms[@]}"; do
 	mkdir -p "$out/$vm"
 	"$here/vm.sh" revert "$vm"

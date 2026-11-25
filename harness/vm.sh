@@ -3,6 +3,7 @@
 # reaches it over SSH (spider).
 #
 #   vm.sh start <vm>                       start it and wait for its SSH
+#   vm.sh state <vm>                       print its state (running, stopped, suspended, ...)
 #   vm.sh stop <vm>                        shut it down
 #   vm.sh revert <vm>                      shut it down, revert to "clean", start it, copy guest/ in
 #   vm.sh push <vm> <image>                sparse-aware copy into ~/images/ in the guest; prints its path
@@ -80,17 +81,32 @@ wait_ssh() {
 	fail "$1: no SSH after two minutes"
 }
 
+# shut_down <vm>: ask the guest to shut down over SSH and wait up to a minute for it to stop,
+# then leave the rest to mac.sh stop. vmpal's own shutdown goes through VMPal Tools, which
+# do not connect in russet-macos26 since VMPal 0.124, and its five-minute wait then ends in
+# a forced stop.
+shut_down() {
+	local _
+	if [[ $(mac state "$1") == running ]] && guest "$1" -o ConnectTimeout=5 'sudo shutdown -h now' >/dev/null 2>&1; then
+		for _ in $(seq 30); do
+			[[ $(mac state "$1") == stopped ]] && break
+			sleep 2
+		done
+	fi
+	mac stop "$1"
+}
+
 # GNU tar needs -S to store holes; bsdtar finds them by itself and takes -S to make them on
 # extraction.
 sparse_create() { if tar --version 2>/dev/null | grep -q 'GNU tar'; then echo -cSf; else echo -cf; fi; }
 
-[[ $# -ge 2 ]] || fail "usage: vm.sh start|stop|revert|push|pull|run <vm> ..."
+[[ $# -ge 2 ]] || fail "usage: vm.sh state|start|stop|revert|push|pull|run <vm> ..."
 verb=$1 vm=$2
 shift 2
 
 # shellcheck source-path=SCRIPTDIR source=lock.sh
 source "$here/lock.sh"
-harness_lock "$verb" "$vm"
+harness_lock_for "$vm" "$verb" "$vm"
 
 # main-mac as a host. Images and the run folder live on ExtendedStorage; mount points live
 # in the home folder, since macOS refuses a user's mount on a directory of ExtendedStorage
@@ -121,6 +137,7 @@ for image in plistlib.loads(sys.stdin.buffer.read()).get(\"images\", []):
 		tar -C "$here" -chf - guest | on_host "tar -C $(printf %q "$folder") -xf - && mv $(printf %q "$folder")/guest $(printf %q "$folder")/harness"
 		;;
 	stop) clear_run ;;
+	state) echo running ;;
 	push)
 		[[ $# -eq 1 && -f $1 ]] || fail "usage: vm.sh push <target> <image>"
 		tar -C "$(dirname "$1")" "$(sparse_create)" - "$(basename "$1")" | on_host "tar -C $(printf %q "$folder")/images -xmSf -"
@@ -143,13 +160,14 @@ for image in plistlib.loads(sys.stdin.buffer.read()).get(\"images\", []):
 fi
 
 case $verb in
+state) mac state "$vm" ;;
 start)
 	mac start "$vm"
 	wait_ssh "$vm"
 	;;
-stop) mac stop "$vm" ;;
+stop) shut_down "$vm" ;;
 revert)
-	mac stop "$vm"
+	shut_down "$vm"
 	mac revert "$vm"
 	mac start "$vm"
 	wait_ssh "$vm"
