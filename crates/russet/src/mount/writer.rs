@@ -16,9 +16,10 @@ use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
 use std::io;
 use std::os::unix::ffi::OsStrExt;
+use std::os::unix::net::UnixDatagram;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, RwLock, Weak};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, RwLock, Weak};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use fuser::{Errno, INodeNo, Notifier};
@@ -31,7 +32,7 @@ use russet_core::{
     BlockDevice, CacheSizes, DirCursor, DirEntry, FileDevice, Inode, InodeId, Volume, VolumeKey,
     WritableDevice,
 };
-use russet_write::commit::{Options, Session};
+use russet_write::commit::{DeviceJournal, Options, Session};
 use russet_write::ops::{self, AttrChange, RenameOptions, SessionCreated, XattrChange};
 use russet_write::txn::Txn;
 
@@ -96,6 +97,13 @@ pub struct Writer {
     sizes: CacheSizes,
     /// Tells the kernel to forget what a failed commit lost.
     notifier: Mutex<Option<Notifier>>,
+    io: Arc<MountDevice>,
+    fatal_log: Option<UnixDatagram>,
+}
+
+pub enum Rollback {
+    Image(PathBuf),
+    Block(DeviceJournal),
 }
 
 /// The writer owns the file descriptors. The commit session and its readers borrow
@@ -103,13 +111,32 @@ pub struct Writer {
 struct MountDevice {
     file: Weak<FileDevice<ReadWrite>>,
     len: u64,
+    /// The first I/O failure of a block device, including a read during a write.
+    failed: Option<OnceLock<String>>,
 }
 
 impl MountDevice {
-    fn file(&self) -> io::Result<Arc<FileDevice<ReadWrite>>> {
-        self.file
+    fn run(
+        &self,
+        operation: &str,
+        op: impl FnOnce(&FileDevice<ReadWrite>) -> io::Result<()>,
+    ) -> io::Result<()> {
+        if self.failure().is_some() {
+            return Err(io::Error::other("the block device failed earlier"));
+        }
+        let file = self
+            .file
             .upgrade()
-            .ok_or_else(|| io::Error::other("the mount has closed the device"))
+            .ok_or_else(|| io::Error::other("the mount has closed the device"))?;
+        op(&file).inspect_err(|err| {
+            if let Some(failed) = &self.failed {
+                failed.get_or_init(|| format!("{operation}: {err}"));
+            }
+        })
+    }
+
+    fn failure(&self) -> Option<&String> {
+        self.failed.as_ref().and_then(OnceLock::get)
     }
 }
 
@@ -119,22 +146,25 @@ impl BlockDevice for MountDevice {
     }
 
     fn read_at(&self, offset: u64, buf: &mut [u8]) -> io::Result<()> {
-        self.file()?.read_at(offset, buf)
+        self.run("reading the block device", |file| file.read_at(offset, buf))
     }
 }
 
 impl WritableDevice for MountDevice {
     fn write_at(&self, offset: u64, buf: &[u8]) -> io::Result<()> {
-        self.file()?.write_at(offset, buf)
+        self.run("writing the block device", |file| {
+            file.write_at(offset, buf)
+        })
     }
 
     fn flush(&self) -> io::Result<()> {
-        self.file()?.flush()
+        self.run("flushing the block device", FileDevice::flush)
     }
 }
 
 struct State {
     device: Option<Arc<FileDevice<ReadWrite>>>,
+    journal_lock: Option<DeviceJournal>,
     session: Session<MountDevice>,
     tx: Option<Txn>,
     staged: Vec<Created>,
@@ -164,22 +194,40 @@ impl Writer {
     /// unlocked encrypted volume.
     pub fn new(
         device: Arc<FileDevice<ReadWrite>>,
-        rollback: PathBuf,
+        rollback: Rollback,
         key: Option<VolumeKey>,
         sizes: CacheSizes,
+        detached: bool,
         store_owner: bool,
     ) -> Result<Self, String> {
-        let borrowed = Arc::new(MountDevice {
+        let (rollback, journal_lock) = match rollback {
+            Rollback::Image(path) => (path, None),
+            Rollback::Block(journal) => (journal.path().to_owned(), Some(journal)),
+        };
+        let device_mount = journal_lock.is_some();
+        // Connect before Landlock and avoid blocking the server on the system log.
+        let fatal_log = (device_mount && detached)
+            .then(|| {
+                let socket = UnixDatagram::unbound().ok()?;
+                socket.set_nonblocking(true).ok()?;
+                socket.connect("/dev/log").ok()?;
+                Some(socket)
+            })
+            .flatten();
+        let io = Arc::new(MountDevice {
             file: Arc::downgrade(&device),
             len: device.len(),
+            failed: device_mount.then(OnceLock::new),
         });
-        let mut session = Session::with_rollback_keyed(borrowed, rollback, Options::default(), key)
-            .map_err(|e| e.to_string())?;
+        let mut session =
+            Session::with_rollback_keyed(Arc::clone(&io), rollback, Options::default(), key)
+                .map_err(|e| e.to_string())?;
         session.start_rollback().map_err(|e| e.to_string())?;
         let reader = open_volume(&session, sizes)?;
         Ok(Self {
             state: Mutex::new(State {
                 device: Some(device),
+                journal_lock,
                 session,
                 tx: None,
                 staged: Vec::new(),
@@ -198,7 +246,17 @@ impl Writer {
             reader: RwLock::new(Arc::new(reader)),
             sizes,
             notifier: Mutex::new(None),
+            io,
+            fatal_log,
         })
+    }
+
+    pub fn io_failed(&self) -> bool {
+        self.io.failure().is_some()
+    }
+
+    pub fn keep_stderr(&self) -> bool {
+        self.io.failed.is_some() && self.fatal_log.is_none()
     }
 
     /// The mount's notifier, once the FUSE session exists.
@@ -676,7 +734,24 @@ impl Writer {
             return result.clone();
         }
         let started = Instant::now();
-        let result = self.final_commit(&mut state);
+        let result = if self.io_failed() {
+            Ok(())
+        } else {
+            self.final_commit(&mut state)
+        };
+        let result = if let Some(err) = self.io.failure() {
+            let xid = state.session.committed().xid();
+            let message = format!("fatal write error: {err}. Last known durable checkpoint: {xid}");
+            if let Some(log) = &self.fatal_log {
+                let _ =
+                    log.send(format!("<11>russet[{}]: {message}", std::process::id()).as_bytes());
+            } else {
+                eprintln!("russet: {message}");
+            }
+            Err(message)
+        } else {
+            result
+        };
         state.closed = Some(result.clone());
         info!("final commit took {:.3} s", started.elapsed().as_secs_f64());
         result
@@ -686,7 +761,9 @@ impl Writer {
     /// before fuser answers FUSE_DESTROY, including if the commit failed.
     pub fn destroy(&self) -> Result<(), String> {
         let result = self.close();
-        drop(self.lock().device.take());
+        let mut state = self.lock();
+        drop(state.device.take());
+        drop(state.journal_lock.take());
         result
     }
 

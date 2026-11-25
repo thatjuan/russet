@@ -14,7 +14,7 @@ russet verify <DEVICE> --manifest <FILE> [OPTIONS]
 russet census <BEFORE> <AFTER> [--json] [--compare <FILE>] [OPTIONS]
 russet check <DEVICE> [--json] [OPTIONS]
 russet repair-block0 <IMAGE> [--write]
-russet rollback <IMAGE>
+russet rollback <DEVICE>
 russet --version
 ```
 
@@ -26,7 +26,7 @@ russet reads Apple File System containers from a block device, a partition, a wh
 
 ## russet info
 
-Lists the container (UUID, block size, block count, size, transaction id) and each volume in it: index, name, UUID, role, case sensitivity, encryption, whether it is sealed, file count, snapshot count and the last software that modified it. Under each volume come, for a volume that cannot be mounted, the reason; whether `mount --read-write` would write to it (`writable: yes`, or `writable: no` with every reason); its unlock records; and its snapshots oldest first. It needs no password, so an encrypted volume shows as locked.
+Lists the container (UUID, block size, block count, size, transaction id) and the details and mount eligibility of each volume. An encrypted volume shows as locked because `info` uses no password. On Linux block devices, `writable: yes` means the current user and volume qualify for writing once the mount flags and acknowledgement are supplied. The text output shows device warnings beneath the container. JSON on a Linux block device includes a `device_warnings` array.
 
 | Option | Meaning |
 |---|---|
@@ -56,7 +56,9 @@ With no secret option, an encrypted volume's password or personal recovery key i
 | `--foreground` | Stay attached to the terminal and log to standard error. |
 | `--no-sandbox` | Keep the capabilities and skip the Landlock rules after mounting. For debugging. |
 | `--recover-block0` | Find the checkpoint ring if the container's block 0 is damaged. The mount is read-only. |
-| `--read-write`, `--read-write=require` | Ask for a writable mount. Each test of the write design is applied first: one volume in the container, no role, snapshots, seal or volume group, no encryption but one unlocked key, a clean unmount, a writer russet has been tested against, a tested space-manager shape, room on the free queue, at least 64 MiB or 2% of the container free, and an image file nobody else holds. A volume that fails any of them is mounted read-only and every reason is printed. With `=require` the command fails with exit code 6 instead. Incompatible with `--snapshot` and `--recover-block0`. See [Writing](#writing). |
+| `--read-write`, `--read-write=require` | Ask for a writable mount. The volume must pass the tests in [Writing](#writing). Russet mounts a refused volume read-only and prints the reasons. With `=require` the command fails with exit code 6. Incompatible with `--snapshot` and `--recover-block0`. |
+| `--i-have-a-backup` | Acknowledge a backup before writing to a block device. Requires `--read-write` to enable writes. |
+| `--yes-i-typed-it=<VOLUME>` | Supply the exact volume name without a prompt. Required for block-device writes when standard input is outside a terminal. |
 
 At most one of `--passphrase-fd`, `--passphrase-file` and `--key-file` may be given.
 
@@ -74,16 +76,17 @@ A server confined that way cannot unmount, so its parent, the keeper, stays unco
 
 ### Writing
 
-With `--read-write` on an eligible image file, a mount supports these operations.
+A writable mount supports these operations when the volume passes the [write design's eligibility checks](../WRITE-DESIGN.md#what-a-read-write-mount-accepts).
 
 - New files, directories and symlinks, anywhere a directory does not keep statistics, with names whose case folding russet can reproduce. They are stored with owner and group 99, macOS's unknown owner, which macOS shows as whoever looks; `chown` is accepted and leaves the stored ids alone. Under `--owner=disk` a new file stores its creator's ids and `chown` stores the ids it is given.
 - Hard links to regular files, with the sibling records macOS writes.
-- On eligible entries, including those from before the mount: rename, within a directory, across directories and over another entry, `chmod`, `touch`, and setting and removing user attributes. A value above 3,804 bytes is stored in a data stream, as macOS stores it. A rename that would replace an entry, where either file has a document identifier, returns `EOPNOTSUPP` until russet has verified how macOS keeps the identifier.
+- On eligible entries, including those from before the mount: rename, within a directory, across directories and over another entry, `chmod`, `touch`, and setting and removing user attributes. A value above 3,804 bytes is stored in a data stream, as macOS stores it. A file replacing an entry with a document identifier takes that identifier. Renaming one tracked directory over another, or replacing a tracked file that keeps another name when both files have identifiers, returns `EOPNOTSUPP`.
 - It can write, append to and truncate regular files from before the mount. Every changed block is written to a new allocation, and a write to a clone gives it its own data stream, leaving the files it shared data with unchanged. The first nonempty write or size-changing truncate of a compressed file rewrites it as an ordinary file with the change applied, in one commit, and a truncate to zero drops the compressed storage without decoding it; a writable open, an empty write or a truncate to its own size leaves it compressed, and one whose ordinary form does not fit returns `ENOSPC` and stays compressed. A file with space allocated past its rounded end, a compressed clone, or a clone in a layout russet has not verified, returns `EOPNOTSUPP`.
 - It can unlink regular files, symlinks, FIFOs, sockets and device nodes and remove empty directories, including entries from before the mount. Deletion under directory statistics and deletion of dataless or purgeable objects return `EPERM`. When cleanup would exceed one checkpoint, deletion returns `ENOSPC` and leaves the name in place.
-- Creating device nodes, FIFOs and sockets returns `EPERM`, as do `fallocate` and `copy_file_range`.
+- FIFOs, sockets and character and block device nodes. A device number outside macOS's `dev_t` range returns `EINVAL`.
+- `fallocate` and `copy_file_range` return `EPERM`.
 
-A volume encrypted in software with one key ("APFS (Encrypted)") is written once it is unlocked, with the same secret options as a read-only mount: new data and catalog nodes are encrypted as macOS encrypts them, and the keybags and crypto fields are never changed. A block device is refused in this stage, as are other kinds of encryption, containers of more than one volume, volumes with snapshots, a role or a seal, and volumes last written by a macOS release russet has not been tested against (`russet info` says why for each).
+A volume encrypted in software with one key ("APFS (Encrypted)") is written once it is unlocked, with the same secret options as a read-only mount. New data and catalog nodes are encrypted as macOS encrypts them, and the keybags and crypto fields stay intact. Russet refuses other kinds of encryption, containers of more than one volume, volumes with snapshots, a role or a seal, and volumes last written by an untested macOS release. `russet info` gives the reasons. The device or image must be available to hold exclusively.
 
 Writes go to the device as they arrive. The records that make them visible are committed at `fsync` or `fsyncdir`, which return once the commit is on the device; five seconds after the first uncommitted change; one second after writing goes idle; and at unmount. Before the first commit the server saves what it will overwrite to `<image>.russet-rollback`.
 
@@ -92,6 +95,16 @@ Before the main free queue's bound or the free-space floor would refuse a commit
 An open descriptor remains readable after the file loses its last name. The last close reclaims its data. If an interrupted session leaves a file awaiting cleanup in the APFS private directory, mount the volume read-write on macOS to recover it.
 
 Use `russet unmount` to wait for the last commit of a read-write image mount. A plain `umount` or `fusermount3 -u` of an image mount can return before the commit finishes. A lazy unmount (`umount -l`) also returns without waiting for the server, including on `fuseblk`.
+
+### Writing to a block device
+
+Run `russet mount` as root with `--read-write --i-have-a-backup`. When standard input is a terminal, russet warns that write support is new and a defect could damage the volume, and asks you to type its exact name. Use `--yes-i-typed-it=<VOLUME>` to supply the name in a script. The keeper checks for exclusive access before mounting and the `fuseblk` mount holds the device until unmount. A holder such as device-mapper or a mounted partition can prevent the claim. The kernel must allow raw writes to mounted block devices.
+
+Russet prints one warning each for a reported write-through or absent write cache, a rotational device, and a USB device. Linux skips cache flushes in write-through mode, so a power cut can lose a commit. The USB warning includes the bridge vendor and product IDs. `russet info` prints the same device warnings.
+
+Before the first write, russet saves block 0, both checkpoint rings, the internal pool and its bitmap ring in `/var/lib/russet/rollback/<container-uuid>.bin` and prints the path. It adds the original bytes of ordinary blocks before writing them. Device mounts use the same free-queue release policy as image mounts. An I/O error stops the server with exit code 1 and logs the last known durable checkpoint.
+
+Run `umount` and wait for it to return before unplugging.
 
 ## russet unmount
 
@@ -156,11 +169,11 @@ Recovery searches the first 16 MiB of the container for a checkpoint superblock 
 
 ## russet rollback
 
-Restores an image byte for byte from its `<image>.russet-rollback` file. Russet holds the image exclusively and verifies that its newest checkpoint belongs to the saved russet session. A later macOS checkpoint causes rollback to refuse the image. After the restored checkpoint verifies, russet removes the rollback file.
+Restores an image byte for byte from its `<image>.russet-rollback` file. On Linux, run as root to restore a block device from `/var/lib/russet/rollback/<container-uuid>.bin`. Unmount the volume before running rollback. Russet holds the target exclusively and verifies that its newest checkpoint belongs to the saved russet session. A checkpoint written by another session or by macOS causes rollback to refuse. After the restored checkpoint verifies, russet removes the rollback file.
 
 ## Environment
 
-`RUST_LOG` sets the log level of a `--foreground` server, for example `RUST_LOG=debug`. A background server logs warnings only, to nowhere once it has detached.
+`RUST_LOG` sets the log level of a `--foreground` server. A background server sends fatal device I/O errors to the system log, or to its original standard error when the system log socket is unavailable.
 
 ## Exit status
 

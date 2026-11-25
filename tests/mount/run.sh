@@ -10,7 +10,7 @@
 # parallel, unmount, and confirm the server has exited. Then: a container of several
 # volumes without --volume; statfs; --read-write on a refused volume; plain-ci through
 # a loop device opened with O_DIRECT, mounted by root with --allow-other, with its
-# read-ahead window raised and refused for writing; a wrong passphrase; unmounting
+# read-ahead window raised and refused for writing without acknowledgement; a wrong passphrase; unmounting
 # during a read; the kernel caches; that the passphrase shows up neither in ps, nor in
 # the log, nor in a core dump; and the sandbox.
 #
@@ -216,12 +216,13 @@ ls "$mnt/files" >/dev/null || fail "loop: other users cannot list the mount"
 sudo python3 "$here/check_mounted.py" "$mnt" "$manifest" | tail -1 || fail "loop: check"
 sudo umount "$mnt"
 wait_gone "$pid" 10 || fail "loop: server still running after umount"
-# A block device is refused for writing in stage 1, whatever else is true.
-sudo "$russet" info "$loop" | grep -q 'writable: no (the target is a block device' \
-    || fail "loop: a block device shows as writable"
+# A qualifying block device still needs explicit acknowledgement at mount time.
+sudo "$russet" info "$loop" | grep -q 'writable: yes (with --read-write, --i-have-a-backup' \
+    || fail "loop: info did not show that the volume qualifies for writing"
 status=0
 sudo "$russet" mount "$loop" "$mnt" --read-write=require 2>"$work/loop.err" || status=$?
 [[ $status -eq 6 ]] || fail "loop: required writing exited $status, not 6: $(cat "$work/loop.err")"
+grep -qF -- '--i-have-a-backup' "$work/loop.err" || fail "loop: the refusal did not name the missing flag"
 mountpoint -q "$mnt" && fail "loop: required writing left a mount"
 
 echo "== --no-sandbox leaves the server unconfined"
