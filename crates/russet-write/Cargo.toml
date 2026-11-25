@@ -7,7 +7,7 @@ repository.workspace = true
 description = "Writes APFS volumes: the layers between the writer and the medium"
 
 [features]
-crash = ["dep:rayon", "dep:russet-model", "dep:sha2"]
+crash = ["dep:rayon", "dep:russet-model"]
 
 [dependencies]
 libc = "0.2"
@@ -15,7 +15,7 @@ log = "0.4"
 russet-core = { version = "0.1.0", path = "../russet-core" }
 rayon = { version = "1.12.0", optional = true }
 russet-model = { version = "0.1.0", path = "../russet-model", optional = true }
-sha2 = { version = "0.11.1", optional = true }
+sha2 = "0.11.1"
 thiserror.workspace = true
 zerocopy = "0.8"
 

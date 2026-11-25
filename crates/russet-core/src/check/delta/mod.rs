@@ -92,6 +92,7 @@ pub struct Created {
 }
 
 /// A logical range and the SHA-256 of its final contents.
+#[derive(Clone, Copy, Debug)]
 pub struct WrittenRange {
     pub inode: InodeId,
     pub offset: u64,

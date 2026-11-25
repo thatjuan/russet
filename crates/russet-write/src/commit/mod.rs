@@ -20,6 +20,7 @@ use zerocopy::FromBytes;
 
 use crate::alloc::Allocator;
 use crate::device::{DryRunDevice, GuardDevice};
+use crate::ops::SessionCreated;
 use crate::txn::{MountSession, Prepared, Txn};
 
 use layout::{Checkpoint, Layout, stamp};
@@ -69,7 +70,7 @@ pub struct Session<D> {
     rollback_path: Option<PathBuf>,
     journal: Option<Journal>,
     read_only: bool,
-    streamed: Vec<Range<u64>>,
+    created: SessionCreated,
 }
 
 impl Session<FileDevice<ReadWrite>> {
@@ -124,7 +125,7 @@ impl<D: WritableDevice + 'static> Session<D> {
             rollback_path,
             journal: None,
             read_only: false,
-            streamed: Vec::new(),
+            created: SessionCreated::default(),
         })
     }
 
@@ -134,6 +135,10 @@ impl<D: WritableDevice + 'static> Session<D> {
 
     pub fn is_read_only(&self) -> bool {
         self.read_only
+    }
+
+    pub(crate) fn was_created(&self, inode: russet_core::InodeId) -> bool {
+        self.created.contains(inode)
     }
 
     pub fn begin(&self) -> Result<Txn, Error> {
@@ -162,7 +167,12 @@ impl<D: WritableDevice + 'static> Session<D> {
 
     /// Writes whole blocks to a data reservation. They are still invisible to the
     /// committed reader. The next commit must include the reservation and hashes.
-    pub fn write_data(&mut self, transaction: &Txn, start: u64, bytes: &[u8]) -> Result<(), Error> {
+    pub fn write_data(
+        &mut self,
+        transaction: &mut Txn,
+        start: u64,
+        bytes: &[u8],
+    ) -> Result<(), Error> {
         self.require_writable()?;
         let bs = u64::from(self.current.block_size());
         let len = bytes.len() as u64;
@@ -183,7 +193,7 @@ impl<D: WritableDevice + 'static> Session<D> {
             .and_then(|()| self.write(start, bytes, "data"));
         self.latch(&result);
         result?;
-        self.streamed.push(start..end);
+        transaction.streamed.push(start..end);
         Ok(())
     }
 
@@ -215,7 +225,8 @@ impl<D: WritableDevice + 'static> Session<D> {
             .iter()
             .filter_map(|e| e.range())
             .collect::<Vec<_>>();
-        if union(data) != union(self.streamed.clone()) {
+        let streamed = union(std::mem::take(&mut prepared.streamed));
+        if union(data) != streamed {
             return Err(Error::Invalid(
                 "data reservations and streamed writes differ",
             ));
@@ -261,7 +272,7 @@ impl<D: WritableDevice + 'static> Session<D> {
                 .collect(),
         );
 
-        let mut writes = std::mem::take(&mut self.streamed)
+        let mut writes = streamed
             .into_iter()
             .map(|r| (r.start, r.end.saturating_sub(r.start)))
             .collect::<Vec<_>>();
@@ -289,13 +300,15 @@ impl<D: WritableDevice + 'static> Session<D> {
         stamp(&mut prepared.container_superblock)?;
         let candidate =
             Candidate::open(&prepared.container_superblock, &self.current).map_err(Error::Check)?;
+        let mut ranges = std::mem::take(&mut prepared.written_ranges);
+        ranges.extend_from_slice(written_ranges);
         let report = check::delta(
             &candidate,
             &self.current,
             &Expectation {
                 written_blocks: &writes,
                 created,
-                written_ranges,
+                written_ranges: &ranges,
             },
         );
         if !report.is_clean() {
@@ -326,6 +339,7 @@ impl<D: WritableDevice + 'static> Session<D> {
         self.disk.advance(prepared.allocation.bitmap, Vec::new());
         self.current = candidate.into_container();
         self.mount.mark_durable();
+        self.created.extend(created);
         self.latest = Some(prepared.container_superblock);
         Ok(CommitReport {
             xid: prepared.xid,

@@ -4,7 +4,7 @@ use std::ops::Range;
 use super::{Error, add};
 
 /// A set of disjoint block runs. Ends are exclusive, and touching runs coalesce.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Runs {
     ends: BTreeMap<u64, u64>,
     count: u64,
@@ -129,6 +129,15 @@ impl Runs {
             }
         }
         self.ends.iter().find_map(|(&start, &end)| fit(start, end))
+    }
+
+    /// Like `find`, but takes a fragment when no run can satisfy the whole request.
+    pub fn find_fragment(&self, blocks: u64, hint: Option<u64>) -> Option<Range<u64>> {
+        self.find(blocks, hint).or_else(|| {
+            let start = self.find(1, hint)?.start;
+            let (&base, &end) = self.ends.range(..=start).next_back()?;
+            Some(start.max(base)..end.min(start.saturating_add(blocks)))
+        })
     }
 }
 

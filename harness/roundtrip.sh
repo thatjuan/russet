@@ -54,7 +54,9 @@ for vm in "$@"; do
 	# A chain, not a block: set -e does not apply inside a list that ends in ||.
 	ok=yes
 	guest_image=$("$here/vm.sh" push "$vm" "$image") &&
-		"$here/vm.sh" run "$vm" harness/check.sh "$guest_image" "$name" "$offset" ${passphrase:+"$passphrase"} &&
+		"$here/vm.sh" run "$vm" env RUSSET_STAT_FILE="${RUSSET_STAT_FILE:-}" \
+			RUSSET_STAT_BLOCKS="${RUSSET_STAT_BLOCKS:-}" \
+			harness/check.sh "$guest_image" "$name" "$offset" ${passphrase:+"$passphrase"} &&
 		"$here/vm.sh" pull "$vm" "out/$name.fsck.txt" "$out" &&
 		"$here/vm.sh" pull "$vm" "out/$name.manifest.json" "$out" ||
 		ok=no

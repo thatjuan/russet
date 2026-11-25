@@ -1,6 +1,7 @@
 //! Many creations committed through a read-write session on an image file, checked
 //! against `russet_model`: a mixed batch of 1,000 in nested directories on a
-//! case-insensitive and a case-sensitive fixture, and 5,000 files in one directory.
+//! case-insensitive and a case-sensitive fixture, 5,000 files in one directory,
+//! and regular and sparse writes with aligned and unaligned requests.
 //!
 //! Each test leaves its image and the model's manifest, `<test>.img` and
 //! `<test>.manifest.json`, in `<target>/tmp/create/`, for `harness/create-batch.sh`,
@@ -19,12 +20,17 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use russet_core::catalog::{key_header, split_key};
 use russet_core::check::Created;
-use russet_core::ondisk::catalog::ROOT_DIR_INO_NUM;
+use russet_core::ondisk::catalog::{
+    FileExtentVal, InodeVal, ROOT_DIR_INO_NUM, TYPE_FILE_EXTENT, TYPE_INODE,
+};
 use russet_core::{Container, FileDevice, InodeId, Volume, check};
+use russet_model::content::data;
 use russet_model::{Model, Op, Step};
 use russet_write::commit::{Session, rollback_path};
 use russet_write::ops::{self, SessionCreated};
+use zerocopy::FromBytes;
 
 /// The time now, in nanoseconds: `fsck_apfs -W` fails a volume modified in the future.
 fn now() -> u64 {
@@ -46,7 +52,7 @@ fn start(test: &str, template: &str) -> (PathBuf, Model) {
     (image, model)
 }
 
-/// Applies `ops`, all creations, to the model and through a session on `image`,
+/// Applies `ops` to the model and through a session on `image`,
 /// committing every `per_commit` and closing cleanly. Asserts that the writer and the
 /// model agree on every result, and writes the model's manifest beside the image.
 fn run(image: &Path, model: &mut Model, ops: &[Op], per_commit: usize) -> SessionCreated {
@@ -76,7 +82,26 @@ fn run(image: &Path, model: &mut Model, ops: &[Op], per_commit: usize) -> Sessio
                     target.as_bytes(),
                     now,
                 ),
-                op => panic!("not a creation: {op}"),
+                Op::Write {
+                    offset, len, seed, ..
+                } => {
+                    let inode = ids[path];
+                    let bytes = data(*seed, *len);
+                    ops::write(
+                        &mut session,
+                        &mut tx,
+                        &mut staged,
+                        inode,
+                        *offset,
+                        &bytes,
+                        now,
+                    )
+                    .map(|count| {
+                        assert_eq!(count, bytes.len());
+                        inode
+                    })
+                }
+                op => panic!("unexpected operation: {op}"),
             };
             let modelled = model.apply(op).map_err(|e| e.code());
             assert_eq!(
@@ -101,7 +126,9 @@ fn run(image: &Path, model: &mut Model, ops: &[Op], per_commit: usize) -> Sessio
 
 /// Opens `image` read-only and runs the full checker.
 fn reopen(image: &Path) -> (Arc<Container>, Volume) {
-    let container = Arc::new(Container::open(Arc::new(FileDevice::open(image).unwrap())).unwrap());
+    let device =
+        russet_core::gpt::container_device(Arc::new(FileDevice::open(image).unwrap())).unwrap();
+    let container = Arc::new(Container::open(device).unwrap());
     let report = check::full(&container, &[]);
     assert!(report.is_clean(), "{report:?}");
     let info = container.volumes().unwrap().remove(0);
@@ -218,4 +245,198 @@ fn five_thousand_files_in_one_directory_split_the_catalog() {
     let many = volume.lookup(ROOT, b"many").unwrap().unwrap().id;
     assert_eq!(volume.inode(many).unwrap().nlink, 5002);
     assert!(volume.lookup(many, b"file-04999").unwrap().is_some());
+}
+
+const MIB: u64 = 1024 * 1024;
+
+fn file_ops(path: &str, size: u64, chunk: u64) -> Vec<Op> {
+    let mut ops = vec![Op::Create {
+        path: path.into(),
+        mode: 0o644,
+    }];
+    for offset in (0..size).step_by(chunk as usize) {
+        ops.push(Op::Write {
+            path: path.into(),
+            offset,
+            len: chunk.min(size - offset),
+            seed: size ^ offset,
+        });
+    }
+    ops
+}
+
+fn extents(volume: &Volume, id: InodeId) -> Vec<FileExtentVal> {
+    let mut result = Vec::new();
+    volume
+        .catalog()
+        .scan(&key_header(id.0, TYPE_FILE_EXTENT), |key, val, _| {
+            if !matches!(split_key(key), Some((oid, TYPE_FILE_EXTENT, _)) if oid == id.0) {
+                return Ok(false);
+            }
+            result.push(FileExtentVal::read_from_bytes(val).unwrap());
+            Ok(true)
+        })
+        .unwrap();
+    result
+}
+
+#[test]
+fn writes_at_block_boundaries_and_across_holes() {
+    let (image, mut model) = start("file-data", "plain-ci");
+    let (_, original) = reopen(&image);
+    let mut ops = Vec::new();
+    let mut blocks = 0;
+    for chunk in [MIB, 7001] {
+        for size in [0u64, 1, 4095, 4096, 4097, MIB + 1] {
+            ops.extend(file_ops(&format!("size-{size}-chunk-{chunk}"), size, chunk));
+            blocks += size.div_ceil(4096);
+        }
+    }
+    ops.extend(file_ops("write-sparse", 0, MIB));
+    ops.push(Op::Write {
+        path: "write-sparse".into(),
+        offset: 8 * MIB,
+        len: 1,
+        seed: 42,
+    });
+    run(&image, &mut model, &ops, ops.len());
+    let (_, volume) = reopen(&image);
+    let id = volume.lookup(ROOT, b"write-sparse").unwrap().unwrap().id;
+    let inode = volume.inode(id).unwrap();
+    assert_eq!(inode.size, 8 * MIB + 1);
+    assert_eq!(inode.sparse_bytes, 8 * MIB);
+    assert_eq!(inode.allocated - inode.sparse_bytes, 4096);
+    let spans = extents(&volume, id);
+    assert_eq!(spans.len(), 2);
+    assert_eq!(spans[0].phys_block_num.get(), 0);
+    assert_eq!(spans[0].len_and_flags.get(), 8 * MIB);
+    assert_ne!(spans[1].phys_block_num.get(), 0);
+    assert_eq!(
+        volume.superblock().total_blocks_alloced.get()
+            - original.superblock().total_blocks_alloced.get(),
+        blocks + 1
+    );
+}
+
+#[test]
+fn pending_overwrite_is_visible_and_enospc_keeps_the_fitting_writes() {
+    let (image, _) = start("file-data-enospc", "plain-cs-100");
+    let mut session = Session::open_image(&image).unwrap();
+    let now = now();
+    // Abandon a transaction after write-through, then use the same session to commit.
+    let mut abandoned = session.begin().unwrap();
+    let mut created = Vec::new();
+    let id = ops::create(&mut abandoned, &mut created, ROOT, b"abandoned", 0o644, now).unwrap();
+    ops::write(
+        &mut session,
+        &mut abandoned,
+        &mut created,
+        id,
+        0,
+        b"unreachable",
+        now,
+    )
+    .unwrap();
+    abandoned.abandon();
+
+    let mut tx = session.begin().unwrap();
+    let mut staged = Vec::new();
+    let id = ops::create(&mut tx, &mut staged, ROOT, b"fills", 0o644, now).unwrap();
+    assert_eq!(
+        ops::write(&mut session, &mut tx, &mut staged, id, 4094, b"abcdef", now).unwrap(),
+        6
+    );
+    assert_eq!(
+        ops::write(&mut session, &mut tx, &mut staged, id, 4095, b"XY", now).unwrap(),
+        2
+    );
+    assert_eq!(
+        ops::write(&mut session, &mut tx, &mut staged, id, 77, b"", now).unwrap(),
+        0
+    );
+    let mut read = [0xff; 8];
+    assert_eq!(
+        ops::read_staged(&session, &tx, id, 4092, &mut read).unwrap(),
+        Some(8)
+    );
+    assert_eq!(&read, b"\0\0aXYdef");
+    let bytes = data(42, MIB);
+    let mut end = 4100;
+    loop {
+        match ops::write(&mut session, &mut tx, &mut staged, id, end, &bytes, now) {
+            Ok(count) => {
+                assert_eq!(count as u64, MIB);
+                end += MIB;
+            }
+            Err(e) => {
+                assert_eq!(e.errno(), libc::ENOSPC, "{e}");
+                break;
+            }
+        }
+    }
+    assert!(end >= 4100 + MIB);
+    assert_eq!(ops::staged_data(&tx, id).unwrap().size, end);
+    let prepared = session.prepare(tx, now).unwrap();
+    session.commit(prepared, &staged, &[]).unwrap();
+    let mut tx = session.begin().unwrap();
+    let err = ops::write(&mut session, &mut tx, &mut [], id, 4096, b"old block", now).unwrap_err();
+    assert_eq!(err.errno(), libc::EPERM);
+    tx.abandon();
+    session.close_clean().unwrap();
+    let (_, volume) = reopen(&image);
+    assert!(volume.lookup(ROOT, b"abandoned").unwrap().is_none());
+    assert_eq!(volume.inode(id).unwrap().size, end);
+    assert_eq!(volume.read(id, 4092, &mut read).unwrap(), read.len());
+    assert_eq!(&read, b"\0\0aXYdef");
+    let inode = volume
+        .catalog()
+        .get(&key_header(id.0, TYPE_INODE))
+        .unwrap()
+        .unwrap();
+    let (inode, _) = InodeVal::ref_from_prefix(&inode).unwrap();
+    assert_eq!(
+        u64::from(inode.write_generation_counter.get()),
+        1 + 2 + (end - 4100) / MIB
+    );
+}
+
+#[test]
+#[ignore = "needs the 400 MiB empty image made by harness/create-batch.sh"]
+fn writes_200_mib_in_a_handful_of_extents() {
+    let template = std::env::var_os("RUSSET_WRITE_LARGE_FIXTURE").unwrap();
+    let device = Arc::new(FileDevice::open(Path::new(&template)).unwrap());
+    let partition = russet_core::gpt::apfs_partition_range(device.as_ref()).unwrap();
+    let container = Container::open(russet_core::gpt::container_device(device).unwrap()).unwrap();
+    let info = container.volumes().unwrap().remove(0);
+    let rule = if info.case_insensitive {
+        russet_core::names::NameRule::CaseInsensitive
+    } else {
+        russet_core::names::NameRule::NormalizationInsensitive
+    };
+    for chunk in [MIB, 7001] {
+        let test = format!("file-data-200m-{chunk}");
+        let image = Path::new(env!("CARGO_TARGET_TMPDIR"))
+            .join("create")
+            .join(format!("{test}.img"));
+        std::fs::create_dir_all(image.parent().unwrap()).unwrap();
+        std::fs::copy(&template, &image).unwrap();
+        let _ = std::fs::remove_file(rollback_path(&image));
+        let mut model = Model::new(rule, Step::A);
+        model.header.image = test;
+        model.header.container_offset = partition.as_ref().map_or(0, |part| part.start);
+        model.header.volume.name.clone_from(&info.name);
+        model.header.volume.uuid = russet_core::container::uuid_string(&info.uuid);
+        model.header.volume.case_sensitive = !info.case_insensitive;
+        let ops = file_ops("payload", 200 * MIB, chunk);
+        run(&image, &mut model, &ops, ops.len());
+        let (_, volume) = reopen(&image);
+        let id = volume.lookup(ROOT, b"payload").unwrap().unwrap().id;
+        let spans = extents(&volume, id);
+        assert!(
+            spans.len() <= 5,
+            "{} extents for {chunk}-byte calls",
+            spans.len()
+        );
+        eprintln!("{chunk}-byte calls: {} extents", spans.len());
+    }
 }

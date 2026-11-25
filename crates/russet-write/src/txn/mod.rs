@@ -5,9 +5,12 @@ mod omap;
 mod place;
 
 use std::collections::BTreeMap;
+use std::ops::Range;
 
 use russet_core::Container;
+use russet_core::InodeId;
 use russet_core::catalog::compare_keys;
+use russet_core::check::WrittenRange;
 use russet_core::device::AlignedBuf;
 use russet_core::names::NameRule;
 use russet_core::ondisk::object::OBJ_STORAGE_MASK;
@@ -110,6 +113,8 @@ pub struct Prepared {
     pub committed_bitmap: crate::device::Bitmap,
     /// Data reserved for write-through, which this layer does not write.
     pub data_extents: Vec<Extent>,
+    pub(crate) streamed: Vec<Range<u64>>,
+    pub(crate) written_ranges: Vec<WrittenRange>,
     /// Data and metadata going onto the main free queue under `xid`.
     pub retired_extents: Vec<Extent>,
     /// The candidate's container superblock. Its checkpoint indices and object
@@ -133,6 +138,9 @@ pub struct Txn {
     next_oid: u64,
     data_extents: Vec<Extent>,
     data_retired: Vec<Extent>,
+    pub(crate) files: BTreeMap<InodeId, crate::ops::file::FileData>,
+    pub(crate) streamed: Vec<Range<u64>>,
+    block_size: u64,
 }
 
 impl Txn {
@@ -243,11 +251,17 @@ impl Txn {
             next_oid,
             data_extents: Vec::new(),
             data_retired: Vec::new(),
+            files: BTreeMap::new(),
+            streamed: Vec::new(),
+            block_size: u64::from(committed.block_size()),
         })
     }
 
     pub fn xid(&self) -> u64 {
         self.allocator.xid()
+    }
+    pub(crate) fn block_size(&self) -> u64 {
+        self.block_size
     }
     pub fn name_rule(&self) -> NameRule {
         self.name_rule
@@ -290,11 +304,48 @@ impl Txn {
         Ok(extent)
     }
 
+    pub(crate) fn reserve_write(
+        &mut self,
+        needs: &[u64],
+        hint: Option<u64>,
+        file_runs: u64,
+    ) -> Result<Vec<Vec<Extent>>, crate::alloc::Error> {
+        let existing = self
+            .files
+            .values()
+            .map(|file| file.staged_runs())
+            .fold(file_runs, u64::saturating_add);
+        // A changed key can split every node in its path and add a root. Include
+        // both object maps and their objects as well as the catalog and extent tree.
+        let nodes = |tree: &MutTree| tree.height().saturating_mul(2).saturating_add(1);
+        let catalog = nodes(&self.catalog);
+        let omap = nodes(&self.volume_omap.tree);
+        let extentref = nodes(&self.extentref);
+        let base = self
+            .catalog
+            .dirty_count()
+            .saturating_mul(omap.saturating_add(1))
+            .saturating_add(self.extentref.dirty_count())
+            .saturating_add(nodes(&self.container_omap.tree))
+            .saturating_add(3);
+        let extents = self.allocator.alloc_scattered(needs, hint, |more| {
+            let edits = existing.saturating_add(more as u64).saturating_mul(3);
+            base.saturating_add(
+                edits.saturating_mul(catalog.saturating_mul(omap.saturating_add(1))),
+            )
+            .saturating_add(
+                (more as u64)
+                    .saturating_add(existing)
+                    .saturating_mul(extentref),
+            )
+        })?;
+        self.data_extents.extend(extents.iter().flatten().copied());
+        Ok(extents)
+    }
+
     pub(crate) fn owns_data(&self, range: &std::ops::Range<u64>) -> bool {
-        self.data_extents
-            .iter()
-            .filter_map(|e| e.range())
-            .any(|owned| owned.start <= range.start && range.end <= owned.end)
+        // A coalesced file extent can span adjacent reservations from several writes.
+        self.allocator.owns_pending(range)
     }
 
     /// Queues committed file data whose references the caller has removed.
@@ -329,6 +380,11 @@ impl Txn {
             return Err(Error::Corrupt(
                 "volume's next object identifier moved backwards",
             ));
+        }
+        let mut written_ranges = Vec::new();
+        let block_size = self.block_size;
+        for (inode, file) in std::mem::take(&mut self.files) {
+            file.stage(&mut self, inode, block_size, &mut written_ranges)?;
         }
         let xid = self.xid();
         let ids = self.stage_catalog_mappings(xid)?;
@@ -406,6 +462,8 @@ impl Txn {
             allocation,
             committed_bitmap,
             data_extents: self.data_extents,
+            streamed: self.streamed,
+            written_ranges,
             retired_extents: plan.retired,
             container_superblock,
         })
