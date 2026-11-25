@@ -153,18 +153,26 @@ fn compare(
     check("uid", &want["uid"], owner(&want["uid"], inode.uid));
     check("gid", &want["gid"], owner(&want["gid"], inode.gid));
     check("nlink", &want["nlink"], inode.nlink.into());
-    check("inode", &want["inode"], inode.id.0.into());
-    check("mtime_ns", &want["mtime_ns"], inode.mtime_ns.into());
+    // A manifest written from a model (`russet_model`) has `null` for an inode number or
+    // time the model does not predict; it matches anything.
+    let mut check_known = |field: &str, want: &Value, have: Value| {
+        if !want.is_null() {
+            check(field, want, have);
+        }
+    };
+    check_known("inode", &want["inode"], inode.id.0.into());
+    check_known("mtime_ns", &want["mtime_ns"], inode.mtime_ns.into());
     // Fields that manifests written before they were added do not have.
     let entry = want.as_object();
+    let field = |name: &str| entry.and_then(|e| e.get(name)).unwrap_or(&Value::Null);
+    check_known("atime_ns", field("atime_ns"), inode.atime_ns.into());
+    check_known("ctime_ns", field("ctime_ns"), inode.ctime_ns.into());
+    check_known("btime_ns", field("btime_ns"), inode.crtime_ns.into());
     let mut check_present = |field: &str, have: Value| {
         if let Some(want) = entry.and_then(|e| e.get(field)) {
             check(field, want, have);
         }
     };
-    check_present("atime_ns", inode.atime_ns.into());
-    check_present("ctime_ns", inode.ctime_ns.into());
-    check_present("btime_ns", inode.crtime_ns.into());
     check_present("flags", inode.bsd_flags.into());
     for field in ["other_case", "other_form"] {
         check_present(field, lookup(volume, have.parent, &want[field]));

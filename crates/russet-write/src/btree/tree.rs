@@ -264,6 +264,40 @@ impl MutTree {
         Ok(out)
     }
 
+    /// Visits the current leaf records in key order, staged edits included, from the
+    /// first key not below `from`, for as long as `visit` returns true. Reads only the
+    /// nodes on the way.
+    pub fn scan(&self, from: &[u8], mut visit: impl FnMut(&Record) -> bool) -> Result<(), Error> {
+        self.scan_node(self.root, from, &mut visit).map(drop)
+    }
+
+    /// `scan` below `id`; false once `visit` has asked to stop.
+    fn scan_node(
+        &self,
+        id: NodeId,
+        from: &[u8],
+        visit: &mut dyn FnMut(&Record) -> bool,
+    ) -> Result<bool, Error> {
+        let node = self.node(id)?;
+        let start = if node.level == 0 {
+            node.entries
+                .partition_point(|e| (self.cmp)(&e.key, from) == Ordering::Less)
+        } else {
+            self.branch(&node, from)
+        };
+        for entry in node.entries.get(start..).unwrap_or_default() {
+            let more = if node.level == 0 {
+                visit(&entry.record()?)
+            } else {
+                self.scan_node(entry.child()?, from, visit)?
+            };
+            if !more {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
     pub fn insert(&mut self, key: &[u8], value: Option<Vec<u8>>) -> Result<(), Error> {
         self.edit(key, Edit::Insert(value))
     }
@@ -493,7 +527,8 @@ impl MutTree {
                     .checked_add(1)
                     .filter(|&l| l < MAX_DEPTH)
                     .ok_or(Error::NodeFull)?;
-                let root_toc = node.toc_len;
+                // A fixed-size tree's new root gets the full table of its level.
+                let root_toc = self.builder.fixed_toc(level, true).unwrap_or(node.toc_len);
                 node.toc_len = child_toc;
                 let left = plan.new_branch(node)?;
                 node = TreeNode {

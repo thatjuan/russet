@@ -141,6 +141,13 @@ impl<D: WritableDevice + 'static> Session<D> {
         Txn::begin(&self.current).map_err(Into::into)
     }
 
+    /// `begin` with an explicit free-space floor in blocks, for images below the step A
+    /// floor, such as the census's 40 MiB baselines. A mount never uses it.
+    pub fn begin_with_floor(&self, floor: u64) -> Result<Txn, Error> {
+        self.require_writable()?;
+        Txn::begin_with_floor(&self.current, floor).map_err(Into::into)
+    }
+
     pub fn prepare(&self, transaction: Txn, modified_at_ns: u64) -> Result<Prepared, Error> {
         self.require_writable()?;
         if transaction.xid() != self.current.superblock().next_xid.get() {

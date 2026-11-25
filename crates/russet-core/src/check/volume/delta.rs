@@ -5,6 +5,7 @@
 use crate::catalog::{InodeId, named_key, plain_key};
 use crate::data::Mapping;
 use crate::ondisk::ApfsSuperblock;
+use crate::ondisk::catalog::SYMLINK_EA_NAME;
 use crate::{Result, Volume};
 
 use super::*;
@@ -25,6 +26,7 @@ pub(in crate::check) fn check(
     let old = records(&catalog.old, rule, findings);
     let mut new = records(&catalog.new, rule, findings);
     names(&old, &new, volume, expected, findings)?;
+    symlinks(&old, &new, volume, expected, findings)?;
     let sb = volume.superblock();
     for ((before, old_records), (after, new_records)) in counters(committed, &old)
         .into_iter()
@@ -168,7 +170,7 @@ fn records(changed: &[&Raw], rule: NameRule, findings: &mut Findings) -> Catalog
             split_key(key),
             Some((
                 _,
-                TYPE_INODE | TYPE_DIR_REC | TYPE_FILE_EXTENT | TYPE_DSTREAM_ID,
+                TYPE_INODE | TYPE_DIR_REC | TYPE_FILE_EXTENT | TYPE_DSTREAM_ID | TYPE_XATTR,
                 _
             ))
         ) {
@@ -315,6 +317,79 @@ fn names(
     }
     Ok(())
 }
+
+/// The only attribute a create-only transaction writes is a new symlink's target:
+/// `com.apple.fs.symlink`, embedded and owned by the file system (flags 6), holding the
+/// staged target and a NUL (`docs/format/census/symlink.md`). No committed attribute
+/// may change.
+fn symlinks(
+    old: &Catalog,
+    new: &Catalog,
+    volume: &Volume,
+    expected: &Expectation<'_>,
+    findings: &mut Findings,
+) -> Result<()> {
+    let bad =
+        |f: &mut Findings, id, msg: &str| f.add(Invariant::Streams, None, Some(id), msg.into());
+    for x in &old.xattrs {
+        bad(
+            findings,
+            x.oid,
+            "a committed attribute changed or was removed",
+        );
+    }
+    let targets: BTreeMap<u64, &[u8]> = expected
+        .created
+        .iter()
+        .filter_map(|e| Some((e.inode.id.0, e.symlink.as_deref()?)))
+        .collect();
+    for x in &new.xattrs {
+        let created = new.inodes.contains_key(&x.oid) && !old.inodes.contains_key(&x.oid);
+        if !created || x.name != SYMLINK_EA_NAME || !targets.contains_key(&x.oid) {
+            bad(
+                findings,
+                x.oid,
+                "attribute other than a staged symlink's target",
+            );
+        }
+    }
+    for entry in expected.created {
+        let id = entry.inode.id.0;
+        let is_link = entry.inode.kind == crate::FileKind::Symlink;
+        match (is_link, entry.symlink.as_deref()) {
+            (false, None) => continue,
+            (true, Some(target)) => {
+                let key = named_key(id, TYPE_XATTR, SYMLINK_EA_NAME)
+                    .ok_or(crate::corrupt("symlink attribute key", id))?;
+                let mut want = Vec::new();
+                let len = u16::try_from(target.len().saturating_add(1)).unwrap_or(u16::MAX);
+                want.extend_from_slice(
+                    &(XATTR_DATA_EMBEDDED | XATTR_FILE_SYSTEM_OWNED).to_le_bytes(),
+                );
+                want.extend_from_slice(&len.to_le_bytes());
+                want.extend_from_slice(target);
+                want.push(0);
+                if volume.catalog().get(&key)?.as_deref() != Some(want.as_slice()) {
+                    bad(
+                        findings,
+                        id,
+                        "symlink target attribute differs from the staged target",
+                    );
+                }
+            }
+            _ => bad(
+                findings,
+                id,
+                "staged symlink target and inode type disagree",
+            ),
+        }
+    }
+    Ok(())
+}
+
+/// `XATTR_FILE_SYSTEM_OWNED`: an attribute the file system maintains, such as a
+/// symlink's target.
+const XATTR_FILE_SYSTEM_OWNED: u16 = 0x0004;
 
 fn counters(sb: &ApfsSuperblock, records: &Catalog) -> [(u64, u64); 4] {
     let mut result = [

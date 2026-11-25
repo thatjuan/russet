@@ -9,7 +9,7 @@
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
-all=(plain-ci plain-cs gpt enc-new enc-rolled compressed)
+all=(plain-ci plain-cs gpt enc-new enc-rolled compressed plain-cs-100)
 # shellcheck source-path=SCRIPTDIR source=lib.sh
 source "$here/lib.sh"
 
@@ -28,6 +28,14 @@ build() {
 		udif 40m Scratch "$img"
 		attach "$img"
 		replace_volume APFSX PlainCS
+		mount_rw "$root"
+		python3 "$here/content.py" small "$root" --case-pair
+		;;
+	plain-cs-100)
+		# plain-cs at 100 MiB, above the writer's 64 MiB free-space floor.
+		udif 100m Scratch "$img"
+		attach "$img"
+		replace_volume APFSX PlainCS100
 		mount_rw "$root"
 		python3 "$here/content.py" small "$root" --case-pair
 		;;

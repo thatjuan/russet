@@ -206,6 +206,34 @@ impl NodeBuilder {
         sum(self.padded(key)?, self.padded(val)?)
     }
 
+    /// The table of contents macOS gives a new node of a fixed-size tree at `level`:
+    /// room for as many entries as the node could hold, in steps of eight. An index
+    /// entry's value is its child's 8-byte identifier. In `plain-ci`'s object maps a
+    /// root leaf has 448 bytes (16-byte keys and values), and an index root 576;
+    /// `fsck_apfs` rejects an index root that keeps its former leaf's 448. `None` for a
+    /// tree of variable-size records, whose table grows with its entries.
+    pub(super) fn fixed_toc(&self, level: u16, root: bool) -> Option<usize> {
+        let fixed = self.fixed?;
+        let footer = if root { size_of::<BtreeInfo>() } else { 0 };
+        let space = self
+            .size
+            .checked_sub(size_of::<NodeHeader>())?
+            .checked_sub(footer)?;
+        let val = if level == 0 {
+            fixed.val
+        } else {
+            size_of::<u64>()
+        };
+        let entry = fixed
+            .key
+            .checked_add(val)?
+            .checked_add(size_of::<KvOff>())?;
+        space
+            .checked_div(entry)?
+            .checked_next_multiple_of(TOC_INCREMENT)?
+            .checked_mul(size_of::<KvOff>())
+    }
+
     fn toc_entry_size(&self) -> usize {
         if self.fixed.is_some() {
             size_of::<KvOff>()
@@ -291,6 +319,18 @@ mod tests {
             type_and_flags: 0.into(),
             subtype: 9.into(),
         }
+    }
+
+    #[test]
+    fn a_fixed_tree_sizes_new_tables_as_macos_does() {
+        // A container or volume object map: 16-byte keys and values.
+        let omap = NodeBuilder::new(&info(0, 16, 16), 16).unwrap();
+        assert_eq!(omap.fixed_toc(0, true), Some(448));
+        assert_eq!(omap.fixed_toc(0, false), Some(448));
+        assert_eq!(omap.fixed_toc(1, true), Some(576));
+        assert_eq!(omap.fixed_toc(1, false), Some(576));
+        let catalog = NodeBuilder::new(&info(0, 0, 0), 268).unwrap();
+        assert_eq!(catalog.fixed_toc(1, true), None);
     }
 
     /// Decode the exact packed bytes with the production reader after placement stamps them.

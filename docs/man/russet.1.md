@@ -70,7 +70,7 @@ A server confined that way cannot unmount, so its parent, the keeper, stays unco
 
 ## russet verify
 
-Opens the volume as `mount` does, without FUSE, reads every path, and compares each with the fixture manifest given by `--manifest`: type, mode, owner, size, SHA-256 of the content, link count, inode number, the four times, BSD flags, symlink target, extended attributes, compression type, and what a lookup of the name in its other case and normalisation form finds. It prints a summary and exits 1 if anything differs. It never prompts, so an encrypted volume needs a secret option. It builds and runs on macOS too.
+Opens the volume as `mount` does, without FUSE, reads every path, and compares each with the fixture manifest given by `--manifest`: type, mode, owner, size, SHA-256 of the content, link count, inode number, the four times, BSD flags, symlink target, extended attributes, compression type, and what a lookup of the name in its other case and normalisation form finds. A `null` inode number or time in the manifest, as in one written from the writer's model, matches anything. It prints a summary and exits 1 if anything differs. It never prompts, so an encrypted volume needs a secret option. It builds and runs on macOS too.
 
 | Option | Meaning |
 |---|---|
