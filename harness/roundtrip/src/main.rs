@@ -99,6 +99,9 @@ enum Cmd {
         #[arg(long, default_value_t = 20)]
         count: usize,
     },
+    /// Print the main free queue of an image's newest checkpoint: its block count, then
+    /// the blocks each xid freed, oldest first.
+    Queue { image: PathBuf },
     /// Run one recorded round trip again, from its chain's first round.
     Replay {
         results: PathBuf,
@@ -153,7 +156,7 @@ fn targets_of(cmd: &Cmd) -> Vec<String> {
                 })
                 .collect()
         }
-        Cmd::Expect { .. } | Cmd::Ops { .. } => Vec::new(),
+        Cmd::Expect { .. } | Cmd::Ops { .. } | Cmd::Queue { .. } => Vec::new(),
         Cmd::Replay { results, line } => std::fs::read_to_string(results)
             .ok()
             .and_then(|text| text.lines().nth(line.saturating_sub(1)).map(str::to_owned))
@@ -280,6 +283,19 @@ fn main() -> ExitCode {
         }
         Cmd::Replay { results, line } => replay(&root, &results, line),
         Cmd::Expect { template, ops } => expect(&template, &ops),
+        Cmd::Queue { image } => chain::queue_entries(&image)
+            .ok_or_else(|| format!("{}: no readable free queue", image.display()))
+            .map(|(blocks, entries)| {
+                println!("{blocks} blocks");
+                let mut by_xid = std::collections::BTreeMap::new();
+                for (xid, len) in entries {
+                    *by_xid.entry(xid).or_insert(0) += len;
+                }
+                for (xid, len) in by_xid {
+                    println!("xid {xid}: {len}");
+                }
+                true
+            }),
         Cmd::Ops {
             manifest,
             seed,

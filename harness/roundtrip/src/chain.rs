@@ -3,11 +3,14 @@
 
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom, Write};
+use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
 use std::time::Instant;
 
+use russet_core::btree::{FixedSizes, Node};
+use russet_core::ondisk::snapshot::SFQ_MAIN;
 use russet_core::{Container, FileDevice, check};
 use russet_model::content::splitmix64;
 use russet_model::ops::generate_from;
@@ -61,8 +64,10 @@ pub struct Chain<'a> {
     offset: u64,
     /// The model before the current round, for `restore`.
     saved_model: Option<Model>,
-    /// Blocks on the main free queue after the Linux side and after macOS, this round.
-    queue: (Option<u64>, Option<u64>),
+    /// The main free queue after the Linux side and after macOS, this round.
+    queue: [Option<Queue>; 2],
+    /// The xids of the writer's transactions in this chain, one range per round.
+    written: Vec<RangeInclusive<u64>>,
 }
 
 impl<'a> Chain<'a> {
@@ -84,7 +89,8 @@ impl<'a> Chain<'a> {
             model,
             offset,
             saved_model: None,
-            queue: (None, None),
+            queue: [None, None],
+            written: Vec::new(),
         })
     }
 
@@ -96,7 +102,7 @@ impl<'a> Chain<'a> {
         let (linux_seed, macos_seed) = self.plan.seeds(k);
         let mut failures = Vec::new();
         let mut macos = Value::Null;
-        self.queue = (None, None);
+        self.queue = [None, None];
         let result = self.round_inner(
             k,
             vm,
@@ -126,8 +132,10 @@ impl<'a> Chain<'a> {
             "macos_ops": self.cfg.macos_ops,
             "plant": self.plan.plant,
             "writer": self.cfg.writer,
-            "queue_before_macos": self.queue.0,
-            "queue_after_macos": self.queue.1,
+            "queue_before_macos": self.queue[0].map(|q| q.blocks),
+            "queue_after_macos": self.queue[1].map(|q| q.blocks),
+            "russet_queued_before_macos": self.queue[0].map(|q| q.written),
+            "russet_queued_after_macos": self.queue[1].map(|q| q.written),
             "verdict": if failed { "fail" } else { "pass" },
             "failures": failures,
             "image": if failed { Value::from(self.image.to_string_lossy().into_owned()) } else { Value::Null },
@@ -147,6 +155,7 @@ impl<'a> Chain<'a> {
         macos: &mut Value,
     ) -> Result<(), String> {
         // 1. On Linux: the writer's operations, the checker, the expected manifest.
+        let first = newest_xid(&self.image)?;
         let mut ops = generate_from(&self.model, linux_seed, self.cfg.linux_ops);
         if vm.is_host() {
             ops.retain(|op| !hidden_from_the_walk(op));
@@ -154,7 +163,7 @@ impl<'a> Chain<'a> {
         }
         let name = format!("{}-c{}-r{k}", self.plan.release, self.plan.chain);
         // `<name>.linux-ops.jsonl`: each operation and what the writer answered, for
-        // replay and for the gate's account of what the rounds covered.
+        // replaying a failed round. A chain that passes removes it with the rest.
         let mut applied = String::new();
         for (op, result) in writer.apply(&self.image, &ops)? {
             let modelled = self.model.apply(&op);
@@ -175,7 +184,11 @@ impl<'a> Chain<'a> {
         std::fs::write(self.dir.join(format!("{name}.linux-ops.jsonl")), applied)
             .map_err(|e| e.to_string())?;
         failures.extend(checker(&self.image, "before macOS"));
-        self.queue.0 = queued(&self.image);
+        let last = newest_xid(&self.image)?;
+        if last > first {
+            self.written.push(first + 1..=last);
+        }
+        self.queue[0] = Queue::of(&self.image, &self.written);
         let mut expected: Value =
             serde_json::from_str(&self.model.to_manifest()).map_err(|e| e.to_string())?;
         if self.plan.plant == Some(k) {
@@ -253,7 +266,7 @@ impl<'a> Chain<'a> {
             failures.extend(shown.iter().take(20).map(|l| format!("russet verify: {l}")));
         }
         failures.extend(checker(&self.image, "after macOS"));
-        self.queue.1 = queued(&self.image);
+        self.queue[1] = Queue::of(&self.image, &self.written);
         self.model = Model::from_manifest(&read("manifest2.json")?, self.cfg.step)
             .map_err(|e| e.to_string())?;
         Ok(())
@@ -285,19 +298,75 @@ impl<'a> Chain<'a> {
     }
 }
 
-/// The full checker's findings on `image`, as failures.
-/// The blocks on the main free queue of `image`'s newest checkpoint. Read after the
-/// Linux side and after macOS, they show macOS releasing or reusing what russet queued.
-fn queued(image: &Path) -> Option<u64> {
-    let device = FileDevice::open(image).ok()?;
-    let container = Container::open(Arc::new(device)).ok()?;
-    let head = container.space_manager().ok()?;
-    let main = head
-        .free_queues
-        .get(russet_core::ondisk::snapshot::SFQ_MAIN)?;
-    Some(main.count.get())
+/// The main free queue of an image's newest checkpoint. Read after the Linux side and
+/// after macOS, it shows whether macOS releases or reuses the blocks russet queued.
+#[derive(Clone, Copy)]
+struct Queue {
+    /// Blocks on the queue.
+    blocks: u64,
+    /// Blocks queued by the writer's transactions in this chain (`Chain::written`).
+    written: u64,
 }
 
+impl Queue {
+    fn of(image: &Path, written: &[RangeInclusive<u64>]) -> Option<Queue> {
+        let (blocks, entries) = queue_entries(image)?;
+        let written = entries
+            .iter()
+            .filter(|(xid, _)| written.iter().any(|r| r.contains(xid)))
+            .map(|(_, len)| len)
+            .sum();
+        Some(Queue { blocks, written })
+    }
+}
+
+/// The main free queue of `image`'s newest checkpoint: its block count, and each entry
+/// as the xid that freed it and its length in blocks.
+pub fn queue_entries(image: &Path) -> Option<(u64, Vec<(u64, u64)>)> {
+    let container = Container::open(Arc::new(FileDevice::open(image).ok()?)).ok()?;
+    let head = container.space_manager().ok()?;
+    let main = head.free_queues.get(SFQ_MAIN)?;
+    // The tree is ephemeral: its nodes are found through the checkpoint's mappings.
+    let place = |oid: u64| {
+        container
+            .checkpoint_mappings()
+            .iter()
+            .find(|m| m.oid.get() == oid)
+            .map_or(oid, |m| m.paddr.get())
+    };
+    let word = |b: &[u8]| Some(u64::from_le_bytes(b.get(..8)?.try_into().ok()?));
+    let sizes = FixedSizes { key: 16, val: 8 };
+    let mut entries = Vec::new();
+    let mut todo = vec![main.tree_oid.get()];
+    while let Some(oid) = todo.pop().filter(|&oid| oid != 0) {
+        let addr = place(oid);
+        let bytes = container
+            .blocks()
+            .read(addr, container.block_size() as usize, "free queue")
+            .ok()?;
+        let node = Node::decode(addr, bytes, Some(sizes)).ok()?;
+        for i in 0..node.len() {
+            let (key, value) = (node.key(i)?, node.value(i)?);
+            if node.level() > 0 {
+                todo.push(word(value)?);
+            } else {
+                // A ghost, with no value, is one block.
+                let len = if value.is_empty() { 1 } else { word(value)? };
+                entries.push((word(key)?, len));
+            }
+        }
+    }
+    Some((main.count.get(), entries))
+}
+
+fn newest_xid(image: &Path) -> Result<u64, String> {
+    let device = FileDevice::open(image).map_err(|e| e.to_string())?;
+    Container::open(Arc::new(device))
+        .map(|c| c.xid())
+        .map_err(|e| e.to_string())
+}
+
+/// The full checker's findings on `image`, as failures.
 fn checker(image: &Path, when: &str) -> Vec<String> {
     let container = match FileDevice::open(image)
         .map_err(|e| e.to_string())
