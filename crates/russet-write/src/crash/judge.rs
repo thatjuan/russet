@@ -43,8 +43,8 @@ pub fn judge(state: &CrashState<'_>, before: &Model, after: &Model, synced: &[&s
 
 /// Prepared expectations for repeated comparisons of the same candidate commit.
 pub struct Judge<'a> {
-    before: Expected,
-    after: Expected,
+    before: ExpectedTree,
+    after: ExpectedTree,
     candidate: &'a Model,
     keys: &'a [(usize, VolumeKey)],
 }
@@ -52,8 +52,8 @@ pub struct Judge<'a> {
 impl<'a> Judge<'a> {
     pub fn new(before: &Model, after: &'a Model) -> Self {
         Self {
-            before: Expected::new(before),
-            after: Expected::new(after),
+            before: ExpectedTree::new(before),
+            after: ExpectedTree::new(after),
             candidate: after,
             keys: &[],
         }
@@ -129,13 +129,14 @@ impl<'a> Judge<'a> {
     }
 }
 
-struct Expected {
+/// A model projected to the tree the reader must observe, shared by test harnesses.
+pub struct ExpectedTree {
     rule: NameRule,
     entries: Vec<(ManifestEntry, NodeId)>,
 }
 
-impl Expected {
-    fn new(model: &Model) -> Self {
+impl ExpectedTree {
+    pub fn new(model: &Model) -> Self {
         Self {
             rule: model.rule(),
             entries: model
@@ -145,6 +146,11 @@ impl Expected {
                 .map(|(entry, (_, id))| (entry, id))
                 .collect(),
         }
+    }
+
+    pub fn check(&self, volume: &Volume) -> Result<(), String> {
+        let found = Observed::walk(volume)?;
+        self.compare(&found).map_or(Ok(()), Err)
     }
 
     /// The first difference, including the equivalence classes of hard-linked names.

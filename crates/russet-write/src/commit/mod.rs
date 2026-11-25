@@ -45,6 +45,8 @@ pub enum Error {
     ReadOnly,
     #[error("pre-commit check failed: {0:?}")]
     Check(Report),
+    #[error("starting checkpoint failed the full check: {0:?}")]
+    InitialCheck(Report),
     #[error("rollback refused: {0}")]
     Rollback(&'static str),
 }
@@ -89,6 +91,13 @@ impl<D: BlockDevice + 'static> Session<DryRunDevice<D>> {
 }
 
 impl<D: WritableDevice + 'static> Session<D> {
+    /// Runs the guarded writer on a private in-memory test device without a
+    /// rollback file. Every write and flush still reaches the supplied device.
+    #[cfg(feature = "crash")]
+    pub fn test_device(device: Arc<D>) -> Result<Self, Error> {
+        Self::new(device, None)
+    }
+
     /// Uses a device already held exclusively by the caller, for example an image
     /// opened by the eligibility check or a RecordingDevice in the test harness.
     pub fn with_rollback(device: Arc<D>, path: PathBuf) -> Result<Self, Error> {
@@ -102,6 +111,10 @@ impl<D: WritableDevice + 'static> Session<D> {
             return Err(Error::Invalid(
                 "container extends past the image or partition",
             ));
+        }
+        let report = check::full(&initial, &[]);
+        if !report.is_clean() || !report.notes.is_empty() {
+            return Err(Error::InitialCheck(report));
         }
         let block_size =
             NonZeroU32::new(initial.block_size()).ok_or(Error::Invalid("zero block size"))?;
@@ -135,6 +148,12 @@ impl<D: WritableDevice + 'static> Session<D> {
 
     pub fn is_read_only(&self) -> bool {
         self.read_only
+    }
+
+    /// Writes rejected by the guard before they reached the backing device.
+    #[cfg(feature = "crash")]
+    pub fn guard_refusals(&self) -> u64 {
+        self.disk.refused()
     }
 
     pub(crate) fn was_created(&self, inode: russet_core::InodeId) -> bool {
