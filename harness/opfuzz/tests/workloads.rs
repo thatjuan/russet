@@ -1,0 +1,78 @@
+use russet_damage::Fault;
+use russet_model::Op;
+use russet_opfuzz::{Case, Damage, Fixture, Outcome, Suite};
+
+#[test]
+fn content_is_checked_at_commit_and_after_reopening() {
+    let suite = Suite::default();
+    let mut case = Case {
+        fixture: Fixture::Gpt,
+        seed: 0,
+        damage: None,
+        plant: false,
+        ops: vec![
+            Op::Create {
+                path: "payload".into(),
+                mode: 0o600,
+            },
+            Op::Write {
+                path: "payload".into(),
+                offset: 4095,
+                len: 4099,
+                seed: 1,
+            },
+            Op::Write {
+                path: "payload".into(),
+                offset: 4096,
+                len: 5,
+                seed: 2,
+            },
+            Op::Fsync {
+                path: "payload".into(),
+            },
+            Op::Remount,
+            Op::Write {
+                path: "payload".into(),
+                offset: 16_384,
+                len: 1,
+                seed: 3,
+            },
+        ],
+    };
+    assert_eq!(suite.run(&case).unwrap(), Outcome::Passed);
+
+    case.plant = true;
+    let failure = suite.run(&case).unwrap_err();
+    assert_eq!(failure.check, "commit");
+    suite.minimize(&mut case, &failure);
+    assert!(matches!(case.ops.as_slice(), [Op::Create { .. }]));
+    assert_eq!(suite.run(&case).unwrap_err().check, failure.check);
+}
+
+#[test]
+fn every_known_damaged_template_refuses_write_admission() {
+    let suite = Suite::default();
+    let mut case = Case {
+        fixture: Fixture::PlainCs,
+        seed: 42,
+        damage: None,
+        plant: false,
+        ops: vec![Op::Create {
+            path: "new-file".into(),
+            mode: 0o600,
+        }],
+    };
+    for damage in Fault::ALL
+        .into_iter()
+        .map(|f| Damage::Corpus(f.name().into()))
+        .chain([Damage::Random])
+    {
+        case.damage = Some(damage);
+        assert_eq!(
+            suite.run(&case).unwrap(),
+            Outcome::Refused,
+            "{:?}",
+            case.damage
+        );
+    }
+}

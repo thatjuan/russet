@@ -1127,6 +1127,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "russet-opfuzz"
+version = "0.1.0"
+dependencies = [
+ "clap",
+ "flate2",
+ "libc",
+ "rayon",
+ "russet-core",
+ "russet-damage",
+ "russet-model",
+ "russet-write",
+ "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
 name = "russet-probe"
 version = "0.1.0"
 dependencies = [

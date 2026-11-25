@@ -1,0 +1,228 @@
+use std::collections::BTreeSet;
+use std::fs::File;
+use std::io::{self, Read};
+use std::sync::{Arc, Mutex, PoisonError};
+
+use flate2::read::GzDecoder;
+use russet_core::device::{ALIGN, AlignedBuf};
+use russet_core::gpt::{apfs_partition_range, container_device};
+use russet_core::{BlockDevice, Container, InodeId, MemDevice, Volume, WritableDevice};
+use russet_damage::{Fault, damage};
+use russet_model::content::splitmix64;
+use russet_model::{Header, ManifestEntry, Model, Step};
+use russet_write::alloc::{Allocator, free_space_floor};
+use russet_write::device::{Bitmap, DryRunDevice};
+use serde::Deserialize;
+
+use crate::{Damage, Fixture};
+
+pub(crate) const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/out");
+
+#[derive(Clone)]
+pub(crate) struct Base(pub Arc<dyn BlockDevice>);
+
+impl BlockDevice for Base {
+    fn read_at(&self, offset: u64, buf: &mut [u8]) -> io::Result<()> {
+        self.0.read_at(offset, buf)
+    }
+
+    fn len(&self) -> u64 {
+        self.0.len()
+    }
+}
+
+pub(crate) struct Template {
+    pub device: Base,
+    pub model: Model,
+    pub floor: u64,
+    pub offset: u64,
+    bitmap: Bitmap,
+    block_size: u64,
+    checked_blocks: Vec<u64>,
+}
+
+#[derive(Deserialize)]
+struct Manifest {
+    #[serde(flatten)]
+    header: Header,
+    entries: Vec<ManifestEntry>,
+}
+
+impl Template {
+    pub fn load(fixture: Fixture) -> Result<Self, String> {
+        let path = format!("{FIXTURES}/{}", fixture.name());
+        let mut manifest: Manifest =
+            serde_json::from_reader(File::open(format!("{path}.manifest.json")).map_err(show)?)
+                .map_err(show)?;
+        let mut bytes = Vec::new();
+        GzDecoder::new(File::open(format!("{path}.img.gz")).map_err(show)?)
+            .read_to_end(&mut bytes)
+            .map_err(show)?;
+        let device: Arc<dyn BlockDevice> = Arc::new(MemDevice::new(bytes));
+        let offset = apfs_partition_range(device.as_ref())
+            .map_err(show)?
+            .map_or(0, |p| p.start);
+        let container = open(device.clone())?;
+        let allocator = Allocator::load(&container).map_err(show)?;
+        // The two 40 MiB fixtures predate the 64 MiB production reserve. The
+        // harness gives them enough space for commits while exercising the same floor.
+        let floor = match fixture {
+            Fixture::PlainCi => free_space_floor(&container),
+            Fixture::PlainCs | Fixture::Gpt => container.block_count() / 8,
+        };
+        let block_size = u64::from(container.block_size());
+        let volume = volume(container)?;
+        // macOS mounts these images with ownership ignored. Compare raw IDs,
+        // keeping the manifest's independently measured content and metadata.
+        for entry in &mut manifest.entries {
+            let id = entry
+                .inode
+                .ok_or_else(|| format!("{} has no recorded inode", entry.path))?;
+            let ino = volume.inode(InodeId(id)).map_err(show)?;
+            entry.uid = ino.uid;
+            entry.gid = ino.gid;
+        }
+        let model =
+            Model::from_entries(manifest.header, manifest.entries, Step::A).map_err(show)?;
+        let mut nodes = BTreeSet::from([volume.catalog().root().addr()]);
+        volume
+            .catalog()
+            .scan(&[], |_, _, block| {
+                nodes.insert(block);
+                Ok(true)
+            })
+            .map_err(show)?;
+        Ok(Self {
+            device: Base(device),
+            model,
+            floor,
+            offset,
+            bitmap: allocator.committed_bitmap().clone(),
+            block_size,
+            checked_blocks: nodes.into_iter().collect(),
+        })
+    }
+
+    pub fn corrupt(&self, kind: Damage, seed: u64) -> Result<Base, String> {
+        let image = DryRunDevice::new(self.device.clone());
+        match kind {
+            Damage::Corpus(name) => {
+                let fault = Fault::from_name(&name).ok_or("unknown corpus fault")?;
+                let size = usize::try_from(self.device.len()).map_err(show)?;
+                let mut bytes = vec![0; size];
+                self.device.read_at(0, &mut bytes).map_err(show)?;
+                let damaged = damage(&bytes, fault)?;
+                let mut page = AlignedBuf::zeroed(ALIGN);
+                for (i, (before, after)) in bytes
+                    .as_chunks::<ALIGN>()
+                    .0
+                    .iter()
+                    .zip(damaged.as_chunks::<ALIGN>().0)
+                    .enumerate()
+                {
+                    if before != after {
+                        page.copy_from_slice(after);
+                        image.write_at((i * ALIGN) as u64, &page).map_err(show)?;
+                    }
+                }
+            }
+            Damage::Random => {
+                // Choose metadata the current checkpoint actually reads, so a flip
+                // is detectable even when the writer has never opened the image.
+                let block = self.checked_blocks
+                    [(splitmix64(seed) % self.checked_blocks.len() as u64) as usize];
+                let offset = self.offset + block * self.block_size;
+                let mut bytes = AlignedBuf::zeroed(self.block_size as usize);
+                image.read_at(offset, &mut bytes).map_err(show)?;
+                let at = (splitmix64(seed ^ 1) % self.block_size) as usize;
+                bytes[at] ^= 1 << (splitmix64(seed ^ 2) % 8);
+                image.write_at(offset, &bytes).map_err(show)?;
+            }
+        }
+        Ok(Base(Arc::new(image)))
+    }
+
+    /// Exact comparison of the original allocation bitmap's blocks. The audit
+    /// records all pages that reached the device, so untouched blocks need no copy.
+    pub fn check_damage(&self, before: &Base, disk: &Disk) -> Result<(), String> {
+        let mut old = AlignedBuf::zeroed(self.block_size as usize);
+        let mut new = AlignedBuf::zeroed(self.block_size as usize);
+        let touched = disk.touched.as_ref().ok_or("missing write audit")?;
+        let touched = touched.lock().unwrap_or_else(PoisonError::into_inner);
+        for &page in touched.iter() {
+            if page < self.offset {
+                return Err(format!("write before the APFS partition at byte {page}"));
+            }
+            let block = (page - self.offset) / self.block_size;
+            if self.bitmap.get(block) {
+                let at = self.offset + block * self.block_size;
+                before.read_at(at, &mut old).map_err(show)?;
+                disk.read_at(at, &mut new).map_err(show)?;
+                if *old != *new {
+                    return Err(format!("originally allocated block {block} changed"));
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+/// An isolated copy-on-write image. The writer still supplies its real guard.
+pub(crate) struct Disk {
+    overlay: DryRunDevice<Base>,
+    touched: Option<Mutex<BTreeSet<u64>>>,
+}
+
+impl Disk {
+    pub fn new(base: Base, audit: bool) -> Self {
+        Self {
+            overlay: DryRunDevice::new(base),
+            touched: audit.then(Mutex::default),
+        }
+    }
+}
+
+impl BlockDevice for Disk {
+    fn read_at(&self, offset: u64, buf: &mut [u8]) -> io::Result<()> {
+        self.overlay.read_at(offset, buf)
+    }
+
+    fn len(&self) -> u64 {
+        self.overlay.len()
+    }
+}
+
+impl WritableDevice for Disk {
+    fn write_at(&self, offset: u64, buf: &[u8]) -> io::Result<()> {
+        self.overlay.write_at(offset, buf)?;
+        if let Some(touched) = &self.touched {
+            touched
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .extend((offset..offset + buf.len() as u64).step_by(ALIGN));
+        }
+        Ok(())
+    }
+
+    fn flush(&self) -> io::Result<()> {
+        self.overlay.flush()
+    }
+}
+
+pub(crate) fn open(device: Arc<dyn BlockDevice>) -> Result<Arc<Container>, String> {
+    Container::open(container_device(device).map_err(show)?)
+        .map(Arc::new)
+        .map_err(show)
+}
+
+pub(crate) fn volume(container: Arc<Container>) -> Result<Volume, String> {
+    let infos = container.volumes().map_err(show)?;
+    let [info] = infos.as_slice() else {
+        return Err("expected a single volume".into());
+    };
+    Volume::open(container, info, None, None).map_err(show)
+}
+
+pub(crate) fn show(err: impl std::fmt::Display) -> String {
+    err.to_string()
+}
