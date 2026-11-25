@@ -34,7 +34,7 @@ pub(in crate::check) fn check(
     names(&old, &new, volume, expected, findings)?;
     attributes(&old, &new, volume, session, findings)?;
     sibling_deletions(&old, &new, session.deleted, findings);
-    let mut removed_streams = stream_deletions(&old, &new, volume, session.deleted, findings)?;
+    let mut removed_streams = stream_deletions(&old, &new, session.deleted, findings)?;
     for id in old.drecs.iter().map(|d| d.file_id) {
         if !previously_created.contains(&id) && !session.deleted.contains(&id) {
             findings.add(
@@ -52,6 +52,21 @@ pub(in crate::check) fn check(
         {
             removed_streams.insert(stream.xattr_obj_id.get());
         }
+    }
+    for &stream in &removed_streams {
+        volume
+            .catalog()
+            .scan(&plain_key(stream, TYPE_FILE_EXTENT), |key, _, _| {
+                if matches!(split_key(key), Some((id, TYPE_FILE_EXTENT, _)) if id == stream) {
+                    findings.add(
+                        Invariant::Streams,
+                        None,
+                        Some(stream),
+                        "deleted stream still has file extents".into(),
+                    );
+                }
+                Ok(false)
+            })?;
     }
     for &id in old.extents.keys() {
         if !previously_created.contains(&id) && !removed_streams.contains(&id) {
@@ -678,7 +693,6 @@ fn sibling_deletions(
 fn stream_deletions(
     old: &Catalog,
     new: &Catalog,
-    volume: &Volume,
     deleted: &BTreeSet<u64>,
     findings: &mut Findings,
 ) -> Result<BTreeSet<u64>> {
@@ -705,19 +719,6 @@ fn stream_deletions(
         }
         if after == 0 {
             removed.insert(stream);
-            volume
-                .catalog()
-                .scan(&plain_key(stream, TYPE_FILE_EXTENT), |key, _, _| {
-                    if matches!(split_key(key), Some((id, TYPE_FILE_EXTENT, _)) if id == stream) {
-                        findings.add(
-                            Invariant::Streams,
-                            None,
-                            Some(stream),
-                            "deleted stream still has file extents".into(),
-                        );
-                    }
-                    Ok(false)
-                })?;
         }
     }
     Ok(removed)
