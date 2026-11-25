@@ -412,10 +412,10 @@ impl Filesystem for RussetFs {
         Ok(())
     }
 
-    /// The last commit and block 0, on a read-write mount.
+    /// The last commit, block 0 and release of the writer's device.
     fn destroy(&self) {
         if let Some(writer) = &self.writer
-            && let Err(err) = writer.close()
+            && let Err(err) = writer.destroy()
         {
             warn!("the last commit failed: {err}");
         }
@@ -530,6 +530,11 @@ impl Filesystem for RussetFs {
     }
 
     fn fsyncdir(&self, _: &Request, _: INodeNo, _: FileHandle, _: bool, reply: ReplyEmpty) {
+        self.sync(reply);
+    }
+
+    fn syncfs(&self, _: &Request, _: INodeNo, reply: ReplyEmpty) {
+        // Linux sends this on fuseblk from 6.18 without an init flag.
         self.sync(reply);
     }
 

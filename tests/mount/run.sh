@@ -36,8 +36,10 @@ failures=0
 cleanup() {
     if mountpoint -q "$mnt"; then fusermount3 -u -z "$mnt" 2>/dev/null || sudo umount -l "$mnt"; fi
     pkill -f "russet mount $work/" 2>/dev/null || true
-    sudo pkill -f "russet mount /dev/loop" 2>/dev/null || true
-    if [[ -n $loop ]]; then sudo losetup -d "$loop"; fi
+    if [[ -n $loop ]]; then
+        sudo pkill -f "russet mount $loop $mnt" 2>/dev/null || true
+        sudo losetup -d "$loop"
+    fi
     rm -rf "$work"
 }
 trap cleanup EXIT
@@ -186,12 +188,26 @@ mountpoint -q "$mnt" && fail "--read-write=require left a mount"
 echo "== plain-ci through a loop device, mounted by root"
 img="$work/plain-ci.img"
 manifest="$root/fixtures/out/plain-ci.manifest.json"
-loop=$(sudo losetup --find --show --read-only --direct-io=on "$img")
+loop=$(sudo losetup --find --show --direct-io=on "$img")
 sudo "$russet" mount "$loop" "$mnt" --allow-other
 pid=$(pgrep -n -f "russet mount $loop ")
 check_confined "$pid" sudo
+[[ $(findmnt -rn -o FSTYPE --mountpoint "$mnt") == fuseblk.russet ]] || fail "loop: not fuseblk"
+sudo python3 - "$loop" <<'PY' || fail "loop: the kernel did not hold the device"
+import errno
+import os
+import sys
+
+try:
+    fd = os.open(sys.argv[1], os.O_RDONLY | os.O_EXCL)
+except OSError as exc:
+    assert exc.errno == errno.EBUSY, exc
+else:
+    os.close(fd)
+    sys.exit(1)
+PY
 dev=$(awk -v m="$mnt" '$5 == m { d = $3 } END { print d }' /proc/self/mountinfo)
-ra=$(cat "/sys/class/bdi/$dev/read_ahead_kb")
+ra=$(cat "/sys/class/bdi/$dev-fuseblk/read_ahead_kb")
 [[ $ra -eq 4096 ]] || fail "loop: the read-ahead window is $ra KiB, not 4096"
 # Root owns every file, so read them as root; listing works for anyone.
 ls "$mnt/files" >/dev/null || fail "loop: other users cannot list the mount"
@@ -201,6 +217,10 @@ wait_gone "$pid" 10 || fail "loop: server still running after umount"
 # A block device is refused for writing in stage 1, whatever else is true.
 sudo "$russet" info "$loop" | grep -q 'writable: no (the target is a block device' \
     || fail "loop: a block device shows as writable"
+status=0
+sudo "$russet" mount "$loop" "$mnt" --read-write=require 2>"$work/loop.err" || status=$?
+[[ $status -eq 6 ]] || fail "loop: required writing exited $status, not 6: $(cat "$work/loop.err")"
+mountpoint -q "$mnt" && fail "loop: required writing left a mount"
 
 echo "== --no-sandbox leaves the server unconfined"
 sudo "$russet" mount "$loop" "$mnt" --no-sandbox
