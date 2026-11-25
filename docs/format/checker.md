@@ -10,9 +10,9 @@
 | 2 | allocation | The blocks referenced (fixed areas, object maps and their nodes, volume superblocks, keybags, every mapped object, every tree node, every physical extent) are allocated in the chunk bitmaps, each referenced once. Every allocated block is referenced or on the main free queue. Every file extent lies in physical extents, and each block of a physical extent is used by as many streams as its reference count says. |
 | 3 | counts | The space manager's block, chunk and chunk-info block counts match the container. Each chunk's free count matches its bitmap, and the space manager's free count is their sum. The internal pool's bitmap marks exactly the chunk-info, address and bitmap blocks in use and the pool queue's entries. Each volume's `apfs_fs_alloc_count` equals the blocks charged to it: its object map and nodes, its mapped objects, its tree nodes and its physical extents. |
 | 4 | mappings | Every virtual identifier reached has one live mapping, to a block carrying that identifier. Encrypted volumes map encrypted objects and plain ones none. Every mapping is reached. |
-| 5 | trees | Keys increase within each node and stay within the bounds the parent's keys set. Levels decrease by one, and the tree info's record and node counts match the walk. |
+| 5 | trees | Keys increase within each node. Each node's first key equals its parent's key for it, and its last is below the parent's next key. No node below the root is empty. Levels decrease by one, and the tree info's record and node counts match the walk. |
 | 6 | names | Each directory entry names an inode of its type, in a directory. The stored hash matches the name under the volume's rules, and no two names in a directory are equal under them. Child counts and link counts match the entries. Each inode's parent and name field match an entry that names it. Sibling ids, links and maps agree with the entries. |
-| 7 | streams | A data stream's extents do not overlap and add up to its allocated size, which is at least its size. Extents and attributes belong to an inode. A stream-id record exists for every file data stream with extents (an attribute's stream has none, per the census), and counts the inodes sharing it. Attribute flags are one of stream or embedded, among the bits macOS sets. `next_obj_id` is above every identifier in use. The volume's file, directory, symlink and other-object counts match the catalog. |
+| 7 | streams | A data stream's extents do not overlap and add up to its allocated size, which is at least its size. Extents and attributes belong to an inode. A stream-id record exists for every file data stream with extents (an attribute's stream has none, per the census), and counts the inodes sharing it. Attribute flags are one of stream or embedded, among the bits macOS sets. An inode without a resource fork has `INODE_NO_RSRC_FORK` (0x8000). `next_obj_id` is above every identifier in use. The volume's file, directory, symlink and other-object counts match the catalog. |
 | 8 | queues | Free-queue entries add up to the queue's count, start at its oldest xid, are not newer than the checkpoint, do not overlap, and fit its node limit. Main-queue blocks are allocated and referenced by nothing; pool-queue blocks lie in the pool and are set in its bitmap. |
 | 9 | crypto | On an encrypted volume, every extent with data has flag 0x01 and a non-zero `crypto_id`, and no hole has the flag ([encrypted-extents.md](encrypted-extents.md)). On a plain volume, no extent has either. |
 
@@ -31,6 +31,14 @@ Four rules came from what macOS wrote, not from the reference:
 - **Directory counts.** The volume's directory count leaves out both of them.
 - **Address blocks.** A chunk-info address block has type 0x06. Chunk bitmaps are 0x08 and are read without a header.
 
+Three more came from what `fsck_apfs` rejected in the acceptance experiment ([acceptance.md](acceptance.md)), on hand-built commits that the checker had passed (issue 103):
+
+- **Index keys.** An index entry's key equals its child's first key. Keys within the parent's bounds are not enough: `fsck_apfs` says "minkey is less than index 0 (should be equal)".
+- **Empty nodes.** Only a root may hold no entries. A leaf below it with none is "invalid btn_nkeys (0)".
+- **`INODE_NO_RSRC_FORK`.** Every inode without a `com.apple.ResourceFork` attribute has internal flag 0x8000, directories included; `fsck_apfs` asks to set it, and `-W` makes that a failure.
+
+Under these rules the checker still finds nothing on the fixtures (every volume, the encrypted ones unlocked), on the acceptance images and on three census images still on spider. The other images in the table below were checked before the rules were added and are no longer kept.
+
 ## What macOS wrote: no findings
 
 | Images | Count | Findings |
@@ -40,6 +48,7 @@ Four rules came from what macOS wrote, not from the reference:
 | Experiment 5 (#51), scale: 1 GiB to 8 TiB, two chunk-info blocks at 20 GiB, two address blocks and 521 chunk-info blocks at 8 TiB, a 4 GiB fill to `ENOSPC` | 27 | none |
 | The census (#58): each operation's before and after state, macOS 27 and 26 | 84 | none |
 | The benchmark images on spider, 600,242 files, plain and unlocked encrypted | 2 | none |
+| Experiment 2 (#55), acceptance: each variant's image as macOS left it, after macOS mounted and wrote on it, macOS 27 | 10 | none |
 
 A full check of the 600,242-file benchmark image took 1.45 s from a cold page cache and 0.86 s warm on spider's NVMe, in 410 MB, plain or encrypted (release build, 2026-11-24).
 
@@ -61,8 +70,11 @@ A full check of the 600,242-file benchmark image took 1.45 s from a cold page ca
 | `wrong-allocated-size`: a file's allocated size one block too large | 7 | 7: allocated size differs from its extents | `alloced_size` does not match |
 | `queued-clear-bit`: a main-queue block marked free, free counts raised to match | 8 | 8: on the main free queue but free in the bitmap | **OK** |
 | `crypto-flag`: the encryption flag on a plain volume's extent | 9 | 9: plaintext extent with the crypto flag | crypto flag set on unencrypted volume |
+| `index-key-below`: a catalog index entry's key lowered below its child's first key, still above the previous child's keys | 5 | 5: first key differs from its parent's key | invalid key order: minkey is less than index 0 (should be equal); fsroot tree invalid |
+| `no-rsrc-fork-flag`: `INODE_NO_RSRC_FORK` cleared on `files/size-1` | 7 | 7: no resource fork and no `INODE_NO_RSRC_FORK` | need to set internal_flags 0x8000; fails under `-W` |
+| `empty-leaf`: the catalog's last leaf emptied | 5 | 5: a node below the root with no entries; then the lost records (5, 6, 7) | invalid btn_nkeys (0); key count differs; fsroot tree invalid |
 
-Each fault is flagged with the invariant it was built for, as `harness/damage`'s test also checks. `fsck_apfs` agrees on ten of the eleven. On `queued-clear-bit` it reports the container OK on both releases: it does not check that a block on the main free queue is still marked allocated. A writer that cleared such a bit would hand the block out while checkpoint F still references it. So `fsck_apfs` passing is not enough evidence for the writer's freeing, and the checker's invariant 8 is needed.
+Each fault is flagged with the invariant it was built for, as `harness/damage`'s test also checks. `fsck_apfs` agrees on thirteen of the fourteen. The last three faults were checked with `fsck_apfs` on macOS 27 only, on main-mac, since VMPal could not start the VMs at the time; their macOS 26 column is still to be run. On `queued-clear-bit`, `fsck_apfs` reports the container OK on both releases: it does not check that a block on the main free queue is still marked allocated. A writer that cleared such a bit would hand the block out while checkpoint F still references it. So `fsck_apfs` passing is not enough evidence for the writer's freeing, and the checker's invariant 8 is needed.
 
 Two further differences:
 - On `doubly-referenced`, `fsck_apfs` also reports the volume's allocation count, which it recounts from file extents. The checker charges physical extents to the volume, and reports the same damage as reference counts instead.
