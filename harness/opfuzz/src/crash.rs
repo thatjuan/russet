@@ -242,6 +242,31 @@ pub struct Sampled {
     pub piece: usize,
     pub point: String,
     pub around_superblock: bool,
+    /// For a torn state, what the torn write held: `block 0`, `ring superblock` (a
+    /// checkpoint's superblock in the descriptor area) or `other`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub torn: Option<String>,
+    /// Whether the torn write's unwritten sectors hold garbage rather than old data.
+    #[serde(default)]
+    pub garbage: bool,
+}
+
+/// What the torn write of a torn state held, for the macOS verdicts.
+fn torn_kind(log: &Log, point: &CrashPoint, block0: u64) -> (Option<String>, bool) {
+    let Persistence::Torn { write, garbage, .. } = point.persistence else {
+        return (None, false);
+    };
+    let kind = match log.ops.get(write) {
+        Some(DeviceOp::Write { offset, data }) if data.get(32..36) == Some(b"NXSB".as_slice()) => {
+            if *offset == block0 {
+                "block 0"
+            } else {
+                "ring superblock"
+            }
+        }
+        _ => "other",
+    };
+    (Some(kind.into()), garbage)
 }
 
 /// Runs `ops` through the writer on `device`, a copy of `template` on a real block
@@ -367,11 +392,14 @@ pub(crate) fn sample(
                     bin.write_all(&offset.to_le_bytes()).map_err(show)?;
                     bin.write_all(data).map_err(show)?;
                 }
+                let (torn, garbage) = torn_kind(&piece.log, state.point(), template.offset);
                 let sampled = Sampled {
                     id,
                     workload: w,
                     piece: k,
                     point: format!("{:?}", state.point()),
+                    torn,
+                    garbage,
                     around_superblock: around_superblock(
                         &piece.log,
                         state.point(),

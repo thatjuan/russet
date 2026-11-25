@@ -10,7 +10,8 @@
 # template and states.bin, runs guest/crash-states.py (fsck_apfs -n -W, a read-only
 # mount and macOS's walk of each state), pulls the results and shuts it down. On this
 # host, crash-verdicts.py accepts a state only as the earlier or the later state of its
-# commit. Results go to target/crash-macos/<target>/. Exits 1 if any target rejects a state.
+# commit, and counts apart the two torn-write hazards the writer shares with macOS.
+# Results go to target/crash-macos/<target>/. Exits 1 if any target rejects a state.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -51,6 +52,6 @@ done
 wait
 status=0
 for target in "$@"; do
-	grep -q '^REJECTED\|missing' "$out/${target//:/-}/verdicts.txt" && status=1
+	grep -q '^REJECTED\|: missing' "$out/${target//:/-}/verdicts.txt" && status=1
 done
 exit $status
