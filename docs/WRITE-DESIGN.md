@@ -4,21 +4,21 @@ This is the design for writing to APFS volumes with russet. The evidence behind 
 
 The five experiments on macOS are done, and this revision of 2026-11-25 applies what they found ([Experiments](#experiments)) and the decisions taken on them. The design is fixed on that evidence. The confirmation runs on macOS 26.6.2 passed.
 
-## Step C decisions for Juan
+## Step C decisions taken on 2026-11-25
 
-The [Step C draft](#delete-step-c) follows [#75](https://github.com/thatjuan/russet/issues/75) and uses these recommendations pending review.
+Juan approved these decisions for [step C](#delete-step-c) in [PR #146](https://github.com/thatjuan/russet/pull/146). The design merges after [#75](https://github.com/thatjuan/russet/issues/75).
 
-| Decision | Options and recommendation |
+| Area | Decision |
 |---|---|
-| Which main-queue entries to release | Keep #109's session-only rule, or also release entries already queued at mount. Add the mount-time entries after verifying that the starting checkpoint has no reference to them. Keep blocks the starting checkpoint references pinned for the session, as decided at the freeze. |
-| When to release entries | Carry forward #109's ordinary-commit cadence, or wait for space or queue pressure. Keep the cadence, oldest eligible first, subject to commit headroom. Keep F+2 and avoid creating a commit solely to age an entry. |
-| Deletes that exceed one commit | Refuse them with `ENOSPC`, reclaim them in batches behind a private entry, or write container-reaper records. Ship bounded inline cleanup and the existing open-file mechanism first. Add batches only after a capture and recovery tests establish a macOS-readable intermediate state. |
-| Empty B-tree parents | Retain the existing refusal, or implement recursive removal and root collapse. Keep the refusal until macOS accepts those tree shapes in a targeted test. Require that evidence before claiming the delete-all fixture test. |
-| Orphans found at mount | Have russet resume cleanup after a crash, or require a writable macOS mount. Use the verified macOS recovery path first. |
-| Special files | Include verified pre-existing special types, or initially accept regular files, symlinks and empty directories. Start with the latter and extend after a census covers the special inode records and `num_other_fsobjects`. |
-| Directory statistics and file-provider records | Add support after measuring them, or keep the scope to ordinary objects. Refuse deletion under directory statistics and deletion of purgeable and dataless objects. |
-| Compressed truncate to zero | Keep all size changes in step D, or allow the zero-length case in step C as #81 asks. Allow the zero-length case once the metadata-only replacement passes both macOS releases. |
-| Decision 10. Emptying `.fseventsd` | Clear the old logs before the first change after a VM proves macOS rebuilds them, or retain the logs and stamp the volume. Keep the logs in step C on present evidence. Acceptance tested retained logs and did not measure client recovery after clearing them. |
+| Which main-queue entries to release | Extend #109 to entries already queued at mount once their blocks are verified unreachable from the starting checkpoint. Keep all blocks reachable from that checkpoint pinned for the session. |
+| When to release entries | Release during ordinary commits from F+2, oldest eligible first and within commit headroom. |
+| Deletes that exceed one commit | Start with inline cleanup and the existing private-entry path for open files. Return `ENOSPC` when cleanup cannot fit in one commit. Add batches only after a capture and recovery tests establish a macOS-readable intermediate state. |
+| Empty B-tree parents | Keep the refusal until recursive removal and root collapse pass a targeted macOS test. Require that evidence before the delete-all fixture test. |
+| Orphans found at mount | Require a writable macOS mount for recovery. |
+| Special files | Start with regular files, symlinks and empty directories. Extend support after a census covers the special inode records and `num_other_fsobjects`. |
+| Directory statistics and file-provider records | Refuse deletion under directory statistics and deletion of dataless, purgeable and pending-purgeable objects. |
+| Compressed truncate to zero | Allow it in step C once the metadata-only change passes a census and round trip on both macOS releases. |
+| FSEvents | Preserve `.fseventsd` and stamp `apfs_modified_by` on the first changed commit. This supersedes decision 10, which called for clearing the old logs before the first change. |
 
 ## Decisions taken on 2026-11-25
 
@@ -191,7 +191,7 @@ Every operation updates the times and generation counters macOS updates for it, 
 
 On the first change of a mount the writer records `russet (<version>)` in `apfs_modified_by`, shifting the history as macOS does. macOS accepted the stamp, and also accepted a commit without one, so `fsck_apfs` does not require it. macOS itself stamps at every read-write mount, change or not. The writer stamps only when it commits a change, since a mount that changes nothing writes nothing.
 
-Steps A and B leave `.fseventsd` alone. [Decision 10](#step-c-decisions-for-juan) covers the event log in step C.
+Steps A through C preserve `.fseventsd`. [Event log policy](#fsevents-and-the-writer-stamp).
 
 For later steps, the census already shows four conventions the writer follows when it gets there:
 
@@ -248,9 +248,11 @@ In commit X, take the oldest eligible entries with xid at most X − 2, within t
 
 The pre-mount pins can still fill the queue or take space below the floor during a long delete session. Keep the node, map and ring limits and the free-space floor. The Step A gate's short macOS sessions drained none of russet's entries, while 30 synced 2 MiB write/delete cycles and two minutes idle cleared all of russet's entries on both releases. Document that a writable macOS mount needs work to drain an old queue. The observed 33-transaction age trigger and the separate size and pressure triggers describe macOS; Step C uses the F+2 eligibility rule above. [Step A queue drain](gates/step-a.md#the-main-free-queue), [free-queue triggers](format/free-queues.md#the-main-queue).
 
-### Decision 10 and the event log
+### FSEvents and the writer stamp
 
-Stamp `russet (<version>)` on the first commit that changes the volume and keep `.fseventsd` as found. Linux changes leave a gap for clients that rely on macOS's event history. The acceptance runs left old logs in place, reported no gap or rescan and found the new file through Spotlight. They left Finder, missed deletes and the behavior after clearing the log unmeasured. To revisit the choice, test both releases with matched retained and cleared logs after the same pre-existing-file delete. Check client rescan and the deleted path's disappearance, as well as log creation, `fsck_apfs` and the no-change mount. Inspect the log directly because the round-trip manifest filters `.fseventsd`. If clearing wins, specify which log files are safe to remove and which controls to preserve, including `no_log`, before committing any removal on the first mutation. [Decision 10 in the write report](../research/WRITE-REPORT.md#decisions-for-juan), [acceptance](format/acceptance.md#the-design-points-this-settles), [round-trip comparisons](../harness/README.md#the-round-trip), [census baseline](format/census/README.md).
+On 2026-11-25 Juan superseded decision 10, which called for clearing `.fseventsd` before the first change. Keep the existing logs and control files. Stamp `russet (<version>)` in `apfs_modified_by` on the first commit that changes the volume. A mount without changes writes nothing. [Step C decisions](#step-c-decisions-taken-on-2026-11-25), [original decision 10](../research/WRITE-REPORT.md#decisions-for-juan).
+
+Linux changes leave a gap in the history clients read from FSEvents. With the old logs in place, Spotlight found the file russet created and the acceptance runs logged no gap or rescan. Those runs did not measure Finder behavior or whether clients miss deletes. Verify log preservation directly after a russet delete, before a writable macOS mount can change the log. The round-trip manifest filters `.fseventsd`. [Acceptance](format/acceptance.md#the-design-points-this-settles), [round-trip comparisons](../harness/README.md#the-round-trip).
 
 ### Step C gate
 
