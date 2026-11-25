@@ -473,3 +473,42 @@ impl Reference {
         self.model.apply(op).map_err(|e| e.code())
     }
 }
+
+/// Each operation `apply_to_image` applied, with the errno it answered.
+pub type Applied = Vec<(Op, Result<(), i32>)>;
+
+/// Applies `ops` to the image file at `image` as `russet mount --read-write` would, with
+/// the production free-space floor, and closes the image cleanly; for the macOS round
+/// trip (harness/roundtrip). `Commit`, `Fsync` and `Remount` commit as the mount does.
+/// It returns each operation it applied with its errno, and stops before the first
+/// operation after the mount goes read-only for want of room, so that a model applying
+/// the same operations stays in step. A volume eligibility refuses for anything but
+/// room is an error.
+pub fn apply_to_image(image: &std::path::Path, ops: &[Op]) -> Result<Applied, String> {
+    let device = Arc::new(russet_core::FileDevice::open_rw(image).map_err(show)?);
+    let floor = russet_write::alloc::free_space_floor(&*open(device.clone())?);
+    let mount = || Writer::mount(device.clone(), floor, false);
+    let mut writer = mount()?;
+    let mut applied = Vec::new();
+    for op in ops {
+        if writer.read_only().is_some() {
+            break;
+        }
+        let at = |e: String| format!("operation {} ({op}): {e}", applied.len());
+        let result = match op {
+            Op::Commit | Op::Remount => Ok(()),
+            _ => writer.apply(op, false).map_err(at)?,
+        };
+        if result.is_ok() && matches!(op, Op::Commit | Op::Fsync { .. } | Op::Remount) {
+            writer.commit().map_err(show).map_err(at)?;
+        }
+        if matches!(op, Op::Remount) {
+            writer.close().map_err(at)?;
+            writer = mount().map_err(at)?;
+        }
+        applied.push((op.clone(), result));
+    }
+    writer.commit().map_err(show)?;
+    writer.close()?;
+    Ok(applied)
+}

@@ -28,13 +28,13 @@ use std::sync::Mutex;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use clap::{Parser, Subcommand};
-use russet_model::Step;
 use russet_model::content::splitmix64;
+use russet_model::{Model, Step};
 use serde_json::Value;
 
 use chain::{Chain, Config, Plan};
 use vm::Vm;
-use writer::NoopWriter;
+use writer::{NoopWriter, RussetWriter, Writer};
 
 #[derive(Parser)]
 struct Cli {
@@ -60,8 +60,12 @@ enum Cmd {
         #[arg(long, default_value = "A", value_parser = ["A", "B", "C", "D"])]
         step: String,
         /// Templates, taken in turn for each chain.
-        #[arg(long, value_delimiter = ',', default_value = "plain-ci,plain-cs,gpt")]
+        /// Templates of 100 MiB or more, above the writer's free-space floor.
+        #[arg(long, value_delimiter = ',', default_value = "plain-ci,plain-cs-100")]
         templates: Vec<String>,
+        /// The Linux side's writer: russet's, or none, leaving macOS the only writer.
+        #[arg(long, default_value = "russet", value_parser = ["russet", "noop"])]
+        writer: String,
         /// Rounds per chain, on one image.
         #[arg(long, default_value_t = 5)]
         chain: u64,
@@ -86,6 +90,18 @@ enum Cmd {
     /// `russet_model::Op` per line, to the volume a fixture manifest describes; exits 1
     /// if the model refuses an op.
     Expect { template: PathBuf, ops: PathBuf },
+    /// Print the operations a round's Linux side applies: `seed` (a result line's
+    /// `linux_seed`) on the model of the image the round starts from, given as the
+    /// manifest it was made from (a template's, or the last round's manifest2).
+    Ops {
+        manifest: PathBuf,
+        seed: u64,
+        #[arg(long, default_value_t = 20)]
+        count: usize,
+    },
+    /// Print the main free queue of an image's newest checkpoint: its block count, then
+    /// the blocks each xid freed, oldest first.
+    Queue { image: PathBuf },
     /// Run one recorded round trip again, from its chain's first round.
     Replay {
         results: PathBuf,
@@ -140,7 +156,7 @@ fn targets_of(cmd: &Cmd) -> Vec<String> {
                 })
                 .collect()
         }
-        Cmd::Expect { .. } => Vec::new(),
+        Cmd::Expect { .. } | Cmd::Ops { .. } | Cmd::Queue { .. } => Vec::new(),
         Cmd::Replay { results, line } => std::fs::read_to_string(results)
             .ok()
             .and_then(|text| text.lines().nth(line.saturating_sub(1)).map(str::to_owned))
@@ -160,7 +176,21 @@ fn step_of(name: &str) -> Step {
     }
 }
 
-fn config(root: &Path, step: Step, linux_ops: usize, macos_ops: usize) -> Result<Config, String> {
+/// The writer a run or a replay uses on the Linux side.
+fn writer_of(name: &str) -> Box<dyn Writer> {
+    match name {
+        "noop" => Box::new(NoopWriter),
+        _ => Box::new(RussetWriter),
+    }
+}
+
+fn config(
+    root: &Path,
+    step: Step,
+    linux_ops: usize,
+    macos_ops: usize,
+    writer: &str,
+) -> Result<Config, String> {
     let russet = std::env::current_exe()
         .map_err(|e| e.to_string())?
         .with_file_name("russet");
@@ -195,13 +225,18 @@ fn config(root: &Path, step: Step, linux_ops: usize, macos_ops: usize) -> Result
         macos_ops,
         commit,
         russet,
+        writer: writer.to_owned(),
     })
 }
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
     let root = root();
-    hold_lock(&root, &targets_of(&cli.command));
+    // Commands that use no target (expect, ops) need no lock.
+    let targets = targets_of(&cli.command);
+    if !targets.is_empty() {
+        hold_lock(&root, &targets);
+    }
     let result = match cli.command {
         Cmd::Run {
             rounds,
@@ -215,6 +250,7 @@ fn main() -> ExitCode {
             macos_ops,
             seed,
             plant,
+            writer,
         } => {
             let releases = if releases.is_empty() {
                 vec!["27".into(), "26".into()]
@@ -226,7 +262,7 @@ fn main() -> ExitCode {
                     .duration_since(UNIX_EPOCH)
                     .map_or(1, |d| d.as_nanos() as u64)
             });
-            config(&root, step_of(&step), linux_ops, macos_ops).and_then(|cfg| {
+            config(&root, step_of(&step), linux_ops, macos_ops, &writer).and_then(|cfg| {
                 let targets = targets
                     .iter()
                     .filter_map(|t| t.split_once('='))
@@ -247,6 +283,32 @@ fn main() -> ExitCode {
         }
         Cmd::Replay { results, line } => replay(&root, &results, line),
         Cmd::Expect { template, ops } => expect(&template, &ops),
+        Cmd::Queue { image } => chain::queue_entries(&image)
+            .ok_or_else(|| format!("{}: no readable free queue", image.display()))
+            .map(|(blocks, entries)| {
+                println!("{blocks} blocks");
+                let mut by_xid = std::collections::BTreeMap::new();
+                for (xid, len) in entries {
+                    *by_xid.entry(xid).or_insert(0) += len;
+                }
+                for (xid, len) in by_xid {
+                    println!("xid {xid}: {len}");
+                }
+                true
+            }),
+        Cmd::Ops {
+            manifest,
+            seed,
+            count,
+        } => std::fs::read_to_string(&manifest)
+            .map_err(|e| format!("{}: {e}", manifest.display()))
+            .and_then(|text| Model::from_manifest(&text, Step::A).map_err(|e| e.to_string()))
+            .map(|model| {
+                for op in russet_model::ops::generate_from(&model, seed, count) {
+                    println!("{}", op.to_line());
+                }
+                true
+            }),
     };
     match result {
         Ok(true) => ExitCode::SUCCESS,
@@ -395,7 +457,7 @@ impl Run {
                 }
                 let mut tries = 0;
                 let verdict = loop {
-                    let mut verdict = chain.round(k, &vm, &mut NoopWriter);
+                    let mut verdict = chain.round(k, &vm, &mut *writer_of(&self.cfg.writer));
                     if verdict["verdict"] != "fail" || !interrupted(&verdict, &vm) {
                         break verdict;
                     }
@@ -492,6 +554,8 @@ fn replay(root: &Path, results: &Path, line: usize) -> Result<bool, String> {
         step_of(&text_of("step")?),
         num("linux_ops")? as usize,
         num("macos_ops")? as usize,
+        // Lines recorded before russet wrote were made with no writer.
+        row["writer"].as_str().unwrap_or("noop"),
     )?;
     let plan = Plan {
         release: text_of("release")?,
@@ -518,7 +582,7 @@ fn replay(root: &Path, results: &Path, line: usize) -> Result<bool, String> {
     vm.revert()?;
     let mut passed = true;
     for k in 1..=round {
-        let verdict = chain.round(k, &vm, &mut NoopWriter);
+        let verdict = chain.round(k, &vm, &mut *writer_of(&cfg.writer));
         println!("{verdict}");
         if verdict["verdict"] == "fail" {
             passed = false;

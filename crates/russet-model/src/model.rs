@@ -64,6 +64,28 @@ impl Errno {
             Errno::EBADF => 9,
         }
     }
+
+    /// The errno with Linux number `code`, if the model knows it.
+    pub fn from_code(code: i32) -> Option<Errno> {
+        use Errno::*;
+        [
+            EPERM,
+            ENOENT,
+            E2BIG,
+            EEXIST,
+            ENOTDIR,
+            EISDIR,
+            EINVAL,
+            ENAMETOOLONG,
+            ENOTEMPTY,
+            ELOOP,
+            ENODATA,
+            EOPNOTSUPP,
+            EBADF,
+        ]
+        .into_iter()
+        .find(|e| e.code() == code)
+    }
 }
 
 /// The owner and group stored on everything the writer creates.
