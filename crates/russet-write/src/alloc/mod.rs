@@ -1,0 +1,426 @@
+//! One transaction's allocation over a committed space manager.
+//!
+//! Placement consumes the allocator to get the bitmap and sealed objects. This module
+//! reads the device and stages changes in memory. The commit layer places ephemeral
+//! objects, writes the blocks, and makes the new allocation durable.
+
+mod pool;
+mod queue;
+mod ranges;
+mod space;
+
+use std::collections::BTreeSet;
+use std::ops::Range;
+
+use russet_core::Container;
+use russet_core::device::AlignedBuf;
+use russet_core::ondisk::snapshot::{SFQ_MAIN, SpacemanHead};
+use russet_core::ondisk::spaceman::{SFQ_IP, SPACEMAN_TAIL_OFFSET, SpacemanTail};
+use russet_core::ondisk::{ObjHeader, parse};
+
+use crate::device::Bitmap;
+use pool::Pool;
+use queue::{Queue, QueueSource};
+use ranges::Runs;
+use space::{Main, SpaceLayout, fixed_areas};
+
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error(transparent)]
+    Read(#[from] russet_core::Error),
+    #[error(transparent)]
+    Tree(#[from] crate::btree::Error),
+    #[error("unsupported space manager: {0}")]
+    Unsupported(&'static str),
+    #[error("invalid allocation: {0}")]
+    Corrupt(&'static str),
+    #[error("no contiguous run of {blocks} free blocks remains")]
+    NoSpace { blocks: u64 },
+    #[error("allocation would leave {remaining} free blocks below the floor of {floor}")]
+    FreeSpaceFloor { remaining: u64, floor: u64 },
+    #[error(
+        "main free queue would have {nodes} nodes near its limit of {limit}; mount on macOS to release queued blocks"
+    )]
+    MainQueueLimit { nodes: u64, limit: u16 },
+    #[error("the internal pool has no free block or entry old enough to reuse")]
+    PoolExhausted,
+    #[error("the pool free queue would have {nodes} nodes above its limit of {limit}")]
+    PoolQueueLimit { nodes: u64, limit: u16 },
+    #[error("allocation counts {allocated} allocated blocks but accounts for {accounted}")]
+    Accounting { allocated: u64, accounted: u64 },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Extent {
+    pub start: u64,
+    pub blocks: u64,
+}
+
+impl Extent {
+    pub fn range(self) -> Option<Range<u64>> {
+        (self.blocks != 0).then_some(self.start..self.start.checked_add(self.blocks)?)
+    }
+}
+
+/// The portions of the allocation identity the transaction changes. Volume
+/// superblocks and fixed areas are accounted for by the allocator.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AllocationCounts {
+    /// Sum of `apfs_fs_alloc_count` across the container's volumes.
+    pub volume_blocks: u64,
+    /// The container's object map object and all of its B-tree nodes.
+    pub container_omap_blocks: u64,
+}
+
+/// A staged block with a physical destination in the internal pool or bitmap ring.
+#[derive(Debug)]
+pub struct PoolWrite {
+    pub block: u64,
+    pub bytes: AlignedBuf,
+}
+
+/// An object awaiting a data-ring slot and a checkpoint mapping.
+#[derive(Debug)]
+pub struct Ephemeral {
+    pub oid: u64,
+    pub type_and_flags: u32,
+    pub subtype: u32,
+    pub bytes: AlignedBuf,
+}
+
+#[derive(Debug)]
+pub struct Sealed {
+    /// These exact destinations may be opened to the guard for this commit.
+    pub pool_writes: Vec<PoolWrite>,
+    /// The space manager and every live node of both free queues, checksummed.
+    pub ephemeral: Vec<Ephemeral>,
+    /// Queue nodes detached from the new checkpoint. Their old ring slots stay intact.
+    pub retired_queue_nodes: Vec<u64>,
+    /// The guard takes this bitmap after the new checkpoint is durable.
+    pub bitmap: Bitmap,
+    /// Clear blocks, excluding all queued blocks.
+    pub free_blocks: u64,
+    pub next_oid: u64,
+}
+
+/// A container-wide allocator owned by the transaction. One mutable owner serializes
+/// reservations and frees for all volumes. Dropping it discards its staged changes.
+pub struct Allocator {
+    xid: u64,
+    first_oid: u64,
+    floor: u64,
+    layout: SpaceLayout,
+    sm: AlignedBuf,
+    main: Main,
+    pool: Pool,
+    queue_source: QueueSource,
+    main_queue: Queue,
+    queued_main: Runs,
+    fixed: Runs,
+    fixed_and_superblocks: u64,
+    counts: AllocationCounts,
+    taken: Runs,
+    retired: Runs,
+    free_count: u64,
+    pending_checked: bool,
+}
+
+impl Allocator {
+    /// Uses the step A floor of 64 MiB or 2% of the container, whichever is larger.
+    pub fn load(container: &Container) -> Result<Self, Error> {
+        let reserve = (64 * 1024 * 1024u64).div_ceil(u64::from(container.block_size()));
+        Self::load_with_floor(container, reserve.max(container.block_count().div_ceil(50)))
+    }
+
+    /// Takes the free-space floor in blocks. This also lets small test images exercise
+    /// allocation below the production reserve. Load the allocator after taking the
+    /// writer's exclusive hold on the container.
+    pub fn load_with_floor(container: &Container, floor: u64) -> Result<Self, Error> {
+        let nx = container.superblock();
+        let xid = nx.next_xid.get();
+        let first_oid = nx.next_oid.get();
+        if xid <= container.xid() || first_oid == 0 {
+            return Err(Error::Corrupt("next checkpoint xid or object identifier"));
+        }
+        let (addr, sm) = container.space_manager_object()?;
+        let head = *parse::<SpacemanHead>(&sm, "space manager", addr)?;
+        let tail = *parse::<SpacemanTail>(
+            sm.get(SPACEMAN_TAIL_OFFSET..)
+                .ok_or(Error::Corrupt("space manager tail"))?,
+            "space manager tail",
+            addr,
+        )?;
+        let layout = SpaceLayout::new(container, &sm, &head, &tail)?;
+        let (main, live_pool) = Main::load(container, &sm, &head, &layout)?;
+        let free_count = main.free.total()?;
+        let (fixed, fixed_and_superblocks, counts) = fixed_areas(container, &head)?;
+        let queue_source = QueueSource::new(container)?;
+        let main_ref = *head
+            .free_queues
+            .get(SFQ_MAIN)
+            .ok_or(Error::Corrupt("main queue"))?;
+        let pool_ref = *head
+            .free_queues
+            .get(SFQ_IP)
+            .ok_or(Error::Corrupt("pool queue"))?;
+        if pool_ref.tree_oid.get() != 0 && pool_ref.tree_oid == main_ref.tree_oid {
+            return Err(Error::Corrupt("the two free queues share a root"));
+        }
+        let main_queue = queue_source.load(main_ref)?;
+        let queued_main = main_queue.runs(container.block_count())?;
+        for range in fixed.iter() {
+            if main.free.overlaps(&range) || queued_main.overlaps(&range) {
+                return Err(Error::Corrupt(
+                    "a fixed area is clear or queued in the main bitmap",
+                ));
+            }
+        }
+        for range in queued_main.iter() {
+            if main.free.overlaps(&range) {
+                return Err(Error::Corrupt(
+                    "a main free-queue block is clear in the bitmap",
+                ));
+            }
+        }
+        let ip_queue = queue_source.load(pool_ref)?;
+        let pool = Pool::load(container, &sm, &head, &tail, &layout, ip_queue, live_pool)?;
+        check_accounting(
+            container.block_count(),
+            free_count,
+            main_queue.blocks()?,
+            fixed_and_superblocks,
+            counts,
+        )?;
+        Ok(Self {
+            xid,
+            first_oid,
+            floor,
+            layout,
+            sm,
+            main,
+            pool,
+            queue_source,
+            main_queue,
+            queued_main,
+            fixed,
+            fixed_and_superblocks,
+            counts,
+            taken: Runs::default(),
+            retired: Runs::default(),
+            free_count,
+            pending_checked: false,
+        })
+    }
+
+    /// The next transaction identifier supplied by the committed superblock.
+    pub fn xid(&self) -> u64 {
+        self.xid
+    }
+
+    /// Starting values for the caller's accounting of candidate metadata and data.
+    pub fn committed_counts(&self) -> AllocationCounts {
+        self.counts
+    }
+
+    pub fn committed_bitmap(&self) -> &Bitmap {
+        &self.main.committed
+    }
+
+    pub fn free_blocks(&self) -> u64 {
+        self.free_count
+    }
+
+    /// Free space as `statfs` reports it, including both committed and staged main
+    /// queue entries. Only `free_blocks` can be allocated or counted above the floor.
+    pub fn available(&self) -> u64 {
+        self.free_count
+            .saturating_add(self.main_queue.block_count)
+            .saturating_add(self.retired.block_count())
+    }
+
+    /// Reserves one contiguous run. Try forward from the hint, then wrap to first fit.
+    /// A caller that knows the size of a metadata batch can reserve it in one call.
+    pub fn alloc(&mut self, blocks: u64, hint: Option<u64>) -> Result<Extent, Error> {
+        if blocks == 0 {
+            return Err(Error::Corrupt("zero-length allocation"));
+        }
+        self.check_queue_room()?;
+        let remaining = self
+            .free_count
+            .checked_sub(blocks)
+            .ok_or(Error::NoSpace { blocks })?;
+        if remaining < self.floor {
+            return Err(Error::FreeSpaceFloor {
+                remaining,
+                floor: self.floor,
+            });
+        }
+        let range = self
+            .main
+            .free
+            .find(blocks, hint)
+            .ok_or(Error::NoSpace { blocks })?;
+        self.taken.insert(range.clone())?;
+        self.main.free.remove(range.clone())?;
+        self.free_count = remaining;
+        Ok(Extent {
+            start: range.start,
+            blocks,
+        })
+    }
+
+    /// Queues a run under this transaction's xid. Neighbouring runs freed by the same
+    /// transaction coalesce, and their allocation bits stay set.
+    pub fn free_later(&mut self, extent: Extent) -> Result<(), Error> {
+        let range = extent
+            .range()
+            .filter(|r| r.end <= self.main.committed.len())
+            .ok_or(Error::Corrupt("free extent outside the container"))?;
+        if self.fixed.overlaps(&range)
+            || self.queued_main.overlaps(&range)
+            || self.main.free.overlaps(&range)
+        {
+            return Err(Error::Corrupt(
+                "free extent includes a fixed, queued or clear block",
+            ));
+        }
+        self.retired.insert(range)?;
+        self.pending_checked = false;
+        Ok(())
+    }
+
+    fn check_queue_room(&mut self) -> Result<(), Error> {
+        if self.pending_checked {
+            return Ok(());
+        }
+        self.main_queue.check_main_limit()?;
+        if !self.retired.is_empty() {
+            // Project the coalesced retirements exactly before admitting another allocation.
+            // The committed queue is still on disk and is small relative to the container.
+            let mut candidate = self.queue_source.load(self.main_queue.reference)?;
+            candidate.append(self.xid, &self.retired, &self.queue_source)?;
+            candidate.check_main_limit()?;
+        }
+        self.pending_checked = true;
+        Ok(())
+    }
+
+    /// Produces the candidate allocation. The transaction supplies the counters it
+    /// will write and the first object identifier still unused after staging its own
+    /// objects. Sealing never writes the device or advances the caller's identifier.
+    pub fn seal(mut self, counts: AllocationCounts, mut next_oid: u64) -> Result<Sealed, Error> {
+        if next_oid < self.first_oid {
+            return Err(Error::Corrupt("next object identifier moved backwards"));
+        }
+        if self.free_count < self.floor {
+            return Err(Error::FreeSpaceFloor {
+                remaining: self.free_count,
+                floor: self.floor,
+            });
+        }
+        self.main_queue
+            .append(self.xid, &self.retired, &self.queue_source)?;
+        self.main_queue.check_main_limit()?;
+        check_accounting(
+            self.main.committed.len(),
+            self.free_count,
+            self.main_queue.blocks()?,
+            self.fixed_and_superblocks,
+            counts,
+        )?;
+        let space::SealedMain {
+            cib,
+            bitmap,
+            mut writes,
+            retired,
+        } = self
+            .main
+            .seal(self.xid, self.free_count, &self.taken, &mut self.pool)?;
+        self.pool.retire(self.xid, &retired, &self.queue_source)?;
+        self.pool.queue.check_pool_limit()?;
+        writes.push(self.pool.rotate(self.xid, &mut self.sm, &self.layout)?);
+        let mut objects = Vec::new();
+        let mut ids = BTreeSet::new();
+        let mut retired_queue_nodes = Vec::new();
+        for queue in [&mut self.pool.queue, &mut self.main_queue] {
+            retired_queue_nodes.extend(queue.removed_nodes());
+            for object in queue.encode(self.xid, &mut next_oid, &self.queue_source)? {
+                if !ids.insert(object.oid) {
+                    return Err(Error::Corrupt("the free queues share a node"));
+                }
+                objects.push(object);
+            }
+        }
+        self.layout.update_space_manager(
+            &mut self.sm,
+            self.xid,
+            self.free_count,
+            cib,
+            &self.pool.queue,
+            &self.main_queue,
+        )?;
+        objects.insert(0, ephemeral(self.sm)?);
+        Ok(Sealed {
+            pool_writes: writes,
+            ephemeral: objects,
+            retired_queue_nodes,
+            bitmap,
+            free_blocks: self.free_count,
+            next_oid,
+        })
+    }
+}
+
+fn check_accounting(
+    total: u64,
+    free: u64,
+    queued: u64,
+    fixed: u64,
+    counts: AllocationCounts,
+) -> Result<(), Error> {
+    let allocated = total
+        .checked_sub(free)
+        .ok_or(Error::Corrupt("free blocks exceed container"))?;
+    let accounted = [
+        fixed,
+        queued,
+        counts.volume_blocks,
+        counts.container_omap_blocks,
+    ]
+    .into_iter()
+    .try_fold(0u64, add)?;
+    if allocated != accounted {
+        return Err(Error::Accounting {
+            allocated,
+            accounted,
+        });
+    }
+    Ok(())
+}
+
+fn add(a: u64, b: u64) -> Result<u64, Error> {
+    a.checked_add(b)
+        .ok_or(Error::Corrupt("allocation count overflow"))
+}
+
+fn stamp(bytes: &mut [u8]) -> Result<(), Error> {
+    let (head, rest) = bytes
+        .split_first_chunk_mut::<8>()
+        .ok_or(Error::Corrupt("short object checksum"))?;
+    *head = russet_core::checksum::fletcher64(rest).to_le_bytes();
+    Ok(())
+}
+
+fn ephemeral(mut bytes: AlignedBuf) -> Result<Ephemeral, Error> {
+    stamp(&mut bytes)?;
+    let header = parse::<ObjHeader>(&bytes, "sealed ephemeral", 0)?;
+    Ok(Ephemeral {
+        oid: header.oid.get(),
+        type_and_flags: header.type_and_flags.get(),
+        subtype: header.subtype.get(),
+        bytes,
+    })
+}
+
+#[cfg(test)]
+mod tests;
