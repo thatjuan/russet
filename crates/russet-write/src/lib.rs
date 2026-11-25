@@ -14,6 +14,7 @@
     )
 )]
 
+pub mod alloc;
 pub mod btree;
 #[cfg(feature = "crash")]
 pub mod crash;
