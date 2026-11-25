@@ -29,7 +29,7 @@ pub fn container_device(dev: Arc<dyn BlockDevice>) -> Result<Arc<dyn BlockDevice
 }
 
 /// The byte offset of the first APFS partition, or `None` when there is no GPT.
-fn apfs_partition_offset(dev: &dyn BlockDevice) -> Result<Option<u64>> {
+pub fn apfs_partition_offset(dev: &dyn BlockDevice) -> Result<Option<u64>> {
     if dev.len() < ALIGN as u64 {
         return Ok(None);
     }

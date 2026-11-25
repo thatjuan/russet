@@ -92,6 +92,7 @@ pub struct Ephemeral {
 pub struct Sealed {
     /// These exact destinations may be opened to the guard for this commit.
     pub pool_writes: Vec<PoolWrite>,
+    pub(crate) pool_destinations: Vec<u64>,
     /// The space manager and every live node of both free queues, checksummed.
     pub ephemeral: Vec<Ephemeral>,
     /// Queue nodes detached from the new checkpoint. Their old ring slots stay intact.
@@ -368,6 +369,7 @@ impl Allocator {
         )?;
         objects.insert(0, ephemeral(self.sm)?);
         Ok(Sealed {
+            pool_destinations: writes.iter().map(|write| write.block).collect(),
             pool_writes: writes,
             ephemeral: objects,
             retired_queue_nodes,

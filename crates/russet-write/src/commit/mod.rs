@@ -1,0 +1,457 @@
+//! Commit a prepared transaction in two flush groups and keep the pre-mount image
+//! recoverable. Only the clean close writes the container superblock at block zero.
+
+mod layout;
+mod rollback;
+
+use std::io;
+use std::num::NonZeroU32;
+use std::ops::Range;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use log::debug;
+use russet_core::check::{self, Candidate, Created, Expectation, Report, WrittenRange};
+use russet_core::device::{ALIGN, AlignedBuf, ReadWrite, check_write};
+use russet_core::ondisk::object::TYPE_FS;
+use russet_core::ondisk::{ApfsSuperblock, ObjHeader};
+use russet_core::{BlockDevice, Container, FileDevice, WritableDevice, gpt};
+use zerocopy::FromBytes;
+
+use crate::alloc::Allocator;
+use crate::device::{DryRunDevice, GuardDevice};
+use crate::txn::{MountSession, Prepared, Txn};
+
+use layout::{Checkpoint, Layout, stamp};
+use rollback::{Anchor, Journal};
+pub use rollback::{rollback_image, rollback_path};
+
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error(transparent)]
+    Read(#[from] russet_core::Error),
+    #[error(transparent)]
+    Io(#[from] io::Error),
+    #[error(transparent)]
+    Allocation(#[from] crate::alloc::Error),
+    #[error(transparent)]
+    Transaction(#[from] crate::txn::Error),
+    #[error("invalid commit: {0}")]
+    Invalid(&'static str),
+    #[error("the new checkpoint would overlap the committed checkpoint")]
+    RingFull,
+    #[error("this session is read-only")]
+    ReadOnly,
+    #[error("pre-commit check failed: {0:?}")]
+    Check(Report),
+    #[error("rollback refused: {0}")]
+    Rollback(&'static str),
+}
+
+/// A transaction that passed its check and both flushes. On a dry run the blocks
+/// are visible to the session's reader through the in-memory overlay.
+#[derive(Debug)]
+pub struct CommitReport {
+    pub xid: u64,
+    pub superblock: u64,
+    pub pre_publication_writes: Vec<(u64, u64)>,
+    pub dry_run: bool,
+}
+
+/// One serialized writer for an exclusively held image. File and directory
+/// operations can start a transaction from the current container, stage it with
+/// `prepare`, and acknowledge waiters after `commit` returns successfully.
+pub struct Session<D> {
+    disk: Arc<GuardDevice<Partition<D>>>,
+    current: Arc<Container>,
+    mount: MountSession,
+    latest: Option<AlignedBuf>,
+    rollback_path: Option<PathBuf>,
+    journal: Option<Journal>,
+    read_only: bool,
+    streamed: Vec<Range<u64>>,
+}
+
+impl Session<FileDevice<ReadWrite>> {
+    pub fn open_image(image: &Path) -> Result<Self, Error> {
+        if !std::fs::metadata(image)?.is_file() {
+            return Err(Error::Invalid("read-write sessions require an image file"));
+        }
+        Self::with_rollback(Arc::new(FileDevice::open_rw(image)?), rollback_path(image))
+    }
+}
+
+impl<D: BlockDevice + 'static> Session<DryRunDevice<D>> {
+    pub fn dry_run(device: D) -> Result<Self, Error> {
+        Self::new(Arc::new(DryRunDevice::new(device)), None)
+    }
+}
+
+impl<D: WritableDevice + 'static> Session<D> {
+    /// Uses a device already held exclusively by the caller, for example an image
+    /// opened by the eligibility check or a RecordingDevice in the test harness.
+    pub fn with_rollback(device: Arc<D>, path: PathBuf) -> Result<Self, Error> {
+        Self::new(device, Some(path))
+    }
+
+    fn new(device: Arc<D>, rollback_path: Option<PathBuf>) -> Result<Self, Error> {
+        let partition = Partition::open(device)?;
+        let initial = Container::open(Arc::clone(&partition) as Arc<dyn BlockDevice>)?;
+        let block_size =
+            NonZeroU32::new(initial.block_size()).ok_or(Error::Invalid("zero block size"))?;
+        Layout::read(&initial)?;
+        let initial_bitmap = Allocator::load(&initial)?.committed_bitmap().clone();
+        drop(initial);
+        let partition =
+            Arc::into_inner(partition).ok_or(Error::Invalid("shared unguarded partition"))?;
+        let disk = Arc::new(GuardDevice::new(
+            partition,
+            block_size,
+            initial_bitmap,
+            Vec::new(),
+        ));
+        let current = Arc::new(Container::open(Arc::clone(&disk) as Arc<dyn BlockDevice>)?);
+        Ok(Self {
+            disk,
+            current,
+            mount: MountSession::default(),
+            latest: None,
+            rollback_path,
+            journal: None,
+            read_only: false,
+            streamed: Vec::new(),
+        })
+    }
+
+    pub fn committed(&self) -> &Arc<Container> {
+        &self.current
+    }
+
+    pub fn is_read_only(&self) -> bool {
+        self.read_only
+    }
+
+    pub fn begin(&self) -> Result<Txn, Error> {
+        self.require_writable()?;
+        Txn::begin(&self.current).map_err(Into::into)
+    }
+
+    pub fn prepare(&self, transaction: Txn, modified_at_ns: u64) -> Result<Prepared, Error> {
+        self.require_writable()?;
+        if transaction.xid() != self.current.superblock().next_xid.get() {
+            return Err(Error::Invalid(
+                "transaction is not based on the committed checkpoint",
+            ));
+        }
+        transaction
+            .prepare(modified_at_ns, &self.mount)
+            .map_err(Into::into)
+    }
+
+    /// Writes whole blocks to a data reservation. They are still invisible to the
+    /// committed reader. The next commit must include the reservation and hashes.
+    pub fn write_data(&mut self, transaction: &Txn, start: u64, bytes: &[u8]) -> Result<(), Error> {
+        self.require_writable()?;
+        let bs = u64::from(self.current.block_size());
+        let len = bytes.len() as u64;
+        let end = start
+            .checked_add(len.checked_div(bs).unwrap_or_default())
+            .ok_or(Error::Invalid("data range wraps"))?;
+        if transaction.xid() != self.current.superblock().next_xid.get()
+            || len == 0
+            || !len.is_multiple_of(bs)
+            || !transaction.owns_data(&(start..end))
+        {
+            return Err(Error::Invalid(
+                "data write is outside the transaction's reservation",
+            ));
+        }
+        let result = self
+            .start_journal()
+            .and_then(|()| self.write(start, bytes, "data"));
+        self.latch(&result);
+        result?;
+        self.streamed.push(start..end);
+        Ok(())
+    }
+
+    pub fn commit(
+        &mut self,
+        prepared: Prepared,
+        created: &[Created],
+        written_ranges: &[WrittenRange],
+    ) -> Result<CommitReport, Error> {
+        self.require_writable()?;
+        let result = self.commit_once(prepared, created, written_ranges);
+        self.latch(&result);
+        result
+    }
+
+    fn commit_once(
+        &mut self,
+        mut prepared: Prepared,
+        created: &[Created],
+        written_ranges: &[WrittenRange],
+    ) -> Result<CommitReport, Error> {
+        let old = self.current.superblock();
+        if prepared.xid != old.next_xid.get() || prepared.base_checksum != old.header.checksum.get()
+        {
+            return Err(Error::Invalid("prepared transaction is stale"));
+        }
+        let data = prepared
+            .data_extents
+            .iter()
+            .filter_map(|e| e.range())
+            .collect::<Vec<_>>();
+        if union(data) != union(self.streamed.clone()) {
+            return Err(Error::Invalid(
+                "data reservations and streamed writes differ",
+            ));
+        }
+        let layout = Layout::read(&self.current)?;
+        let current = self.current.blocks().read_object(
+            layout.descriptor.superblock(),
+            "committed container superblock",
+        )?;
+        let (header, _) = ObjHeader::ref_from_prefix(&current)
+            .map_err(|_| Error::Invalid("committed superblock header"))?;
+        if header.checksum.get() != prepared.base_checksum {
+            return Err(Error::Invalid("committed superblock changed on the device"));
+        }
+        let checkpoint = Checkpoint::place(&self.current, &layout, &mut prepared)?;
+        let pool = &prepared.allocation.pool_destinations;
+        if !pool
+            .iter()
+            .copied()
+            .eq(prepared.allocation.pool_writes.iter().map(|o| o.block))
+            || !pool
+                .iter()
+                .all(|b| layout.pool.contains(b) || layout.pool_bitmap.contains(b))
+        {
+            return Err(Error::Invalid(
+                "pool write differs from its reserved destination",
+            ));
+        }
+        self.start_journal()?;
+        if let Some(journal) = &mut self.journal {
+            let ordinary = prepared
+                .objects
+                .iter()
+                .map(|o| o.block..o.block.saturating_add(1));
+            journal.save(&self.current, ordinary)?;
+        }
+        self.disk.allow(
+            pool.iter()
+                .copied()
+                .chain(checkpoint.ephemeral.iter().map(|(b, _)| *b))
+                .chain([checkpoint.map.0, checkpoint.superblock])
+                .map(|b| b..b.saturating_add(1))
+                .collect(),
+        );
+
+        let mut writes = std::mem::take(&mut self.streamed)
+            .into_iter()
+            .map(|r| (r.start, r.end.saturating_sub(r.start)))
+            .collect::<Vec<_>>();
+        for object in &prepared.objects {
+            self.write(object.block, &object.bytes, "ordinary object")?;
+            writes.push((object.block, 1));
+        }
+        for object in &prepared.allocation.pool_writes {
+            self.write(object.block, &object.bytes, "pool block")?;
+            writes.push((object.block, 1));
+        }
+        for (at, bytes) in &checkpoint.ephemeral {
+            self.write(*at, bytes, "ephemeral object")?;
+            writes.push((*at, 1));
+        }
+        self.write(checkpoint.map.0, &checkpoint.map.1, "checkpoint map")?;
+        writes.push((checkpoint.map.0, 1));
+        debug!("flush before checking checkpoint {}", prepared.xid);
+        self.disk.flush()?;
+
+        debug!(
+            "check pending superblock at block {}",
+            checkpoint.superblock
+        );
+        stamp(&mut prepared.container_superblock)?;
+        let candidate =
+            Candidate::open(&prepared.container_superblock, &self.current).map_err(Error::Check)?;
+        let report = check::delta(
+            &candidate,
+            &self.current,
+            &Expectation {
+                written_blocks: &writes,
+                created,
+                written_ranges,
+            },
+        );
+        if !report.is_clean() {
+            return Err(Error::Check(report));
+        }
+        if let Some(journal) = &mut self.journal {
+            let volume = prepared
+                .objects
+                .iter()
+                .filter_map(|o| ApfsSuperblock::ref_from_prefix(&o.bytes).ok())
+                .map(|(sb, _)| sb)
+                .find(|sb| sb.header.kind() == TYPE_FS)
+                .ok_or(Error::Invalid("missing staged volume superblock"))?;
+            journal.authorize(Anchor::new(
+                prepared.xid,
+                &prepared.container_superblock,
+                volume,
+            )?)?;
+        }
+
+        self.write(
+            checkpoint.superblock,
+            &prepared.container_superblock,
+            "checkpoint superblock",
+        )?;
+        debug!("flush published checkpoint {}", prepared.xid);
+        self.disk.flush()?;
+        self.disk.advance(prepared.allocation.bitmap, Vec::new());
+        self.current = candidate.into_container();
+        self.mount.mark_durable();
+        self.latest = Some(prepared.container_superblock);
+        Ok(CommitReport {
+            xid: prepared.xid,
+            superblock: checkpoint.superblock,
+            pre_publication_writes: writes,
+            dry_run: self.rollback_path.is_none(),
+        })
+    }
+
+    /// Finishes a clean unmount. Without a durable commit, the medium has no
+    /// new superblock to copy. A failed session must be dropped as read-only.
+    pub fn close_clean(&mut self) -> Result<(), Error> {
+        self.require_writable()?;
+        self.read_only = true;
+        if let Some(bytes) = self.latest.take() {
+            self.disk.declare_unmount();
+            self.write(0, &bytes, "block zero at clean unmount")?;
+            debug!("flush block zero after checkpoint {}", self.current.xid());
+            self.disk.flush()?;
+        }
+        Ok(())
+    }
+
+    fn require_writable(&self) -> Result<(), Error> {
+        if self.read_only {
+            Err(Error::ReadOnly)
+        } else {
+            Ok(())
+        }
+    }
+
+    fn latch<T>(&mut self, result: &Result<T, Error>) {
+        if result.is_err() {
+            self.read_only = true;
+            self.disk.allow(Vec::new());
+        }
+    }
+
+    fn start_journal(&mut self) -> Result<(), Error> {
+        if self.journal.is_none()
+            && let Some(path) = &self.rollback_path
+        {
+            let layout = Layout::read(&self.current)?;
+            self.journal = Some(Journal::create(
+                path,
+                &self.current,
+                self.disk.inner(),
+                &layout,
+            )?);
+        }
+        Ok(())
+    }
+
+    fn write(&mut self, at: u64, bytes: &[u8], what: &str) -> Result<(), Error> {
+        let bs = u64::from(self.current.block_size());
+        let offset = at
+            .checked_mul(bs)
+            .ok_or(Error::Invalid("write offset wraps"))?;
+        check_write(offset, bytes, self.disk.len())?;
+        if bytes.is_empty() || !(bytes.len() as u64).is_multiple_of(bs) {
+            return Err(Error::Invalid("write is not a whole container block"));
+        }
+        let blocks = (bytes.len() as u64)
+            .checked_div(bs)
+            .ok_or(Error::Invalid("zero block size"))?;
+        if let Some(journal) = &mut self.journal {
+            journal.save(
+                &self.current,
+                std::iter::once(at..at.saturating_add(blocks)),
+            )?;
+        }
+        debug!("write {what} at container block {at}, {blocks} blocks");
+        self.disk.write_at(offset, bytes)?;
+        Ok(())
+    }
+}
+
+fn union(mut runs: Vec<Range<u64>>) -> Vec<Range<u64>> {
+    runs.sort_unstable_by_key(|r| r.start);
+    let mut merged: Vec<Range<u64>> = Vec::new();
+    for r in runs {
+        if let Some(last) = merged.last_mut()
+            && r.start <= last.end
+        {
+            last.end = last.end.max(r.end);
+        } else {
+            merged.push(r);
+        }
+    }
+    merged
+}
+
+struct Partition<D> {
+    disk: Arc<D>,
+    offset: u64,
+}
+
+impl<D: WritableDevice> Partition<D> {
+    fn open(disk: Arc<D>) -> Result<Arc<Self>, Error> {
+        let offset = gpt::apfs_partition_offset(disk.as_ref())?.unwrap_or(0);
+        if !offset.is_multiple_of(ALIGN as u64) || offset >= disk.len() {
+            return Err(Error::Invalid(
+                "APFS partition is outside the image or unaligned",
+            ));
+        }
+        Ok(Arc::new(Self { disk, offset }))
+    }
+}
+
+impl<D: WritableDevice> BlockDevice for Partition<D> {
+    fn read_at(&self, offset: u64, buf: &mut [u8]) -> io::Result<()> {
+        self.disk.read_at(
+            self.offset
+                .checked_add(offset)
+                .ok_or(io::ErrorKind::UnexpectedEof)?,
+            buf,
+        )
+    }
+
+    fn len(&self) -> u64 {
+        self.disk.len().saturating_sub(self.offset)
+    }
+}
+
+impl<D: WritableDevice> WritableDevice for Partition<D> {
+    fn write_at(&self, offset: u64, buf: &[u8]) -> io::Result<()> {
+        self.disk.write_at(
+            self.offset
+                .checked_add(offset)
+                .ok_or(io::ErrorKind::UnexpectedEof)?,
+            buf,
+        )
+    }
+
+    fn flush(&self) -> io::Result<()> {
+        self.disk.flush()
+    }
+}
+
+#[cfg(test)]
+mod tests;

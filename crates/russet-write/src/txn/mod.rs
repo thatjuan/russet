@@ -103,6 +103,7 @@ pub struct PlacedObject {
 #[derive(Debug)]
 pub struct Prepared {
     pub xid: u64,
+    pub(crate) base_checksum: u64,
     /// Checksummed objects in dependency order, with physical destinations.
     pub objects: Vec<PlacedObject>,
     pub allocation: Sealed,
@@ -289,6 +290,13 @@ impl Txn {
         Ok(extent)
     }
 
+    pub(crate) fn owns_data(&self, range: &std::ops::Range<u64>) -> bool {
+        self.data_extents
+            .iter()
+            .filter_map(|e| e.range())
+            .any(|owned| owned.start <= range.start && range.end <= owned.end)
+    }
+
     /// Queues committed file data whose references the caller has removed.
     pub fn retire_data(&mut self, extent: Extent) -> Result<(), Error> {
         let range = extent
@@ -385,6 +393,7 @@ impl Txn {
         let mut container_superblock = self.container_superblock;
         let (nx, _) = NxSuperblock::mut_from_prefix(&mut container_superblock)
             .map_err(|_| Error::Corrupt("container superblock"))?;
+        let base_checksum = nx.header.checksum.get();
         nx.header.checksum = 0.into();
         nx.header.xid = xid.into();
         nx.next_xid = add(xid, 1)?.into();
@@ -392,6 +401,7 @@ impl Txn {
         nx.omap_oid = map.into();
         Ok(Prepared {
             xid,
+            base_checksum,
             objects,
             allocation,
             committed_bitmap,

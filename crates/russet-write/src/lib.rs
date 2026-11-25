@@ -16,6 +16,7 @@
 
 pub mod alloc;
 pub mod btree;
+pub mod commit;
 #[cfg(feature = "crash")]
 pub mod crash;
 pub mod device;
