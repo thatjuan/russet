@@ -15,4 +15,6 @@
     )
 )]
 
+#[cfg(feature = "crash")]
+pub mod crash;
 pub mod device;
