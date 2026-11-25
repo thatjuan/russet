@@ -514,9 +514,10 @@ impl Writer {
             info!("closed the image cleanly");
         }
         match (&state.failed, committed) {
-            (None, Ok(())) => cleanup,
+            (None, Ok(())) => Ok(()),
             (failed, _) => Err(failed.clone().unwrap_or_default()),
         }
+        .and(cleanup)
     }
 
     /// Free blocks as `statfs` counts them, with the open transaction's allocations.
