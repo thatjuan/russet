@@ -176,8 +176,8 @@ struct Prepared {
     mountpoint: PathBuf,
     /// Root mounts of block devices let the kernel hold the device.
     block_source: Option<PathBuf>,
-    /// With `--read-write`: the device held for writing, or why it could not be.
-    hold: Option<Result<Arc<FileDevice<Writable>>, Access>>,
+    /// With `--read-write` on an image: the hold, or why it could not be taken.
+    hold: Result<Option<Arc<FileDevice<Writable>>>, Access>,
 }
 
 fn prepare(args: &MountArgs) -> Result<Prepared, Failure> {
@@ -190,14 +190,17 @@ fn prepare(args: &MountArgs) -> Result<Prepared, Failure> {
         message: format!("{}: {err}", args.device.display()),
     })?;
     let device = Arc::new(device);
-    let block_source = (nix::unistd::geteuid().is_root()
-        && crate::writable::is_block_device(&args.device))
-    .then(|| std::path::absolute(&args.device))
-    .transpose()?;
-    // Held from here on, so that nothing else opens the image for writing.
-    let hold = args
-        .read_write
-        .map(|_| crate::writable::hold(&args.device).map(Arc::new));
+    let is_block_device = crate::writable::is_block_device(&args.device);
+    let block_source = (nix::unistd::geteuid().is_root() && is_block_device)
+        .then(|| std::path::absolute(&args.device))
+        .transpose()?;
+    // Block devices are ineligible. A writable probe would also leave an O_EXCL
+    // descriptor in the launcher until the kernel tried to take its own hold.
+    let hold = if args.read_write.is_some() && !is_block_device {
+        crate::writable::hold(&args.device).map(|file| Some(Arc::new(file)))
+    } else {
+        Ok(None)
+    };
     let container = Arc::new(Container::open(Arc::clone(&device) as _)?);
     let select = &args.select;
     let volume = choose_volume(&container, select.volume.as_deref())?;
@@ -444,11 +447,9 @@ fn open_and_mount(
         hold,
     } = prepared;
     let key = volume_key(&container, &volume, secret, args.select.user)?;
-    let held = match (args.read_write, hold) {
-        (Some(mode), Some(hold)) => {
-            read_write(args, mode, &container, &volume, key.as_ref(), hold)?
-        }
-        _ => None,
+    let held = match args.read_write {
+        Some(mode) => read_write(args, mode, &container, &volume, key.as_ref(), hold)?,
+        None => None,
     };
     let from_key_file = args.select.secret.key_file.is_some();
     let block_size = container.block_size();
@@ -585,13 +586,13 @@ fn read_write(
     container: &Container,
     volume: &VolumeInfo,
     key: Option<&russet_core::VolumeKey>,
-    hold: Result<Arc<FileDevice<Writable>>, Access>,
+    hold: Result<Option<Arc<FileDevice<Writable>>>, Access>,
 ) -> Result<Option<Arc<FileDevice<Writable>>>, Failure> {
     let access = hold.as_ref().err().cloned().unwrap_or(Access::Exclusive);
     let judged = crate::writable::judge_held(&args.device, container, volume, key, access);
     let reasons: Vec<String> = match (judged, hold) {
-        (Ok(_eligible), Ok(device)) => return Ok(Some(device)),
-        (Ok(_), Err(_)) => vec!["the device could not be held for writing".to_owned()],
+        (Ok(_eligible), Ok(Some(device))) => return Ok(Some(device)),
+        (Ok(_), _) => vec!["the device could not be held for writing".to_owned()],
         (Err(refusals), _) => refusals.iter().map(ToString::to_string).collect(),
     };
     if mode == ReadWrite::Require {

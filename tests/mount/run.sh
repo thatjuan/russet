@@ -223,7 +223,9 @@ sudo "$russet" mount "$loop" "$mnt" --read-write=require 2>"$work/loop.err" || s
 mountpoint -q "$mnt" && fail "loop: required writing left a mount"
 
 echo "== --no-sandbox leaves the server unconfined"
-sudo "$russet" mount "$loop" "$mnt" --no-sandbox
+sudo "$russet" mount "$loop" "$mnt" --read-write --no-sandbox
+[[ $(findmnt -rn -o VFS-OPTIONS --mountpoint "$mnt") == ro,* ]] \
+    || fail "loop: refusing writing did not fall back to a read-only mount"
 pid=$(pgrep -n -f "russet mount $loop ")
 sudo grep -q '^CapEff:\s*0*[1-9a-f]' "/proc/$pid/status" || fail "--no-sandbox dropped the capabilities"
 if [[ -z ${RUSSET:-} ]]; then
