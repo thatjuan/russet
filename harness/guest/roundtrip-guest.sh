@@ -18,6 +18,10 @@ out=$HOME/out
 mkdir -p "$out"
 rm -f "$out/$name".*
 
+# As root in a VM; on main-mac as a host (RUSSET_HOST) there is no sudo, and the walk skips
+# what the user may not list, such as the .fseventsd a read-write mount leaves to root.
+as_root() { if [[ -n ${RUSSET_HOST:-} ]]; then "$@"; else sudo "$@"; fi; }
+
 container=$("$here/attach.sh" "$image")
 trap '"$here/detach.sh" "$image"' EXIT
 volume=${container}s1
@@ -26,9 +30,9 @@ fsck() { "$here/fsck.sh" "$container" >"$out/$name.$1.txt" || { cat "$out/$name.
 manifest() {
 	local mnt
 	mnt=$("$here/mount.sh" "$volume")
-	# As root: after a read-write mount macOS keeps .fseventsd readable by root only.
+	# As root where there is one: after a read-write mount macOS keeps .fseventsd to root.
 	# shellcheck disable=SC2024 # the manifest goes to our own home folder
-	sudo python3 "$here/manifest.py" --image "$name" --root "$mnt" --device "$volume" \
+	as_root python3 "$here/manifest.py" --image "$name" --root "$mnt" --device "$volume" \
 		--container-offset "$offset" -o /dev/stdout >"$out/$name.$1.json"
 	diskutil unmount "$mnt" >/dev/null
 }
@@ -37,7 +41,7 @@ fsck fsck1
 manifest manifest1
 mnt=$("$here/mount.sh" -w "$volume")
 # shellcheck disable=SC2024 # the results go to our own home folder, as russet
-sudo python3 "$here/apply-ops.py" "$mnt" "$ops" >"$out/$name.ops-results.txt"
+as_root python3 "$here/apply-ops.py" "$mnt" "$ops" >"$out/$name.ops-results.txt"
 diskutil unmount "$mnt" >/dev/null
 fsck fsck2
 manifest manifest2

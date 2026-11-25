@@ -51,6 +51,10 @@ enum Cmd {
         /// macOS releases to run on, in parallel: 27, 26 or both (the default).
         #[arg(long = "release", value_parser = ["27", "26"])]
         releases: Vec<String>,
+        /// Where a release runs, as <release>=<target>, such as 27=host:main-mac; by
+        /// default the VM russet-macos<release>.
+        #[arg(long = "target", value_name = "RELEASE=TARGET")]
+        targets: Vec<String>,
         /// The write-design step whose rules the Linux side follows.
         #[arg(long, default_value = "A", value_parser = ["A", "B", "C", "D"])]
         step: String,
@@ -161,6 +165,7 @@ fn main() -> ExitCode {
         Cmd::Run {
             rounds,
             releases,
+            targets,
             step,
             templates,
             chain,
@@ -181,6 +186,11 @@ fn main() -> ExitCode {
                     .map_or(1, |d| d.as_nanos() as u64)
             });
             config(&root, step_of(&step), linux_ops, macos_ops).and_then(|cfg| {
+                let targets = targets
+                    .iter()
+                    .filter_map(|t| t.split_once('='))
+                    .map(|(r, t)| (r.to_owned(), t.to_owned()))
+                    .collect();
                 let run = Run {
                     cfg,
                     seed,
@@ -189,6 +199,7 @@ fn main() -> ExitCode {
                     batch: batch.max(1),
                     templates,
                     plant,
+                    targets,
                 };
                 run.go(&releases)
             })
@@ -213,6 +224,8 @@ struct Run {
     batch: u64,
     templates: Vec<String>,
     plant: bool,
+    /// Release to target, where one is not its VM.
+    targets: Vec<(String, String)>,
 }
 
 impl Run {
@@ -280,7 +293,12 @@ impl Run {
         dir: &Path,
         results: &Mutex<std::fs::File>,
     ) -> Result<(u64, u64), String> {
-        let vm = Vm::of_release(&self.cfg.root, release);
+        let target = self
+            .targets
+            .iter()
+            .find(|(r, _)| r == release)
+            .map(|(_, t)| t.as_str());
+        let vm = Vm::of_release(&self.cfg.root, release, target);
         let release_seed = splitmix64(self.seed ^ release.parse::<u64>().unwrap_or(0));
         let plant_at = self
             .plant
@@ -388,7 +406,11 @@ fn replay(root: &Path, results: &Path, line: usize) -> Result<bool, String> {
             cfg.commit
         );
     }
-    let vm = Vm::of_release(root, &plan.release);
+    let vm = Vm::of_release(
+        root,
+        &plan.release,
+        row["vm"].as_str().filter(|v| v.starts_with("host:")),
+    );
     let dir = root.join(format!("target/roundtrip/replay-{}-{}", plan.seed, round));
     let mut chain = Chain::start(&cfg, plan, dir)?;
     vm.revert()?;

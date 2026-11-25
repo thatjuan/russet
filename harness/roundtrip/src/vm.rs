@@ -10,10 +10,11 @@ pub struct Vm {
 }
 
 impl Vm {
-    /// The VM of macOS `release` (27 or 26).
-    pub fn of_release(root: &Path, release: &str) -> Vm {
+    /// Where macOS `release` (27 or 26) runs: `target` when given, such as
+    /// `host:main-mac`, else the VM `russet-macos<release>`.
+    pub fn of_release(root: &Path, release: &str, target: Option<&str>) -> Vm {
         Vm {
-            name: format!("russet-macos{release}"),
+            name: target.map_or_else(|| format!("russet-macos{release}"), str::to_owned),
             script: root.join("harness/vm.sh"),
         }
     }

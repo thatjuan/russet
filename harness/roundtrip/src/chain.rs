@@ -202,9 +202,24 @@ impl<'a> Chain<'a> {
             .arg(&self.image)
             .output()
             .map_err(|e| format!("russet verify: {e}"))?;
-        if !verify.status.success() {
-            let out = String::from_utf8_lossy(&verify.stdout);
-            failures.extend(out.lines().take(20).map(|l| format!("russet verify: {l}")));
+        // Differences under what the comparison allows are not differences: on main-mac as
+        // a host the walk cannot list the .fseventsd that macOS keeps to root.
+        let out = String::from_utf8_lossy(&verify.stdout);
+        let lines: Vec<&str> = out.lines().collect();
+        let differences: Vec<&str> = lines
+            .split_last()
+            .map_or(&[][..], |(_, rest)| rest)
+            .iter()
+            .copied()
+            .filter(|l| !l.split(':').next().is_some_and(allowed_path))
+            .collect();
+        if !(verify.status.success() || verify.status.code() == Some(1) && differences.is_empty()) {
+            let shown = if differences.is_empty() {
+                lines.clone()
+            } else {
+                differences
+            };
+            failures.extend(shown.iter().take(20).map(|l| format!("russet verify: {l}")));
         }
         failures.extend(checker(&self.image, "after macOS"));
         self.model = Model::from_manifest(&read("manifest2.json")?, self.cfg.step)

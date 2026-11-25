@@ -4,7 +4,7 @@
 set -euo pipefail
 [[ $# -eq 1 && -f $1 ]] || { echo "usage: attach.sh <image>" >&2; exit 2; }
 # -imagekey makes hdiutil take the file as raw whatever its name.
-listing=$(hdiutil attach -nobrowse -nomount -imagekey diskimage-class=CRawDiskImage "$1" 2> >(grep -v 'is deprecated' >&2))
+listing=$(hdiutil attach -nobrowse -nomount -noautofsck -imagekey diskimage-class=CRawDiskImage "$1" 2> >(grep -v 'is deprecated' >&2))
 container=$(awk '/EF57347C-/ { print $1 }' <<<"$listing")
 if [[ -z $container ]]; then
 	echo "attach.sh: no APFS container in: $listing" >&2
