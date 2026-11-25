@@ -1,0 +1,140 @@
+#!/usr/bin/env bash
+# Read-write mounts of copies of plain-cs-100 driven to the main free queue's bound and
+# to the free-space floor (issue 127). Linux only, run on spider as an unprivileged user:
+#
+#   cargo xtask spider -- tests/mount/bound.sh
+#
+# Each case logs every operation that answered success. When the mount stops taking
+# changes, `russet unmount` must succeed, since the mount commits what it has before
+# the bound refuses a commit; every logged operation must then be on the image, which
+# `russet check` must find clean with block 0 current, and `russet info` must refuse a
+# read-write mount. RUSSET=<binary> tests that binary instead of a debug build.
+set -euo pipefail
+
+root=$(cd "$(dirname "$0")/../.." && pwd)
+if [[ -n ${RUSSET:-} ]]; then
+    russet=$(realpath "$RUSSET")
+else
+    cargo build -q -p russet --manifest-path "$root/Cargo.toml"
+    russet="$root/target/debug/russet"
+fi
+work=$(mktemp -d "${TMPDIR:-/tmp}/russet-bound.XXXXXX")
+mnt="$work/mnt"
+img="$work/plain-cs-100.img"
+mkdir "$mnt"
+failures=0
+
+cleanup() {
+    if mountpoint -q "$mnt"; then fusermount3 -u -z "$mnt" 2>/dev/null || true; fi
+    pkill -f "russet mount $work/" 2>/dev/null || true
+    rm -rf "$work"
+}
+trap cleanup EXIT
+
+fail() {
+    echo "FAIL: $*"
+    failures=$((failures + 1))
+}
+
+fresh() {
+    gunzip -c "$root/fixtures/out/plain-cs-100.img.gz" | cp --sparse=always /dev/stdin "$img"
+    rm -f "$img.russet-rollback"
+    "$russet" mount "$img" "$mnt" --read-write=require 2>"$work/mount.err" || {
+        cat "$work/mount.err"
+        fail "the read-write mount failed"
+        exit 1
+    }
+}
+
+# After the mount stopped: unmount, then everything in $work/done must be there.
+finish() {
+    local what=$1 why
+    "$russet" unmount "$mnt" 2>"$work/unmount.err" || { cat "$work/unmount.err"; fail "$what: russet unmount"; }
+    "$russet" check "$img" | tail -1 | grep -q '^0 findings' || fail "$what: russet check"
+    "$russet" info "$img" >"$work/info.txt"
+    grep -q 'not cleanly unmounted' "$work/info.txt" && fail "$what: block 0 is behind"
+    why=$(grep -o 'writable: .*' "$work/info.txt")
+    [[ $why == "writable: no"* ]] || fail "$what: still writable after the mount stopped ($why)"
+    echo "$what: $why"
+    "$russet" mount "$img" "$mnt" 2>/dev/null
+    local missing=0
+    while read -r kind path sum; do
+        case $kind in
+        d) [[ -d $mnt/$path ]] ;;
+        f) [[ -f $mnt/$path ]] ;;
+        l) [[ -L $mnt/$path ]] ;;
+        s) [[ $(sha256sum <"$mnt/$path" | cut -d' ' -f1) == "$sum" ]] ;;
+        esac || missing=$((missing + 1))
+    done <"$work/done"
+    [[ $missing -eq 0 ]] || fail "$what: $missing of $(wc -l <"$work/done") operations that answered success are missing"
+    echo "$what: $(wc -l <"$work/done") operations, all on the image"
+    fusermount3 -u "$mnt"
+    sleep 0.5
+}
+
+echo "== creations and fsyncs until the main free queue's bound"
+fresh
+: >"$work/done"
+n=0
+while :; do
+    mkdir "$mnt/d$n" 2>"$work/op.err" || break
+    echo "d d$n" >>"$work/done"
+    touch "$mnt/d$n/f" 2>"$work/op.err" || break
+    echo "f d$n/f" >>"$work/done"
+    ln -s f "$mnt/d$n/l" 2>"$work/op.err" || break
+    echo "l d$n/l" >>"$work/done"
+    if ((n % 40 == 0)); then
+        python3 -c "import os,sys; fd=os.open(sys.argv[1], os.O_RDONLY); os.fsync(fd)" "$mnt" || break
+    fi
+    n=$((n + 1))
+    ((n < 200000)) || { fail "no bound after $n rounds"; break; }
+done
+grep -q "Read-only file system" "$work/op.err" || { cat "$work/op.err"; fail "the mount stopped with something else than EROFS"; }
+finish "the queue's bound"
+
+echo "== 1 MiB files until the floor"
+fresh
+: >"$work/done"
+n=0
+while :; do
+    head -c 1048576 /dev/urandom >"$work/data"
+    cp "$work/data" "$mnt/data$n" 2>"$work/op.err" || break
+    echo "s data$n $(sha256sum <"$work/data" | cut -d' ' -f1)" >>"$work/done"
+    n=$((n + 1))
+    ((n < 1000)) || { fail "no floor after $n MiB"; break; }
+done
+grep -Eq "No space left on device|Read-only file system" "$work/op.err" || { cat "$work/op.err"; fail "the copy stopped with something else than ENOSPC"; }
+# The mount may take more changes after ENOSPC; it stops once nothing fits.
+for i in $(seq 100000); do mkdir "$mnt/after$i" 2>/dev/null || break; echo "d after$i" >>"$work/done"; done
+finish "the floor"
+
+echo "== two writers until the bound"
+fresh
+: >"$work/done.1"
+: >"$work/done.2"
+for w in 1 2; do
+    (
+        mkdir "$mnt/w$w" && echo "d w$w" >>"$work/done.$w" || exit 0
+        n=0
+        while mkdir "$mnt/w$w/d$n" 2>/dev/null; do
+            echo "d w$w/d$n" >>"$work/done.$w"
+            touch "$mnt/w$w/d$n/f" 2>/dev/null || break
+            echo "f w$w/d$n/f" >>"$work/done.$w"
+            n=$((n + 1))
+        done
+    ) &
+done
+for r in 1 2 3 4; do
+    ( while mountpoint -q "$mnt" && [[ ! -e $work/stop ]]; do find "$mnt" -maxdepth 2 >/dev/null 2>&1 || true; done ) &
+done
+wait %1 %2
+touch "$work/stop"
+wait
+cat "$work/done.1" "$work/done.2" >"$work/done"
+finish "two writers"
+
+if [[ $failures -gt 0 ]]; then
+    echo "$failures failures"
+    exit 1
+fi
+echo "all bound tests passed"

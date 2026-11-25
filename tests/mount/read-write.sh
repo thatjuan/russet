@@ -326,7 +326,8 @@ sleep 0.5
 
 echo "== two writers and eight readers for $stress seconds"
 # On a 100 MiB image the writers can reach the main free queue's bound within the
-# minute; the mount then goes read-only, and the image must still be clean.
+# minute; the mount then commits what it has and goes read-only, and the image must
+# still be clean (tests/mount/bound.sh checks that nothing answered is lost).
 fresh
 mount_rw
 pid=$(server_pid)
@@ -365,13 +366,15 @@ for r in $(seq 8); do
 done
 for job in "${jobs[@]}"; do wait "$job" || fail "a stress worker failed"; done
 echo "the writers made $(($(cat "$work/writer1") + $(cat "$work/writer2"))) directories"
-if "$russet" unmount "$mnt" 2>"$work/unmount.err"; then
-    check_image "the stress run"
-else
-    grep -q "main free queue would have" "$work/unmount.err" || { cat "$work/unmount.err"; fail "russet unmount after the stress run"; }
+# The mount commits what it has before the bound, so the unmount succeeds either way;
+# at the bound eligibility refuses the next read-write mount for the queue.
+"$russet" unmount "$mnt" 2>"$work/unmount.err" || { cat "$work/unmount.err"; fail "russet unmount after the stress run"; }
+if "$russet" info "$img" | grep -q 'writable: no (the main free queue'; then
     echo "the writers reached the main free queue's bound"
     "$russet" check "$img" | tail -1 | grep -q '^0 findings' || fail "russet check after the bound"
     "$russet" info "$img" | grep -q 'not cleanly unmounted' && fail "block 0 is behind after the bound"
+else
+    check_image "the stress run"
 fi
 
 if [[ $failures -gt 0 ]]; then

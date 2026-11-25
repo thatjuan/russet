@@ -1,6 +1,7 @@
 //! Stages metadata for one checkpoint over the committed trees. Preparing a
 //! transaction assigns blocks and checksums objects. The commit layer writes them.
 
+mod headroom;
 mod omap;
 mod place;
 
@@ -25,6 +26,7 @@ use zerocopy::{FromBytes, IntoBytes};
 use crate::alloc::{AllocationCounts, Allocator, Extent, Sealed};
 use crate::btree::{MutTree, NodeId, Storage};
 
+pub use headroom::Headroom;
 use omap::ObjectMap;
 use place::{Placement, Plan};
 

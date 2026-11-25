@@ -492,12 +492,32 @@ fn space_manager(container: &Container) -> Result<Vec<Refusal>, russet_core::Err
 
     let floor = crate::alloc::free_space_floor(container);
     let free = main.free_count.get();
+    let mib = |blocks: u64| blocks.saturating_mul(u64::from(container.block_size())) >> 20;
     if free < floor {
-        let mib = |blocks: u64| blocks.saturating_mul(u64::from(container.block_size())) >> 20;
         refusals.push(Refusal::LowFreeSpace {
             free_mib: mib(free),
             floor_mib: mib(floor),
         });
+    }
+    // A mount commits before the next commit would leave no room for another change
+    // (issue 127), so a volume left there takes none: refuse it for the queue or for
+    // the space the change needs above the floor. A volume the writer cannot open is
+    // refused for its own reasons elsewhere.
+    if refusals.is_empty()
+        && let Ok(room) = crate::txn::Txn::begin(container).and_then(|tx| tx.headroom())
+        && !room.fits_another()
+    {
+        if room.queue_is_full() {
+            refusals.push(Refusal::MainQueueNearLimit {
+                nodes: room.queue_nodes,
+                limit: room.queue_limit,
+            });
+        } else {
+            refusals.push(Refusal::LowFreeSpace {
+                free_mib: mib(free),
+                floor_mib: mib(floor.saturating_add(room.allocated_after_another)),
+            });
+        }
     }
     Ok(refusals)
 }

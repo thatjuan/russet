@@ -79,7 +79,7 @@ With `--read-write` on an image file whose volume passes every test, the mount i
 
 Writes go to the device as they arrive. The records that make them visible are committed at `fsync` or `fsyncdir`, which return once the commit is on the device; five seconds after the first uncommitted change; one second after writing goes idle; and at unmount. Before the first commit the server saves what it will overwrite to `<image>.russet-rollback`.
 
-A commit that fails, or that would reach the main free queue's bound or the free-space floor, makes the mount read-only: what was not yet committed is lost, and every change answers `EROFS`. At the bound or the floor, mounting the volume once on a Mac releases the queued blocks, and writing can then resume.
+Before the main free queue's bound or the free-space floor would refuse a commit, the mount commits what it has, and once not even one more change fits it becomes read-only with nothing lost: `fsync` still succeeds, every change answers `EROFS`, and a `write` that meets the floor first answers `ENOSPC`. Mounting the volume once on a Mac then releases the queued blocks, and writing can resume. A commit that fails otherwise also makes the mount read-only, and what was not yet committed is lost.
 
 A plain `umount` or `fusermount3 -u` of a read-write mount does not wait for the last commit. `russet unmount` does.
 

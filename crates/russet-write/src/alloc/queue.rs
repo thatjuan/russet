@@ -252,7 +252,7 @@ impl Queue {
         Ok(oldest.extent)
     }
 
-    fn nodes(&self) -> u64 {
+    pub(super) fn nodes(&self) -> u64 {
         self.tree.as_ref().map_or(0, |t| t.info().node_count.get())
     }
 
