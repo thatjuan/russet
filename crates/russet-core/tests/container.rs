@@ -16,6 +16,7 @@ use russet_core::names::NameRule;
 use russet_core::omap::Omap;
 use russet_core::ondisk::object::TYPE_NX_SUPERBLOCK;
 use russet_core::ondisk::omap::VAL_ENCRYPTED;
+use russet_core::recovery::BlockZeroRecovery;
 use russet_core::{BlockDevice, Container, Error, FileDevice, MemDevice, btree::BTree, checksum};
 
 const FIXTURES: [&str; 6] = [
@@ -28,6 +29,7 @@ const FIXTURES: [&str; 6] = [
 ];
 
 mod common;
+use common::forge::{block, restamp};
 use common::{fixture, manifest};
 
 fn open(path: &Path) -> Container {
@@ -98,6 +100,89 @@ fn a_damaged_newest_checkpoint_falls_back_to_the_previous_one() {
         &container.volumes().unwrap()[0],
     );
     assert_eq!((&old.name, old.uuid), (&new.name, new.uuid));
+}
+
+#[test]
+fn recovers_the_newest_checkpoint_without_block_zero() {
+    for fixture_name in ["plain-cs", "gpt", "enc-new"] {
+        let path = fixture(fixture_name);
+        let original = open(&path);
+        let mut image = std::fs::read(path).unwrap();
+        let offset = manifest(fixture_name)["container_offset"].as_u64().unwrap() as usize;
+        image[offset..][..4096].fill(0);
+        let source = Arc::new(MemDevice::new(image));
+        assert!(Container::open(source.clone()).is_err());
+        let recovered = Container::open_recovering_block_zero(source.clone()).unwrap();
+        assert_eq!(recovered.xid(), original.xid(), "{fixture_name}");
+        assert_eq!(recovered.volumes().unwrap(), original.volumes().unwrap());
+        let plan = BlockZeroRecovery::plan(source).unwrap().unwrap();
+        plan.check_replacement().unwrap();
+        assert_eq!(plan.offset, offset as u64);
+        assert!(checksum::verify(&plan.replacement));
+    }
+}
+
+struct UnreadableBlockZero(MemDevice);
+
+impl BlockDevice for UnreadableBlockZero {
+    fn read_at(&self, offset: u64, buf: &mut [u8]) -> std::io::Result<()> {
+        if offset == 0 {
+            return Err(std::io::Error::other("unreadable block zero"));
+        }
+        self.0.read_at(offset, buf)
+    }
+
+    fn len(&self) -> u64 {
+        self.0.len()
+    }
+}
+
+#[test]
+fn recovers_when_block_zero_returns_an_io_error() {
+    let path = fixture("plain-cs");
+    let original = open(&path);
+    let source = UnreadableBlockZero(MemDevice::new(std::fs::read(path).unwrap()));
+    let recovered = Container::open_recovering_block_zero(Arc::new(source)).unwrap();
+    assert_eq!(recovered.xid(), original.xid());
+}
+
+#[test]
+fn refuses_conflicting_checkpoint_superblocks() {
+    use russet_core::ondisk::NxSuperblock;
+
+    let path = fixture("plain-cs");
+    let original = open(&path);
+    let sb = original.superblock();
+    let other = (sb.xp_desc_base.get()..sb.xp_desc_base.get() + u64::from(sb.xp_desc_blocks.get()))
+        .find(|&at| {
+            let block = original.blocks().read(at, 4096, "descriptor").unwrap();
+            &block[32..36] == b"NXSB"
+                && u64::from_le_bytes(block[16..24].try_into().unwrap()) != original.xid()
+        })
+        .unwrap();
+    let mut image = std::fs::read(path).unwrap();
+    image[..4096].fill(0);
+    block(&mut image, other)[std::mem::offset_of!(NxSuperblock, uuid)] ^= 1;
+    restamp(&mut image, other);
+    let err = BlockZeroRecovery::plan(Arc::new(MemDevice::new(image)))
+        .err()
+        .unwrap();
+    assert!(err.to_string().contains("conflicting checkpoint"), "{err}");
+}
+
+#[test]
+fn a_damaged_ephemeral_object_allows_read_only_fallback_but_refuses_repair() {
+    let path = fixture("plain-ci");
+    let original = open(&path);
+    let (spaceman, _) = original.space_manager_object().unwrap();
+    let mut image = std::fs::read(path).unwrap();
+    block(&mut image, 0).fill(0);
+    block(&mut image, spaceman)[100] ^= 1;
+    let plan = BlockZeroRecovery::plan(Arc::new(MemDevice::new(image)))
+        .unwrap()
+        .unwrap();
+    assert!(plan.xid() < original.xid());
+    assert!(plan.check_replacement().is_err());
 }
 
 /// Every catalog root resolves through the volume's object map to a block whose checksum

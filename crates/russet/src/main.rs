@@ -1,9 +1,10 @@
-//! The `russet` command line: `info`, `mount` (Linux only), `verify`, `census`, `check` and `rollback`.
+//! The `russet` command line.
 
 mod census;
 #[cfg(target_os = "linux")]
 mod mount;
 mod open;
+mod repair;
 mod secret;
 mod verify;
 mod writable;
@@ -20,7 +21,7 @@ use russet_core::{
 
 use open::{
     Failure, SecretArgs, Unlock, VolumeArgs, choose_snapshot, choose_volume, given_secret,
-    parse_uuid, volume_key,
+    open_container, parse_uuid, volume_key,
 };
 
 /// Reads APFS volumes on Linux, and writes new files to plain ones on request.
@@ -33,6 +34,14 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Recover a damaged block 0 of an image from its checkpoint ring.
+    RepairBlock0 {
+        /// A raw APFS container or GPT disk image.
+        image: PathBuf,
+        /// Apply the repair. The default is a dry run.
+        #[arg(long)]
+        write: bool,
+    },
     /// Restore an image to its state before its last russet write session.
     Rollback {
         /// The image with its .russet-rollback file alongside it.
@@ -42,6 +51,9 @@ enum Command {
     Info {
         /// An image file, a block device or a partition.
         device: PathBuf,
+        /// Find the checkpoint ring if the container's block 0 is damaged.
+        #[arg(long)]
+        recover_block0: bool,
         /// Print JSON instead of text.
         #[arg(long)]
         json: bool,
@@ -69,6 +81,9 @@ enum Command {
     Check {
         /// An image file, a block device or a partition.
         device: PathBuf,
+        /// Find the checkpoint ring if the container's block 0 is damaged.
+        #[arg(long)]
+        recover_block0: bool,
         /// Print JSON instead of text.
         #[arg(long)]
         json: bool,
@@ -102,6 +117,7 @@ enum Command {
 
 fn main() -> ExitCode {
     match Cli::parse().command {
+        Command::RepairBlock0 { image, write } => report(repair::block_zero(&image, write)),
         Command::Rollback { image } => {
             #[cfg(target_os = "linux")]
             let _ = env_logger::try_init();
@@ -116,9 +132,13 @@ fn main() -> ExitCode {
                 }
             }
         }
-        Command::Info { device, json } => {
+        Command::Info {
+            device,
+            json,
+            recover_block0,
+        } => {
             default_sigpipe();
-            report(info(&device, json))
+            report(info(&device, json, recover_block0))
         }
         Command::Verify {
             device,
@@ -140,13 +160,21 @@ fn main() -> ExitCode {
         }
         Command::Check {
             device,
+            recover_block0,
             json,
             volume,
             secret,
             user,
         } => {
             default_sigpipe();
-            check(&device, json, volume.as_deref(), &secret, user)
+            check(
+                &device,
+                json,
+                volume.as_deref(),
+                &secret,
+                user,
+                recover_block0,
+            )
         }
         #[cfg(target_os = "linux")]
         Command::Mount(args) => mount::mount(args),
@@ -163,9 +191,10 @@ fn check(
     volume: Option<&str>,
     secret: &SecretArgs,
     user: Option<[u8; 16]>,
+    recover_block0: bool,
 ) -> ExitCode {
     let result = (|| {
-        let container = Container::open(Arc::new(FileDevice::open(device)?))?;
+        let container = open_container(Arc::new(FileDevice::open(device)?), recover_block0)?;
         let mut keys = Vec::new();
         let encrypted: Vec<VolumeInfo> = container
             .volumes()?
@@ -276,7 +305,10 @@ fn verify(device: &Path, manifest: &Path, select: &VolumeArgs) -> ExitCode {
 /// Opens the volume or snapshot of `device` that `select` names, unlocking it with the
 /// secret it gives. It never prompts.
 fn open_volume(device: &Path, select: &VolumeArgs) -> Result<(Arc<Container>, Volume), Failure> {
-    let container = Arc::new(Container::open(Arc::new(FileDevice::open(device)?))?);
+    let container = Arc::new(open_container(
+        Arc::new(FileDevice::open(device)?),
+        select.recover_block0,
+    )?);
     let volume = choose_volume(&container, select.volume.as_deref())?;
     let snapshot = choose_snapshot(&container, &volume, select.snapshot.as_deref())?;
     let secret = given_secret(&select.secret, &volume)?.unwrap_or(Unlock::None);
@@ -348,8 +380,8 @@ fn read_census(path: &Path) -> Result<Vec<census::Change>, String> {
     census::from_json(&value).map_err(|e| format!("{}: {e}", path.display()))
 }
 
-fn info(path: &Path, json: bool) -> Result<(), Error> {
-    let container = Container::open(Arc::new(FileDevice::open(path)?))?;
+fn info(path: &Path, json: bool, recover_block0: bool) -> Result<(), Error> {
+    let container = open_container(Arc::new(FileDevice::open(path)?), recover_block0)?;
     let volumes = container.volumes()?;
     let snapshots = volumes
         .iter()

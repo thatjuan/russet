@@ -4,14 +4,14 @@ use zerocopy::IntoBytes;
 
 use crate::container::checkpoint_mappings;
 use crate::device::Blocks;
-use crate::ondisk::object::{OBJ_PHYSICAL, OBJ_STORAGE_MASK, TYPE_NX_SUPERBLOCK};
+use crate::ondisk::object::{OBJ_EPHEMERAL, OBJ_PHYSICAL, OBJ_STORAGE_MASK, TYPE_NX_SUPERBLOCK};
 use crate::ondisk::snapshot::TYPE_SPACEMAN;
 use crate::ondisk::spaceman::TYPE_REAPER;
 use crate::ondisk::superblock::{NX_MAGIC, XP_NONCONTIGUOUS};
 use crate::ondisk::{CheckpointMapping, NxSuperblock, ObjHeader, parse};
 use crate::{Container, Result, checksum, corrupt};
 
-pub(super) struct Slots {
+pub(crate) struct Slots {
     pub data: BTreeSet<u64>,
     pub descriptors: BTreeSet<u64>,
     pub superblock: u64,
@@ -102,7 +102,7 @@ pub(super) fn verify_committed(committed: &Container, slots: &Slots) -> Result<(
     Ok(())
 }
 
-pub(super) fn mappings(
+pub(crate) fn mappings(
     blocks: &Blocks,
     sb: &NxSuperblock,
     slots: &Slots,
@@ -147,7 +147,7 @@ pub(super) fn mappings(
             || header.xid != sb.header.xid
             || header.type_and_flags != map.type_and_flags
             || header.subtype != map.subtype
-            || header.type_and_flags.get() & OBJ_STORAGE_MASK != 0x8000_0000
+            || header.type_and_flags.get() & OBJ_STORAGE_MASK != OBJ_EPHEMERAL
         {
             return Err(corrupt("ephemeral object header or checksum", paddr));
         }

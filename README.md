@@ -134,6 +134,16 @@ Writes are committed at `fsync`, a few seconds after a change, and at unmount. B
 
 The full option reference is [docs/man/russet.1.md](docs/man/russet.1.md); `russet mount --help` gives a summary.
 
+### Recovering a damaged block 0
+
+Use `--recover-block0` to open the newest valid checkpoint for reading when the container's block 0 is unreadable or torn. To repair an image file, preview the replacement with `repair-block0` and add `--write` to copy the checkpoint superblock to block 0. [Recovery options](docs/man/russet.1.md#russet-repair-block0)
+
+```sh
+russet mount --recover-block0 disk.img ~/mnt
+russet repair-block0 disk.img
+russet repair-block0 disk.img --write
+```
+
 ## Behaviour worth knowing
 
 - Files appear owned by the user who mounted, with the permission bits stored on disk, because user ids from a Mac mean nothing on another machine. `--owner disk` shows the stored ids.

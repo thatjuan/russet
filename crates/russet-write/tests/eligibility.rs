@@ -368,6 +368,13 @@ fn an_unclean_unmount_is_refused() {
 }
 
 #[test]
+fn a_bad_block_zero_checksum_is_refused_even_when_the_header_is_intact() {
+    let mut torn = image("plain-ci");
+    torn[4095] ^= 1;
+    assert_refused(&torn, &[Refusal::BlockZeroChecksum]);
+}
+
+#[test]
 fn a_busy_reaper_is_refused() {
     let original = image("plain-ci");
     let reaper = ephemeral(&original, TYPE_REAPER);

@@ -21,7 +21,7 @@ use russet_core::ondisk::volume::{
     INCOMPAT_NORMALIZATION_INSENSITIVE, INCOMPAT_SEALED_VOLUME,
 };
 use russet_core::ondisk::{ApfsSuperblock, BtreeInfo, NxSuperblock, OmapPhys, c_string, parse};
-use russet_core::{Container, EncryptionState, VolumeInfo, VolumeKey};
+use russet_core::{Container, EncryptionState, VolumeInfo, VolumeKey, checksum};
 use zerocopy::little_endian::{U32, U64};
 use zerocopy::{FromBytes, Immutable, IntoBytes, KnownLayout, Unaligned};
 
@@ -162,6 +162,8 @@ pub enum Refusal {
     HardwareCrypto,
     #[error("the container is part of a Fusion drive, which russet does not write")]
     Fusion,
+    #[error("block 0 has a bad checksum; use russet repair-block0 on an image")]
+    BlockZeroChecksum,
     #[error(
         "the container was not cleanly unmounted (block 0 is at xid {block0_xid}, the \
          newest checkpoint at xid {newest_xid}{differs}); mount it once on a Mac",
@@ -347,9 +349,14 @@ fn features(
 /// (`docs/format/commit.md`, "Block 0").
 fn block_zero(container: &Container) -> Result<Vec<Refusal>, russet_core::Error> {
     let newest = container.superblock();
-    let buf = container
-        .blocks()
-        .read(0, NX_LEN, "container superblock at block 0")?;
+    let buf = container.blocks().read(
+        0,
+        container.block_size() as usize,
+        "container superblock at block 0",
+    )?;
+    if !checksum::verify(&buf) {
+        return Ok(vec![Refusal::BlockZeroChecksum]);
+    }
     let block0 = parse::<NxSuperblock>(&buf, "container superblock at block 0", 0)?;
     let comparable = |sb: &NxSuperblock| {
         let mut sb = sb.clone();
@@ -370,8 +377,6 @@ fn block_zero(container: &Container) -> Result<Vec<Refusal>, russet_core::Error>
         }]
     })
 }
-
-const NX_LEN: usize = size_of::<NxSuperblock>();
 
 /// The fixed part of the reaper (`nx_reaper_phys_t`), up to its flags.
 #[derive(FromBytes, IntoBytes, KnownLayout, Immutable, Unaligned, Clone, Copy, Debug)]

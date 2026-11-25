@@ -1,7 +1,7 @@
 //! Pre-publication checks over a plain, single-volume transaction.
 
 mod allocation;
-mod checkpoint;
+pub(crate) mod checkpoint;
 pub(super) mod metadata;
 
 use std::ops::Range;
