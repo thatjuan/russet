@@ -6,6 +6,15 @@
 
 It agrees with section 2 of [the write-path note](../../../research/notes/write/03-filesystem-layer.md#2-records-per-operation). No directory-statistics record is written, as the parent does not maintain them. The new directory's `nchildren` is 0.
 
+## Against russet's writer
+
+`harness/census-russet.sh` performed the same operation with `russet_write::ops::mkdir` on a copy of each release's baseline, and `russet census --compare` set its census against macOS's (2026-11-24). Every record and field matched, apart from addresses, xids, checksums and times, except four, the same on both releases:
+
+- The new inode's `owner` and `group` are 99 where macOS's are 0. The census runs the operation as root; the writer stores 99, macOS's unknown owner, on everything it creates (WRITE-DESIGN.md "What is being built").
+- `modified_by[0]` names `russet (0.1.0)`, with the macOS entry moved to `modified_by[1]`, where macOS refreshed its own entry. The writer stamps its first commit of a mount (WRITE-DESIGN.md "Catalog operations in step A").
+- The container superblock's `counters[0]`, the count of checksums computed, differs. Nothing checks it ([commit.md](../commit.md)).
+- The space manager's `devices[0].free_count` is 3 blocks higher and the main free queue's count 3 lower. macOS's unmount makes a second commit that rewrites the volume superblock and the two object-map blocks above it ([commit.md](../commit.md)); russet's unmount writes only block 0.
+
 ## What macOS wrote
 
 macOS 26 changed the same records and fields, to the same values, as macOS 27.

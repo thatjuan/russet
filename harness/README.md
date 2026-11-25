@@ -59,9 +59,20 @@ The macOS 26 run (seed 14) took 70 round trips on `plain-ci`, 65 on `plain-cs` a
 ```sh
 harness/census.sh [<op>...]
 harness/census-pages.py [<op>...]
+harness/census-russet.sh
 ```
 
 `census.sh` performs each operation `guest/census-op.sh` lists on macOS (all of them when none is named), in `russet-macos27` and then `russet-macos26` (`RUSSET_CENSUS_VMS`), under the lock. For each, the guest makes a fresh 40 MiB raw image formatted by `newfs_apfs`, lays down a small baseline, and copies the image once the baseline is unmounted. It then mounts the image again, performs the operation, unmounts and copies it again, and checks both copies with `fsck_apfs -n`. Back on this host, `russet census` compares the two states. Results go to `target/harness/census/<vm>/<op>/`. `census-pages.py` turns them into [docs/format/census/](../docs/format/census/README.md), keeping each page's hand-written comparison with the write-path note. All 18 operations of the first run on both VMs took about 3 minutes on 2026-11-24: about 2 s per operation, judging by when the results arrived, and the rest booting and shutting down.
+
+`census-russet.sh`, run after `census.sh create mkdir symlink` on the same host, performs each of those operations with russet's writer on a copy of macOS's baseline and runs `russet census --compare` of russet's change against macOS's. The pages record what differs and why.
+
+### Checking many creations on macOS
+
+```sh
+harness/create-batch.sh [<target>...]
+```
+
+Runs `crates/russet-write/tests/create.rs`, which commits 1,000 mixed creations on `plain-ci` and on `plain-cs-100` and 5,000 files in one directory, then checks each image with `russet verify` against the model's manifest and `russet check`, and on each target (`host:main-mac` and `russet-macos26` by default) with `roundtrip.sh`: `fsck_apfs -n -W`, a read-only mount, and macOS's walk, other-case and other-form lookups included, compared with the same manifest.
 
 ### main-mac as a host
 

@@ -1,0 +1,22 @@
+#!/bin/bash
+# census-russet.sh: compare russet's create, mkdir and symlink with macOS's. Run after
+# harness/census.sh create mkdir symlink, on the same host.
+#
+# For each VM's results in target/harness/census/<vm>/<op>/, tests/census.rs performs the
+# op with russet on a copy of macOS's baseline (russet.img), and `russet census --compare`
+# lists every record and field in which russet's change differs from macOS's, leaving out
+# block addresses, xids, checksums and times. Results go to <op>/russet-compare.txt.
+set -uo pipefail
+
+here=$(cd "$(dirname "$0")" && pwd)
+root=$(cd "$here/.." && pwd)
+results=$root/target/harness/census
+PATH=$PATH:$HOME/.cargo/bin
+(cd "$root" && cargo build -q -p russet &&
+	RUSSET_CENSUS=$results cargo test -q -p russet-write --test census -- --ignored) || exit 1
+russet=$root/target/debug/russet
+for out in "$results"/*/{create,mkdir,symlink}; do
+	[[ -f $out/russet.img ]] || continue
+	echo "== ${out#"$results"/}"
+	"$russet" census --compare "$out/census.json" "$out/before.img" "$out/russet.img" | tee "$out/russet-compare.txt"
+done
