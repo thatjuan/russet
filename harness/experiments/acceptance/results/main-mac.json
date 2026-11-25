@@ -1,0 +1,501 @@
+[
+ {
+  "variant": "base",
+  "commits": 1,
+  "xids": [
+   5,
+   5
+  ],
+  "check_before": [
+   "0 findings"
+  ],
+  "fsck_before": {
+   "status": "0",
+   "verdict": [
+    "** The volume /dev/rdisk15s1 with UUID DEC24A23-E668-4095-88F0-3C01438E6989 appears to be OK.",
+    "** The container /dev/rdisk15 appears to be OK."
+   ],
+   "notes": []
+  },
+  "fsck_after": {
+   "status": "0",
+   "verdict": [
+    "** The volume /dev/rdisk15s1 with UUID DEC24A23-E668-4095-88F0-3C01438E6989 appears to be OK.",
+    "** The container /dev/rdisk15 appears to be OK."
+   ],
+   "notes": []
+  },
+  "mount": "Volume PlainCI on disk15s1 mounted\nmounted at /Volumes/PlainCI\n--- /\ntotal 0\ndrwxr-xr-x    18 user  staff     576 Nov 24 19:14 .\ndrwxr-xr-x    10 root  wheel     320 Nov 24 19:27 ..\ndrwxr-xr-x@ 5002 user  staff  160064 Nov 23 16:32 bigdir\ndrwxr-xr-x@    5 user  staff     160 Nov 23 16:32 clones\ndrwxr-xr-x@    3 user  staff      96 Nov 23 16:32 deep\ndrwxr-xr-x@    2 user  staff      64 Nov 23 16:32 empty\ndrwxr-xr-x@    8 user  staff     256 Nov 23 16:32 files\ndrwxr-xr-x@    4 user  staff     128 Nov 23 16:32 links\ndrwxr-xr-x@    5 user  staff     160 Nov 23 16:32 modes\ndrwxr-xr-x@    4 user  staff     128 Nov 23 16:32 names\ndrwxr-xr-x@    3 user  staff      96 Nov 23 16:32 rsrc\n-rw-r--r--     1 user  staff       0 Nov 24 19:14 russet-accept\ndrwxr-xr-x@    3 user  staff      96 Nov 23 16:32 sparse\ndrwxr-xr-x@    3 user  staff      96 Nov 23 16:32 special\ndrwxr-xr-x@    6 user  staff     192 Nov 23 16:32 symlinks\ndrwxr-xr-x@    4 user  staff     128 Nov 23 16:32 times\ndrwxr-xr-x@    4 user  staff     128 Nov 23 16:32 unicode\ndrwxr-xr-x@    4 user  staff     128 Nov 23 16:32 xattrs",
+  "write": "created mac-new\nappended to russet-accept\ndeleted files/size-4097\n40 synced files\nVolume PlainCI on disk15s1 unmounted",
+  "check_after": [
+   "0 findings"
+  ],
+  "read_after": {
+   "russet-accept": "written by macOS\n",
+   "split entries": null,
+   "mac-new": true
+  },
+  "queue_before": {
+   "xid": 5,
+   "count": 24,
+   "nodes": 1,
+   "limit": 6,
+   "ours": 12
+  },
+  "queue_after": {
+   "xid": 48,
+   "count": 357,
+   "nodes": 1,
+   "ours_still_queued": 0
+  }
+ },
+ {
+  "variant": "noblock0",
+  "commits": 1,
+  "xids": [
+   5,
+   5
+  ],
+  "check_before": [
+   "0 findings"
+  ],
+  "fsck_before": {
+   "status": "0",
+   "verdict": [
+    "** The volume /dev/rdisk15s1 with UUID DEC24A23-E668-4095-88F0-3C01438E6989 appears to be OK.",
+    "** The container /dev/rdisk15 appears to be OK."
+   ],
+   "notes": []
+  },
+  "fsck_after": {
+   "status": "0",
+   "verdict": [
+    "** The volume /dev/rdisk15s1 with UUID DEC24A23-E668-4095-88F0-3C01438E6989 appears to be OK.",
+    "** The container /dev/rdisk15 appears to be OK."
+   ],
+   "notes": []
+  },
+  "mount": "Volume PlainCI on disk15s1 mounted\nmounted at /Volumes/PlainCI\n--- /\ntotal 0\ndrwxr-xr-x    18 user  staff     576 Nov 24 19:14 .\ndrwxr-xr-x    10 root  wheel     320 Nov 24 19:27 ..\ndrwxr-xr-x@ 5002 user  staff  160064 Nov 23 16:32 bigdir\ndrwxr-xr-x@    5 user  staff     160 Nov 23 16:32 clones\ndrwxr-xr-x@    3 user  staff      96 Nov 23 16:32 deep\ndrwxr-xr-x@    2 user  staff      64 Nov 23 16:32 empty\ndrwxr-xr-x@    8 user  staff     256 Nov 23 16:32 files\ndrwxr-xr-x@    4 user  staff     128 Nov 23 16:32 links\ndrwxr-xr-x@    5 user  staff     160 Nov 23 16:32 modes\ndrwxr-xr-x@    4 user  staff     128 Nov 23 16:32 names\ndrwxr-xr-x@    3 user  staff      96 Nov 23 16:32 rsrc\n-rw-r--r--     1 user  staff       0 Nov 24 19:14 russet-accept\ndrwxr-xr-x@    3 user  staff      96 Nov 23 16:32 sparse\ndrwxr-xr-x@    3 user  staff      96 Nov 23 16:32 special\ndrwxr-xr-x@    6 user  staff     192 Nov 23 16:32 symlinks\ndrwxr-xr-x@    4 user  staff     128 Nov 23 16:32 times\ndrwxr-xr-x@    4 user  staff     128 Nov 23 16:32 unicode\ndrwxr-xr-x@    4 user  staff     128 Nov 23 16:32 xattrs",
+  "write": "created mac-new\nappended to russet-accept\ndeleted files/size-4097\n40 synced files\nVolume PlainCI on disk15s1 unmounted",
+  "check_after": [
+   "0 findings"
+  ],
+  "read_after": {
+   "russet-accept": "written by macOS\n",
+   "split entries": null,
+   "mac-new": true
+  },
+  "queue_before": {
+   "xid": 5,
+   "count": 24,
+   "nodes": 1,
+   "limit": 6,
+   "ours": 12
+  },
+  "queue_after": {
+   "xid": 48,
+   "count": 357,
+   "nodes": 1,
+   "ours_still_queued": 0
+  }
+ },
+ {
+  "variant": "nostamp",
+  "commits": 1,
+  "xids": [
+   5,
+   5
+  ],
+  "check_before": [
+   "0 findings"
+  ],
+  "fsck_before": {
+   "status": "0",
+   "verdict": [
+    "** The volume /dev/rdisk15s1 with UUID DEC24A23-E668-4095-88F0-3C01438E6989 appears to be OK.",
+    "** The container /dev/rdisk15 appears to be OK."
+   ],
+   "notes": []
+  },
+  "fsck_after": {
+   "status": "0",
+   "verdict": [
+    "** The volume /dev/rdisk15s1 with UUID DEC24A23-E668-4095-88F0-3C01438E6989 appears to be OK.",
+    "** The container /dev/rdisk15 appears to be OK."
+   ],
+   "notes": []
+  },
+  "mount": "Volume PlainCI on disk15s1 mounted\nmounted at /Volumes/PlainCI\n--- /\ntotal 0\ndrwxr-xr-x    18 user  staff     576 Nov 24 19:14 .\ndrwxr-xr-x    10 root  wheel     320 Nov 24 19:27 ..\ndrwxr-xr-x@ 5002 user  staff  160064 Nov 23 16:32 bigdir\ndrwxr-xr-x@    5 user  staff     160 Nov 23 16:32 clones\ndrwxr-xr-x@    3 user  staff      96 Nov 23 16:32 deep\ndrwxr-xr-x@    2 user  staff      64 Nov 23 16:32 empty\ndrwxr-xr-x@    8 user  staff     256 Nov 23 16:32 files\ndrwxr-xr-x@    4 user  staff     128 Nov 23 16:32 links\ndrwxr-xr-x@    5 user  staff     160 Nov 23 16:32 modes\ndrwxr-xr-x@    4 user  staff     128 Nov 23 16:32 names\ndrwxr-xr-x@    3 user  staff      96 Nov 23 16:32 rsrc\n-rw-r--r--     1 user  staff       0 Nov 24 19:14 russet-accept\ndrwxr-xr-x@    3 user  staff      96 Nov 23 16:32 sparse\ndrwxr-xr-x@    3 user  staff      96 Nov 23 16:32 special\ndrwxr-xr-x@    6 user  staff     192 Nov 23 16:32 symlinks\ndrwxr-xr-x@    4 user  staff     128 Nov 23 16:32 times\ndrwxr-xr-x@    4 user  staff     128 Nov 23 16:32 unicode\ndrwxr-xr-x@    4 user  staff     128 Nov 23 16:32 xattrs",
+  "write": "created mac-new\nappended to russet-accept\ndeleted files/size-4097\n40 synced files\nVolume PlainCI on disk15s1 unmounted",
+  "check_after": [
+   "0 findings"
+  ],
+  "read_after": {
+   "russet-accept": "written by macOS\n",
+   "split entries": null,
+   "mac-new": true
+  },
+  "queue_before": {
+   "xid": 5,
+   "count": 24,
+   "nodes": 1,
+   "limit": 6,
+   "ours": 12
+  },
+  "queue_after": {
+   "xid": 48,
+   "count": 357,
+   "nodes": 1,
+   "ours_still_queued": 0
+  }
+ },
+ {
+  "variant": "many",
+  "commits": 200,
+  "xids": [
+   5,
+   204
+  ],
+  "check_before": [
+   "0 findings"
+  ],
+  "fsck_before": {
+   "status": "0",
+   "verdict": [
+    "** The volume /dev/rdisk15s1 with UUID DEC24A23-E668-4095-88F0-3C01438E6989 appears to be OK.",
+    "** The container /dev/rdisk15 appears to be OK."
+   ],
+   "notes": []
+  },
+  "fsck_after": {
+   "status": "0",
+   "verdict": [
+    "** The volume /dev/rdisk15s1 with UUID DEC24A23-E668-4095-88F0-3C01438E6989 appears to be OK.",
+    "** The container /dev/rdisk15 appears to be OK."
+   ],
+   "notes": []
+  },
+  "mount": "Volume PlainCI on disk15s1 mounted\nmounted at /Volumes/PlainCI\n--- /\ntotal 0\ndrwxr-xr-x   217 user  staff    6944 Nov 24 19:14 .\ndrwxr-xr-x    10 root  wheel     320 Nov 24 19:27 ..\ndrwxr-xr-x@ 5002 user  staff  160064 Nov 23 16:32 bigdir\ndrwxr-xr-x@    5 user  staff     160 Nov 23 16:32 clones\ndrwxr-xr-x@    3 user  staff      96 Nov 23 16:32 deep\ndrwxr-xr-x@    2 user  staff      64 Nov 23 16:32 empty\ndrwxr-xr-x@    8 user  staff     256 Nov 23 16:32 files\ndrwxr-xr-x@    4 user  staff     128 Nov 23 16:32 links\n-rw-r--r--     1 user  staff       0 Nov 24 19:14 many-000\n-rw-r--r--     1 user  staff       0 Nov 24 19:14 many-001\n-rw-r--r--     1 user  staff       0 Nov 24 19:14 many-002\n-rw-r--r--     1 user  staff       0 Nov 24 19:14 many-003\n-rw-r--r--     1 user  staff       0 Nov 24 19:14 many-004\n-rw-r--r--     1 user  staff       0 Nov 24 19:14 many-005\n-rw-r--r--     1 user  staff       0 Nov 24 19:14 many-006\n-rw-r--r--     1 user  staff       0 Nov 24 19:14 many-007\n-rw-r--r--     1 user  staff       0 Nov 24 19:14 many-008\n-rw-r--r--     1 user  staff       0 Nov 24 19:14 many-009\n-rw-r--r--     1 user  staff       0 Nov 24 19:14 many-010\n-rw-r--r--     1 user  staff       0 Nov 24 19:14 many-011\n-rw-r--r--     1 user  staff       0 Nov 24 19:14 many-012\n-rw-r--r--     1 user  staff       0 Nov 24 19:14 many-013\n-rw-r--r--     1 user  staff       0 Nov 24 19:14 many-014\n-rw-r--r--     1 user  staff       0 Nov 24 19:14 many-015\n-rw-r--r--     1 user  staff       0 Nov 24 19:14 many-016\n-rw-r--r--     1 user  staff       0 Nov 24 19:14 many-017\n-rw-r--r--     1 user  staff       0 Nov 24 19:14 many-018\n-rw-r--r--     1 user  staff       0 Nov 24 19:14 many-019\n-rw-r--r--     1 user  staff       0 Nov 24 19:14 many-020\n-rw-r--r--     1 user  staff       0 Nov 24 19:14 many-021\n-rw-r--r--     1 user  staff       0 Nov 24 19:14 many-022\n-rw-r--r--     1 user  staff       0 Nov 24 19:14 many-023\n-rw-r--r--     1 user  staff       0 Nov 24 19:14 many-024\n-rw-r--r--     1 user  staff       0 Nov 24 19:14 many-025\n-rw-r--r--     1 user  staff       0 Nov 24 19:14 many-026\n-rw-r--r--     1 user  staff       0 Nov 24 19:14 many-027\n-rw-r--r--     1 user  staff       0 Nov 24 19:14 many-028\n-rw-r--r--     1 user  staff       0 Nov 24 19:14 many-029\n-rw-r--r--     1 user  staff       0 Nov 24 19:14 many-030\n-rw-r--r--     1 user  staff       0 Nov 24 19:14 many-031\n-rw-r--r--     1 user  staff       0 Nov 24 19:14 many-032\n-rw-r--r--     1 user  staff       0 Nov 24 19:14 many-033\n-rw-r--r--     1 user  staff       0 Nov 24 19:14 many-034\n-rw-r--r--     1 user  staff       0 Nov 24 19:14 many-035\n-rw-r--r--     1 user  staff       0 Nov 24 19:14 many-036\n-rw-r--r--     1 user  staff       0 Nov 24 19:14 many-037\n-rw-r--r--     1 user  staff       0 Nov 24 19:14 many-038\n-rw-r--r--     1 user  staff       0 Nov 24 19:14 many-039\n-rw-r--r--     1 user  staff       0 Nov 24 19:14 many-040\n-rw-r--r--     1 user  staff       0 Nov 24 19:14 many-041\n-rw-r--r--     1 user  staff       0 Nov 24 19:14 many-042\n-rw-r--r--     1 user  staff       0 Nov 24 19:14 many-043\n-rw-r--r--     1 user  staff       0 Nov 24 19:14 many-044\n-rw-r--r--     1 user  staff       0 Nov 24 19:14 many-045\n-rw-r--r--     1 user  staff       0 Nov 24 19:14 many-046\n-rw-r--r--     1 user  staff       0 Nov 24 19:14 many-047\n-rw-r--r--     1 user  staff       0 Nov 24 19:14 many-048\n-rw-r--r--     1 user  staff       0 Nov 24 19:14 many-049\n-rw-r--r--     1 user  staff       0 Nov 24 19:14 many-050\n-rw-r--r--     1 user  staff       0 Nov 24 19:14 many-051\n-rw-r--r--     1 user  staff       0 Nov 24 19:14 many-052\n-rw-r--r--     1 user  staff       0 Nov 24 19:14 many-053\n-rw-r--r--     1 user  staff       0 Nov 24 19:14 many-054\n-rw-r--r--     1 user  staff       0 Nov 24 19:14 many-055\n-rw-r--r--     1 user  staff       0 Nov 24 19:14 many-056\n-rw-r--r--     1 user  staff       0 Nov 24 19:14 many-057\n-rw-r--r--     1 user  staff       0 Nov 24 19:14 many-058\n",
+  "write": "created mac-new\ndeleted files/size-4097\n40 synced files\nVolume PlainCI on disk15s1 unmounted",
+  "check_after": [
+   "0 findings"
+  ],
+  "read_after": {
+   "russet-accept": null,
+   "split entries": null,
+   "mac-new": true
+  },
+  "queue_before": {
+   "xid": 204,
+   "count": 2112,
+   "nodes": 4,
+   "limit": 6,
+   "ours": 2100
+  },
+  "queue_after": {
+   "xid": 247,
+   "count": 432,
+   "nodes": 1,
+   "ours_still_queued": 0
+  }
+ },
+ {
+  "variant": "split",
+  "commits": 1,
+  "xids": [
+   5,
+   5
+  ],
+  "check_before": [
+   "0 findings"
+  ],
+  "fsck_before": {
+   "status": "0",
+   "verdict": [
+    "** The volume /dev/rdisk15s1 with UUID DEC24A23-E668-4095-88F0-3C01438E6989 appears to be OK.",
+    "** The container /dev/rdisk15 appears to be OK."
+   ],
+   "notes": []
+  },
+  "fsck_after": {
+   "status": "0",
+   "verdict": [
+    "** The volume /dev/rdisk15s1 with UUID DEC24A23-E668-4095-88F0-3C01438E6989 appears to be OK.",
+    "** The container /dev/rdisk15 appears to be OK."
+   ],
+   "notes": []
+  },
+  "mount": "Volume PlainCI on disk15s1 mounted\nmounted at /Volumes/PlainCI\n--- /\ntotal 0\ndrwxr-xr-x    18 user  staff     576 Nov 24 19:14 .\ndrwxr-xr-x    10 root  wheel     320 Nov 24 19:27 ..\ndrwxr-xr-x@ 5002 user  staff  160064 Nov 23 16:32 bigdir\ndrwxr-xr-x@    5 user  staff     160 Nov 23 16:32 clones\ndrwxr-xr-x@    3 user  staff      96 Nov 23 16:32 deep\ndrwxr-xr-x@    2 user  staff      64 Nov 23 16:32 empty\ndrwxr-xr-x@    8 user  staff     256 Nov 23 16:32 files\ndrwxr-xr-x@    4 user  staff     128 Nov 23 16:32 links\ndrwxr-xr-x@    5 user  staff     160 Nov 23 16:32 modes\ndrwxr-xr-x@    4 user  staff     128 Nov 23 16:32 names\ndrwxr-xr-x@    3 user  staff      96 Nov 23 16:32 rsrc\ndrwxr-xr-x@    3 user  staff      96 Nov 23 16:32 sparse\ndrwxr-xr-x@    3 user  staff      96 Nov 23 16:32 special\ndrwxr-xr-x    40 user  staff    1280 Nov 24 19:14 split\ndrwxr-xr-x@    6 user  staff     192 Nov 23 16:32 symlinks\ndrwxr-xr-x@    4 user  staff     128 Nov 23 16:32 times\ndrwxr-xr-x@    4 user  staff     128 Nov 23 16:32 unicode\ndrwxr-xr-x@    4 user  staff     128 Nov 23 16:32 xattrs\n--- /split\n      38",
+  "write": "created mac-new\ndeleted files/size-4097\n40 synced files\nVolume PlainCI on disk15s1 unmounted",
+  "check_after": [
+   "0 findings"
+  ],
+  "read_after": {
+   "russet-accept": null,
+   "split entries": 38,
+   "mac-new": true
+  },
+  "queue_before": {
+   "xid": 5,
+   "count": 25,
+   "nodes": 1,
+   "limit": 6,
+   "ours": 13
+  },
+  "queue_after": {
+   "xid": 47,
+   "count": 357,
+   "nodes": 1,
+   "ours_still_queued": 0
+  }
+ },
+ {
+  "variant": "single",
+  "commits": 2,
+  "xids": [
+   5,
+   6
+  ],
+  "check_before": [
+   "0 findings"
+  ],
+  "fsck_before": {
+   "status": "0",
+   "verdict": [
+    "** The volume /dev/rdisk15s1 with UUID DEC24A23-E668-4095-88F0-3C01438E6989 appears to be OK.",
+    "** The container /dev/rdisk15 appears to be OK."
+   ],
+   "notes": []
+  },
+  "fsck_after": {
+   "status": "0",
+   "verdict": [
+    "** The volume /dev/rdisk15s1 with UUID DEC24A23-E668-4095-88F0-3C01438E6989 appears to be OK.",
+    "** The container /dev/rdisk15 appears to be OK."
+   ],
+   "notes": []
+  },
+  "mount": "Volume PlainCI on disk15s1 mounted\nmounted at /Volumes/PlainCI\n--- /\ntotal 0\ndrwxr-xr-x    18 user  staff     576 Nov 24 19:14 .\ndrwxr-xr-x    10 root  wheel     320 Nov 24 19:27 ..\ndrwxr-xr-x@ 5002 user  staff  160064 Nov 23 16:32 bigdir\ndrwxr-xr-x@    5 user  staff     160 Nov 23 16:32 clones\ndrwxr-xr-x@    3 user  staff      96 Nov 23 16:32 deep\ndrwxr-xr-x@    2 user  staff      64 Nov 23 16:32 empty\ndrwxr-xr-x@    8 user  staff     256 Nov 23 16:32 files\ndrwxr-xr-x@    4 user  staff     128 Nov 23 16:32 links\ndrwxr-xr-x@    5 user  staff     160 Nov 23 16:32 modes\ndrwxr-xr-x@    4 user  staff     128 Nov 23 16:32 names\ndrwxr-xr-x@    3 user  staff      96 Nov 23 16:32 rsrc\ndrwxr-xr-x@    3 user  staff      96 Nov 23 16:32 sparse\ndrwxr-xr-x@    3 user  staff      96 Nov 23 16:32 special\ndrwxr-xr-x    22 user  staff     704 Nov 24 19:14 split\ndrwxr-xr-x@    6 user  staff     192 Nov 23 16:32 symlinks\ndrwxr-xr-x@    4 user  staff     128 Nov 23 16:32 times\ndrwxr-xr-x@    4 user  staff     128 Nov 23 16:32 unicode\ndrwxr-xr-x@    4 user  staff     128 Nov 23 16:32 xattrs\n--- /split\n      20",
+  "write": "created mac-new\ndeleted files/size-4097\n40 synced files\nVolume PlainCI on disk15s1 unmounted",
+  "check_after": [
+   "0 findings"
+  ],
+  "read_after": {
+   "russet-accept": null,
+   "split entries": 20,
+   "mac-new": true
+  },
+  "queue_before": {
+   "xid": 6,
+   "count": 35,
+   "nodes": 1,
+   "limit": 6,
+   "ours": 23
+  },
+  "queue_after": {
+   "xid": 49,
+   "count": 352,
+   "nodes": 1,
+   "ours_still_queued": 0
+  }
+ },
+ {
+  "variant": "empty",
+  "commits": 2,
+  "xids": [
+   5,
+   6
+  ],
+  "check_before": [
+   "0 findings"
+  ],
+  "fsck_before": {
+   "status": "8",
+   "verdict": [
+    "** The volume /dev/rdisk15s1 with UUID DEC24A23-E668-4095-88F0-3C01438E6989 was found to be corrupt and cannot be repaired.",
+    "** The container /dev/rdisk15 could not be verified completely."
+   ],
+   "notes": [
+    "error: btn: oid (1349), xid (6), type (0x3), subtype (0xe), flags (0x2) level (0)",
+    "error: btn: invalid btn_nkeys (0), given btn_flags (0x2)",
+    "warning: aborting jobj validations for current fsck pass - trying to repair fsroot tree with invalid nodes",
+    "error: btn: oid (1028), xid (6), type (0x2), subtype (0xe), flags (0x1) level (2)",
+    "error: btn: invalid btn_btree.bt_node_count (expected 320, actual 321)",
+    "fsroot tree is invalid."
+   ]
+  },
+  "fsck_after": {
+   "status": "0",
+   "verdict": [
+    "** The volume /dev/rdisk15s1 with UUID DEC24A23-E668-4095-88F0-3C01438E6989 appears to be OK.",
+    "** The container /dev/rdisk15 appears to be OK."
+   ],
+   "notes": []
+  },
+  "mount": "Volume PlainCI on disk15s1 mounted\nmounted at /Volumes/PlainCI\n--- /\ntotal 0\ndrwxr-xr-x    18 user  staff     576 Nov 24 19:14 .\ndrwxr-xr-x    10 root  wheel     320 Nov 24 19:27 ..\ndrwxr-xr-x@ 5002 user  staff  160064 Nov 23 16:32 bigdir\ndrwxr-xr-x@    5 user  staff     160 Nov 23 16:32 clones\ndrwxr-xr-x@    3 user  staff      96 Nov 23 16:32 deep\ndrwxr-xr-x@    2 user  staff      64 Nov 23 16:32 empty\ndrwxr-xr-x@    8 user  staff     256 Nov 23 16:32 files\ndrwxr-xr-x@    4 user  staff     128 Nov 23 16:32 links\ndrwxr-xr-x@    5 user  staff     160 Nov 23 16:32 modes\ndrwxr-xr-x@    4 user  staff     128 Nov 23 16:32 names\ndrwxr-xr-x@    3 user  staff      96 Nov 23 16:32 rsrc\ndrwxr-xr-x@    3 user  staff      96 Nov 23 16:32 sparse\ndrwxr-xr-x@    3 user  staff      96 Nov 23 16:32 special\ndrwxr-xr-x    21 user  staff     672 Nov 24 19:14 split\ndrwxr-xr-x@    6 user  staff     192 Nov 23 16:32 symlinks\ndrwxr-xr-x@    4 user  staff     128 Nov 23 16:32 times\ndrwxr-xr-x@    4 user  staff     128 Nov 23 16:32 unicode\ndrwxr-xr-x@    4 user  staff     128 Nov 23 16:32 xattrs\n--- /split\n      19",
+  "write": "created mac-new\ndeleted files/size-4097\n40 synced files\nVolume PlainCI on disk15s1 unmounted",
+  "check_after": [
+   "0 findings"
+  ],
+  "read_after": {
+   "russet-accept": null,
+   "split entries": 19,
+   "mac-new": true
+  },
+  "queue_before": {
+   "xid": 6,
+   "count": 36,
+   "nodes": 1,
+   "limit": 6,
+   "ours": 24
+  },
+  "queue_after": {
+   "xid": 49,
+   "count": 353,
+   "nodes": 1,
+   "ours_still_queued": 0
+  }
+ },
+ {
+  "variant": "emptied",
+  "commits": 2,
+  "xids": [
+   5,
+   6
+  ],
+  "check_before": [
+   "0 findings"
+  ],
+  "fsck_before": {
+   "status": "0",
+   "verdict": [
+    "** The volume /dev/rdisk15s1 with UUID DEC24A23-E668-4095-88F0-3C01438E6989 appears to be OK.",
+    "** The container /dev/rdisk15 appears to be OK."
+   ],
+   "notes": []
+  },
+  "fsck_after": {
+   "status": "0",
+   "verdict": [
+    "** The volume /dev/rdisk15s1 with UUID DEC24A23-E668-4095-88F0-3C01438E6989 appears to be OK.",
+    "** The container /dev/rdisk15 appears to be OK."
+   ],
+   "notes": []
+  },
+  "mount": "Volume PlainCI on disk15s1 mounted\nmounted at /Volumes/PlainCI\n--- /\ntotal 0\ndrwxr-xr-x    18 user  staff     576 Nov 24 19:14 .\ndrwxr-xr-x    10 root  wheel     320 Nov 24 19:27 ..\ndrwxr-xr-x@ 5002 user  staff  160064 Nov 23 16:32 bigdir\ndrwxr-xr-x@    5 user  staff     160 Nov 23 16:32 clones\ndrwxr-xr-x@    3 user  staff      96 Nov 23 16:32 deep\ndrwxr-xr-x@    2 user  staff      64 Nov 23 16:32 empty\ndrwxr-xr-x@    8 user  staff     256 Nov 23 16:32 files\ndrwxr-xr-x@    4 user  staff     128 Nov 23 16:32 links\ndrwxr-xr-x@    5 user  staff     160 Nov 23 16:32 modes\ndrwxr-xr-x@    4 user  staff     128 Nov 23 16:32 names\ndrwxr-xr-x@    3 user  staff      96 Nov 23 16:32 rsrc\ndrwxr-xr-x@    3 user  staff      96 Nov 23 16:32 sparse\ndrwxr-xr-x@    3 user  staff      96 Nov 23 16:32 special\ndrwxr-xr-x    21 user  staff     672 Nov 24 19:14 split\ndrwxr-xr-x@    6 user  staff     192 Nov 23 16:32 symlinks\ndrwxr-xr-x@    4 user  staff     128 Nov 23 16:32 times\ndrwxr-xr-x@    4 user  staff     128 Nov 23 16:32 unicode\ndrwxr-xr-x@    4 user  staff     128 Nov 23 16:32 xattrs\n--- /split\n      19",
+  "write": "created mac-new\ndeleted files/size-4097\n40 synced files\nVolume PlainCI on disk15s1 unmounted",
+  "check_after": [
+   "0 findings"
+  ],
+  "read_after": {
+   "russet-accept": null,
+   "split entries": 19,
+   "mac-new": true
+  },
+  "queue_before": {
+   "xid": 6,
+   "count": 36,
+   "nodes": 1,
+   "limit": 6,
+   "ours": 24
+  },
+  "queue_after": {
+   "xid": 49,
+   "count": 353,
+   "nodes": 1,
+   "ours_still_queued": 0
+  }
+ },
+ {
+  "variant": "events",
+  "commits": 1,
+  "xids": [
+   7,
+   7
+  ],
+  "check_before": [
+   "0 findings"
+  ],
+  "fsck_before": {
+   "status": "0",
+   "verdict": [
+    "** The volume /dev/rdisk15s1 with UUID DEC24A23-E668-4095-88F0-3C01438E6989 appears to be OK.",
+    "** The container /dev/rdisk15 appears to be OK."
+   ],
+   "notes": []
+  },
+  "fsck_after": {
+   "status": "0",
+   "verdict": [
+    "** The volume /dev/rdisk15s1 with UUID DEC24A23-E668-4095-88F0-3C01438E6989 appears to be OK.",
+    "** The container /dev/rdisk15 appears to be OK."
+   ],
+   "notes": []
+  },
+  "mount": "Volume PlainCI on disk15s1 mounted\nmounted at /Volumes/PlainCI\n--- /\ntotal 8\ndrwxr-xr-x    19 user  staff     608 Nov 24 19:27 .\ndrwxr-xr-x    10 root  wheel     320 Nov 24 19:27 ..\ndrwxr-xr-x@ 5002 user  staff  160064 Nov 23 16:32 bigdir\ndrwxr-xr-x@    5 user  staff     160 Nov 23 16:32 clones\ndrwxr-xr-x@    3 user  staff      96 Nov 23 16:32 deep\ndrwxr-xr-x@    2 user  staff      64 Nov 23 16:32 empty\ndrwxr-xr-x@    8 user  staff     256 Nov 23 16:32 files\ndrwxr-xr-x@    4 user  staff     128 Nov 23 16:32 links\n-rw-r--r--     1 user  staff       7 Nov 24 19:27 mac-before\ndrwxr-xr-x@    5 user  staff     160 Nov 23 16:32 modes\ndrwxr-xr-x@    4 user  staff     128 Nov 23 16:32 names\ndrwxr-xr-x@    3 user  staff      96 Nov 23 16:32 rsrc\n-rw-r--r--     1 user  staff       0 Nov 24 19:27 russet-accept\ndrwxr-xr-x@    3 user  staff      96 Nov 23 16:32 sparse\ndrwxr-xr-x@    3 user  staff      96 Nov 23 16:32 special\ndrwxr-xr-x@    6 user  staff     192 Nov 23 16:32 symlinks\ndrwxr-xr-x@    4 user  staff     128 Nov 23 16:32 times\ndrwxr-xr-x@    4 user  staff     128 Nov 23 16:32 unicode\ndrwxr-xr-x@    4 user  staff     128 Nov 23 16:32 xattrs\n--- .fseventsd before\nls: /Volumes/PlainCI/.fseventsd: No such file or directory",
+  "write": "created mac-new\nappended to russet-accept\ndeleted files/size-4097\n40 synced files\nVolume PlainCI on disk15s1 unmounted",
+  "check_after": [
+   "0 findings"
+  ],
+  "read_after": {
+   "russet-accept": "written by macOS\n",
+   "split entries": null,
+   "mac-new": true
+  },
+  "queue_before": {
+   "xid": 7,
+   "count": 41,
+   "nodes": 1,
+   "limit": 6,
+   "ours": 12
+  },
+  "queue_after": {
+   "xid": 50,
+   "count": 357,
+   "nodes": 1,
+   "ours_still_queued": 0
+  },
+  "events": "--- Spotlight not tested: turning indexing on needs root\n--- .fseventsd after\nls: /Volumes/PlainCI/.fseventsd: No such file or directory",
+  "log": [
+   "2026-11-24 19:27:44.965 E  fseventsd[439:1a531a] [com.apple.fsevents:daemon] NO-UUID-UNKNOWN-DEVICE (di->dev  16777235) (dev 16777262) (flags 0x105) (num_devices 17)",
+   "2026-11-24 19:27:44.965 E  fseventsd[439:1a531a] [com.apple.fsevents:daemon] NO-UUID-UNKNOWN-DEVICE (di->dev  16777235) (dev 16777262) (flags 0x105) (num_devices 17)"
+  ]
+ },
+ {
+  "variant": "events-control",
+  "commits": 0,
+  "xids": null,
+  "check_before": null,
+  "fsck_before": {
+   "status": "0",
+   "verdict": [
+    "** The volume /dev/rdisk15s1 with UUID DEC24A23-E668-4095-88F0-3C01438E6989 appears to be OK.",
+    "** The container /dev/rdisk15 appears to be OK."
+   ],
+   "notes": []
+  },
+  "fsck_after": {
+   "status": "0",
+   "verdict": [
+    "** The volume /dev/rdisk15s1 with UUID DEC24A23-E668-4095-88F0-3C01438E6989 appears to be OK.",
+    "** The container /dev/rdisk15 appears to be OK."
+   ],
+   "notes": []
+  },
+  "mount": "Volume PlainCI on disk15s1 mounted\nmounted at /Volumes/PlainCI\n--- /\ntotal 8\ndrwxr-xr-x    18 user  staff     576 Nov 24 19:27 .\ndrwxr-xr-x    10 root  wheel     320 Nov 24 19:27 ..\ndrwxr-xr-x@ 5002 user  staff  160064 Nov 23 16:32 bigdir\ndrwxr-xr-x@    5 user  staff     160 Nov 23 16:32 clones\ndrwxr-xr-x@    3 user  staff      96 Nov 23 16:32 deep\ndrwxr-xr-x@    2 user  staff      64 Nov 23 16:32 empty\ndrwxr-xr-x@    8 user  staff     256 Nov 23 16:32 files\ndrwxr-xr-x@    4 user  staff     128 Nov 23 16:32 links\n-rw-r--r--     1 user  staff       7 Nov 24 19:27 mac-before\ndrwxr-xr-x@    5 user  staff     160 Nov 23 16:32 modes\ndrwxr-xr-x@    4 user  staff     128 Nov 23 16:32 names\ndrwxr-xr-x@    3 user  staff      96 Nov 23 16:32 rsrc\ndrwxr-xr-x@    3 user  staff      96 Nov 23 16:32 sparse\ndrwxr-xr-x@    3 user  staff      96 Nov 23 16:32 special\ndrwxr-xr-x@    6 user  staff     192 Nov 23 16:32 symlinks\ndrwxr-xr-x@    4 user  staff     128 Nov 23 16:32 times\ndrwxr-xr-x@    4 user  staff     128 Nov 23 16:32 unicode\ndrwxr-xr-x@    4 user  staff     128 Nov 23 16:32 xattrs\n--- .fseventsd before\nls: /Volumes/PlainCI/.fseventsd: No such file or directory",
+  "write": "created mac-new\ndeleted files/size-4097\n40 synced files\nVolume PlainCI on disk15s1 unmounted",
+  "check_after": [
+   "0 findings"
+  ],
+  "read_after": {
+   "russet-accept": null,
+   "split entries": null,
+   "mac-new": true
+  },
+  "events": "--- Spotlight not tested: turning indexing on needs root\n--- .fseventsd after\nls: /Volumes/PlainCI/.fseventsd: No such file or directory",
+  "log": [
+   "2026-11-24 19:27:47.696 E  fseventsd[439:1a531a] [com.apple.fsevents:daemon] NO-UUID-UNKNOWN-DEVICE (di->dev  16777235) (dev 16777262) (flags 0x105) (num_devices 17)",
+   "2026-11-24 19:27:47.696 E  fseventsd[439:1a531a] [com.apple.fsevents:daemon] NO-UUID-UNKNOWN-DEVICE (di->dev  16777235) (dev 16777262) (flags 0x105) (num_devices 17)"
+  ]
+ }
+]
