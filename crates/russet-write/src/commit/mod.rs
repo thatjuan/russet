@@ -97,6 +97,11 @@ impl<D: WritableDevice + 'static> Session<D> {
     fn new(device: Arc<D>, rollback_path: Option<PathBuf>) -> Result<Self, Error> {
         let partition = Partition::open(device)?;
         let initial = Container::open(Arc::clone(&partition) as Arc<dyn BlockDevice>)?;
+        if initial.size() > partition.len() {
+            return Err(Error::Invalid(
+                "container extends past the image or partition",
+            ));
+        }
         let block_size =
             NonZeroU32::new(initial.block_size()).ok_or(Error::Invalid("zero block size"))?;
         Layout::read(&initial)?;
@@ -409,22 +414,33 @@ fn union(mut runs: Vec<Range<u64>>) -> Vec<Range<u64>> {
 struct Partition<D> {
     disk: Arc<D>,
     offset: u64,
+    len: u64,
 }
 
 impl<D: WritableDevice> Partition<D> {
     fn open(disk: Arc<D>) -> Result<Arc<Self>, Error> {
-        let offset = gpt::apfs_partition_offset(disk.as_ref())?.unwrap_or(0);
-        if !offset.is_multiple_of(ALIGN as u64) || offset >= disk.len() {
+        let range = gpt::apfs_partition_range(disk.as_ref())?.unwrap_or(0..disk.len());
+        if !range.start.is_multiple_of(ALIGN as u64) || range.is_empty() {
             return Err(Error::Invalid(
                 "APFS partition is outside the image or unaligned",
             ));
         }
-        Ok(Arc::new(Self { disk, offset }))
+        Ok(Arc::new(Self {
+            disk,
+            offset: range.start,
+            len: range.end.saturating_sub(range.start),
+        }))
     }
 }
 
 impl<D: WritableDevice> BlockDevice for Partition<D> {
     fn read_at(&self, offset: u64, buf: &mut [u8]) -> io::Result<()> {
+        if offset
+            .checked_add(buf.len() as u64)
+            .is_none_or(|end| end > self.len)
+        {
+            return Err(io::ErrorKind::UnexpectedEof.into());
+        }
         self.disk.read_at(
             self.offset
                 .checked_add(offset)
@@ -434,12 +450,13 @@ impl<D: WritableDevice> BlockDevice for Partition<D> {
     }
 
     fn len(&self) -> u64 {
-        self.disk.len().saturating_sub(self.offset)
+        self.len
     }
 }
 
 impl<D: WritableDevice> WritableDevice for Partition<D> {
     fn write_at(&self, offset: u64, buf: &[u8]) -> io::Result<()> {
+        check_write(offset, buf, self.len)?;
         self.disk.write_at(
             self.offset
                 .checked_add(offset)

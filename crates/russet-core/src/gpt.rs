@@ -5,6 +5,7 @@
 //! count (80) and entry size (84); each entry starts with the type GUID and has its
 //! first LBA at offset 32.
 
+use std::ops::Range;
 use std::sync::Arc;
 
 use crate::device::{ALIGN, AlignedBuf, BlockDevice, OffsetDevice};
@@ -29,7 +30,23 @@ pub fn container_device(dev: Arc<dyn BlockDevice>) -> Result<Arc<dyn BlockDevice
 }
 
 /// The byte offset of the first APFS partition, or `None` when there is no GPT.
-pub fn apfs_partition_offset(dev: &dyn BlockDevice) -> Result<Option<u64>> {
+fn apfs_partition_offset(dev: &dyn BlockDevice) -> Result<Option<u64>> {
+    Ok(apfs_partition_lbas(dev)?.map(|(first, _)| first.saturating_mul(SECTOR)))
+}
+
+/// The byte range of the first APFS partition. Writers use both bounds.
+pub fn apfs_partition_range(dev: &dyn BlockDevice) -> Result<Option<Range<u64>>> {
+    let Some((first, last)) = apfs_partition_lbas(dev)? else {
+        return Ok(None);
+    };
+    let start = first.saturating_mul(SECTOR);
+    let end = last.checked_add(1).and_then(|n| n.checked_mul(SECTOR));
+    end.filter(|&end| start < end && end <= dev.len())
+        .map(|end| Some(start..end))
+        .ok_or(Unsupported::NotApfs.into())
+}
+
+fn apfs_partition_lbas(dev: &dyn BlockDevice) -> Result<Option<(u64, u64)>> {
     if dev.len() < ALIGN as u64 {
         return Ok(None);
     }
@@ -72,9 +89,12 @@ pub fn apfs_partition_offset(dev: &dyn BlockDevice) -> Result<Option<u64>> {
         .chunks_exact(entry_size as usize);
     for entry in entries {
         if entry.get(..16) == Some(&APFS_TYPE[..]) {
-            let first_lba = le::<8>(entry, 32).map(u64::from_le_bytes);
-            let offset = first_lba.and_then(|lba| lba.checked_mul(SECTOR));
-            return offset.map(Some).ok_or(Unsupported::NotApfs.into());
+            let lba = |at| le::<8>(entry, at).map(u64::from_le_bytes);
+            return lba(32)
+                .zip(lba(40))
+                .filter(|(first, _)| first.checked_mul(SECTOR).is_some())
+                .map(Some)
+                .ok_or(Unsupported::NotApfs.into());
         }
     }
     Err(Unsupported::NotApfs.into())
@@ -100,6 +120,7 @@ mod tests {
         let entry = 2 * 512 + 128;
         disk[entry..entry + 16].copy_from_slice(&APFS_TYPE);
         disk[entry + 32..entry + 40].copy_from_slice(&40u64.to_le_bytes());
+        disk[entry + 40..entry + 48].copy_from_slice(&63u64.to_le_bytes());
         disk
     }
 
@@ -107,6 +128,10 @@ mod tests {
     fn finds_the_apfs_partition() {
         let dev = MemDevice::new(gpt_disk());
         assert_eq!(apfs_partition_offset(&dev).unwrap(), Some(40 * 512));
+        assert_eq!(
+            apfs_partition_range(&dev).unwrap(),
+            Some(40 * 512..64 * 512)
+        );
     }
 
     #[test]
