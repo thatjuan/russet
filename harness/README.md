@@ -40,6 +40,7 @@ A round passes when both runs of `fsck_apfs` pass, macOS's first manifest matche
 - **Allowed differences.** The only ones are listed, each with its reason, in `roundtrip/src/compare.rs`: `.fseventsd`; `com.apple.provenance`; an owner of 99, macOS's unknown owner, which the fixtures' files are stored with and macOS shows to each user as their own; and the header's image name and macOS version. A field the model leaves `null` matches anything.
 - **Chains and batches.** Rounds run in chains of `--chain` (5) on one image, and a VM is reverted to `clean` every `--batch` (50) round trips.
 - **Results.** Every round trip is one line of `target/roundtrip/<seed>/results.jsonl`: the release, the macOS build, the russet commit (from git, or `RUSSET_COMMIT` in a copy without `.git`), the template, the chain's seed, the round, both rounds' seeds, the step, the op counts, any planted fault, the verdict, every failure, and the image a failed round left. A failed round ends its chain and keeps its files; a chain that passes is deleted.
+- **Interruptions.** VMPal updates itself and relaunches, which suspends the VMs it runs. A round that fails in a `vm.sh` step while its VM is no longer running or answering over SSH is recorded with the verdict `interrupted`, not `fail`, and counted apart. Its image and model are put back as they were before the round, the VM is turned off and reverted, and the round runs again, up to three times. After a fourth interruption of the same round, the run stops. A failure in a healthy VM, such as `fsck_apfs` rejecting the image, is always a result.
 - **Replay.** `roundtrip replay` runs the line's chain again from its first round with the same seeds and options, up to that round, and prints each verdict. `--plant` tells the model, in one seeded round per release, that a file holds other content; that round must fail, and its line must fail again on replay.
 
 ### The census
@@ -74,42 +75,23 @@ The target `host:main-mac` gives `vm.sh`'s verbs to main-mac itself, which runs 
 
 For example, `harness/roundtrip.sh fixtures/out/plain-cs.img.gz fixtures/out/plain-cs.manifest.json host:main-mac`, or `roundtrip run --release 27 --target 27=host:main-mac`.
 
-### One run at a time
+### One run at a time on each target
 
-Every run reverts the VMs, so two runs at once break each other. A run therefore holds the harness lock: an `flock` on `~/.russet-harness.lock` on spider, taken directly there and through an SSH session to spider from any other host, so runs from spider, main-mac and jmbp all queue on the same lock. `roundtrip.sh` takes it for its whole run. A bare `vm.sh` call takes it for that one call, unless the script running it already holds it. An experiment made of several `vm.sh` calls runs under `locked.sh`, so that nothing else gets in between:
+Every run reverts the VMs it uses, or empties the host's run folder, so two runs on one target break each other. Each target therefore has its own lock: an `flock` on `~/.russet-harness-<target>.lock` on spider (`russet-macos26`, `russet-macos27`, `host-main-mac`). It is taken directly on spider, and through an SSH session to spider from any other host, so runs from spider, main-mac and jmbp all queue on the same locks. A run takes the locks of the targets it uses, in a fixed order, so two runs never wait on each other in a cycle, and runs on different targets go on side by side:
+
+- `vm.sh` takes its target's lock for one call, unless the script running it holds it already.
+- `roundtrip`, `roundtrip.sh`, `census.sh` and `damage.sh` take the locks of the targets they are given, for their whole run.
+- `locked.sh` runs any other command under the locks it names, or every lock when it names none, as the experiments' scripts do:
 
 ```sh
-harness/locked.sh [--wait SECONDS] <command...>
+harness/locked.sh [--wait SECONDS] [--target TARGET]... <command...>
 ```
 
-A run that finds the lock held prints who holds it (host, pid, start time and command) and waits, by default up to an hour (`--wait`, or `RUSSET_HARNESS_WAIT` for the other scripts; 0 fails at once). It exits 3 if the lock is still held when the wait ends.
+A run that holds some locks may not take more; it says which it holds and stops. Every run also holds the old single lock, `~/.russet-harness.lock`, shared, so a script from before the split, which takes that file exclusively, still excludes everyone, and they it.
 
-A lock cannot go stale. The kernel drops an `flock` when the last process holding it exits, however it exits, and an SSH session that loses its client ends and drops it too. The lock lasts as long as any process of the run: a child that outlives a killed script, such as an `ssh` to a guest, keeps it, since it may still be using the VM. The file only names the last holder. To see whether a lock is really held, run `flock -n ~/.russet-harness.lock true` on spider.
+A run that finds a lock held prints who holds it (host, pid, start time and command) and waits, by default up to an hour (`--wait`, or `RUSSET_HARNESS_WAIT` for the other scripts; 0 fails at once). It exits 3 if the lock is still held when the wait ends.
 
-The pieces, for experiments that need other steps:
-
-| Command | Does |
-|---|---|
-| `vm.sh start <vm>` | Start it in the background and wait for its SSH |
-| `vm.sh stop <vm>` | Shut it down; if the guest has not shut down after vmpal's five minutes, turn it off, say so, and log it in `~/Library/Logs/russet-harness.log` on main-mac |
-| `vm.sh revert <vm>` | Shut it down, revert to `clean`, start it, and copy `guest/` to `~/harness/` in it |
-| `vm.sh push <vm> <image>` | Copy a file into `~/images/` in the guest, keeping its holes; prints the guest path |
-| `vm.sh pull <vm> <guest path> [<dir>]` | Copy a file or folder out of the guest, keeping holes |
-| `vm.sh run <vm> <command...>` | Run a command as `russet` in the guest; each argument stays one argument |
-| `locked.sh [--wait SECONDS] <command...>` | Run a command under the harness lock |
-
-In the guest, `~/harness/` holds:
-
-| Script | Does |
-|---|---|
-| `attach.sh <image>` | Attach a raw image without mounting; print its container, such as `disk5` (volumes are `disk5s1` and on) |
-| `fsck.sh <device>` | `fsck_apfs -n -W -l`; an encrypted volume is checked only while it is unlocked, and never with `-F`, which breaks the check |
-| `mount.sh [-w] [-p <passphrase>] <volume> [<mount point>]` | Mount with stored owners, read-only unless `-w`, unlocking first with `-p`; print the mount point |
-| `manifest.py` | The fixtures' manifest walker, `fixtures/manifest.py`, which `guest/manifest.py` links to |
-| `detach.sh <image>` | Unmount and detach an attached image |
-| `check.sh <image> <name> <offset> [<passphrase>]` | The guest's half of `roundtrip.sh`: attach, check, mount, manifest, detach |
-
-A run of `vm.sh run` has root through `sudo`, so an experiment can mount read-write, run `fsck_apfs` on a device it did not attach, or copy the raw image file aside after each commit.
+A lock cannot go stale. The kernel drops an `flock` when the last process holding it exits, however it exits, and an SSH session that loses its client ends and drops it too. A lock lasts as long as any process of the run: a child that outlives a killed script, such as an `ssh` to a guest, keeps it, since it may still be using the VM. The files only name the last holder. To see whether a target's lock is really held, run `flock -n ~/.russet-harness-<target>.lock true` on spider.
 
 ## Timings
 

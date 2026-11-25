@@ -1,56 +1,104 @@
 # shellcheck shell=bash
-# The harness lock: one run at a time on the two VMs, since every run reverts them.
-# Sourced by vm.sh, roundtrip.sh, census.sh and locked.sh; call `harness_lock` once, near
-# the start of a run.
+# The harness locks: one run at a time on each target, since a run reverts the VMs it uses
+# and empties the host's run folder. Sourced by vm.sh, roundtrip.sh, census.sh, damage.sh
+# and locked.sh; call `harness_lock_for "<targets>" <who...>` (or `harness_lock <who...>`
+# for every target) once, near the start of a run.
 #
-# The lock is an flock(2) on ~/.russet-harness.lock on spider (RUSSET_LOCK_HOST, default
-# user@spider), whichever host the run starts on. On spider it is taken directly; from any
-# other host, through an SSH session to spider that holds it until this process exits.
-# Either way the kernel drops it when its holder dies, however it dies, so a lock is never
-# left behind: the file only names the last holder, for the message a waiter prints.
+# Each target has its own flock(2), on ~/.russet-harness-<target>.lock on spider
+# (RUSSET_LOCK_HOST, default user@spider), whichever host the run starts on. A run takes
+# the locks of the targets it uses, in a fixed order, so two runs never wait on each other
+# in a cycle; runs on different targets go on side by side. Every run also holds
+# ~/.russet-harness.lock shared, so a script that still takes that file exclusively (the
+# single lock before this one) waits for all of them, and they for it.
 #
-# RUSSET_HARNESS_WAIT is how many seconds to wait for it (default 3600; 0 fails at once).
-# The holder exports RUSSET_HARNESS_LOCKED, so the scripts it runs do not wait on it.
+# On spider the locks are taken directly; from any other host, through an SSH session to
+# spider that holds them until this process exits. Either way the kernel drops a lock when
+# its holder dies, however it dies, so a lock is never left behind: the files only name the
+# last holder, for the message a waiter prints.
+#
+# RUSSET_HARNESS_WAIT is how many seconds to wait (default 3600; 0 fails at once). The
+# holder exports RUSSET_HARNESS_LOCKED, the targets it holds, so the scripts it runs do not
+# wait on them; asking for a target the holder does not hold is an error.
 
 lock_host=${RUSSET_LOCK_HOST:-user@spider}
 
-# The shell code that waits for the lock on fd 9 and records the holder; $1 is the wait,
-# $2 who is asking. It runs on spider, here or over SSH.
-lock_script() {
-	cat <<-SCRIPT
-		f=\$HOME/.russet-harness.lock
-		exec 9>>"\$f" || exit 3
-		if ! flock -n 9; then
-		    echo "harness: waiting up to $1s for the lock on spider, held by: \$(cat "\$f")" >&2
-		    flock -w $1 9 || { echo "harness: the lock is still held after $1s" >&2; exit 3; }
-		fi
-		printf '%s\n' $(printf '%q' "$2") >"\$f"
-	SCRIPT
+# Every target, in the order their locks are taken, and the descriptor each is held on.
+harness_targets="russet-macos26 russet-macos27 host:main-mac"
+lock_fd() {
+	case $1 in
+	russet-macos26) echo 20 ;;
+	russet-macos27) echo 21 ;;
+	host:main-mac) echo 22 ;;
+	*) return 1 ;;
+	esac
 }
 
-harness_lock() {
-	[[ -z ${RUSSET_HARNESS_LOCKED:-} ]] || return 0
+# The shell code that takes the locks of targets $3... and records the holder in each;
+# $1 is the wait, $2 who is asking. It runs on spider, here or over SSH.
+lock_script() {
+	local wait=$1 who=$2 t fd
+	shift 2
+	cat <<-SCRIPT
+		exec 9>>"\$HOME/.russet-harness.lock" || exit 3
+		if ! flock -s -n 9; then
+		    echo "harness: waiting up to ${wait}s for the old single lock, held by: \$(cat "\$HOME/.russet-harness.lock")" >&2
+		    flock -s -w $wait 9 || { echo "harness: the old single lock is still held after ${wait}s" >&2; exit 3; }
+		fi
+	SCRIPT
+	for t in $harness_targets; do
+		[[ " $* " == *" $t "* ]] || continue
+		fd=$(lock_fd "$t")
+		cat <<-SCRIPT
+			f=\$HOME/.russet-harness-${t//:/-}.lock
+			exec $fd>>"\$f" || exit 3
+			if ! flock -n $fd; then
+			    echo "harness: waiting up to ${wait}s for $t, held by: \$(cat "\$f")" >&2
+			    flock -w $wait $fd || { echo "harness: $t is still held after ${wait}s" >&2; exit 3; }
+			fi
+			printf '%s\n' $(printf '%q' "$who") >"\$f"
+		SCRIPT
+	done
+}
+
+# harness_lock_for "<targets>" <who...>: take the locks of the targets, space-separated.
+harness_lock_for() {
+	local targets=$1 t needed=()
+	shift
+	for t in $targets; do
+		lock_fd "$t" >/dev/null || { echo "harness: unknown target $t" >&2; exit 2; }
+		[[ " ${RUSSET_HARNESS_LOCKED:-} " == *" $t "* ]] || needed+=("$t")
+	done
+	[[ ${#needed[@]} -gt 0 ]] || return 0
+	if [[ -n ${RUSSET_HARNESS_LOCKED:-} ]]; then
+		echo "harness: this run holds ${RUSSET_HARNESS_LOCKED}, not ${needed[*]}" >&2
+		exit 2
+	fi
 	local wait=${RUSSET_HARNESS_WAIT:-3600}
 	[[ $wait =~ ^[0-9]+$ ]] || { echo "harness: RUSSET_HARNESS_WAIT must be seconds" >&2; exit 2; }
 	local who
 	who="$(hostname -s) pid $$ since $(date -u +%Y-%m-%dT%H:%M:%SZ): $(basename "$0") $*"
 	if [[ $(uname) == Linux && $(hostname -s) == "${lock_host#*@}" ]]; then
-		# fd 9 stays open in this shell and its children until the run ends.
-		eval "$(lock_script "$wait" "$who")" || exit 3
+		# The descriptors stay open in this shell and its children until the run ends.
+		eval "$(lock_script "$wait" "$who" "${needed[@]}")" || exit 3
 	else
-		harness_lock_remote "$wait" "$who"
+		harness_lock_remote "$wait" "$who" "${needed[@]}"
 	fi
-	export RUSSET_HARNESS_LOCKED="$who"
+	export RUSSET_HARNESS_LOCKED="${needed[*]}"
 }
 
-# Holds the lock through `ssh spider`, whose standard input is a FIFO this shell keeps
+# harness_lock <who...>: take every target's lock.
+harness_lock() {
+	harness_lock_for "$harness_targets" "$@"
+}
+
+# Holds the locks through `ssh spider`, whose standard input is a FIFO this shell keeps
 # open on fd 8: when the shell exits, the remote side reads end of file, exits, and the
-# lock goes with it.
+# locks go with it.
 harness_lock_remote() {
 	local dir
 	dir=$(mktemp -d "${TMPDIR:-/tmp}/russet-lock.XXXXXX")
 	mkfifo "$dir/in"
-	ssh -o BatchMode=yes "$lock_host" "$(lock_script "$1" "$2"); echo locked; cat >/dev/null" \
+	ssh -o BatchMode=yes "$lock_host" "$(lock_script "$@"); echo locked; cat >/dev/null" \
 		<"$dir/in" >"$dir/out" &
 	local pid=$!
 	exec 8>"$dir/in"

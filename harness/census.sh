@@ -29,7 +29,7 @@ russet=$root/target/debug/russet
 
 # shellcheck source-path=SCRIPTDIR source=lock.sh
 source "$here/lock.sh"
-harness_lock "$@"
+harness_lock_for "${vms[*]}" "$@"
 
 status=0
 for vm in "${vms[@]}"; do
