@@ -346,13 +346,17 @@ impl Main {
         xid: u64,
         expected: u64,
         taken: &Runs,
+        released: &Runs,
         pool: &mut Pool,
     ) -> Result<SealedMain, Error> {
         let Self {
-            free,
+            mut free,
             mut committed,
             cibs,
         } = self;
+        for range in released.iter() {
+            free.insert(range)?;
+        }
         let mut retired = Runs::default();
         let mut writes = Vec::new();
         let mut moved_cibs = Vec::new();
@@ -375,13 +379,13 @@ impl Main {
             for (chunk, info) in chunks.into_iter().zip(infos) {
                 let range = chunk.start..add(chunk.start, chunk.blocks)?;
                 let original = u64::from(info.free_count.get() & CI_COUNT_MASK);
-                if !taken.overlaps(&range) {
+                if !taken.overlaps(&range) && !released.overlaps(&range) {
                     total = add(total, original)?;
                     continue;
                 }
                 let mut bitmap = chunk.bitmap.unwrap_or_else(|| AlignedBuf::zeroed(size));
                 let mut added = 0;
-                for run in taken.intersections(range) {
+                for run in taken.intersections(range.clone()) {
                     added = add(added, run.end.saturating_sub(run.start))?;
                     for block in run {
                         let bit = block.saturating_sub(chunk.start);
@@ -392,12 +396,28 @@ impl Main {
                         committed.set(block);
                     }
                 }
+                let mut removed = 0;
+                for run in released.intersections(range) {
+                    removed = add(removed, run.end.saturating_sub(run.start))?;
+                    for block in run {
+                        let bit = block.saturating_sub(chunk.start);
+                        if !committed.get(block) || !get_bit(&bitmap, bit) {
+                            return Err(Error::Corrupt("main queue releases a clear block"));
+                        }
+                        set_bit(&mut bitmap, bit, false)?;
+                        committed.clear(block);
+                    }
+                }
                 let used = count_set(&bitmap, chunk.blocks)?;
                 let recounted = chunk
                     .blocks
                     .checked_sub(used)
                     .ok_or(Error::Corrupt("chunk bitmap count"))?;
-                if Some(recounted) != original.checked_sub(added) {
+                if Some(recounted)
+                    != original
+                        .checked_sub(added)
+                        .and_then(|n| n.checked_add(removed))
+                {
                     return Err(Error::Corrupt(
                         "changed chunk bitmap disagrees with the reserved blocks",
                     ));

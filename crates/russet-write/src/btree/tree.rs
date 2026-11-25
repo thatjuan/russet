@@ -328,7 +328,8 @@ impl MutTree {
         self.edit(key, Edit::Replace(value))
     }
 
-    /// Removes an existing record. An emptied leaf below the root is detached.
+    /// Removes an existing record. Empty leaves are detached. Ephemeral trees
+    /// also detach empty index nodes, since they have no independent mapping.
     pub fn remove(&mut self, key: &[u8]) -> Result<(), Error> {
         self.edit(key, Edit::Remove)
     }
@@ -470,7 +471,7 @@ impl MutTree {
         }
         let count = sub_count(info.key_count.get(), u64::from(plan.old.is_some()))?;
         info.key_count = add_count(count, u64::from(plan.new.is_some()))?.into();
-        let count = sub_count(info.node_count.get(), u64::from(plan.removed.is_some()))?;
+        let count = sub_count(info.node_count.get(), plan.removed.len() as u64)?;
         let added = sub_count(plan.next_id, self.next_id)?;
         info.node_count = add_count(count, added)?.into();
         lengths.set_maxima(&mut info);
@@ -491,7 +492,7 @@ impl MutTree {
             let root = self.node(self.root)?;
             plan.changed.insert(self.root, root);
         }
-        if let Some(id) = plan.removed {
+        for id in plan.removed {
             let previous = self.changed.remove(&id);
             if let Some(undo) = &mut self.undo {
                 undo.changed.entry(id).or_insert(previous);
@@ -533,7 +534,7 @@ impl MutTree {
         if node.level == 0 {
             self.edit_leaf(&mut node, key, edit, plan)?;
             if node.entries.is_empty() && !root {
-                plan.removed = Some(id);
+                plan.removed.push(id);
                 return Ok(Update {
                     first: None,
                     right: Vec::new(),
@@ -551,10 +552,20 @@ impl MutTree {
                 changed |= first != branch.key;
                 branch.key = first;
             } else {
-                if node.entries.len() == 1 {
+                if node.entries.len() == 1 && self.storage != Storage::Ephemeral {
                     return Err(Error::EmptyParent);
                 }
                 node.entries.remove(i);
+                if node.entries.is_empty() {
+                    if !root {
+                        plan.removed.push(id);
+                        return Ok(Update {
+                            first: None,
+                            right: Vec::new(),
+                        });
+                    }
+                    node.level = 0;
+                }
                 changed = true;
             }
             changed |= !child.right.is_empty();
@@ -897,7 +908,7 @@ enum Edit {
 #[derive(Default)]
 struct Plan {
     changed: BTreeMap<NodeId, TreeNode>,
-    removed: Option<NodeId>,
+    removed: Vec<NodeId>,
     next_id: u64,
     old: Option<Lengths>,
     new: Option<Lengths>,

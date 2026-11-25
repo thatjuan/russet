@@ -54,6 +54,15 @@ impl Bitmap {
         blocks.for_each(|b| self.set(b));
     }
 
+    /// Marks a block free in the next committed allocation.
+    pub(crate) fn clear(&mut self, block: u64) {
+        if block < self.len
+            && let Some(w) = self.word_mut(block)
+        {
+            *w &= !bit(block);
+        }
+    }
+
     fn word(&self, block: u64) -> Option<&u64> {
         self.words.get(usize::try_from(block / 64).ok()?)
     }

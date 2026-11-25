@@ -10,12 +10,13 @@ use crate::ondisk::spaceman::{
 };
 
 use super::checkpoint::Slots;
-use super::{Findings, Invariant, Runs, count};
+use super::{Findings, Invariant, MainQueueRelease, Runs, count};
 use crate::check::{intersect, merge, space, subtract};
 
 pub(super) struct Allocation {
     pub ordinary: Runs,
     pub retired: Runs,
+    released: Runs,
 }
 
 impl Allocation {
@@ -24,6 +25,7 @@ impl Allocation {
         new: &Container,
         slots: &Slots,
         writes: &Runs,
+        release: MainQueueRelease<'_>,
         findings: &mut Findings,
     ) -> Option<Self> {
         let mut before_fixed = Vec::new();
@@ -103,30 +105,55 @@ impl Allocation {
 
         let new_entries = candidate.main_queue.iter().filter(|e| e.xid == new.xid());
         let retired = merge(new_entries.map(|e| (e.start, e.len)));
+        let eligible = |entry: &&space::QueueEntry| match release {
+            MainQueueRelease::Disabled => false,
+            MainQueueRelease::Session {
+                start_xid,
+                initially_free,
+            } => {
+                entry.xid > start_xid
+                    && new.xid().saturating_sub(entry.xid) >= 2
+                    && entry
+                        .start
+                        .checked_add(entry.len)
+                        .is_some_and(|end| initially_free(entry.start..end))
+            }
+        };
+        let released = merge(
+            previous
+                .main_queue
+                .iter()
+                .filter(eligible)
+                .map(|e| (e.start, e.len)),
+        );
         if !candidate
             .main_queue
             .iter()
             .filter(|e| e.xid != new.xid())
-            .eq(&previous.main_queue)
+            .eq(previous.main_queue.iter().filter(|e| !eligible(e)))
             || candidate.main_queue.iter().any(|e| {
                 e.len == 0
                     || e.start
                         .checked_add(e.len)
                         .is_none_or(|end| end > new.block_count())
             })
+            || !intersect(&retired, &released).is_empty()
         {
             findings.add(
                 Invariant::Queues,
                 None,
                 None,
-                "main free queue lost an entry or contains an invalid range".into(),
+                "main free queue differs from the expected releases and new entries".into(),
             );
         }
 
-        check_chunks(
-            old, new, &previous, &candidate, &ordinary, &retired, findings,
-        );
-        Some(Self { ordinary, retired })
+        let allocation = Self {
+            ordinary,
+            retired,
+            released,
+        };
+        check_chunks(old, new, &previous, &candidate, &allocation, findings);
+        Some(allocation)
     }
 }
 
@@ -215,8 +242,7 @@ fn check_chunks(
     new: &Container,
     before: &space::Space,
     after: &space::Space,
-    ordinary: &Runs,
-    retired: &Runs,
+    allocation: &Allocation,
     findings: &mut Findings,
 ) {
     let mut gained = Vec::new();
@@ -235,7 +261,7 @@ fn check_chunks(
             now.addr.get(),
             u64::from(now.block_count.get() & CI_COUNT_MASK),
         )];
-        let retires_here = intersect(retired, &range);
+        let retires_here = intersect(&allocation.retired, &range);
         if was.as_bytes() == now.as_bytes() && retires_here.is_empty() {
             continue;
         }
@@ -257,11 +283,20 @@ fn check_chunks(
         gained.extend(subtract(&now, &was));
         lost.extend(subtract(&was, &now));
     }
-    if merge(gained) != *ordinary
-        || !lost.is_empty()
-        || before.free_count.checked_sub(count(ordinary)) != Some(after.free_count)
+    if merge(gained) != allocation.ordinary
+        || merge(lost) != allocation.released
+        || before
+            .free_count
+            .checked_sub(count(&allocation.ordinary))
+            .and_then(|free| free.checked_add(count(&allocation.released)))
+            != Some(after.free_count)
     {
-        findings.add(Invariant::Allocation, None, None, "newly set bitmap bits differ from ordinary writes or a committed allocation bit was cleared".into());
+        findings.add(
+            Invariant::Allocation,
+            None,
+            None,
+            "bitmap changes disagree with ordinary writes or eligible main-queue releases".into(),
+        );
     }
     if let Some((addr, _)) = unallocated_retirements.first() {
         findings.add(

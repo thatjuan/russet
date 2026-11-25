@@ -35,11 +35,13 @@ impl Writer for NoopWriter {
 /// lookups and checks, the mount's rules, commits at `fsync`, `Commit` and `Remount`,
 /// and a clean unmount at the end. Once the mount goes read-only for want of room, the
 /// remaining operations are not applied.
-pub struct RussetWriter;
+pub struct RussetWriter {
+    pub release_session_blocks: bool,
+}
 
 impl Writer for RussetWriter {
     fn apply(&mut self, image: &Path, ops: &[Op]) -> Result<Applied, String> {
-        russet_opfuzz::apply_to_image(image, ops)?
+        russet_opfuzz::apply_to_image_with_release(image, ops, self.release_session_blocks)?
             .into_iter()
             .map(|(op, result)| {
                 let result = result.map_err(|code| {
