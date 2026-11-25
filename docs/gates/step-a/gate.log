@@ -1,0 +1,25 @@
+2026-11-25T11:42:53Z step A gate at 973a9bb, round-trip seed 1795606973, macOS 27 on russet-macos27
+2026-11-25T11:42:53Z start opfuzz
+2026-11-25T11:42:53Z start roundtrip
+2026-11-25T13:28:30Z end roundtrip: exit 0
+  roundtrip: roundtrip: 27 chain 199 round 3 (plain-cs-100): pass in 5.0s
+  roundtrip: roundtrip: 27 chain 199 round 4 (plain-cs-100): pass in 5.6s
+  roundtrip: roundtrip: 27 chain 199 round 5 (plain-cs-100): pass in 5.8s
+  roundtrip: roundtrip: macOS 27: 1000 round trips, 0 failed, 0 interrupted and run again, 568 an hour
+  roundtrip: roundtrip: macOS 26: 1000 round trips, 0 failed, 0 interrupted and run again, 568 an hour
+2026-11-25T13:47:02Z end opfuzz: exit 0
+  opfuzz: 1000000 sequences, 0 refused, 0 at the main queue's bound, 7449.08s, 134.24 sequences/s with 24 workers (5.59/s per worker)
+2026-11-25T13:47:02Z start crash-gpt
+2026-11-25T13:54:40Z end crash-gpt: exit 0
+  crash-gpt: gpt: 1860 workloads, 2232 commits, 648196 crash states: 614772 before, 30564 after, 2860 both, 0 failed (0 lost an fsync) in 0 workloads; 0 workloads did not run; 457s
+2026-11-25T13:54:40Z start crash-plain-cs
+2026-11-25T14:02:08Z end crash-plain-cs: exit 0
+  crash-plain-cs: plain-cs: 1860 workloads, 2232 commits, 677520 crash states: 642420 before, 32448 after, 2652 both, 0 failed (0 lost an fsync) in 0 workloads; 0 workloads did not run; 448s
+2026-11-25T14:02:08Z start crash-macos
+2026-11-25T14:09:42Z end crash-macos: exit 0
+  crash-macos: russet-macos27: around the superblock: before 33
+  crash-macos: russet-macos27: around the superblock: known: torn block 0, garbage tail, not recognised 20
+  crash-macos: russet-macos27: around the superblock: known: torn ring superblock, mounts as before 62
+  crash-macos: russet-macos27: other: before 500
+  crash-macos: russet-macos27: accepted 918, known hazards 82, rejected 0
+2026-11-25T14:09:42Z gate done: exit 0
