@@ -6,10 +6,11 @@ use russet_core::{Container, InodeId};
 use russet_model::Op;
 use russet_model::content::data;
 use russet_write::commit::{self, Session};
+use russet_write::eligibility::{self, Refusal};
 use russet_write::txn::{self, Txn};
 use russet_write::{alloc, ops};
 
-use crate::image::Disk;
+use crate::image::{Disk, open, show};
 
 const ROOT: InodeId = InodeId(ROOT_DIR_INO_NUM);
 const NOW: u64 = 1_795_000_000_000_000_000;
@@ -27,13 +28,42 @@ pub(crate) struct Writer {
 }
 
 impl Writer {
-    pub fn new(disk: Arc<Disk>, floor: u64) -> Result<Self, commit::Error> {
+    /// Mounts `disk` as `russet mount --read-write` would: the eligibility check, then a
+    /// session. A main queue at its bound gives a read-only mount, as it does there.
+    /// `floor` replaces the free-space floor, for fixtures smaller than it; such a
+    /// fixture's `LowFreeSpace` refusal is waived to match.
+    pub fn mount(disk: Arc<Disk>, floor: u64, waive_floor: bool) -> Result<Self, String> {
+        let container = open(disk.clone())?;
+        let infos = container.volumes().map_err(show)?;
+        let [info] = infos.as_slice() else {
+            return Err("expected a single volume".into());
+        };
+        let options = eligibility::Options {
+            target: eligibility::Target::ImageFile,
+            access: eligibility::Access::Exclusive,
+        };
+        let refusals = match eligibility::eligible(&container, info, None, &options) {
+            Ok(_) => Vec::new(),
+            Err(refusals) => refusals
+                .into_iter()
+                .filter(|r| !(waive_floor && matches!(r, Refusal::LowFreeSpace { .. })))
+                .collect(),
+        };
+        drop(container);
+        let read_only = match refusals.as_slice() {
+            [] => None,
+            [bound @ Refusal::MainQueueNearLimit { .. }] => Some(bound.to_string()),
+            _ => {
+                let reasons: Vec<_> = refusals.iter().map(ToString::to_string).collect();
+                return Err(format!("not eligible: {}", reasons.join("; ")));
+            }
+        };
         Ok(Self {
-            session: Session::test_device(disk)?,
+            session: Session::test_device(disk).map_err(show)?,
             tx: None,
             created: Vec::new(),
             floor,
-            bound: None,
+            bound: read_only,
         })
     }
 
@@ -71,26 +101,26 @@ impl Writer {
             return Err(libc::EROFS);
         }
         let result = self.stage(op, plant);
-        if let Err(Refusal::Bound(reason)) = result {
+        if let Err(Refused::Bound(reason)) = result {
             self.drop_to_read_only(reason);
             return Err(libc::EROFS);
         }
         result.map_err(|refusal| match refusal {
-            Refusal::Errno(errno) => errno,
-            Refusal::Bound(_) => libc::EROFS,
+            Refused::Errno(errno) => errno,
+            Refused::Bound(_) => libc::EROFS,
         })
     }
 
-    fn stage(&mut self, op: &Op, plant: bool) -> Result<(), Refusal> {
+    fn stage(&mut self, op: &Op, plant: bool) -> Result<(), Refused> {
         self.tx().map_err(|e| {
             if commit_at_bound(&e) {
-                Refusal::Bound(e.to_string())
+                Refused::Bound(e.to_string())
             } else {
-                Refusal::Errno(libc::EIO)
+                Refused::Errno(libc::EIO)
             }
         })?;
         let tx = self.tx.as_mut().ok_or(libc::EIO)?;
-        let errno = |e: ops::Error| Refusal::from(e);
+        let errno = |e: ops::Error| Refused::from(e);
         match op {
             Op::Create { path, mode } => {
                 let (dir, name) = split(tx, path)?;
@@ -196,18 +226,18 @@ impl Writer {
 
 /// Why the writer refused an operation: an errno for the reply, or the main queue's
 /// bound, which turns the mount read-only.
-enum Refusal {
+enum Refused {
     Errno(i32),
     Bound(String),
 }
 
-impl From<i32> for Refusal {
+impl From<i32> for Refused {
     fn from(errno: i32) -> Self {
         Self::Errno(errno)
     }
 }
 
-impl From<ops::Error> for Refusal {
+impl From<ops::Error> for Refused {
     fn from(e: ops::Error) -> Self {
         let bound = match &e {
             ops::Error::Allocation(a) => queue_at_bound(a),
@@ -239,7 +269,7 @@ fn commit_at_bound(e: &commit::Error) -> bool {
     }
 }
 
-fn split<'path>(tx: &Txn, path: &'path str) -> Result<(InodeId, &'path [u8]), Refusal> {
+fn split<'path>(tx: &Txn, path: &'path str) -> Result<(InodeId, &'path [u8]), Refused> {
     if path.is_empty() {
         return Err(libc::ENOENT.into());
     }
@@ -253,13 +283,13 @@ fn split<'path>(tx: &Txn, path: &'path str) -> Result<(InodeId, &'path [u8]), Re
     Ok((id, name.as_bytes()))
 }
 
-fn resolve(tx: &Txn, path: &str) -> Result<(InodeId, u16), Refusal> {
+fn resolve(tx: &Txn, path: &str) -> Result<(InodeId, u16), Refused> {
     let (mut id, mut kind) = (ROOT, DT_DIR);
     for name in path.split('/') {
         if kind != DT_DIR {
             return Err(libc::ENOTDIR.into());
         }
-        let entry = ops::lookup(tx, id, name.as_bytes())?.ok_or(Refusal::Errno(libc::ENOENT))?;
+        let entry = ops::lookup(tx, id, name.as_bytes())?.ok_or(Refused::Errno(libc::ENOENT))?;
         id = InodeId(entry.file_id.get());
         kind = entry.flags.get() & DREC_TYPE_MASK;
     }

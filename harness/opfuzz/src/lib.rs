@@ -39,10 +39,17 @@ impl Fixture {
     }
 }
 
+/// How a damaged template differs from its fixture.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub enum Damage {
+    /// An image of the damaged corpus of #54, by fault name.
     Corpus(String),
+    /// One bit flipped in a catalog node of the current checkpoint.
     Random,
+    /// One bit flipped in any block the original allocates, most often file data,
+    /// which admission cannot see. The writer then runs, and must still leave every
+    /// originally allocated block as it was.
+    Block,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -91,10 +98,16 @@ impl Suite {
         damage: bool,
     ) -> Result<Case, String> {
         let (fixture, damage) = if damage {
-            let index = splitmix64(seed) % (Fault::ALL.len() as u64 + 1);
-            let kind = Fault::ALL
-                .get(index as usize)
-                .map_or(Damage::Random, |fault| Damage::Corpus(fault.name().into()));
+            // Half flip an allocated block, the only damage admission may miss, so
+            // that the writer runs. The rest cycle through the corpus and a flipped
+            // catalog node, which admission must refuse.
+            let pick = splitmix64(seed);
+            let index = (pick >> 1) % (Fault::ALL.len() as u64 + 1);
+            let kind = match Fault::ALL.get(index as usize) {
+                _ if pick.is_multiple_of(2) => Damage::Block,
+                Some(fault) => Damage::Corpus(fault.name().into()),
+                None => Damage::Random,
+            };
             (Fixture::PlainCs, Some(kind))
         } else {
             (fixture, None)
@@ -138,9 +151,9 @@ impl Suite {
                     true,
                 )
             }
-            Some(Damage::Random) => (
+            Some(kind @ (Damage::Random | Damage::Block)) => (
                 template
-                    .corrupt(Damage::Random, case.seed)
+                    .corrupt(kind.clone(), case.seed)
                     .map_err(Failure::input)?,
                 true,
             ),
@@ -238,12 +251,13 @@ fn exercise(
     case: &Case,
     damaged: bool,
 ) -> Result<bool, Failure> {
-    let mut writer =
-        Writer::new(disk.clone(), template.floor).map_err(|e| Failure::new("open", 0, show(e)))?;
+    let mount = || Writer::mount(disk.clone(), template.floor, template.waive_floor);
+    let mut writer = mount().map_err(|e| Failure::new("open", 0, e))?;
     let mut reference = Reference::new(
         template.model.clone(),
         u64::from(writer.container().block_size()),
     );
+    notice_bound(&writer, &mut reference, disk, 0, damaged)?;
     for (at, op) in case.ops.iter().enumerate() {
         if let Op::Write { len, offset, .. } = op
             && (*len > 1 << 20 || *offset > 16 << 20)
@@ -289,8 +303,8 @@ fn exercise(
                 .close()
                 .map_err(|e| Failure::new("close", at, show(e)))?;
             assert_guard(&writer, at)?;
-            writer = Writer::new(disk.clone(), template.floor)
-                .map_err(|e| Failure::new("remount", at, show(e)))?;
+            writer = mount().map_err(|e| Failure::new("remount", at, e))?;
+            notice_bound(&writer, &mut reference, disk, at, damaged)?;
         }
     }
     let at = case.ops.len();

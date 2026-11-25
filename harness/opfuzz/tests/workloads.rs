@@ -106,3 +106,36 @@ fn the_main_queue_bound_drops_the_mount_to_read_only() {
     };
     assert_eq!(suite.run(&case).unwrap(), Outcome::Bounded);
 }
+
+/// Most allocated blocks hold file data, which admission does not read, so the
+/// writer commits on such images. It must leave every originally allocated block as
+/// it was, which `run` checks.
+#[test]
+fn a_flipped_allocated_block_leaves_original_blocks_alone() {
+    let suite = Suite::default();
+    let outcomes: Vec<_> = (0..16)
+        .map(|seed| {
+            let case = Case {
+                fixture: Fixture::PlainCs,
+                seed,
+                damage: Some(Damage::Block),
+                plant: false,
+                ops: vec![
+                    Op::Create {
+                        path: "new-file".into(),
+                        mode: 0o600,
+                    },
+                    Op::Write {
+                        path: "new-file".into(),
+                        offset: 0,
+                        len: 20_000,
+                        seed,
+                    },
+                    Op::Commit,
+                ],
+            };
+            suite.run(&case).unwrap()
+        })
+        .collect();
+    assert!(outcomes.contains(&Outcome::Passed), "{outcomes:?}");
+}

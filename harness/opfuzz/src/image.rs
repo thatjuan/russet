@@ -1,6 +1,7 @@
 use std::collections::BTreeSet;
 use std::fs::File;
 use std::io::{self, Read};
+use std::ops::Range;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use flate2::read::GzDecoder;
@@ -8,6 +9,7 @@ use russet_core::btree::{FixedSizes, Node};
 use russet_core::device::{ALIGN, AlignedBuf};
 use russet_core::gpt::{apfs_partition_range, container_device};
 use russet_core::ondisk::snapshot::SFQ_MAIN;
+use russet_core::ondisk::superblock::XP_NONCONTIGUOUS;
 use russet_core::{BlockDevice, Container, InodeId, MemDevice, Volume, WritableDevice};
 use russet_damage::{Fault, damage};
 use russet_model::content::splitmix64;
@@ -37,8 +39,13 @@ pub(crate) struct Template {
     pub device: Base,
     pub model: Model,
     pub floor: u64,
+    /// Whether `floor` stands in for the production floor, which the fixture is below.
+    pub waive_floor: bool,
     pub offset: u64,
     bitmap: Bitmap,
+    /// Allocated blocks a mount rewrites by design: block 0, the checkpoint
+    /// descriptor and data areas, and the internal pool with its bitmap ring.
+    fixed: Vec<Range<u64>>,
     block_size: u64,
     checked_blocks: Vec<u64>,
 }
@@ -73,6 +80,7 @@ impl Template {
             Fixture::PlainCs | Fixture::Gpt => container.block_count() / 8,
         };
         let block_size = u64::from(container.block_size());
+        let fixed = fixed_areas(&container)?;
         let volume = volume(container)?;
         // macOS mounts these images with ownership ignored. Compare raw IDs,
         // keeping the manifest's independently measured content and metadata.
@@ -98,8 +106,10 @@ impl Template {
             device: Base(device),
             model,
             floor,
+            waive_floor: !matches!(fixture, Fixture::PlainCi),
             offset,
             bitmap: allocator.committed_bitmap().clone(),
+            fixed,
             block_size,
             checked_blocks: nodes.into_iter().collect(),
         })
@@ -128,11 +138,15 @@ impl Template {
                     }
                 }
             }
-            Damage::Random => {
-                // Choose metadata the current checkpoint actually reads, so a flip
-                // is detectable even when the writer has never opened the image.
-                let block = self.checked_blocks
-                    [(splitmix64(seed) % self.checked_blocks.len() as u64) as usize];
+            Damage::Random | Damage::Block => {
+                let block = if matches!(kind, Damage::Random) {
+                    // Choose metadata the current checkpoint actually reads, so a flip
+                    // is detectable even when the writer has never opened the image.
+                    self.checked_blocks
+                        [(splitmix64(seed) % self.checked_blocks.len() as u64) as usize]
+                } else {
+                    self.allocated_block(seed)?
+                };
                 let offset = self.offset + block * self.block_size;
                 let mut bytes = AlignedBuf::zeroed(self.block_size as usize);
                 image.read_at(offset, &mut bytes).map_err(show)?;
@@ -144,8 +158,20 @@ impl Template {
         Ok(Base(Arc::new(image)))
     }
 
-    /// Exact comparison of the original allocation bitmap's blocks. The audit
-    /// records all pages that reached the device, so untouched blocks need no copy.
+    /// A block the original allocation bitmap marks used, chosen by `seed`.
+    fn allocated_block(&self, seed: u64) -> Result<u64, String> {
+        let allocated: Vec<u64> = (0..self.bitmap.len())
+            .filter(|&b| self.bitmap.get(b))
+            .collect();
+        allocated
+            .get((splitmix64(seed ^ 3) % allocated.len().max(1) as u64) as usize)
+            .copied()
+            .ok_or_else(|| "no allocated block".into())
+    }
+
+    /// Exact comparison of the original allocation bitmap's blocks, outside the fixed
+    /// areas, whose rewriting the crash judge covers. The audit records all pages that
+    /// reached the device, so untouched blocks need no copy.
     pub fn check_damage(&self, before: &Base, disk: &Disk) -> Result<(), String> {
         let mut old = AlignedBuf::zeroed(self.block_size as usize);
         let mut new = AlignedBuf::zeroed(self.block_size as usize);
@@ -156,7 +182,7 @@ impl Template {
                 return Err(format!("write before the APFS partition at byte {page}"));
             }
             let block = (page - self.offset) / self.block_size;
-            if self.bitmap.get(block) {
+            if self.bitmap.get(block) && !self.fixed.iter().any(|r| r.contains(&block)) {
                 let at = self.offset + block * self.block_size;
                 before.read_at(at, &mut old).map_err(show)?;
                 disk.read_at(at, &mut new).map_err(show)?;
@@ -223,6 +249,24 @@ pub(crate) fn volume(container: Arc<Container>) -> Result<Volume, String> {
         return Err("expected a single volume".into());
     };
     Volume::open(container, info, None, None).map_err(show)
+}
+
+/// The block ranges of the container's fixed areas, from its superblock and space
+/// manager.
+fn fixed_areas(container: &Container) -> Result<Vec<Range<u64>>, String> {
+    let sb = container.superblock();
+    if sb.xp_desc_blocks.get() & XP_NONCONTIGUOUS != 0 {
+        return Err("a checkpoint descriptor tree is not supported".into());
+    }
+    let sm = container.space_manager().map_err(show)?;
+    let range = |base: u64, len: u64| base..base + len;
+    Ok(vec![
+        0..1,
+        range(sb.xp_desc_base.get(), sb.xp_desc_blocks.get().into()),
+        range(sb.xp_data_base.get(), sb.xp_data_blocks.get().into()),
+        range(sm.ip_base.get(), sm.ip_block_count.get()),
+        range(sm.ip_bm_base.get(), sm.ip_bm_block_count.get().into()),
+    ])
 }
 
 /// The committed main free queue's node count and node limit, read through the reader.

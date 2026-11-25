@@ -16,7 +16,9 @@ A sequence long enough to fill the main free queue meets its bound: the writer m
 
 Sequences cover create, mkdir, symlink, write, fsync, commit and remount. The operations of #69 (rename, unlink, rmdir, truncate, attributes, and overwriting committed data) join them by adding to `OPERATIONS` in `src/lib.rs` and to `Writer::stage` in `src/writer.rs`. Until then the reference itself enforces the writer's `EPERM` for a write over published blocks, which #69 removes.
 
-The damage run takes the corpus from `russet-damage` and also corrupts bytes in a randomly selected catalog block. It checks the guard's refusal count separately from a byte comparison of the original allocation's touched blocks, including the fixed areas. Mount refusal, a transition to read-only, and an abandoned commit are permitted outcomes for damaged input.
+Every mount goes through the writer's eligibility check before its session opens, as `russet mount --read-write` does. The two small fixtures are below the production free-space floor, so their `LowFreeSpace` refusal is waived and the lower floor applies instead.
+
+The damage run uses `plain-cs`. Half its sequences flip one bit in a block the original allocates, most often file data, which admission cannot see, so the writer mounts and commits. The other half take an image of the damaged corpus from `russet-damage`, or flip a bit in a catalog node of the current checkpoint; admission must refuse those. Mount refusal, a transition to read-only, and an abandoned commit are permitted outcomes. Whatever happens, no block the original allocates may change outside the fixed areas (block 0, the checkpoint rings, the internal pool and its bitmap ring), which a mount rewrites by design and the crash judge covers. A byte comparison of every touched block checks this, separately from the guard's refusal count.
 
 On failure the seeded runner prints the seed, shrinks the operation list while preserving the failure, and saves both in `target/opfuzz/`. To replay the saved list on the spider checkout where the run wrote it, use:
 
