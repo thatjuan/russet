@@ -6,7 +6,8 @@
 Each line of ops.jsonl is one `russet_model::Op` (`Op::to_line`). Paths are relative to
 the mount point; nothing follows a final symlink. File and attribute contents are
 `content::data(seed, len)`, regenerated here. Prints one line per op: `ok`, or the errno
-name the call raised. `remount` is skipped. Standard library only; macOS only.
+name the call raised. `remount` is skipped, and so is, on main-mac as a host, a chmod that
+would leave a directory unreadable to its owner. Standard library only; macOS only.
 """
 
 import ctypes
@@ -72,6 +73,10 @@ def apply(root, op):
     elif kind == "removexattr":
         check(_libc.removexattr(os.fsencode(p("path")), op["name"].encode(), XATTR_NOFOLLOW), op["path"])
     elif kind == "chmod":
+        # On main-mac as a host the walk runs as the user, who could no longer list or
+        # enter a directory left without u+rx; there such a chmod is skipped.
+        if os.environ.get("RUSSET_HOST") and op["mode"] & 0o500 != 0o500 and os.path.isdir(p("path")) and not os.path.islink(p("path")):
+            return "skipped"
         os.chmod(p("path"), op["mode"], follow_symlinks=False)
     elif kind == "utimens":
         os.utime(p("path"), ns=(op["atime_ns"], op["mtime_ns"]), follow_symlinks=False)
