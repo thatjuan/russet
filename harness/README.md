@@ -19,6 +19,29 @@ harness/roundtrip.sh fixtures/out/plain-ci.img.gz fixtures/out/plain-ci.manifest
 
 This runs one image through `russet-macos27` and then `russet-macos26`. For each, it reverts the VM to `clean`, pushes the image, attaches it without mounting, runs `fsck_apfs -n -W -l`, mounts the first volume read-only with owners on, writes a manifest with `fixtures/manifest.py`, detaches, pulls the manifest and fsck output into `target/harness/<vm>/`, shuts the VM down, and compares the manifest with the expected one. `compare.py` ignores what macOS adds by itself (the header's macOS version, and anything under `.fseventsd`) and lists every other difference. Name VMs after the manifest to use only those.
 
+### The round trip
+
+```sh
+cargo build --release -p russet -p russet-roundtrip
+target/release/roundtrip run [--rounds 200] [--release 27|26]... [--step A] [--plant]
+target/release/roundtrip replay target/roundtrip/<seed>/results.jsonl <line>
+```
+
+`roundtrip run` is the round trip of the verification note, section 2, in a loop, and the gate each write-design step passes through. It holds the harness lock for the whole run, taking it through `locked.sh` itself, and runs the releases it is given in parallel, one VM each (both by default). Each round trip goes:
+
+1. **On Linux.** Take the image the last round left, or a template from `fixtures/out/` (`plain-ci`, `plain-cs` and `gpt` in turn). Generate a seeded sequence of `russet_model` operations under the step's rules and hand it to the `Writer`. `NoopWriter` applies nothing until russet writes, so the model is unchanged. Run the full checker, and write the expected manifest from the model.
+2. **To the VM.** Push the image with `vm.sh push`, with a second seeded sequence for macOS, generated at step D, since macOS has no step's limits.
+3. **In the VM** (`guest/roundtrip-guest.sh`). Attach without mounting, run `fsck_apfs -n -W -l`, mount read-only with owners, and write a manifest as root. The harness compares it with the expected one.
+4. **Still in the VM.** Mount read-write and apply the macOS sequence with `guest/apply-ops.py`, which regenerates contents as `content::data` does and records each op's result. Unmount, run `fsck_apfs` again, and write a second manifest.
+5. **Back on Linux.** Pull the image. `russet verify` compares russet's reading with the second manifest, and the full checker runs again. The model is rebuilt from the second manifest, and the next round starts from there.
+
+A round passes when both runs of `fsck_apfs` pass, macOS's first manifest matches the model, `russet verify` finds no difference, and the checker finds nothing, before and after macOS.
+
+- **Allowed differences.** The only ones are listed, each with its reason, in `roundtrip/src/compare.rs`: `.fseventsd`; `com.apple.provenance`; an owner of 99, macOS's unknown owner, which the fixtures' files are stored with and macOS shows to each user as their own; and the header's image name and macOS version. A field the model leaves `null` matches anything.
+- **Chains and batches.** Rounds run in chains of `--chain` (5) on one image, and a VM is reverted to `clean` every `--batch` (50) round trips.
+- **Results.** Every round trip is one line of `target/roundtrip/<seed>/results.jsonl`: the release, the macOS build, the russet commit (from git, or `RUSSET_COMMIT` in a copy without `.git`), the template, the chain's seed, the round, both rounds' seeds, the step, the op counts, any planted fault, the verdict, every failure, and the image a failed round left. A failed round ends its chain and keeps its files; a chain that passes is deleted.
+- **Replay.** `roundtrip replay` runs the line's chain again from its first round with the same seeds and options, up to that round, and prints each verdict. `--plant` tells the model, in one seeded round per release, that a file holds other content; that round must fail, and its line must fail again on replay.
+
 ### The census
 
 ```sh
