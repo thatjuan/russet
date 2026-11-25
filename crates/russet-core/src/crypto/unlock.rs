@@ -365,7 +365,7 @@ fn classify(container: &Container, volume: &ApfsSuperblock) -> Result<Classified
 
 /// Where the volume keybag of volume `uuid` is, from the container keybag; `None` when the
 /// container has no keybag or no entry for the volume.
-pub(crate) fn volume_keybag_location(
+pub fn volume_keybag_location(
     container: &Container,
     uuid: &[u8; 16],
 ) -> Result<Option<Prange>> {

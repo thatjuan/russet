@@ -11,6 +11,9 @@ pub const OBJ_TYPE_SHIFT: u32 = 60;
 
 // Record types (`j_obj_types`).
 pub const TYPE_INODE: u8 = 3;
+/// A crypto-state record; a one-key volume has one, id `CRYPTO_SW_ID`, which the writer
+/// never changes.
+pub const TYPE_CRYPTO_STATE: u8 = 7;
 pub const TYPE_XATTR: u8 = 4;
 pub const TYPE_SIBLING_LINK: u8 = 5;
 pub const TYPE_FILE_EXTENT: u8 = 8;
