@@ -73,7 +73,7 @@ mount_rw() {
 }
 
 server_pid() {
-    pgrep -n -f "russet mount $img " || true
+    pgrep -n -f "russet mount (--passphrase-file [^ ]+ )?$img " || true
 }
 
 wait_gone() {
@@ -277,7 +277,7 @@ PY
 # mount is still live and wait for both private entries to disappear.
 for attempt in $(seq 20); do
     python3 -c 'import os, sys; os.fsync(os.open(sys.argv[1], os.O_DIRECTORY))' "$mnt"
-    "$russet" census "$work/before-open-unlink.img" "$img" >"$work/open-unlink.census"
+    "$russet" census "${secret[@]}" "$work/before-open-unlink.img" "$img" >"$work/open-unlink.census"
     if ! grep -qE 'drec 0x3 "0x[[:xdigit:]]+-dead"' "$work/open-unlink.census"; then
         break
     fi
@@ -350,7 +350,7 @@ echo "== a burst of small files stays within the write reserve"
 # burst even with most of plain-ci free. The commit trigger and the write reservation
 # now use the same projection, so this burst should never need a retry.
 fresh
-mount_with_retry_log "$russet" "$img" "$mnt" "$work/mount.err"
+mount_with_retry_log "$russet" "$img" "$mnt" "$work/mount.err" "${secret[@]}"
 python3 - "$mnt" <<'PY' || fail "a write in the burst failed"
 import os, sys
 os.mkdir(os.path.join(sys.argv[1], "burst"))
