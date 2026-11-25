@@ -141,6 +141,42 @@ fn names_collide_by_the_volumes_rule() {
     assert_eq!(apply_all(&mut cs, &[&long]), [Err(Errno::ENAMETOOLONG)]);
 }
 
+/// Linux refuses a target of PATH_MAX bytes before it looks up the new path, and the
+/// filesystem refuses one that does not fit an embedded attribute after the lookup.
+#[test]
+fn a_symlink_target_is_checked_in_the_order_linux_checks_it() {
+    let mut m = Model::new(NameRule::CaseInsensitive, Step::A);
+    let symlink = |path: &str, len: usize| Op::Symlink {
+        path: path.into(),
+        target: "t".repeat(len),
+    };
+    m.apply(&Op::Create {
+        path: "f".into(),
+        mode: 0o644,
+    })
+    .unwrap();
+    let results: Vec<_> = [
+        symlink("missing/l", 4096),
+        symlink("missing/l", 3900),
+        symlink("f", 3900),
+        symlink("l", 3900),
+        symlink("l", 3803),
+    ]
+    .iter()
+    .map(|op| m.apply(op))
+    .collect();
+    assert_eq!(
+        results,
+        [
+            Err(Errno::ENAMETOOLONG),
+            Err(Errno::ENOENT),
+            Err(Errno::EEXIST),
+            Err(Errno::ENAMETOOLONG),
+            Ok(()),
+        ]
+    );
+}
+
 #[test]
 fn step_a_changes_only_what_the_session_created() {
     let mut m = Model::new(NameRule::CaseInsensitive, Step::A);

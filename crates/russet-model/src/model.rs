@@ -308,12 +308,21 @@ impl Model {
             Op::Create { path, mode } => self.make(path, Kind::File(Content::empty()), *mode),
             Op::Mkdir { path, mode } => self.make(path, Kind::Dir(BTreeMap::new()), *mode),
             Op::Symlink { path, target } => {
+                // Linux copies the target in before it looks up the new path: an
+                // empty target or one of PATH_MAX bytes fails first.
                 if target.is_empty() {
                     return Err(Errno::ENOENT);
                 }
-                // Steps A and B store the target and its NUL as an embedded attribute.
-                let embedded = self.step <= Step::B && target.len() as u64 >= EMBEDDED_XATTR_MAX;
-                if target.len() > TARGET_MAX || embedded {
+                if target.len() > TARGET_MAX {
+                    return Err(Errno::ENAMETOOLONG);
+                }
+                let (dir, name) = self.split(path)?;
+                if self.lookup(dir, name).is_some() {
+                    return Err(Errno::EEXIST);
+                }
+                // Steps A and B store the target and its NUL as an embedded attribute,
+                // a limit of the filesystem's own, met after the lookup.
+                if self.step <= Step::B && target.len() as u64 >= EMBEDDED_XATTR_MAX {
                     return Err(Errno::ENAMETOOLONG);
                 }
                 self.make(path, Kind::Symlink(target.clone()), SYMLINK_MODE)

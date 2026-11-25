@@ -14,6 +14,8 @@ use crate::image::{Disk, open, show};
 
 const ROOT: InodeId = InodeId(ROOT_DIR_INO_NUM);
 const NOW: u64 = 1_795_000_000_000_000_000;
+/// Linux's limit on a path, including its NUL, which a symlink's target must be under.
+const PATH_MAX: usize = 4096;
 
 /// The writer's library interface driven the way a mount drives it, without FUSE.
 pub(crate) struct Writer {
@@ -123,7 +125,7 @@ impl Writer {
         let errno = |e: ops::Error| Refused::from(e);
         match op {
             Op::Create { path, mode } => {
-                let (dir, name) = split(tx, path)?;
+                let (dir, name) = new_entry(tx, path)?;
                 ops::create(tx, &mut self.created, dir, name, *mode, NOW).map_err(errno)?;
                 if plant {
                     // Simulate forgetting the file counter while staging a create.
@@ -132,13 +134,20 @@ impl Writer {
                 Ok(())
             }
             Op::Mkdir { path, mode } => {
-                let (dir, name) = split(tx, path)?;
+                let (dir, name) = new_entry(tx, path)?;
                 ops::mkdir(tx, &mut self.created, dir, name, *mode, NOW)
                     .map_err(errno)
                     .map(drop)
             }
             Op::Symlink { path, target } => {
-                let (dir, name) = split(tx, path)?;
+                // The kernel copies the target in before it looks up the new path.
+                if target.is_empty() {
+                    return Err(libc::ENOENT.into());
+                }
+                if target.len() >= PATH_MAX {
+                    return Err(libc::ENAMETOOLONG.into());
+                }
+                let (dir, name) = new_entry(tx, path)?;
                 ops::symlink(tx, &mut self.created, dir, name, target.as_bytes(), NOW)
                     .map_err(errno)
                     .map(drop)
@@ -281,6 +290,16 @@ fn split<'path>(tx: &Txn, path: &'path str) -> Result<(InodeId, &'path [u8]), Re
         return Err(libc::ENOTDIR.into());
     }
     Ok((id, name.as_bytes()))
+}
+
+/// The directory and name of an entry to create, after the kernel's lookup of both:
+/// an existing name fails with `EEXIST` before the filesystem sees the request.
+fn new_entry<'path>(tx: &Txn, path: &'path str) -> Result<(InodeId, &'path [u8]), Refused> {
+    let (dir, name) = split(tx, path)?;
+    if let Ok(Some(_)) = ops::lookup(tx, dir, name) {
+        return Err(libc::EEXIST.into());
+    }
+    Ok((dir, name))
 }
 
 fn resolve(tx: &Txn, path: &str) -> Result<(InodeId, u16), Refused> {
