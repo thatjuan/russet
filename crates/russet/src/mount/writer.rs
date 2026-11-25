@@ -97,7 +97,6 @@ pub struct Writer {
     sizes: CacheSizes,
     /// Tells the kernel to forget what a failed commit lost.
     notifier: Mutex<Option<Notifier>>,
-    io: Arc<MountDevice>,
     fatal_log: Option<UnixDatagram>,
 }
 
@@ -164,6 +163,7 @@ impl WritableDevice for MountDevice {
 
 struct State {
     device: Option<Arc<FileDevice<ReadWrite>>>,
+    io: Arc<MountDevice>,
     journal_lock: Option<DeviceJournal>,
     session: Session<MountDevice>,
     tx: Option<Txn>,
@@ -227,6 +227,7 @@ impl Writer {
         Ok(Self {
             state: Mutex::new(State {
                 device: Some(device),
+                io,
                 journal_lock,
                 session,
                 tx: None,
@@ -246,17 +247,16 @@ impl Writer {
             reader: RwLock::new(Arc::new(reader)),
             sizes,
             notifier: Mutex::new(None),
-            io,
             fatal_log,
         })
     }
 
     pub fn io_failed(&self) -> bool {
-        self.io.failure().is_some()
+        self.lock().io.failure().is_some()
     }
 
     pub fn keep_stderr(&self) -> bool {
-        self.io.failed.is_some() && self.fatal_log.is_none()
+        self.lock().io.failed.is_some() && self.fatal_log.is_none()
     }
 
     /// The mount's notifier, once the FUSE session exists.
@@ -734,12 +734,12 @@ impl Writer {
             return result.clone();
         }
         let started = Instant::now();
-        let result = if self.io_failed() {
+        let result = if state.io.failure().is_some() {
             Ok(())
         } else {
             self.final_commit(&mut state)
         };
-        let result = if let Some(err) = self.io.failure() {
+        let result = if let Some(err) = state.io.failure() {
             let xid = state.session.committed().xid();
             let message = format!("fatal write error: {err}. Last known durable checkpoint: {xid}");
             if let Some(log) = &self.fatal_log {
@@ -836,6 +836,9 @@ impl Writer {
     /// Commits the open transaction, if it has changes. A failure makes the mount
     /// read-only: what was staged is lost, and every later write answers `EROFS`.
     fn commit(&self, state: &mut State) -> Result<(), Errno> {
+        if state.io.failure().is_some() {
+            return Err(Errno::EIO);
+        }
         let Some(tx) = state.tx.take() else {
             return Ok(());
         };
@@ -1039,7 +1042,9 @@ impl State {
     }
 
     fn writable(&self) -> Result<(), Errno> {
-        if self.failed.is_some() || self.closed.is_some() {
+        if self.io.failure().is_some() {
+            Err(Errno::EIO)
+        } else if self.failed.is_some() || self.closed.is_some() {
             Err(Errno::EROFS)
         } else {
             Ok(())
