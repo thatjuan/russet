@@ -120,12 +120,11 @@ impl Session<FileDevice<ReadWrite>> {
 
 impl<D: BlockDevice + 'static> Session<DryRunDevice<D>> {
     pub fn dry_run(device: D) -> Result<Self, Error> {
-        Self::new(
-            Arc::new(DryRunDevice::new(device)),
-            None,
-            Options::default(),
-            None,
-        )
+        Self::dry_run_with_options(device, Options::default())
+    }
+
+    pub(crate) fn dry_run_with_options(device: D, options: Options) -> Result<Self, Error> {
+        Self::new(Arc::new(DryRunDevice::new(device)), None, options, None)
     }
 }
 
@@ -355,12 +354,14 @@ impl<D: WritableDevice + 'static> Session<D> {
                     Alloc::NoSpace { .. }
                     | Alloc::FreeSpaceFloor { .. }
                     | Alloc::MainQueueLimit { .. }
+                    | Alloc::PoolQueueLimit { .. }
                     | Alloc::PoolExhausted,
                 )
                 | Error::Transaction(crate::txn::Error::Allocation(
                     Alloc::NoSpace { .. }
                     | Alloc::FreeSpaceFloor { .. }
                     | Alloc::MainQueueLimit { .. }
+                    | Alloc::PoolQueueLimit { .. }
                     | Alloc::PoolExhausted,
                 )),
             ) => Err(ops::Error::DeleteTooLarge),

@@ -126,6 +126,7 @@ fn releases_at_f_plus_two_through_2000_commits_and_rolls_back_exactly() {
         }
     }
     assert!(released_mount_blocks);
+    drop(initial);
     session.close_clean().unwrap();
     drop(session);
     assert_eq!(rollback_image(&image).unwrap(), starting_xid);
