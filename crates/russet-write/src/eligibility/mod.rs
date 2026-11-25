@@ -76,8 +76,8 @@ impl Eligible {
     }
 }
 
-/// A part of the space manager outside the shape the writer accepts: in step A, one
-/// chunk-info block, no address block, a one-block internal-pool bitmap, every
+/// A part of the space manager outside the shape the writer accepts: directly listed
+/// chunk-info blocks, a one-block internal-pool bitmap, every
 /// allocation-zone record zero and no tier-2 device (`docs/format/space-manager-scale.md`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SpaceShape {
@@ -93,8 +93,7 @@ impl fmt::Display for SpaceShape {
         match self {
             SpaceShape::ChunkInfoBlocks(n) => write!(
                 f,
-                "{n} chunk-info blocks, where the writer accepts one (containers up to \
-                 15.75 GiB)"
+                "a chunk-info block count of {n} that disagrees with the chunk geometry"
             ),
             SpaceShape::AddressBlocks(n) => write!(
                 f,
@@ -449,7 +448,7 @@ fn space_manager(container: &Container) -> Result<Vec<Refusal>, russet_core::Err
         }
     };
     shape(
-        main.cib_count.get() != 1,
+        !crate::alloc::valid_cib_count(head),
         SpaceShape::ChunkInfoBlocks(main.cib_count.get()),
     );
     shape(

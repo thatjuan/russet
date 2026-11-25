@@ -22,6 +22,7 @@ use crate::device::Bitmap;
 use pool::Pool;
 use queue::{Queue, QueueSource};
 use ranges::Runs;
+pub(crate) use space::valid_cib_count;
 use space::{Main, SpaceLayout, fixed_areas};
 
 #[derive(Debug, thiserror::Error)]
@@ -547,7 +548,7 @@ impl Allocator {
             counts,
         )?;
         let space::SealedMain {
-            cib,
+            moved_cibs,
             bitmap,
             mut writes,
             retired,
@@ -573,7 +574,7 @@ impl Allocator {
             &mut self.sm,
             self.xid,
             self.free_count,
-            cib,
+            &moved_cibs,
             &self.pool.queue,
             &self.main_queue,
         )?;
