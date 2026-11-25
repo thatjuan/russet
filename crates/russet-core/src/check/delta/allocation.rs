@@ -133,8 +133,11 @@ impl Allocation {
                 valid &= !eligible || matches!(release, MainQueueRelease::Mount { .. });
                 kept_eligible |= eligible;
             } else {
-                valid &= eligible && !kept_eligible;
-                released.push((entry.start, entry.len));
+                let allowed = eligible && !kept_eligible;
+                valid &= allowed;
+                if allowed {
+                    released.push((entry.start, entry.len));
+                }
             }
         }
         let released = merge(released);
