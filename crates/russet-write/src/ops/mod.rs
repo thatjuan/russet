@@ -27,7 +27,9 @@ use crate::txn::Txn;
 
 mod attr;
 mod names;
-pub use names::{Rename, lookup_entry, rename, rmdir, unlink};
+pub use names::{
+    Rename, RenameOptions, lookup_entry, reap_unlinked, rename, rmdir, unlink, unlink_open,
+};
 mod xattr;
 pub use attr::{AttrChange, setattr};
 pub use xattr::{XattrChange, change_xattr, xattr, xattr_names};

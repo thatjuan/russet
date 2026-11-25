@@ -7,6 +7,7 @@
 # Covers: creations in new and existing directories, visible at once and with no stale
 # negative entry, also under another case; data written through and read back before
 # and after the commit; rewrites, truncation, rename, removal and embedded attributes;
+# open descriptors across unlink and replacement, including across group commits;
 # refusals of changes to what existed before the mount, including after remount;
 # a copy of a tree of empty files with cp -r; `russet unmount`
 # waiting for the server; a file whose fsync returned surviving SIGKILL of the server
@@ -66,6 +67,14 @@ wait_gone() {
         sleep 0.1
     done
     return 1
+}
+
+# The server answers unmount before its keeper finishes. A fast remount of
+# the same image at the same path can otherwise race the keeper's final cleanup.
+unmount_rw() {
+    local keeper
+    keeper=$(ps -o ppid= -p "$(server_pid)" | tr -d ' ')
+    "$russet" unmount "$mnt" && wait_gone "$keeper" 5
 }
 
 # The image after a session: no checker finding, and block 0 current.
@@ -181,7 +190,7 @@ assert not discard.exists() and not committed.exists() and not (root / "rsync").
 PY
 got=$(errno_of "os.mkdir(p)" "$mnt/new/FILE")
 [[ $got == EEXIST ]] || fail "mkdir of a case alias gave $got"
-time "$russet" unmount "$mnt" || fail "russet unmount"
+time unmount_rw || fail "russet unmount"
 wait_gone "$pid" 5 || fail "the server is still running after russet unmount"
 mountpoint -q "$mnt" && fail "still mounted after russet unmount"
 check_image "the first session"
@@ -196,7 +205,68 @@ for op in "os.rename(p, p + '.x')" "os.unlink(p)" "os.truncate(p, 1)" \
     got=$(errno_of "$op" "$mnt/new/saved")
     [[ $got == EPERM ]] || fail "$op on a file from a previous mount gave $got"
 done
-"$russet" unmount "$mnt" || fail "russet unmount after remount"
+unmount_rw || fail "russet unmount after remount"
+
+echo "== open descriptors survive unlink and rename-over across commits"
+fresh
+cp --sparse=always "$img" "$work/before-open-unlink.img"
+mount_rw
+python3 - "$mnt" <<'PY'
+import os, sys
+from pathlib import Path
+
+root = Path(sys.argv[1])
+path = root / "old"
+new = root / "replacement"
+parent = os.open(root, os.O_DIRECTORY)
+with path.open("w+b", buffering=0) as writer, path.open("rb", buffering=0) as reader:
+    writer.write(b"committed")
+    os.fsync(writer.fileno())
+    os.unlink(path)
+    assert not path.exists()
+    os.fsync(parent)
+    assert os.fstat(reader.fileno()).st_nlink == 0
+    assert os.pread(reader.fileno(), 32, 0) == b"committed"
+    assert os.pwrite(writer.fileno(), b"changed", 0) == 7
+    writer.truncate(7)
+    os.fsync(writer.fileno())
+    writer.close()
+    os.fsync(parent)
+    assert os.pread(reader.fileno(), 32, 0) == b"changed"
+
+with path.open("w+b", buffering=0) as old:
+    old.write(b"pending")
+    new.write_bytes(b"replacement")
+    os.replace(new, path)
+    assert not new.exists() and path.read_bytes() == b"replacement"
+    assert os.fstat(old.fileno()).st_nlink == 0
+    assert os.pread(old.fileno(), 32, 0) == b"pending"
+    os.fsync(parent)
+    assert os.pread(old.fileno(), 32, 0) == b"pending"
+    assert os.pwrite(old.fileno(), b"old", 0) == 3
+    os.fsync(old.fileno())
+    assert os.pread(old.fileno(), 32, 0) == b"oldding"
+    assert path.read_bytes() == b"replacement"
+os.close(parent)
+PY
+# RELEASE can reach the server after close returns. Force a commit while the
+# mount is still live and wait for both private entries to disappear.
+for attempt in $(seq 20); do
+    python3 -c 'import os, sys; os.fsync(os.open(sys.argv[1], os.O_DIRECTORY))' "$mnt"
+    "$russet" census "$work/before-open-unlink.img" "$img" >"$work/open-unlink.census"
+    if ! grep -qE 'drec 0x3 "0x[[:xdigit:]]+-dead"' "$work/open-unlink.census"; then
+        break
+    fi
+    sleep 0.1
+done
+if grep -E 'drec 0x3 "0x[[:xdigit:]]+-dead"' "$work/open-unlink.census"; then
+    fail "the last release left a private record for an unlinked file"
+fi
+unmount_rw || fail "russet unmount after releasing unlinked files"
+check_image "open descriptors after unlink and rename-over"
+mount_rw
+[[ $(cat "$mnt/old") == replacement && ! -e $mnt/replacement ]] || fail "rename-over did not survive remount"
+unmount_rw || fail "russet unmount after checking rename-over"
 
 echo "== cp -r of a tree of empty files"
 src=$work/src
@@ -210,7 +280,7 @@ fresh
 mount_rw
 pid=$(server_pid)
 cp -r "$src" "$mnt/copy" || fail "cp -r"
-"$russet" unmount "$mnt" || fail "russet unmount after cp -r"
+unmount_rw || fail "russet unmount after cp -r"
 "$russet" mount "$img" "$mnt" 2>"$work/ro.err" || { cat "$work/ro.err"; fail "the read-only remount failed"; }
 diff <(cd "$src" && find . -printf '%y %p\n' | sort) <(cd "$mnt/copy" && find . -printf '%y %p\n' | sort) >"$work/diff.txt" ||
     { head "$work/diff.txt"; fail "the copy differs from its source"; }
@@ -268,7 +338,9 @@ for w in 1 2; do
         n=0
         while ((SECONDS < end)); do
             mkdir "$mnt/w$w/d$n" 2>"$work/writer$w.err" && : >"$mnt/w$w/d$n/f" && ln -s f "$mnt/w$w/d$n/l" || break
-            ((n % 500 == 0)) && python3 -c "import os,sys; fd=os.open(sys.argv[1], os.O_RDONLY); os.fsync(fd)" "$mnt/w$w" 2>/dev/null
+            if ((n % 500 == 0)); then
+                python3 -c "import os,sys; fd=os.open(sys.argv[1], os.O_RDONLY); os.fsync(fd)" "$mnt/w$w" 2>"$work/writer$w.err" || break
+            fi
             n=$((n + 1))
         done
         echo "$n" >"$work/writer$w"
@@ -278,16 +350,20 @@ done
 for r in $(seq 8); do
     (
         while ((SECONDS < end)); do
-            find "$mnt" -maxdepth 3 >/dev/null 2>"$work/reader$r.err"
-            # find exits 1 for an entry that vanished as it walked; more is a failure.
-            (($? <= 1)) || { tail -3 "$work/reader$r.err"; exit 1; }
+            status=0
+            LC_ALL=C find "$mnt" -maxdepth 3 >/dev/null 2>"$work/reader$r.err" || status=$?
+            # A refused commit can discard an entry while find is walking.
+            if ((status > 1)) || { ((status == 1)) && grep -qv 'No such file or directory' "$work/reader$r.err"; }; then
+                tail -3 "$work/reader$r.err"
+                exit 1
+            fi
             stat "$mnt"/w1/d* >/dev/null 2>&1 || true
             cat "$mnt/files/size-4097" >/dev/null || exit 1
         done
     ) &
     jobs+=($!)
 done
-for job in "${jobs[@]}"; do wait "$job" || fail "a reader failed"; done
+for job in "${jobs[@]}"; do wait "$job" || fail "a stress worker failed"; done
 echo "the writers made $(($(cat "$work/writer1") + $(cat "$work/writer2"))) directories"
 if "$russet" unmount "$mnt" 2>"$work/unmount.err"; then
     check_image "the stress run"

@@ -484,18 +484,17 @@ impl Filesystem for RussetFs {
     }
 
     /// Unanswered on a read-only mount, so the kernel stops sending opens and releases
-    /// and keeps file pages across opens. A read-write mount tracks the handles open for
-    /// writing, which only what the mount created may have.
+    /// and keeps file pages across opens. A read-write mount tracks open handles
+    /// on files it created so unlinked files can survive while open.
     fn open(&self, _req: &Request, ino: INodeNo, flags: OpenFlags, _: bool, reply: ReplyOpen) {
         self.count();
         let Some(writer) = &self.writer else {
             return reply.error(Errno::ENOSYS);
         };
-        if !for_writing(flags) {
-            return reply.opened(FileHandle(0), FopenFlags::FOPEN_KEEP_CACHE);
-        }
-        match writer.open_for_write(inode_id(ino)) {
-            Ok(()) => reply.opened(WRITE_HANDLE, FopenFlags::empty()),
+        let writing = for_writing(flags);
+        match writer.open(inode_id(ino), writing) {
+            Ok(()) if writing => reply.opened(WRITE_HANDLE, FopenFlags::empty()),
+            Ok(()) => reply.opened(FileHandle(0), FopenFlags::FOPEN_KEEP_CACHE),
             Err(errno) => reply.error(errno),
         }
     }
@@ -510,10 +509,8 @@ impl Filesystem for RussetFs {
         _flush: bool,
         reply: ReplyEmpty,
     ) {
-        if let Some(writer) = &self.writer
-            && fh == WRITE_HANDLE
-        {
-            writer.release(inode_id(ino));
+        if let Some(writer) = &self.writer {
+            writer.release(inode_id(ino), fh == WRITE_HANDLE);
         }
         reply.ok();
     }
@@ -852,25 +849,20 @@ impl Filesystem for RussetFs {
         name: &OsStr,
         mode: u32,
         umask: u32,
-        _: i32,
+        flags: i32,
         _: bool,
         _: Owner,
         reply: ReplyCreate,
     ) {
         let mode = (mode & !umask & 0o7777) as u16;
-        let made = self
-            .make(parent, name, Kind::File { mode })
-            .and_then(|attr| {
-                let writer = self.writer.as_ref().ok_or(Errno::EROFS)?;
-                writer.open_for_write(InodeId(attr.ino.0))?;
-                Ok(attr)
-            });
+        let writing = flags & libc::O_ACCMODE != libc::O_RDONLY;
+        let made = self.make(parent, name, Kind::File { mode, writing });
         match made {
             Ok(attr) => reply.created(
                 &self.ttl(),
                 &attr,
                 Generation(0),
-                WRITE_HANDLE,
+                if writing { WRITE_HANDLE } else { FileHandle(0) },
                 FopenFlags::empty(),
             ),
             Err(errno) => reply.error(errno),

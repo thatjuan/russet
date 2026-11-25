@@ -2,7 +2,7 @@
 //! a directory with thousands of entries needs its changed entries and count
 //! checked, without reading the rest of the directory.
 
-use crate::catalog::{InodeId, named_key, plain_key};
+use crate::catalog::{named_key, plain_key};
 use crate::data::Mapping;
 use crate::ondisk::ApfsSuperblock;
 use crate::ondisk::catalog::{DECMPFS_EA_NAME, SYMLINK_EA_NAME};
@@ -213,6 +213,19 @@ fn names(
     let bad = |f: &mut Findings, id, msg: &str| f.add(Invariant::Names, None, Some(id), msg.into());
     let rule = volume.name_rule();
     let mut created = BTreeSet::new();
+    for drec in old.drecs.iter().filter(|d| d.is_unlinked()) {
+        if volume
+            .catalog()
+            .get(&plain_key(drec.file_id, TYPE_INODE))?
+            .is_some()
+        {
+            bad(
+                findings,
+                drec.file_id,
+                "unlinked directory entry was removed without its inode",
+            );
+        }
+    }
     for drec in &new.drecs {
         let target = volume.inode(InodeId(drec.file_id))?;
         let parent = volume.inode(InodeId(drec.dir))?;
@@ -220,6 +233,7 @@ fn names(
         if (target.mode & S_IFMT) >> 12 != drec.dt
             || (parent.mode & S_IFMT) >> 12 != DT_DIR
             || drec.sibling.is_some()
+            || (drec.is_unlinked() && target.nlink != 0)
             || (rule.hashed() && canonical.is_none_or(|n| hash(&n) != drec.field >> 10))
             || !volume
                 .lookup(InodeId(drec.dir), &drec.name)?
@@ -251,7 +265,9 @@ fn names(
     let mut deltas = BTreeMap::<(u64, bool), (u64, u64)>::new();
     for (records, after) in [(&old.drecs, false), (&new.drecs, true)] {
         for d in records {
-            for key in [(d.dir, true), (d.file_id, false)] {
+            for key in std::iter::once((d.dir, true))
+                .chain((!d.is_unlinked()).then_some((d.file_id, false)))
+            {
                 let pair = deltas.entry(key).or_default();
                 let n = if after { &mut pair.1 } else { &mut pair.0 };
                 *n = n.saturating_add(1);
@@ -317,14 +333,19 @@ fn names(
                 "inode without a resource fork is missing INODE_NO_RSRC_FORK",
             );
         }
-        if id != ROOT_DIR_INO_NUM
-            && id != PRIV_DIR_INO_NUM
-            && !inode.name.as_ref().is_some_and(|name| {
+        let has_name = if (inode.mode & S_IFMT) >> 12 == DT_REG && inode.count == 0 {
+            let name = unlinked_name(InodeId(id));
+            volume
+                .lookup(InodeId(PRIV_DIR_INO_NUM), name.as_bytes())?
+                .is_some_and(|d| d.id.0 == id && d.name == name.as_bytes())
+        } else {
+            inode.name.as_ref().is_some_and(|name| {
                 volume
                     .lookup(InodeId(inode.parent), name)
                     .is_ok_and(|d| d.is_some_and(|d| d.id.0 == id && d.name == *name))
             })
-        {
+        };
+        if id != ROOT_DIR_INO_NUM && id != PRIV_DIR_INO_NUM && !has_name {
             bad(
                 findings,
                 id,
@@ -436,7 +457,8 @@ fn counters(sb: &ApfsSuperblock, records: &Catalog) -> [(u64, u64); 4] {
     for (&id, inode) in &records.inodes {
         let [file, dir, link, other] = &mut result;
         let (_, count) = match (inode.mode & S_IFMT) >> 12 {
-            8 => file,
+            DT_REG if inode.count == 0 => continue,
+            DT_REG => file,
             DT_DIR if id == ROOT_DIR_INO_NUM || id == PRIV_DIR_INO_NUM => continue,
             DT_DIR => dir,
             10 => link,

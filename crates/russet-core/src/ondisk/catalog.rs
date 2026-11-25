@@ -18,6 +18,8 @@ pub const TYPE_DIR_REC: u8 = 9;
 pub const TYPE_SNAP_NAME: u8 = 11;
 
 pub const ROOT_DIR_INO_NUM: u64 = 2;
+/// The directory of private APFS records, outside the visible root.
+pub const PRIV_DIR_INO_NUM: u64 = 3;
 
 /// Directory-entry name length (including its NUL) and hash in a hashed key.
 pub const DREC_LEN_MASK: u32 = 0x0000_03ff;

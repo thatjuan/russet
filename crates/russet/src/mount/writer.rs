@@ -23,10 +23,10 @@ use log::{info, warn};
 use russet_core::catalog::{DrecKey, decode_drec, decode_inode, key_header, split_key};
 use russet_core::check::Created;
 use russet_core::device::ReadWrite;
-use russet_core::ondisk::catalog::{SYMLINK_EA_NAME, TYPE_DIR_REC, TYPE_INODE};
+use russet_core::ondisk::catalog::{PRIV_DIR_INO_NUM, SYMLINK_EA_NAME, TYPE_DIR_REC, TYPE_INODE};
 use russet_core::{CacheSizes, DirCursor, DirEntry, FileDevice, Inode, InodeId, Volume};
 use russet_write::commit::Session;
-use russet_write::ops::{self, AttrChange, SessionCreated, XattrChange};
+use russet_write::ops::{self, AttrChange, RenameOptions, SessionCreated, XattrChange};
 use russet_write::txn::Txn;
 
 /// The root's FUSE node and its inode on disk.
@@ -45,9 +45,29 @@ pub const TICK: Duration = Duration::from_millis(200);
 
 /// What a creation makes.
 pub enum Kind<'a> {
-    File { mode: u16 },
+    File { mode: u16, writing: bool },
     Dir { mode: u16 },
     Symlink { target: &'a [u8] },
+}
+
+#[derive(Default)]
+struct OpenHandles {
+    readers: u32,
+    writers: u32,
+}
+
+impl OpenHandles {
+    fn count(&mut self, writing: bool) -> &mut u32 {
+        if writing {
+            &mut self.writers
+        } else {
+            &mut self.readers
+        }
+    }
+
+    fn is_empty(&self) -> bool {
+        self.readers == 0 && self.writers == 0
+    }
 }
 
 pub struct Writer {
@@ -69,8 +89,10 @@ struct State {
     created: SessionCreated,
     first_change: Option<Instant>,
     last_change: Option<Instant>,
-    /// Open handles for writing, by inode.
-    writing: HashMap<u64, u32>,
+    /// Open file handles on session creations, by inode.
+    handles: HashMap<InodeId, OpenHandles>,
+    /// Session files retained in the APFS private directory after unlink or replacement.
+    unlinked: HashSet<InodeId>,
     /// Why the mount went read-only, once it has.
     failed: Option<String>,
     closed: bool,
@@ -89,7 +111,8 @@ impl Writer {
                 created: SessionCreated::default(),
                 first_change: None,
                 last_change: None,
-                writing: HashMap::new(),
+                handles: HashMap::new(),
+                unlinked: HashSet::new(),
                 failed: None,
                 closed: false,
             }),
@@ -235,7 +258,7 @@ impl Writer {
         let name = name.as_bytes();
         let staged = &mut state.staged;
         let made = match kind {
-            Kind::File { mode } => ops::create(tx, staged, parent, name, mode, now),
+            Kind::File { mode, .. } => ops::create(tx, staged, parent, name, mode, now),
             Kind::Dir { mode } => ops::mkdir(tx, staged, parent, name, mode, now),
             Kind::Symlink { target } => ops::symlink(tx, staged, parent, name, target, now),
         };
@@ -249,6 +272,9 @@ impl Writer {
             .map(|c| c.inode.clone())
             .ok_or(Errno::EIO)?;
         self.changed(state)?;
+        if let Kind::File { writing, .. } = kind {
+            state.open_file(id, writing)?;
+        }
         Ok(inode)
     }
 
@@ -294,13 +320,17 @@ impl Writer {
         let state = &mut *state;
         state.begin()?;
         let tx = state.tx.as_mut().ok_or(Errno::EIO)?;
+        let keep_target = !no_replace && has_open_entry(tx, &state.handles, new_parent, new_name)?;
         let moved = ops::rename(
             &state.session,
             tx,
             &mut state.staged,
             (old_parent, old_name.as_bytes()),
             (new_parent, new_name.as_bytes()),
-            no_replace,
+            RenameOptions {
+                no_replace,
+                keep_target,
+            },
             now(),
         )
         .map_err(op_errno)?;
@@ -309,6 +339,10 @@ impl Writer {
                 .touched
                 .extend([old_parent.0, new_parent.0, moved.inode.0]);
             state.touched.extend(moved.replaced.map(|id| id.0));
+            if keep_target && let Some(id) = moved.replaced {
+                state.unlinked.insert(id);
+                state.touched.insert(PRIV_DIR_INO_NUM);
+            }
             state.names.extend([
                 (old_parent, old_name.as_bytes().to_vec()),
                 (new_parent, new_name.as_bytes().to_vec()),
@@ -323,7 +357,14 @@ impl Writer {
         let state = &mut *state;
         state.begin()?;
         let tx = state.tx.as_mut().ok_or(Errno::EIO)?;
-        let remove = if directory { ops::rmdir } else { ops::unlink };
+        let keep_open = !directory && has_open_entry(tx, &state.handles, parent, name)?;
+        let remove = if directory {
+            ops::rmdir
+        } else if keep_open {
+            ops::unlink_open
+        } else {
+            ops::unlink
+        };
         let id = remove(
             &state.session,
             tx,
@@ -334,6 +375,10 @@ impl Writer {
         )
         .map_err(op_errno)?;
         state.touched.extend([parent.0, id.0]);
+        if keep_open {
+            state.unlinked.insert(id);
+            state.touched.insert(PRIV_DIR_INO_NUM);
+        }
         state.names.insert((parent, name.as_bytes().to_vec()));
         self.changed(state)
     }
@@ -386,23 +431,33 @@ impl Writer {
         Some(ops::xattr_names(tx, id).map_err(op_errno))
     }
 
-    /// Records a handle opened for writing; `EPERM` on anything this mount did not create.
-    pub fn open_for_write(&self, id: InodeId) -> Result<(), Errno> {
+    /// Only files the mount created need handle tracking. Only these can be opened for writing.
+    pub fn open(&self, id: InodeId, writing: bool) -> Result<(), Errno> {
         let mut state = self.lock();
-        state.writable()?;
-        if !state.session_made(id) {
-            return Err(Errno::EPERM);
+        if writing {
+            state.writable()?;
         }
-        *state.writing.entry(id.0).or_default() += 1;
-        Ok(())
+        if !state.session_made(id) {
+            return if writing { Err(Errno::EPERM) } else { Ok(()) };
+        }
+        state.open_file(id, writing)
     }
 
-    pub fn release(&self, id: InodeId) {
+    pub fn release(&self, id: InodeId, writing: bool) {
         let mut state = self.lock();
-        if let Some(n) = state.writing.get_mut(&id.0) {
+        if let Some(handles) = state.handles.get_mut(&id) {
+            let n = handles.count(writing);
             *n = n.saturating_sub(1);
-            if *n == 0 {
-                state.writing.remove(&id.0);
+            if handles.is_empty() {
+                state.handles.remove(&id);
+                if state.unlinked.contains(&id) {
+                    let result = state
+                        .reap_unlinked(id)
+                        .and_then(|()| self.changed(&mut state));
+                    if let Err(err) = result {
+                        warn!("cannot reclaim unlinked inode {} on release: {err:?}", id.0);
+                    }
+                }
             }
         }
     }
@@ -425,9 +480,9 @@ impl Writer {
         let due = |at: Option<Instant>, after| at.is_some_and(|t| t.elapsed() >= after);
         let Some(tx) = &state.tx else { return };
         let open = state
-            .writing
-            .keys()
-            .any(|&id| ops::staged_data(tx, InodeId(id)).is_some());
+            .handles
+            .iter()
+            .any(|(&id, handles)| handles.writers != 0 && ops::staged_data(tx, id).is_some());
         if !open
             && (due(state.first_change, AFTER_FIRST_CHANGE) || due(state.last_change, AFTER_IDLE))
         {
@@ -442,6 +497,14 @@ impl Writer {
         if state.closed {
             return Ok(());
         }
+        // A clean unmount ends all handles, including ones whose release has
+        // not reached the server yet.
+        let unlinked: Vec<_> = state.unlinked.iter().copied().collect();
+        let cleanup = unlinked.into_iter().try_for_each(|id| {
+            state.reap_unlinked(id).map_err(|err| {
+                format!("cannot reclaim unlinked inode {} at unmount: {err:?}", id.0)
+            })
+        });
         let committed = self.commit(&mut state);
         state.closed = true;
         // A commit refused before it wrote anything, at the main free queue's bound or
@@ -454,6 +517,7 @@ impl Writer {
             (None, Ok(())) => Ok(()),
             (failed, _) => Err(failed.clone().unwrap_or_default()),
         }
+        .and(cleanup)
     }
 
     /// Free blocks as `statfs` counts them, with the open transaction's allocations.
@@ -550,6 +614,21 @@ impl Writer {
 }
 
 impl State {
+    fn open_file(&mut self, id: InodeId, writing: bool) -> Result<(), Errno> {
+        let n = self.handles.entry(id).or_default().count(writing);
+        *n = n.checked_add(1).ok_or(Errno::EMFILE)?;
+        Ok(())
+    }
+
+    fn reap_unlinked(&mut self, id: InodeId) -> Result<(), Errno> {
+        self.begin()?;
+        let tx = self.tx.as_mut().ok_or(Errno::EIO)?;
+        ops::reap_unlinked(&self.session, tx, &mut self.staged, id, now()).map_err(op_errno)?;
+        self.unlinked.remove(&id);
+        self.touched.extend([id.0, PRIV_DIR_INO_NUM]);
+        Ok(())
+    }
+
     /// Begins a transaction if none is open.
     fn begin(&mut self) -> Result<(), Errno> {
         self.writable()?;
@@ -632,6 +711,20 @@ fn now() -> u64 {
 fn op_errno(err: ops::Error) -> Errno {
     log::debug!("catalog operation refused: {err}");
     Errno::from_i32(err.errno())
+}
+
+fn has_open_entry(
+    tx: &Txn,
+    handles: &HashMap<InodeId, OpenHandles>,
+    dir: InodeId,
+    name: &OsStr,
+) -> Result<bool, Errno> {
+    if handles.is_empty() {
+        return Ok(false);
+    }
+    Ok(ops::lookup_entry(tx, dir, name.as_bytes())
+        .map_err(op_errno)?
+        .is_some_and(|entry| handles.contains_key(&entry.id)))
 }
 
 /// The entries of `dir` after `after` in the transaction's catalog, with the cursors

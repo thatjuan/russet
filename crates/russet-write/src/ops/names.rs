@@ -1,11 +1,13 @@
 //! Rename and removal of directory entries created during this mount.
 
-use russet_core::catalog::{decode_drec, decode_inode};
-use russet_core::ondisk::catalog::TYPE_FILE_EXTENT;
+use russet_core::catalog::{decode_drec, decode_inode, unlinked_name};
+use russet_core::ondisk::catalog::{PRIV_DIR_INO_NUM, TYPE_FILE_EXTENT};
 
 use super::*;
 use crate::btree::Record;
 use crate::commit::Session;
+
+const PRIVATE: InodeId = InodeId(PRIV_DIR_INO_NUM);
 
 /// The directory entry visible in the transaction, with its on-disk spelling.
 pub fn lookup_entry(
@@ -34,6 +36,22 @@ pub struct Rename {
     pub replaced: Option<InodeId>,
 }
 
+#[derive(Default)]
+pub struct RenameOptions {
+    pub no_replace: bool,
+    /// Retain a regular replacement target for its open handles.
+    pub keep_target: bool,
+}
+
+impl From<bool> for RenameOptions {
+    fn from(no_replace: bool) -> Self {
+        Self {
+            no_replace,
+            keep_target: false,
+        }
+    }
+}
+
 /// Moves a session-created entry, replacing an eligible session-created target.
 /// Renaming an entry to itself, including through a name alias, returns `None`.
 pub fn rename<D: WritableDevice + 'static>(
@@ -42,11 +60,15 @@ pub fn rename<D: WritableDevice + 'static>(
     staged: &mut Vec<Created>,
     from: (InodeId, &[u8]),
     to: (InodeId, &[u8]),
-    no_replace: bool,
+    options: impl Into<RenameOptions>,
     now: u64,
 ) -> Result<Option<Rename>, Error> {
     let (old_parent, old_name) = from;
     let (new_parent, new_name) = to;
+    let RenameOptions {
+        no_replace,
+        keep_target,
+    } = options.into();
     let rule = tx.name_rule();
     check_name(rule, new_name)?;
     let source = entry_to_change(session, tx, staged, old_parent, old_name)?;
@@ -74,10 +96,6 @@ pub fn rename<D: WritableDevice + 'static>(
         check_ancestry(tx, id, new_parent)?;
     }
     let replaced = target.as_ref().map(|t| t.inode.id);
-    let removal = target
-        .as_ref()
-        .map(|t| Removal::new(tx, &t.inode))
-        .transpose()?;
     let (mut raw, old_fields) =
         InodeVal::read_from_prefix(&source.value).map_err(|_| Error::Corrupt("renamed inode"))?;
     raw.parent_id = new_parent.0.into();
@@ -96,7 +114,7 @@ pub fn rename<D: WritableDevice + 'static>(
             .map_err(|_| Error::Corrupt("renamed entry"))?;
         entry.date_added = now.into();
     }
-    let (old_dir, new_dir) = tx.edit(|tx| {
+    let (old_dir, new_dir, retained) = tx.edit(|tx| {
         let old_delta = if old_parent != new_parent || replaced.is_some() {
             -1
         } else {
@@ -125,13 +143,14 @@ pub fn rename<D: WritableDevice + 'static>(
         }
         catalog.remove(&source.entry.key)?;
         catalog.replace(&key_header(id.0, TYPE_INODE), Some(value))?;
-        if let Some(removal) = removal {
-            removal.apply(tx)?;
-        }
-        Ok::<_, Error>((old_dir, new_dir))
+        let retained = match &target {
+            Some(target) => retire_entry(tx, target, keep_target, now)?,
+            None => None,
+        };
+        Ok::<_, Error>((old_dir, new_dir, retained))
     })?;
     if let Some(replaced) = replaced {
-        staged.retain(|entry| entry.inode.id != replaced);
+        update_removed(staged, replaced, retained);
     }
     update_staged(staged, old_dir);
     if let Some(dir) = new_dir {
@@ -153,7 +172,19 @@ pub fn unlink<D: WritableDevice + 'static>(
     name: &[u8],
     now: u64,
 ) -> Result<InodeId, Error> {
-    remove(session, tx, staged, (parent, name), false, now)
+    remove(session, tx, staged, (parent, name), Remove::File, now)
+}
+
+/// Unlinks a regular file whose handles still need its inode and data.
+pub fn unlink_open<D: WritableDevice + 'static>(
+    session: &Session<D>,
+    tx: &mut Txn,
+    staged: &mut Vec<Created>,
+    parent: InodeId,
+    name: &[u8],
+    now: u64,
+) -> Result<InodeId, Error> {
+    remove(session, tx, staged, (parent, name), Remove::OpenFile, now)
 }
 
 /// Removes a session-created empty directory and its records.
@@ -165,7 +196,13 @@ pub fn rmdir<D: WritableDevice + 'static>(
     name: &[u8],
     now: u64,
 ) -> Result<InodeId, Error> {
-    remove(session, tx, staged, (parent, name), true, now)
+    remove(session, tx, staged, (parent, name), Remove::Directory, now)
+}
+
+enum Remove {
+    File,
+    OpenFile,
+    Directory,
 }
 
 fn remove<D: WritableDevice + 'static>(
@@ -173,22 +210,52 @@ fn remove<D: WritableDevice + 'static>(
     tx: &mut Txn,
     staged: &mut Vec<Created>,
     (parent, name): (InodeId, &[u8]),
-    directory: bool,
+    removal: Remove,
     now: u64,
 ) -> Result<InodeId, Error> {
     let entry = entry_to_change(session, tx, staged, parent, name)?;
     let id = entry.inode.id;
-    check_removal(&entry.inode, directory)?;
-    let removal = Removal::new(tx, &entry.inode)?;
-    let dir = tx.edit(|tx| {
+    check_removal(&entry.inode, matches!(removal, Remove::Directory))?;
+    let (dir, retained) = tx.edit(|tx| {
         let dir = update_parent(tx, parent, -1, now)?;
         tx.catalog_mut().remove(&entry.entry.key)?;
-        removal.apply(tx)?;
-        Ok::<_, Error>(dir)
+        let retained = retire_entry(tx, &entry, matches!(removal, Remove::OpenFile), now)?;
+        Ok::<_, Error>((dir, retained))
     })?;
-    staged.retain(|entry| entry.inode.id != id);
+    update_removed(staged, id, retained);
     update_staged(staged, dir);
     Ok(id)
+}
+
+/// Removes the remaining records of a session-created file after its last release.
+pub fn reap_unlinked<D: WritableDevice + 'static>(
+    session: &Session<D>,
+    tx: &mut Txn,
+    staged: &mut Vec<Created>,
+    id: InodeId,
+    now: u64,
+) -> Result<(), Error> {
+    require_created(session, tx, staged, id)?;
+    let name = unlinked_name(id);
+    let entry = lookup_entry(tx, PRIVATE, name.as_bytes())?.ok_or(Error::NotFound)?;
+    let inode = decode_inode(id, &inode_value(tx, id)?, 0)?;
+    if entry.id != id
+        || entry.name != name.as_bytes()
+        || inode.kind != FileKind::File
+        || inode.nlink != 0
+        || inode.private_id != id.0
+    {
+        return Err(Error::NotPermitted);
+    }
+    let key = drec_key(tx.name_rule(), PRIVATE.0, name.as_bytes())?;
+    let removal = Removal::new(tx, &inode)?;
+    tx.edit(|tx| {
+        update_parent(tx, PRIVATE, -1, now)?;
+        tx.catalog_mut().remove(&key)?;
+        removal.apply(tx)
+    })?;
+    staged.retain(|entry| entry.inode.id != id);
+    Ok(())
 }
 
 struct Entry {
@@ -314,17 +381,69 @@ fn update_parent(tx: &mut Txn, id: InodeId, delta: i32, now: u64) -> Result<Inod
 
 pub(super) fn update_staged(staged: &mut [Created], inode: Inode) {
     if let Some(entry) = staged.iter_mut().find(|entry| entry.inode.id == inode.id) {
-        entry.parent = inode.parent;
-        if let Some(name) = &inode.name {
-            entry.name.clone_from(name);
+        if inode.nlink != 0 {
+            entry.parent = inode.parent;
+            if let Some(name) = &inode.name {
+                entry.name.clone_from(name);
+            }
         }
         entry.inode = inode;
     }
 }
 
+fn update_removed(staged: &mut Vec<Created>, id: InodeId, retained: Option<Inode>) {
+    if let Some(inode) = retained {
+        if let Some(entry) = staged.iter_mut().find(|entry| entry.inode.id == id) {
+            entry.parent = PRIVATE;
+            entry.name = unlinked_name(id).into_bytes();
+            entry.inode = inode;
+        }
+    } else {
+        staged.retain(|entry| entry.inode.id != id);
+    }
+}
+
+fn retire_entry(
+    tx: &mut Txn,
+    entry: &Entry,
+    keep_open: bool,
+    now: u64,
+) -> Result<Option<Inode>, Error> {
+    if !keep_open {
+        Removal::new(tx, &entry.inode)?.apply(tx)?;
+        return Ok(None);
+    }
+    if entry.inode.kind != FileKind::File {
+        return Err(Error::NotFile);
+    }
+    let id = entry.inode.id;
+    let mut value = entry.value.clone();
+    let (raw, _) =
+        InodeVal::mut_from_prefix(&mut value).map_err(|_| Error::Corrupt("unlinked inode"))?;
+    raw.nchildren_or_nlink = 0.into();
+    raw.change_time = now.into();
+    let inode = decode_inode(id, &value, 0)?;
+    let name = unlinked_name(id);
+    let key = drec_key(tx.name_rule(), PRIVATE.0, name.as_bytes())?;
+    let drec = DrecVal {
+        file_id: id.0.into(),
+        date_added: now.into(),
+        flags: DT_REG.into(),
+    };
+    let count = &mut tx.volume_counters_mut().files;
+    *count = count.checked_sub(1).ok_or(Error::Overflow)?;
+    update_parent(tx, PRIVATE, 1, now)?;
+    tx.catalog_mut()
+        .insert(&key, Some(drec.as_bytes().to_vec()))?;
+    tx.catalog_mut()
+        .replace(&key_header(id.0, TYPE_INODE), Some(value))?;
+    Ok(Some(inode))
+}
+
 struct Removal {
     id: InodeId,
     kind: FileKind,
+    counted: bool,
     keys: Vec<Vec<u8>>,
     data: Option<file::FileRemoval>,
 }
@@ -361,19 +480,22 @@ impl Removal {
         Ok(Self {
             id,
             kind,
+            counted: kind != FileKind::File || inode.nlink != 0,
             keys,
             data,
         })
     }
 
     fn apply(self, tx: &mut Txn) -> Result<(), Error> {
-        let counters = tx.volume_counters_mut();
-        let count = match self.kind {
-            FileKind::Dir => &mut counters.directories,
-            FileKind::Symlink => &mut counters.symlinks,
-            _ => &mut counters.files,
-        };
-        *count = count.checked_sub(1).ok_or(Error::Overflow)?;
+        if self.counted {
+            let counters = tx.volume_counters_mut();
+            let count = match self.kind {
+                FileKind::Dir => &mut counters.directories,
+                FileKind::Symlink => &mut counters.symlinks,
+                _ => &mut counters.files,
+            };
+            *count = count.checked_sub(1).ok_or(Error::Overflow)?;
+        }
         for key in self.keys {
             tx.catalog_mut().remove(&key)?;
         }
