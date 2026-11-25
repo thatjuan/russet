@@ -8,3 +8,8 @@
 apfs_kext (3288.41.1)
 newfs_apfs (3288.41.1)
 storagekitd (3288.41.1)
+
+# macOS 26.6.2 (25G83).
+apfs_kext (2811.160.7.0.4)
+newfs_apfs (2811.160.7.0.4)
+storagekitd (2811.160.7.0.4)
