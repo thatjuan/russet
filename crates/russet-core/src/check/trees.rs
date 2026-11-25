@@ -4,7 +4,7 @@
 //! empty. The tree info's key and node counts are checked once the walk ends.
 
 use std::cmp::Ordering;
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 use crate::btree::{FixedSizes, KeyCmp, MAX_DEPTH, Node, read_root};
 use crate::device::Blocks;
@@ -54,6 +54,76 @@ pub(crate) struct Walked {
     pub node_size: u64,
 }
 
+#[derive(Default)]
+pub(super) struct DeltaWalk {
+    pub nodes: Vec<(u64, u64)>,
+    pub records: Vec<(Vec<u8>, Vec<u8>)>,
+    frontier: Vec<Pending>,
+    counts: (u64, u64),
+    node_size: u64,
+    sizes: Option<FixedSizes>,
+}
+
+impl DeltaWalk {
+    pub(super) fn compare(&self, old: &Self, tree: &Tree<'_>, findings: &mut Findings) {
+        let edge = |node: &Pending| (node.oid, node.level, node.low.clone());
+        if !self
+            .frontier
+            .iter()
+            .map(edge)
+            .eq(old.frontier.iter().map(edge))
+        {
+            findings.add(
+                Invariant::Trees,
+                None,
+                None,
+                format!(
+                    "{}: unchanged subtrees moved, disappeared or changed their first key",
+                    tree.what
+                ),
+            );
+        } else {
+            for (new, old) in self.frontier.iter().zip(&old.frontier) {
+                if let Some(high) = &new.high
+                    && old
+                        .high
+                        .as_ref()
+                        .is_none_or(|was| (tree.cmp)(high, was).is_lt())
+                {
+                    // A neighboring edit tightened this subtree's upper bound.
+                    // Only its right edge can cross the new boundary.
+                    tree.check_right_edge(new, self.node_size, self.sizes, findings);
+                }
+            }
+        }
+        let agrees = |new: u64, old: u64, seen: usize, was: usize| {
+            new.checked_sub(seen as u64)
+                .is_some_and(|n| Some(n) == old.checked_sub(was as u64))
+        };
+        if !agrees(
+            self.counts.0,
+            old.counts.0,
+            self.nodes.len(),
+            old.nodes.len(),
+        ) || !agrees(
+            self.counts.1,
+            old.counts.1,
+            self.records.len(),
+            old.records.len(),
+        ) {
+            findings.add(
+                Invariant::Trees,
+                None,
+                None,
+                format!(
+                    "{}: tree info counts disagree with the changed nodes or records",
+                    tree.what
+                ),
+            );
+        }
+    }
+}
+
 /// A node waiting to be read, with the key range its parent allows it.
 struct Pending {
     oid: u64,
@@ -63,6 +133,258 @@ struct Pending {
 }
 
 impl Tree<'_> {
+    /// Walks only nodes identified by the write set (or the corresponding retirements).
+    /// Unchanged child IDs remain in the frontier and must match between the walks.
+    pub(super) fn walk_delta(
+        &self,
+        root: u64,
+        changed: impl Fn(u64) -> bool,
+        bridges: &HashSet<u64>,
+        exact_xid: bool,
+        findings: &mut Findings,
+    ) -> DeltaWalk {
+        let mut result = DeltaWalk::default();
+        let Some(addr) = self.resolve_or_report(root, findings) else {
+            return result;
+        };
+        let root_node = match read_root(self.blocks, addr) {
+            Ok(node) => node,
+            Err(err) => {
+                findings.add(
+                    Invariant::Objects,
+                    Some(addr),
+                    Some(root),
+                    format!("{} root: {err}", self.what),
+                );
+                return result;
+            }
+        };
+        let Some(info) = root_node.info() else {
+            return result;
+        };
+        let sizes = match (info.key_size.get(), info.val_size.get()) {
+            (0, _) | (_, 0) => None,
+            (key, val) => Some(FixedSizes {
+                key: key as usize,
+                val: val as usize,
+            }),
+        };
+        let len = u64::from(info.node_size.get());
+        result.node_size = len;
+        result.sizes = sizes;
+        result.counts = (info.node_count.get(), info.key_count.get());
+        let mut seen = HashSet::new();
+        let mut stack = vec![(
+            Pending {
+                oid: root,
+                level: root_node.level(),
+                low: Vec::new(),
+                high: None,
+            },
+            Some((addr, root_node)),
+        )];
+        while let Some((pending, loaded)) = stack.pop() {
+            if !seen.insert(pending.oid) {
+                findings.add(
+                    Invariant::Trees,
+                    None,
+                    Some(pending.oid),
+                    format!("{}: identifier reached twice", self.what),
+                );
+                continue;
+            }
+            let rewritten = changed(pending.oid);
+            if !rewritten && !bridges.contains(&pending.oid) {
+                result.frontier.push(pending);
+                continue;
+            }
+            let Some((addr, node)) = loaded.or_else(|| self.load(&pending, len, sizes, findings))
+            else {
+                continue;
+            };
+            self.check_header(&node, &pending, addr, findings);
+            if exact_xid && rewritten && node.header().is_none_or(|h| h.xid.get() != self.max_xid) {
+                findings.add(
+                    Invariant::Objects,
+                    Some(addr),
+                    Some(pending.oid),
+                    format!(
+                        "{}: rewritten node must carry xid {}",
+                        self.what, self.max_xid
+                    ),
+                );
+            }
+            self.check_keys(&node, &pending, addr, findings);
+            if rewritten {
+                result.nodes.push((pending.oid, addr));
+            }
+            if node.is_leaf() {
+                result.records.extend(
+                    (0..node.len())
+                        .filter_map(|i| Some((node.key(i)?.to_vec(), node.value(i)?.to_vec()))),
+                );
+            } else if pending.level >= MAX_DEPTH || pending.level == 0 {
+                findings.add(
+                    Invariant::Trees,
+                    Some(addr),
+                    Some(pending.oid),
+                    format!("{}: invalid index level {}", self.what, pending.level),
+                );
+            } else {
+                for i in (0..node.len()).rev() {
+                    let (Some(key), Some(oid)) = (node.key(i), node.child(i)) else {
+                        findings.add(
+                            Invariant::Trees,
+                            Some(addr),
+                            Some(pending.oid),
+                            format!("{}: invalid child at entry {i}", self.what),
+                        );
+                        continue;
+                    };
+                    let high = node
+                        .key(i.saturating_add(1))
+                        .map(<[u8]>::to_vec)
+                        .or_else(|| pending.high.clone());
+                    stack.push((
+                        Pending {
+                            oid,
+                            level: pending.level.saturating_sub(1),
+                            low: key.to_vec(),
+                            high,
+                        },
+                        None,
+                    ));
+                }
+            }
+        }
+        result
+    }
+
+    fn check_right_edge(
+        &self,
+        boundary: &Pending,
+        node_size: u64,
+        sizes: Option<FixedSizes>,
+        findings: &mut Findings,
+    ) {
+        let mut pending = Pending {
+            oid: boundary.oid,
+            level: boundary.level,
+            low: boundary.low.clone(),
+            high: boundary.high.clone(),
+        };
+        while let Some((addr, node)) = self.load(&pending, node_size, sizes, findings) {
+            self.check_header(&node, &pending, addr, findings);
+            self.check_keys(&node, &pending, addr, findings);
+            if node.is_leaf() || node.level() == 0 {
+                break;
+            }
+            let last = node.len().saturating_sub(1);
+            let (Some(oid), Some(low)) = (node.child(last), node.key(last)) else {
+                break;
+            };
+            pending = Pending {
+                oid,
+                level: node.level().saturating_sub(1),
+                low: low.to_vec(),
+                high: pending.high,
+            };
+        }
+    }
+
+    /// A virtual child can be remapped without rewriting its ancestors. Route each
+    /// changed node's first key through the normal child IDs to find those paths.
+    pub(super) fn virtual_paths(
+        &self,
+        root: u64,
+        changed: &BTreeMap<u64, u64>,
+        findings: &mut Findings,
+    ) -> HashSet<u64> {
+        let mut found = HashSet::new();
+        let Some(addr) = self.resolve_or_report(root, findings) else {
+            return found;
+        };
+        let Ok(root_node) = read_root(self.blocks, addr) else {
+            return found; // The delta walk reports the root error.
+        };
+        let mut loaded = BTreeMap::from([(root, root_node)]);
+        for (&oid, &at) in changed {
+            if oid == root {
+                continue;
+            }
+            let target = self
+                .blocks
+                .read(
+                    at,
+                    self.blocks.block_size() as usize,
+                    "changed catalog node",
+                )
+                .and_then(|b| Node::decode(at, b, None));
+            let Ok(target) = target else {
+                findings.add(
+                    Invariant::Objects,
+                    Some(at),
+                    Some(oid),
+                    "cannot decode changed catalog node".into(),
+                );
+                continue;
+            };
+            let Some(key) = target.key(0) else {
+                findings.add(
+                    Invariant::Trees,
+                    Some(at),
+                    Some(oid),
+                    "a changed catalog node below the root is empty".into(),
+                );
+                continue;
+            };
+            let mut parent = root;
+            while parent != oid {
+                let Some(node) = loaded.get(&parent) else {
+                    break;
+                };
+                if node.level() > MAX_DEPTH || node.level() <= target.level() || node.is_leaf() {
+                    break;
+                }
+                found.insert(parent);
+                let index = (0..node.len())
+                    .take_while(|&i| node.key(i).is_some_and(|k| !(self.cmp)(k, key).is_gt()))
+                    .count()
+                    .saturating_sub(1);
+                let Some(child) = node.child(index) else {
+                    break;
+                };
+                if child != oid && !loaded.contains_key(&child) {
+                    let pending = Pending {
+                        oid: child,
+                        level: node.level().saturating_sub(1),
+                        low: Vec::new(),
+                        high: None,
+                    };
+                    let Some((_, child_node)) = self.load(
+                        &pending,
+                        u64::from(self.blocks.block_size()),
+                        None,
+                        findings,
+                    ) else {
+                        break;
+                    };
+                    loaded.insert(child, child_node);
+                }
+                parent = child;
+            }
+            if parent != oid {
+                findings.add(
+                    Invariant::Mappings,
+                    Some(at),
+                    Some(oid),
+                    "changed catalog node is outside the path for its first key".into(),
+                );
+            }
+        }
+        found
+    }
+
     /// Walks the tree whose root has identifier `root`, calling `leaf` with each record
     /// and the address of its node, in key order.
     pub fn walk(

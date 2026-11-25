@@ -1,11 +1,12 @@
 //! The invariant checker: a walk of all metadata of a container that asserts the
 //! invariants of `research/notes/write/06-verification-risk.md`, section 4. It reads only.
-//! `full` checks everything; the writer runs it, and a delta form of it, before a commit.
+//! `full` checks everything. The writer calls `delta` before publishing a checkpoint.
 //!
 //! Every finding names its invariant, the block or object it concerns, and what is wrong.
 //! Damage that stops a part of the walk becomes a finding too, and the walk goes on with
 //! the rest, so one report shows everything the checker could see.
 
+mod delta;
 mod space;
 mod trees;
 mod volume;
@@ -19,6 +20,8 @@ use crate::crypto::VolumeKey;
 use crate::ondisk::object::{OBJ_PHYSICAL, OBJ_STORAGE_MASK, TYPE_MASK, TYPE_OMAP};
 use crate::ondisk::omap::{OmapKey, OmapPhys, OmapVal, VAL_DELETED};
 use crate::ondisk::parse;
+
+pub use delta::{Candidate, Created, Expectation, WrittenRange, delta};
 
 use trees::{Storage, Tree};
 
@@ -134,7 +137,7 @@ impl Findings {
     }
 }
 
-/// What a full check found, and what it could not check.
+/// What a check found, and what it could not check.
 #[derive(Clone, Debug, Default)]
 pub struct Report {
     pub findings: Vec<Finding>,
