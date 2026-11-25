@@ -10,7 +10,8 @@ if [[ ${1:-} == -r ]]; then
 fi
 [[ $# -eq 1 && -f $1 ]] || { echo "usage: attach.sh [-r] <image>" >&2; exit 2; }
 # -imagekey makes hdiutil take the file as raw whatever its name.
-listing=$(hdiutil attach "${readonly[@]}" -nobrowse -nomount -noautofsck -imagekey diskimage-class=CRawDiskImage "$1" 2> >(grep -v 'is deprecated' >&2))
+# macOS's bash 3.2 calls an empty array unbound under set -u; expand it only when set.
+listing=$(hdiutil attach ${readonly[@]+"${readonly[@]}"} -nobrowse -nomount -noautofsck -imagekey diskimage-class=CRawDiskImage "$1" 2> >(grep -v 'is deprecated' >&2))
 container=$(awk '/EF57347C-/ { print $1 }' <<<"$listing")
 if [[ -z $container ]]; then
 	echo "attach.sh: no APFS container in: $listing" >&2
