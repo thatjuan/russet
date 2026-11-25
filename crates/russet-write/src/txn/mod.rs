@@ -7,6 +7,7 @@ mod place;
 
 use std::collections::BTreeMap;
 use std::ops::Range;
+use std::sync::Arc;
 
 use russet_core::Container;
 use russet_core::InodeId;
@@ -23,7 +24,7 @@ use russet_core::ondisk::volume::{
 use russet_core::ondisk::{ApfsSuperblock, NxSuperblock, parse};
 use zerocopy::{FromBytes, IntoBytes};
 
-use crate::alloc::{AllocationCounts, Allocator, Extent, Sealed};
+use crate::alloc::{AllocationCounts, Allocator, Extent, Sealed, SessionAllocation};
 use crate::btree::{MutTree, NodeId, Storage};
 
 pub use headroom::Headroom;
@@ -168,6 +169,17 @@ impl Txn {
     pub fn begin_with_floor(committed: &Container, floor: u64) -> Result<Self, Error> {
         let allocator = Allocator::load_with_floor(committed, floor)?;
         Self::load(committed, allocator)
+    }
+
+    pub(crate) fn begin_for_session(
+        committed: &Container,
+        floor: u64,
+        session: Option<Arc<SessionAllocation>>,
+    ) -> Result<Self, Error> {
+        Self::load(
+            committed,
+            Allocator::load_for_session(committed, floor, session)?,
+        )
     }
 
     fn load(committed: &Container, allocator: Allocator) -> Result<Self, Error> {

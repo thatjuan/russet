@@ -11,14 +11,16 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use log::debug;
-use russet_core::check::{self, Candidate, Created, Expectation, Report, WrittenRange};
+use russet_core::check::{
+    self, Candidate, Created, Expectation, MainQueueRelease, Report, WrittenRange,
+};
 use russet_core::device::{ALIGN, AlignedBuf, ReadWrite, check_write};
 use russet_core::ondisk::object::TYPE_FS;
 use russet_core::ondisk::{ApfsSuperblock, ObjHeader};
 use russet_core::{BlockDevice, Container, FileDevice, WritableDevice, gpt};
 use zerocopy::FromBytes;
 
-use crate::alloc::Allocator;
+use crate::alloc::{Allocator, SessionAllocation, free_space_floor};
 use crate::device::{DryRunDevice, GuardDevice};
 use crate::ops::SessionCreated;
 use crate::txn::{MountSession, Prepared, Txn};
@@ -61,6 +63,13 @@ pub struct CommitReport {
     pub dry_run: bool,
 }
 
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Options {
+    /// Release session-allocated main-queue entries from F+2. Image-only
+    /// mounts leave this off. The round-trip harness can exercise it on images.
+    pub release_session_blocks: bool,
+}
+
 /// One serialized writer for an exclusively held image. File and directory
 /// operations can start a transaction from the current container, stage it with
 /// `prepare`, and acknowledge waiters after `commit` returns successfully.
@@ -73,6 +82,7 @@ pub struct Session<D> {
     journal: Option<Journal>,
     read_only: bool,
     created: SessionCreated,
+    allocation: Option<Arc<SessionAllocation>>,
 }
 
 impl Session<FileDevice<ReadWrite>> {
@@ -86,7 +96,11 @@ impl Session<FileDevice<ReadWrite>> {
 
 impl<D: BlockDevice + 'static> Session<DryRunDevice<D>> {
     pub fn dry_run(device: D) -> Result<Self, Error> {
-        Self::new(Arc::new(DryRunDevice::new(device)), None)
+        Self::new(
+            Arc::new(DryRunDevice::new(device)),
+            None,
+            Options::default(),
+        )
     }
 }
 
@@ -95,16 +109,33 @@ impl<D: WritableDevice + 'static> Session<D> {
     /// rollback file. Every write and flush still reaches the supplied device.
     #[cfg(feature = "crash")]
     pub fn test_device(device: Arc<D>) -> Result<Self, Error> {
-        Self::new(device, None)
+        Self::test_device_with_options(device, Options::default())
+    }
+
+    #[cfg(feature = "crash")]
+    pub fn test_device_with_options(device: Arc<D>, options: Options) -> Result<Self, Error> {
+        Self::new(device, None, options)
     }
 
     /// Uses a device already held exclusively by the caller, for example an image
     /// opened by the eligibility check or a RecordingDevice in the test harness.
     pub fn with_rollback(device: Arc<D>, path: PathBuf) -> Result<Self, Error> {
-        Self::new(device, Some(path))
+        Self::with_rollback_options(device, path, Options::default())
     }
 
-    fn new(device: Arc<D>, rollback_path: Option<PathBuf>) -> Result<Self, Error> {
+    pub fn with_rollback_options(
+        device: Arc<D>,
+        path: PathBuf,
+        options: Options,
+    ) -> Result<Self, Error> {
+        Self::new(device, Some(path), options)
+    }
+
+    fn new(
+        device: Arc<D>,
+        rollback_path: Option<PathBuf>,
+        options: Options,
+    ) -> Result<Self, Error> {
         let partition = Partition::open(device)?;
         let initial = Container::open(Arc::clone(&partition) as Arc<dyn BlockDevice>)?;
         if initial.size() > partition.len() {
@@ -119,7 +150,12 @@ impl<D: WritableDevice + 'static> Session<D> {
         let block_size =
             NonZeroU32::new(initial.block_size()).ok_or(Error::Invalid("zero block size"))?;
         Layout::read(&initial)?;
-        let initial_bitmap = Allocator::load(&initial)?.committed_bitmap().clone();
+        let allocator = Allocator::load(&initial)?;
+        let initial_bitmap = allocator.committed_bitmap().clone();
+        let allocation = options
+            .release_session_blocks
+            .then(|| Arc::new(allocator.session_allocation(initial.xid())));
+        drop(allocator);
         drop(initial);
         let partition =
             Arc::into_inner(partition).ok_or(Error::Invalid("shared unguarded partition"))?;
@@ -139,6 +175,7 @@ impl<D: WritableDevice + 'static> Session<D> {
             journal: None,
             read_only: false,
             created: SessionCreated::default(),
+            allocation,
         })
     }
 
@@ -171,15 +208,14 @@ impl<D: WritableDevice + 'static> Session<D> {
     }
 
     pub fn begin(&self) -> Result<Txn, Error> {
-        self.require_writable()?;
-        Txn::begin(&self.current).map_err(Into::into)
+        self.begin_with_floor(free_space_floor(&self.current))
     }
 
     /// `begin` with an explicit free-space floor in blocks, for images below the step A
     /// floor, such as the census's 40 MiB baselines. A mount never uses it.
     pub fn begin_with_floor(&self, floor: u64) -> Result<Txn, Error> {
         self.require_writable()?;
-        Txn::begin_with_floor(&self.current, floor).map_err(Into::into)
+        Txn::begin_for_session(&self.current, floor, self.allocation.clone()).map_err(Into::into)
     }
 
     pub fn prepare(&self, transaction: Txn, modified_at_ns: u64) -> Result<Prepared, Error> {
@@ -331,7 +367,21 @@ impl<D: WritableDevice + 'static> Session<D> {
             Candidate::open(&prepared.container_superblock, &self.current).map_err(Error::Check)?;
         let mut ranges = std::mem::take(&mut prepared.written_ranges);
         ranges.extend_from_slice(written_ranges);
-        let report = check::delta_for_session(
+        let initially_free = |range| {
+            self.allocation
+                .as_ref()
+                .is_some_and(|session| session.initially_free(&range))
+        };
+        let release = self
+            .allocation
+            .as_ref()
+            .map_or(MainQueueRelease::Disabled, |session| {
+                MainQueueRelease::Session {
+                    start_xid: session.start_xid(),
+                    initially_free: &initially_free,
+                }
+            });
+        let report = check::delta_for_session_with_release(
             &candidate,
             &self.current,
             &Expectation {
@@ -340,6 +390,7 @@ impl<D: WritableDevice + 'static> Session<D> {
                 written_ranges: &ranges,
             },
             self.created.ids(),
+            release,
         );
         if !report.is_clean() {
             return Err(Error::Check(report));

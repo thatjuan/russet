@@ -49,6 +49,15 @@ impl Runs {
             .is_some_and(|(_, &end)| block < end)
     }
 
+    pub fn covers(&self, range: &Range<u64>) -> bool {
+        !range.is_empty()
+            && self
+                .ends
+                .range(..=range.start)
+                .next_back()
+                .is_some_and(|(_, &end)| end >= range.end)
+    }
+
     pub fn insert(&mut self, mut range: Range<u64>) -> Result<(), Error> {
         if range.is_empty() || self.overlaps(&range) {
             return Err(Error::Corrupt("empty or overlapping block runs"));

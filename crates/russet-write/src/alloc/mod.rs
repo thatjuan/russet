@@ -11,6 +11,7 @@ mod space;
 
 use std::collections::BTreeSet;
 use std::ops::Range;
+use std::sync::Arc;
 
 use russet_core::Container;
 use russet_core::device::AlignedBuf;
@@ -121,6 +122,23 @@ pub fn free_space_floor(container: &Container) -> u64 {
     reserve.max(container.block_count().div_ceil(50))
 }
 
+/// Free runs at mount are the only blocks this session can allocate: every
+/// block the initial checkpoint uses or queues stays allocated or queued.
+pub(crate) struct SessionAllocation {
+    start_xid: u64,
+    initially_free: Runs,
+}
+
+impl SessionAllocation {
+    pub fn start_xid(&self) -> u64 {
+        self.start_xid
+    }
+
+    pub fn initially_free(&self, range: &Range<u64>) -> bool {
+        self.initially_free.covers(range)
+    }
+}
+
 /// A container-wide allocator owned by the transaction. One mutable owner serializes
 /// reservations and frees for all volumes. Dropping it discards its staged changes.
 pub struct Allocator {
@@ -134,6 +152,8 @@ pub struct Allocator {
     queue_source: QueueSource,
     main_queue: Queue,
     queued_main: Runs,
+    session: Option<Arc<SessionAllocation>>,
+    released: Runs,
     fixed: Runs,
     fixed_and_superblocks: u64,
     counts: AllocationCounts,
@@ -155,6 +175,14 @@ impl Allocator {
     /// allocation below the production reserve. Load the allocator after taking the
     /// writer's exclusive hold on the container.
     pub fn load_with_floor(container: &Container, floor: u64) -> Result<Self, Error> {
+        Self::load_for_session(container, floor, None)
+    }
+
+    pub(crate) fn load_for_session(
+        container: &Container,
+        floor: u64,
+        session: Option<Arc<SessionAllocation>>,
+    ) -> Result<Self, Error> {
         let nx = container.superblock();
         let xid = nx.next_xid.get();
         let first_oid = nx.next_oid.get();
@@ -185,7 +213,7 @@ impl Allocator {
         if pool_ref.tree_oid.get() != 0 && pool_ref.tree_oid == main_ref.tree_oid {
             return Err(Error::Corrupt("the two free queues share a root"));
         }
-        let main_queue = queue_source.load(main_ref)?;
+        let mut main_queue = queue_source.load(main_ref)?;
         let queued_main = main_queue.runs(container.block_count())?;
         for range in fixed.iter() {
             if main.free.overlaps(&range) || queued_main.overlaps(&range) {
@@ -210,6 +238,11 @@ impl Allocator {
             fixed_and_superblocks,
             counts,
         )?;
+        let released = if let Some(session) = &session {
+            main_queue.release_session(xid, session)?
+        } else {
+            Runs::default()
+        };
         Ok(Self {
             xid,
             first_oid,
@@ -221,6 +254,8 @@ impl Allocator {
             queue_source,
             main_queue,
             queued_main,
+            session,
+            released,
             fixed,
             fixed_and_superblocks,
             counts,
@@ -230,6 +265,13 @@ impl Allocator {
             pending_checked: false,
             room: std::cell::Cell::new(None),
         })
+    }
+
+    pub(crate) fn session_allocation(&self, start_xid: u64) -> SessionAllocation {
+        SessionAllocation {
+            start_xid,
+            initially_free: self.main.free.clone(),
+        }
     }
 
     /// The next transaction identifier supplied by the committed superblock.
@@ -261,6 +303,7 @@ impl Allocator {
     pub fn available(&self) -> u64 {
         self.free_count
             .saturating_add(self.main_queue.block_count)
+            .saturating_add(self.released.block_count())
             .saturating_add(self.retired.block_count())
     }
 
@@ -421,7 +464,7 @@ impl Allocator {
     /// limit. A queue is refused one node below its limit (`Queue::check_main_limit`).
     /// It rehearses the append on a copy of the committed queue and changes nothing.
     pub(crate) fn project_main_queue(&self, extra: u64) -> Result<(u64, u16), Error> {
-        let mut candidate = self.queue_source.load(self.main_queue.reference)?;
+        let mut candidate = self.main_queue_for_append()?;
         let mut runs = self.retired.clone();
         // Past the container's end and two apart: their keys sort after every real
         // block of this xid, where the real ones go too, and they never merge.
@@ -433,8 +476,18 @@ impl Allocator {
             )?;
             runs.insert(start..add(start, 1)?)?;
         }
-        candidate.append(self.xid, &runs, &self.queue_source)?;
+        candidate.append_main(self.xid, &runs, &self.queue_source, self.session.as_deref())?;
         Ok((candidate.nodes(), candidate.reference.tree_node_limit.get()))
+    }
+
+    fn main_queue_for_append(&self) -> Result<Queue, Error> {
+        let mut queue = self.queue_source.load(self.main_queue.reference)?;
+        if let Some(session) = &self.session
+            && !self.released.is_empty()
+        {
+            queue.release_session(self.xid, session)?;
+        }
+        Ok(queue)
     }
 
     /// How many more one-block entries the main free queue takes, beyond this
@@ -489,7 +542,7 @@ impl Allocator {
         Ok(room)
     }
 
-    /// The main free queue's node limit and its committed nodes.
+    /// The main free queue's node limit and its nodes after planned releases.
     pub(crate) fn main_queue_shape(&self) -> (u16, u64) {
         (
             self.main_queue.reference.tree_node_limit.get(),
@@ -516,8 +569,13 @@ impl Allocator {
         if !self.retired.is_empty() {
             // Project the coalesced retirements exactly before admitting another allocation.
             // The committed queue is still on disk and is small relative to the container.
-            let mut candidate = self.queue_source.load(self.main_queue.reference)?;
-            candidate.append(self.xid, &self.retired, &self.queue_source)?;
+            let mut candidate = self.main_queue_for_append()?;
+            candidate.append_main(
+                self.xid,
+                &self.retired,
+                &self.queue_source,
+                self.session.as_deref(),
+            )?;
             candidate.check_main_limit()?;
         }
         self.pending_checked = true;
@@ -537,12 +595,19 @@ impl Allocator {
                 floor: self.floor,
             });
         }
-        self.main_queue
-            .append(self.xid, &self.retired, &self.queue_source)?;
+        self.main_queue.append_main(
+            self.xid,
+            &self.retired,
+            &self.queue_source,
+            self.session.as_deref(),
+        )?;
         self.main_queue.check_main_limit()?;
+        // Keep these blocks unavailable to allocations and the guard until the
+        // checkpoint that clears their bits has been published and flushed.
+        let free_count = add(self.free_count, self.released.block_count())?;
         check_accounting(
             self.main.committed.len(),
-            self.free_count,
+            free_count,
             self.main_queue.blocks()?,
             self.fixed_and_superblocks,
             counts,
@@ -552,9 +617,13 @@ impl Allocator {
             bitmap,
             mut writes,
             retired,
-        } = self
-            .main
-            .seal(self.xid, self.free_count, &self.taken, &mut self.pool)?;
+        } = self.main.seal(
+            self.xid,
+            free_count,
+            &self.taken,
+            &self.released,
+            &mut self.pool,
+        )?;
         self.pool.retire(self.xid, &retired, &self.queue_source)?;
         self.pool.queue.check_pool_limit()?;
         writes.push(self.pool.rotate(self.xid, &mut self.sm, &self.layout)?);
@@ -573,7 +642,7 @@ impl Allocator {
         self.layout.update_space_manager(
             &mut self.sm,
             self.xid,
-            self.free_count,
+            free_count,
             &moved_cibs,
             &self.pool.queue,
             &self.main_queue,
@@ -585,7 +654,7 @@ impl Allocator {
             ephemeral: objects,
             retired_queue_nodes,
             bitmap,
-            free_blocks: self.free_count,
+            free_blocks: free_count,
             next_oid,
         })
     }
