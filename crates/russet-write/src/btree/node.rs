@@ -245,11 +245,17 @@ impl NodeBuilder {
     fn toc_len(&self, count: usize) -> Result<usize, Error> {
         // A copied node keeps the existing table while the entries fit. In
         // particular, fsck_apfs rejects a fixed object-map root shrunk to 32 bytes.
-        if count
+        let fits = count
             .checked_mul(self.toc_entry_size())
-            .is_some_and(|len| len <= self.toc_floor)
-        {
+            .is_some_and(|len| len <= self.toc_floor);
+        if fits {
             return Ok(self.toc_floor);
+        }
+        // A fixed-size node's table is its capacity and never grows: with more entries
+        // than it holds, which ghosts without values allow, the node does not fit and
+        // splits, as macOS's free-queue leaves do at 144 entries.
+        if self.fixed.is_some() && self.toc_floor != 0 {
+            return Ok(self.size);
         }
         count
             .checked_next_multiple_of(TOC_INCREMENT)

@@ -4,8 +4,8 @@
 //!
 //! Reads go to the committed volume in parallel, except for the inodes the open
 //! transaction has touched (each new inode and its parent), which are answered from the
-//! transaction's catalog so that a file just created is visible at once. Listing a
-//! touched directory commits first. A commit refreshes the committed volume.
+//! transaction's catalog, listings of touched directories included, so that a file just
+//! created is visible at once. A commit refreshes the committed volume.
 //!
 //! Commits are group commits: a caller of `fsync` commits everything staged, and the
 //! callers that wait on the lock meanwhile find nothing left to do. The timer thread
@@ -18,7 +18,7 @@ use std::os::unix::ffi::OsStrExt;
 use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use fuser::Errno;
+use fuser::{Errno, INodeNo, Notifier};
 use log::{info, warn};
 use russet_core::catalog::{DrecKey, decode_drec, decode_inode, key_header, split_key};
 use russet_core::check::Created;
@@ -27,18 +27,23 @@ use russet_core::names::hash;
 use russet_core::ondisk::catalog::{
     SYMLINK_EA_NAME, TYPE_DIR_REC, TYPE_INODE, TYPE_XATTR, XATTR_DATA_EMBEDDED, XattrVal,
 };
-use russet_core::{CacheSizes, DirEntry, FileDevice, Inode, InodeId, Volume};
+use russet_core::{CacheSizes, DirCursor, DirEntry, FileDevice, Inode, InodeId, Volume};
 use russet_write::commit::Session;
 use russet_write::ops::{self, AttrChange, SessionCreated};
 use russet_write::txn::Txn;
 use zerocopy::FromBytes;
 
+/// The root's FUSE node and its inode on disk.
+const ROOT_NODE: u64 = 1;
+const ROOT_INODE: u64 = 2;
 /// A commit this long after the first uncommitted change.
 const AFTER_FIRST_CHANGE: Duration = Duration::from_secs(5);
 /// A commit this long after the last change, once writing goes idle.
 const AFTER_IDLE: Duration = Duration::from_secs(1);
 /// A commit as soon as the staged catalog nodes pass this size.
 const MAX_STAGED_BYTES: usize = 16 << 20;
+/// The most entries one staged listing returns; the kernel asks again for more.
+const MAX_LISTED: usize = 1024;
 /// How often the timer thread looks.
 pub const TICK: Duration = Duration::from_millis(200);
 
@@ -53,6 +58,8 @@ pub struct Writer {
     state: Mutex<State>,
     reader: RwLock<Arc<Volume>>,
     sizes: CacheSizes,
+    /// Tells the kernel to forget what a failed commit lost.
+    notifier: Mutex<Option<Notifier>>,
 }
 
 struct State {
@@ -89,7 +96,15 @@ impl Writer {
             }),
             reader: RwLock::new(Arc::new(reader)),
             sizes,
+            notifier: Mutex::new(None),
         })
+    }
+
+    /// The mount's notifier, once the FUSE session exists.
+    pub fn set_notifier(&self, notifier: Notifier) {
+        if let Ok(mut slot) = self.notifier.lock() {
+            *slot = Some(notifier);
+        }
     }
 
     /// The committed volume, for reads of what the open transaction has not touched.
@@ -131,14 +146,56 @@ impl Writer {
         })
     }
 
-    /// The inode `id`, when the open transaction has touched it.
+    /// The inode `id`, when the open transaction has touched it, with the size and
+    /// times of data written since the last commit.
     pub fn staged_inode(&self, id: InodeId) -> Option<Result<Inode, Errno>> {
         let state = self.lock();
         let tx = state
             .tx
             .as_ref()
             .filter(|_| state.touched.contains(&id.0))?;
-        Some(inode(tx, id).and_then(|i| i.ok_or(Errno::ENOENT)))
+        Some(inode(tx, id).and_then(|i| {
+            let mut inode = i.ok_or(Errno::ENOENT)?;
+            if let Some(data) = ops::staged_data(tx, id) {
+                let time = i64::try_from(data.modified_at_ns).unwrap_or(i64::MAX);
+                inode.size = data.size;
+                inode.allocated = data.allocated;
+                inode.sparse_bytes = data.sparse_bytes;
+                inode.mtime_ns = time;
+                inode.ctime_ns = time;
+            }
+            Ok(inode)
+        }))
+    }
+
+    /// Reads data written to `id` since the last commit; `None` when there is none and
+    /// the volume has the file's content.
+    pub fn read_staged(
+        &self,
+        id: InodeId,
+        offset: u64,
+        buf: &mut [u8],
+    ) -> Option<Result<usize, Errno>> {
+        let state = self.lock();
+        let tx = state.tx.as_ref()?;
+        ops::read_staged(&state.session, tx, id, offset, buf)
+            .map_err(|e| Errno::from_i32(e.errno()))
+            .transpose()
+    }
+
+    /// Writes `data` at `offset` of file `id`, which this mount created. The data goes
+    /// to the device now; its records wait for the commit.
+    pub fn write(&self, id: InodeId, offset: u64, data: &[u8]) -> Result<usize, Errno> {
+        let mut state = self.lock();
+        let state = &mut *state;
+        state.begin()?;
+        let tx = state.tx.as_mut().ok_or(Errno::EIO)?;
+        let session = &mut state.session;
+        let written = ops::write(session, tx, &mut state.staged, id, offset, data, now())
+            .map_err(|e| Errno::from_i32(e.errno()))?;
+        state.touched.insert(id.0);
+        self.changed(state)?;
+        Ok(written)
     }
 
     /// The target of symlink `id`, when the open transaction has touched it.
@@ -151,14 +208,21 @@ impl Writer {
         Some(read_link(tx, id))
     }
 
-    /// Commits first when the open transaction has touched `dir`, so that its listing
-    /// comes from the volume.
-    pub fn before_listing(&self, dir: InodeId) -> Result<(), Errno> {
-        let mut state = self.lock();
-        if state.tx.is_some() && state.touched.contains(&dir.0) {
-            self.commit(&mut state)?;
-        }
-        Ok(())
+    /// Up to `MAX_LISTED` entries of `dir` after `after`, from the transaction's catalog,
+    /// when the open transaction has touched `dir`; `None` means "list the volume".
+    /// Cursors are those `Volume::read_dir` gives, so a listing that a commit interrupts
+    /// goes on where it was.
+    pub fn staged_listing(
+        &self,
+        dir: InodeId,
+        after: Option<DirCursor>,
+    ) -> Option<Result<Vec<(DirEntry, DirCursor)>, Errno>> {
+        let state = self.lock();
+        let tx = state
+            .tx
+            .as_ref()
+            .filter(|_| state.touched.contains(&dir.0))?;
+        Some(list(tx, dir, after))
     }
 
     /// Creates `name` in `parent` and returns its inode.
@@ -238,11 +302,19 @@ impl Writer {
         self.commit(&mut state)
     }
 
-    /// The timer: commits when the open transaction is old enough or writing went idle.
+    /// The timer: commits when the open transaction is old enough or writing went idle,
+    /// unless a file still open for writing has data in it. That file's records wait
+    /// for its `release` or `fsync`, so that a program which goes back to patch what it
+    /// wrote never meets a committed block of its own.
     pub fn tick(&self) {
         let mut state = self.lock();
         let due = |at: Option<Instant>, after| at.is_some_and(|t| t.elapsed() >= after);
-        if state.tx.is_some()
+        let Some(tx) = &state.tx else { return };
+        let open = state
+            .writing
+            .keys()
+            .any(|&id| ops::staged_data(tx, InodeId(id)).is_some());
+        if !open
             && (due(state.first_change, AFTER_FIRST_CHANGE) || due(state.last_change, AFTER_IDLE))
         {
             let _ = self.commit(&mut state);
@@ -258,11 +330,16 @@ impl Writer {
         }
         let committed = self.commit(&mut state);
         state.closed = true;
-        if state.failed.is_none() {
+        // A commit refused before it wrote anything, at the main free queue's bound or
+        // the floor, leaves the session writable: block 0 still follows the last commit.
+        if !state.session.is_read_only() {
             state.session.close_clean().map_err(|e| e.to_string())?;
-            info!("committed and closed the image cleanly");
+            info!("closed the image cleanly");
         }
-        committed.map_err(|_| state.failed.clone().unwrap_or_default())
+        match (&state.failed, committed) {
+            (None, Ok(())) => Ok(()),
+            (failed, _) => Err(failed.clone().unwrap_or_default()),
+        }
     }
 
     /// Free blocks as `statfs` counts them, with the open transaction's allocations.
@@ -319,10 +396,39 @@ impl Writer {
                 Ok(())
             }
             Err(err) => {
-                state.touched.clear();
+                // What was staged is gone: the kernel must forget the names it was told
+                // of and the attributes it cached for the touched inodes.
+                let names = staged.iter().map(|c| (c.parent, c.name.clone())).collect();
+                let touched = std::mem::take(&mut state.touched).into_iter().collect();
+                self.forget(names, touched);
                 fail(state, commit_failure(&err));
                 Err(Errno::EIO)
             }
+        }
+    }
+}
+
+impl Writer {
+    /// Invalidates `names` and the attributes of `inodes` in the kernel, from a thread
+    /// of its own: a notification sent while a request on the same inode is in flight
+    /// would wait for it.
+    fn forget(&self, names: Vec<(InodeId, Vec<u8>)>, inodes: Vec<u64>) {
+        let Some(notifier) = self.notifier.lock().ok().and_then(|n| n.clone()) else {
+            return;
+        };
+        let node = |id: u64| INodeNo(if id == ROOT_INODE { ROOT_NODE } else { id });
+        let spawned = std::thread::Builder::new()
+            .name("forget".into())
+            .spawn(move || {
+                for (parent, name) in names {
+                    let _ = notifier.inval_entry(node(parent.0), OsStr::from_bytes(&name));
+                }
+                for id in inodes {
+                    let _ = notifier.inval_inode(node(id), 0, 0);
+                }
+            });
+        if let Err(err) = spawned {
+            warn!("cannot invalidate the kernel's caches: {err}");
         }
     }
 }
@@ -366,14 +472,23 @@ fn fail(state: &mut State, why: String) {
 /// What a failed commit tells the user. At the main free queue's bound or the
 /// free-space floor, one mount on macOS releases the queue and writing can resume.
 fn commit_failure(err: &russet_write::commit::Error) -> String {
-    let text = err.to_string();
-    if text.contains("main free queue") || text.contains("below the floor") {
+    use russet_write::alloc::Error as Alloc;
+    use russet_write::commit::Error as Commit;
+    use russet_write::txn::Error as Txn;
+    let full = matches!(
+        err,
+        Commit::Allocation(Alloc::MainQueueLimit { .. } | Alloc::FreeSpaceFloor { .. })
+            | Commit::Transaction(Txn::Allocation(
+                Alloc::MainQueueLimit { .. } | Alloc::FreeSpaceFloor { .. }
+            ))
+    );
+    if full {
         format!(
-            "{text}. Mount the volume on a Mac once, which releases the blocks queued for \
+            "{err}. Mount the volume on a Mac once, which releases the blocks queued for \
              freeing; writing can then resume"
         )
     } else {
-        format!("the commit failed: {text}")
+        format!("the commit failed: {err}")
     }
 }
 
@@ -454,6 +569,72 @@ fn lookup(tx: &Txn, dir: InodeId, name: &[u8]) -> Result<Option<DirEntry>, Errno
         return Err(Errno::EIO);
     }
     found.transpose()
+}
+
+/// The entries of `dir` after `after` in the transaction's catalog, with the cursors
+/// `Volume::read_dir` gives: on a hashed volume the length-and-hash word and the
+/// position among entries with that word, otherwise the position in the directory.
+fn list(
+    tx: &Txn,
+    dir: InodeId,
+    after: Option<DirCursor>,
+) -> Result<Vec<(DirEntry, DirCursor)>, Errno> {
+    let rule = tx.name_rule();
+    let after = after.map_or(0, |c| c.0);
+    let skip_word = u32::try_from(after >> 16).unwrap_or(u32::MAX);
+    let mut from = key_header(dir.0, TYPE_DIR_REC).to_vec();
+    if rule.hashed() {
+        from.extend_from_slice(&skip_word.to_le_bytes());
+    } else {
+        from.extend_from_slice(&[0, 0]);
+    }
+    let (mut word, mut position) = (None, 0u64);
+    let mut out = Vec::new();
+    let mut bad = false;
+    tx.catalog()
+        .scan(&from, |record| {
+            if !matches!(split_key(&record.key), Some((id, TYPE_DIR_REC, _)) if id == dir.0) {
+                return false;
+            }
+            let (Ok(Some(key)), Some(value)) =
+                (DrecKey::parse(&record.key, rule, 0), &record.value)
+            else {
+                bad = true;
+                return false;
+            };
+            let here = if rule.hashed() {
+                position = if word == Some(key.field) {
+                    position + 1
+                } else {
+                    0
+                };
+                word = Some(key.field);
+                let here = (u64::from(key.field) << 16) | position;
+                if key.field == skip_word && here <= after {
+                    return true;
+                }
+                here
+            } else {
+                position += 1;
+                if position <= after {
+                    return true;
+                }
+                position
+            };
+            match decode_drec(key.name, value, 0) {
+                Ok(entry) => out.push((entry, DirCursor(here))),
+                Err(_) => {
+                    bad = true;
+                    return false;
+                }
+            }
+            out.len() < MAX_LISTED
+        })
+        .map_err(|_| Errno::EIO)?;
+    if bad {
+        return Err(Errno::EIO);
+    }
+    Ok(out)
 }
 
 /// Inode `id` from the transaction's catalog.

@@ -2,6 +2,7 @@
 //!
 //!   roundtrip run [--rounds N] [--release 27|26]... [--step A] [--plant]
 //!   roundtrip replay <results.jsonl> <line>
+//!   roundtrip expect <template manifest> <ops.jsonl>
 //!
 //! Each round trip copies the image the last one left (a template, first), applies a
 //! seeded sequence through the `Writer` (a no-op until russet writes), runs the full
@@ -81,6 +82,10 @@ enum Cmd {
         #[arg(long)]
         plant: bool,
     },
+    /// Print the manifest the model expects after applying ops.jsonl, one
+    /// `russet_model::Op` per line, to the volume a fixture manifest describes; exits 1
+    /// if the model refuses an op.
+    Expect { template: PathBuf, ops: PathBuf },
     /// Run one recorded round trip again, from its chain's first round.
     Replay {
         results: PathBuf,
@@ -135,6 +140,7 @@ fn targets_of(cmd: &Cmd) -> Vec<String> {
                 })
                 .collect()
         }
+        Cmd::Expect { .. } => Vec::new(),
         Cmd::Replay { results, line } => std::fs::read_to_string(results)
             .ok()
             .and_then(|text| text.lines().nth(line.saturating_sub(1)).map(str::to_owned))
@@ -240,6 +246,7 @@ fn main() -> ExitCode {
             })
         }
         Cmd::Replay { results, line } => replay(&root, &results, line),
+        Cmd::Expect { template, ops } => expect(&template, &ops),
     };
     match result {
         Ok(true) => ExitCode::SUCCESS,
@@ -249,6 +256,23 @@ fn main() -> ExitCode {
             ExitCode::from(2)
         }
     }
+}
+
+/// `roundtrip expect`: the model of `template` after `ops`, as a manifest on stdout.
+fn expect(template: &Path, ops: &Path) -> Result<bool, String> {
+    let read = |p: &Path| std::fs::read_to_string(p).map_err(|e| format!("{}: {e}", p.display()));
+    let mut model =
+        russet_model::Model::from_manifest(&read(template)?, Step::A).map_err(|e| e.to_string())?;
+    let mut ok = true;
+    for line in read(ops)?.lines().filter(|l| !l.trim().is_empty()) {
+        let op = russet_model::Op::parse(line).map_err(|e| format!("{line}: {e}"))?;
+        if let Err(errno) = model.apply(&op) {
+            eprintln!("roundtrip: the model refuses {op}: {errno:?}");
+            ok = false;
+        }
+    }
+    print!("{}", model.to_manifest());
+    Ok(ok)
 }
 
 struct Run {

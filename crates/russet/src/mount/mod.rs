@@ -489,6 +489,9 @@ fn open_and_mount(
         code: 1,
         message: format!("cannot mount on {}: {err}", mountpoint.display()),
     })?;
+    if let Some(writer) = &writer {
+        writer.set_notifier(session.notifier());
+    }
     raise_read_ahead(&mountpoint, &source(args));
     if writer.is_some() {
         eprintln!(

@@ -228,6 +228,34 @@ impl RussetFs {
             .map(DirCursor)
     }
 
+    /// Lists `dir` after listing offset `offset`, calling `f` with each entry and its
+    /// offset until it returns false: from the open transaction when it has touched
+    /// `dir`, otherwise from the volume.
+    fn list(
+        &self,
+        dir: InodeId,
+        offset: u64,
+        f: &mut dyn FnMut(&russet_core::DirEntry, u64) -> bool,
+    ) -> Result<(), Errno> {
+        let after = Self::cursor(offset);
+        let at = |cursor: DirCursor| cursor.0.saturating_add(DOT_ENTRIES);
+        if let Some(staged) = self
+            .writer
+            .as_ref()
+            .and_then(|w| w.staged_listing(dir, after))
+        {
+            for (entry, cursor) in staged? {
+                if !f(&entry, at(cursor)) {
+                    break;
+                }
+            }
+            return Ok(());
+        }
+        self.volume()
+            .read_dir(dir, after, &mut |entry, cursor| f(entry, at(cursor)))
+            .map_err(|e| self.errno(&e))
+    }
+
     /// The entry of a new inode, or the error, for `mkdir`, `symlink` and `create`.
     fn make(&self, parent: INodeNo, name: &OsStr, kind: Kind<'_>) -> Result<FileAttr, Errno> {
         let writer = self.writer.as_ref().ok_or(Errno::EROFS)?;
@@ -520,10 +548,7 @@ impl Filesystem for RussetFs {
         self.count();
         READS.fetch_add(1, Ordering::Relaxed);
         READ_BYTES.fetch_add(size.into(), Ordering::Relaxed);
-        // A file the open transaction created has no data yet.
-        if self.unborn(inode_id(ino)) {
-            return reply.data(&[]);
-        }
+        let id = inode_id(ino);
         let volume = self.volume();
         READ_BUF.with_borrow_mut(|buf| {
             let size = size as usize;
@@ -531,7 +556,21 @@ impl Filesystem for RussetFs {
                 *buf = AlignedBuf::zeroed(size);
             }
             let buf = &mut buf[..size];
-            match volume.read(inode_id(ino), offset, buf) {
+            // Data written since the last commit, then a file with none yet.
+            let staged = self
+                .writer
+                .as_ref()
+                .and_then(|w| w.read_staged(id, offset, buf));
+            if let Some(staged) = staged {
+                return match staged {
+                    Ok(n) => reply.data(&buf[..n]),
+                    Err(errno) => reply.error(errno),
+                };
+            }
+            if self.unborn(id) {
+                return reply.data(&[]);
+            }
+            match volume.read(id, offset, buf) {
                 Ok(n) => reply.data(&buf[..n]),
                 Err(err) => reply.error(self.errno(&err)),
             }
@@ -548,9 +587,6 @@ impl Filesystem for RussetFs {
     ) {
         self.count();
         let dir = inode_id(ino);
-        if let Some(Err(errno)) = self.writer.as_ref().map(|w| w.before_listing(dir)) {
-            return reply.error(errno);
-        }
         if offset < DOT_ENTRIES {
             let parent = match self.parent(dir) {
                 Ok(parent) => parent,
@@ -564,20 +600,17 @@ impl Filesystem for RussetFs {
             }
         }
         let mut bad = None;
-        let listed = self
-            .volume()
-            .read_dir(dir, Self::cursor(offset), &mut |entry, cursor| {
-                if !valid_child(entry.id) {
-                    bad = Some(entry.id);
-                    return false;
-                }
-                let at = cursor.0.saturating_add(DOT_ENTRIES);
-                let name = OsStr::from_bytes(&entry.name);
-                !reply.add(node(entry.id), at, file_type(entry.kind), name)
-            });
+        let listed = self.list(dir, offset, &mut |entry, at| {
+            if !valid_child(entry.id) {
+                bad = Some(entry.id);
+                return false;
+            }
+            let name = OsStr::from_bytes(&entry.name);
+            !reply.add(node(entry.id), at, file_type(entry.kind), name)
+        });
         match (listed, bad) {
             (Ok(()), None) => reply.ok(),
-            (Err(err), _) => reply.error(self.errno(&err)),
+            (Err(errno), _) => reply.error(errno),
             (_, Some(id)) => reply.error(self.errno(&Error::Corrupt {
                 what: "directory entry naming the root",
                 block: id.0,
@@ -595,9 +628,6 @@ impl Filesystem for RussetFs {
     ) {
         self.count();
         let dir = inode_id(ino);
-        if let Some(Err(errno)) = self.writer.as_ref().map(|w| w.before_listing(dir)) {
-            return reply.error(errno);
-        }
         if offset < DOT_ENTRIES {
             let dots = self.parent(dir).and_then(|parent| {
                 Ok([
@@ -623,13 +653,9 @@ impl Filesystem for RussetFs {
             }
         }
         let mut failed = None;
-        let volume = self.volume();
-        let listed = volume.read_dir(dir, Self::cursor(offset), &mut |entry, cursor| {
+        let listed = self.list(dir, offset, &mut |entry, at| {
             let attr = if valid_child(entry.id) {
-                volume
-                    .inode(entry.id)
-                    .map_err(|e| self.errno(&e))
-                    .and_then(|inode| self.attr(&inode))
+                self.inode_attr(entry.id)
             } else {
                 Err(self.errno(&Error::Corrupt {
                     what: "directory entry naming the root",
@@ -643,11 +669,10 @@ impl Filesystem for RussetFs {
                     return false;
                 }
             };
-            let at = cursor.0.saturating_add(DOT_ENTRIES);
             let name = OsStr::from_bytes(&entry.name);
             !reply.add(node(entry.id), at, name, &FOREVER, &attr, Generation(0))
         });
-        match listed.map_err(|e| self.errno(&e)).err().or(failed) {
+        match listed.err().or(failed) {
             None => reply.ok(),
             Some(errno) => reply.error(errno),
         }
@@ -757,6 +782,7 @@ impl Filesystem for RussetFs {
             return reply.error(Errno::EROFS);
         };
         let id = inode_id(ino);
+        debug!("setattr {id:?}: mode {mode:?} size {size:?} atime {atime:?} mtime {mtime:?}");
         let result = (|| {
             if let Some(failure) = writer.failure() {
                 debug!("setattr refused: {failure}");
@@ -765,9 +791,19 @@ impl Filesystem for RussetFs {
             if !writer.session_made(id) {
                 return Err(Errno::EPERM);
             }
-            let current = self.inode(id)?;
-            if size.is_some_and(|s| s != current.size) || flags.is_some() {
+            let mut current = self.inode(id)?;
+            if flags.is_some() {
                 return Err(Errno::EPERM);
+            }
+            // Growing a file leaves a hole up to a zero byte at its new end; shrinking
+            // one waits for issue 69.
+            match size {
+                Some(size) if size > current.size => {
+                    writer.write(id, size.saturating_sub(1), &[0])?;
+                    current = self.inode(id)?;
+                }
+                Some(size) if size < current.size => return Err(Errno::EPERM),
+                _ => {}
             }
             let _ = (uid, gid);
             let change = AttrChange {
@@ -895,19 +931,29 @@ impl Filesystem for RussetFs {
         reply.error(self.refused());
     }
 
+    /// Data for a file this mount created, written through to the device.
     fn write(
         &self,
         _: &Request,
-        _: INodeNo,
+        ino: INodeNo,
         _: FileHandle,
-        _: u64,
-        _: &[u8],
+        offset: u64,
+        data: &[u8],
         _: WriteFlags,
         _: OpenFlags,
         _: Option<LockOwner>,
         reply: ReplyWrite,
     ) {
-        reply.error(self.refused());
+        let Some(writer) = &self.writer else {
+            return reply.error(Errno::EROFS);
+        };
+        let written = writer
+            .write(inode_id(ino), offset, data)
+            .and_then(|n| u32::try_from(n).map_err(|_| Errno::EIO));
+        match written {
+            Ok(n) => reply.written(n),
+            Err(errno) => reply.error(errno),
+        }
     }
 
     fn tmpfile(

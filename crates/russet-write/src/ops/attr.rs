@@ -1,7 +1,8 @@
 //! `setattr` of mode and times on an inode, as macOS changes them
 //! (`docs/format/census/chmod.md`, `utimens.md`): the fields asked for and the change
 //! time, without moving the write generation counter, and with the creation time
-//! following a modification time set before it.
+//! following a modification time set before it. On a file with data written in the same
+//! transaction, the times set here win over the write's when the data is staged.
 
 use russet_core::catalog::key_header;
 use russet_core::check::Created;
@@ -53,9 +54,18 @@ pub fn setattr(
         }
     }
     raw.change_time = now.into();
-    let inode = russet_core::catalog::decode_inode(id, &value, 0)
+    let mut inode = russet_core::catalog::decode_inode(id, &value, 0)
         .map_err(|_| Error::Corrupt("inode record"))?;
     tx.catalog_mut().replace(&key, Some(value))?;
+    // Data written in this transaction keeps its size and allocation, and the times
+    // set here, when the transaction stages it.
+    super::file::set_times(tx, id, change.mtime, now);
+    if let Some(data) = super::staged_data(tx, id) {
+        inode.size = data.size;
+        inode.allocated = data.allocated;
+        inode.sparse_bytes = data.sparse_bytes;
+        inode.mtime_ns = i64::try_from(data.modified_at_ns).map_err(|_| Error::Overflow)?;
+    }
     if let Some(created) = staged.iter_mut().find(|c| c.inode.id == id) {
         created.inode = inode.clone();
     }
@@ -116,5 +126,31 @@ mod tests {
             .unwrap();
         let (raw, _) = InodeVal::ref_from_prefix(&raw).unwrap();
         assert_eq!(raw.write_generation_counter.get(), 1);
+    }
+
+    #[test]
+    fn times_set_after_a_write_in_the_same_transaction_survive_it() {
+        let mut session = Session::dry_run(MemDevice::new(plain_ci())).unwrap();
+        let mut tx = session.begin().unwrap();
+        let mut staged = Vec::new();
+        let id = create(&mut tx, &mut staged, InodeId(2), b"f", 0o644, NOW).unwrap();
+        crate::ops::write(&mut session, &mut tx, &mut staged, id, 0, b"hello", NOW + 1).unwrap();
+        let early = 946_782_245_000_000_000;
+        let change = AttrChange {
+            mtime: Some(early),
+            ..AttrChange::default()
+        };
+        let inode = setattr(&mut tx, &mut staged, id, change, NOW + 2).unwrap();
+        assert_eq!((inode.size, inode.mtime_ns), (5, early as i64));
+        let prepared = session.prepare(tx, NOW + 2).unwrap();
+        session.commit(prepared, &staged, &[]).unwrap();
+        let container = session.committed().clone();
+        let info = container.volumes().unwrap().remove(0);
+        let v = Volume::open(container, &info, None, None).unwrap();
+        let read = v.inode(id).unwrap();
+        assert_eq!(
+            (read.size, read.mtime_ns, read.ctime_ns),
+            (5, early as i64, (NOW + 2) as i64)
+        );
     }
 }

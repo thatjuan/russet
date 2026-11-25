@@ -195,14 +195,17 @@ fn operations(volume: &Volume, expected: &Expectation<'_>, findings: &mut Findin
                 .ok_or(crate::Error::NotFound)?;
             volume.inode(drec.id)
         });
-        if !found.is_ok_and(|inode| inode == entry.inode) {
-            findings.add(
-                Invariant::Names,
-                None,
-                Some(entry.inode.id.0),
-                format!("staged create {name:?}: directory entry or inode fields differ"),
-            );
-        }
+        let differs = match &found {
+            Ok(inode) if *inode == entry.inode => continue,
+            Ok(inode) => inode_differences(&entry.inode, inode),
+            Err(err) => err.to_string(),
+        };
+        findings.add(
+            Invariant::Names,
+            None,
+            Some(entry.inode.id.0),
+            format!("staged create {name:?}: directory entry or inode fields differ ({differs})"),
+        );
     }
     let mut buf = vec![0; 64 * 1024];
     for range in expected.written_ranges {
@@ -220,6 +223,82 @@ fn operations(volume: &Volume, expected: &Expectation<'_>, findings: &mut Findin
             );
         }
     }
+}
+
+/// The fields in which the reader's inode differs from the staged one.
+fn inode_differences(staged: &Inode, read: &Inode) -> String {
+    let mut out = Vec::new();
+    let mut field = |name: &str, a: String, b: String| {
+        if a != b {
+            out.push(format!("{name} staged {a}, read {b}"));
+        }
+    };
+    field(
+        "kind",
+        format!("{:?}", staged.kind),
+        format!("{:?}", read.kind),
+    );
+    field(
+        "mode",
+        format!("{:o}", staged.mode),
+        format!("{:o}", read.mode),
+    );
+    field(
+        "owner",
+        format!("{}:{}", staged.uid, staged.gid),
+        format!("{}:{}", read.uid, read.gid),
+    );
+    field("nlink", staged.nlink.to_string(), read.nlink.to_string());
+    field("size", staged.size.to_string(), read.size.to_string());
+    field(
+        "allocated",
+        staged.allocated.to_string(),
+        read.allocated.to_string(),
+    );
+    field(
+        "sparse",
+        staged.sparse_bytes.to_string(),
+        read.sparse_bytes.to_string(),
+    );
+    field(
+        "atime",
+        staged.atime_ns.to_string(),
+        read.atime_ns.to_string(),
+    );
+    field(
+        "mtime",
+        staged.mtime_ns.to_string(),
+        read.mtime_ns.to_string(),
+    );
+    field(
+        "ctime",
+        staged.ctime_ns.to_string(),
+        read.ctime_ns.to_string(),
+    );
+    field(
+        "crtime",
+        staged.crtime_ns.to_string(),
+        read.crtime_ns.to_string(),
+    );
+    field(
+        "parent",
+        staged.parent.0.to_string(),
+        read.parent.0.to_string(),
+    );
+    field(
+        "private id",
+        staged.private_id.to_string(),
+        read.private_id.to_string(),
+    );
+    field(
+        "flags",
+        staged.bsd_flags.to_string(),
+        read.bsd_flags.to_string(),
+    );
+    if out.is_empty() {
+        out.push("name or other fields".into());
+    }
+    out.join(", ")
 }
 
 fn digest_range(volume: &Volume, range: &WrittenRange, buf: &mut [u8]) -> Result<[u8; 32]> {

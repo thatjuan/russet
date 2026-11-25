@@ -5,8 +5,10 @@
 #   cargo xtask spider -- tests/mount/read-write.sh
 #
 # Covers: creations in new and existing directories, visible at once and with no stale
-# negative entry, also under another case; refusals of changes to what existed before
-# the mount (EPERM); a copy of a tree of empty files with cp -r; `russet unmount`
+# negative entry, also under another case; data written through and read back before
+# and after the commit, and a file grown by truncate; refusals of changes to what
+# existed before the mount, of shrinking and of rsync's rename (EPERM, until issue 69);
+# a copy of a tree of empty files with cp -r; `russet unmount`
 # waiting for the server; a file whose fsync returned surviving SIGKILL of the server
 # and its keeper; SIGTERM committing and leaving block 0 current; and two writers with
 # eight readers in parallel (READ_WRITE_STRESS seconds, default 60). After each mount,
@@ -117,18 +119,30 @@ for op in "os.open(p, os.O_WRONLY)" "os.chmod(p, 0o600)" "os.utime(p)" "os.unlin
 done
 got=$(errno_of "os.mknod(p)" "$mnt/new/fifo")
 [[ $got == EPERM ]] || fail "mknod gave $got"
-got=$(errno_of "open(p, 'w').write('x')" "$mnt/new/file")
-[[ $got == EPERM ]] || fail "a data write gave $got (the data path is not built yet)"
+echo "== data is written through and readable before the commit"
+head -c 300000 /dev/urandom >"$work/data"
+cp "$work/data" "$mnt/new/data"
+cmp -s "$work/data" "$mnt/new/data" || fail "the data read back before the commit differs"
+[[ $(stat -c %s "$mnt/new/data") == 300000 ]] || fail "the size before the commit is $(stat -c %s "$mnt/new/data")"
+truncate -s 1000000 "$mnt/new/data"
+[[ $(stat -c %s "$mnt/new/data") == 1000000 ]] || fail "growing gave $(stat -c %s "$mnt/new/data")"
+got=$(errno_of "os.truncate(p, 10)" "$mnt/new/data")
+[[ $got == EPERM ]] || fail "shrinking gave $got (it waits for issue 69)"
+mkdir "$mnt/rsync"
+echo hello >"$work/hello"
+rsync -a "$work/hello" "$mnt/rsync/" 2>"$work/rsync.err" && fail "rsync -a succeeded before rename exists"
+grep -q "Operation not permitted" "$work/rsync.err" || { cat "$work/rsync.err"; fail "rsync did not stop at EPERM"; }
 got=$(errno_of "os.mkdir(p)" "$mnt/new/FILE")
 [[ $got == EEXIST ]] || fail "mkdir of a case alias gave $got"
 time "$russet" unmount "$mnt" || fail "russet unmount"
-[[ -d /proc/$pid ]] && fail "the server is still running after russet unmount"
+wait_gone "$pid" 5 || fail "the server is still running after russet unmount"
 mountpoint -q "$mnt" && fail "still mounted after russet unmount"
 check_image "the first session"
 [[ ! -e $work/plain-ci.img.russet-rollback ]] && fail "no rollback file"
-"$russet" mount "$img" "$mnt" 2>/dev/null
+"$russet" mount "$img" "$mnt" 2>"$work/ro.err" || { cat "$work/ro.err"; fail "the read-only remount failed"; }
 [[ -L $mnt/new/link && -d $mnt/new/a/b/c && -f $mnt/files/also-new ]] || fail "the creations did not survive a remount"
 [[ $(stat -c '%a %Y' "$mnt/new/file") == "600 981173106" ]] || fail "the attributes did not survive"
+cmp -s <(cat "$work/data"; head -c 700000 /dev/zero) "$mnt/new/data" || fail "the data did not survive a remount"
 fusermount3 -u "$mnt"
 wait_gone "$(pgrep -n -f "russet mount $img " || echo 0)" 10 || true
 
@@ -145,7 +159,7 @@ mount_rw
 pid=$(server_pid)
 cp -r "$src" "$mnt/copy" || fail "cp -r"
 "$russet" unmount "$mnt" || fail "russet unmount after cp -r"
-"$russet" mount "$img" "$mnt" 2>/dev/null
+"$russet" mount "$img" "$mnt" 2>"$work/ro.err" || { cat "$work/ro.err"; fail "the read-only remount failed"; }
 diff <(cd "$src" && find . -printf '%y %p\n' | sort) <(cd "$mnt/copy" && find . -printf '%y %p\n' | sort) >"$work/diff.txt" ||
     { head "$work/diff.txt"; fail "the copy differs from its source"; }
 fusermount3 -u "$mnt"
@@ -166,7 +180,7 @@ touch "$mnt/unsynced"
 kill -KILL "$pid" "$keeper"
 wait_gone "$pid" 10 || fail "the server survived SIGKILL"
 fusermount3 -u -z "$mnt" 2>/dev/null || true
-"$russet" mount "$img" "$mnt" 2>/dev/null
+"$russet" mount "$img" "$mnt" 2>"$work/ro.err" || { cat "$work/ro.err"; fail "the read-only remount failed"; }
 [[ -f $mnt/synced ]] || fail "the fsynced file is gone"
 fusermount3 -u "$mnt"
 sleep 0.5
@@ -183,41 +197,54 @@ wait_gone "$pid" 10 || fail "the server outlived SIGTERM"
 sleep 0.5
 mountpoint -q "$mnt" && fail "still mounted after SIGTERM"
 check_image "SIGTERM"
-"$russet" mount "$img" "$mnt" 2>/dev/null
+"$russet" mount "$img" "$mnt" 2>"$work/ro.err" || { cat "$work/ro.err"; fail "the read-only remount failed"; }
 [[ -d $mnt/before-term ]] || fail "the directory made before SIGTERM is gone"
 fusermount3 -u "$mnt"
 sleep 0.5
 
 echo "== two writers and eight readers for $stress seconds"
+# On a 100 MiB image the writers can reach the main free queue's bound within the
+# minute; the mount then goes read-only, and the image must still be clean.
 fresh
 mount_rw
 pid=$(server_pid)
 end=$((SECONDS + stress))
+jobs=()
 for w in 1 2; do
     (
         mkdir "$mnt/w$w"
         n=0
         while ((SECONDS < end)); do
-            mkdir "$mnt/w$w/d$n" && : >"$mnt/w$w/d$n/f" && ln -s f "$mnt/w$w/d$n/l" || exit 1
-            ((n % 50 == 0)) && python3 -c "import os,sys; fd=os.open(sys.argv[1], os.O_RDONLY); os.fsync(fd)" "$mnt/w$w"
+            mkdir "$mnt/w$w/d$n" 2>"$work/writer$w.err" && : >"$mnt/w$w/d$n/f" && ln -s f "$mnt/w$w/d$n/l" || break
+            ((n % 500 == 0)) && python3 -c "import os,sys; fd=os.open(sys.argv[1], os.O_RDONLY); os.fsync(fd)" "$mnt/w$w" 2>/dev/null
             n=$((n + 1))
         done
         echo "$n" >"$work/writer$w"
     ) &
+    jobs+=($!)
 done
 for r in $(seq 8); do
     (
         while ((SECONDS < end)); do
-            find "$mnt" -maxdepth 3 >/dev/null 2>&1
+            find "$mnt" -maxdepth 3 >/dev/null 2>"$work/reader$r.err"
+            # find exits 1 for an entry that vanished as it walked; more is a failure.
+            (($? <= 1)) || { tail -3 "$work/reader$r.err"; exit 1; }
             stat "$mnt"/w1/d* >/dev/null 2>&1 || true
-            cat "$mnt/files/size-4097" >/dev/null
+            cat "$mnt/files/size-4097" >/dev/null || exit 1
         done
     ) &
+    jobs+=($!)
 done
-wait
+for job in "${jobs[@]}"; do wait "$job" || fail "a reader failed"; done
 echo "the writers made $(($(cat "$work/writer1") + $(cat "$work/writer2"))) directories"
-"$russet" unmount "$mnt" || fail "russet unmount after the stress run"
-check_image "the stress run"
+if "$russet" unmount "$mnt" 2>"$work/unmount.err"; then
+    check_image "the stress run"
+else
+    grep -q "main free queue would have" "$work/unmount.err" || { cat "$work/unmount.err"; fail "russet unmount after the stress run"; }
+    echo "the writers reached the main free queue's bound"
+    "$russet" check "$img" | tail -1 | grep -q '^0 findings' || fail "russet check after the bound"
+    "$russet" info "$img" | grep -q 'not cleanly unmounted' && fail "block 0 is behind after the bound"
+fi
 
 if [[ $failures -gt 0 ]]; then
     echo "$failures failures"
