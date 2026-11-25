@@ -1,6 +1,6 @@
-//! How the harness changes an image on Linux before macOS sees it (step 1). russet's
-//! writer will implement `Writer` in milestone 5; until then `NoopWriter` stands in and
-//! macOS is the only writer.
+//! How the harness changes an image on Linux before macOS sees it (step 1): with
+//! russet's writer (`RussetWriter`), or with none (`NoopWriter`), leaving macOS the only
+//! writer.
 
 use std::path::Path;
 
@@ -27,5 +27,30 @@ impl Writer for NoopWriter {
         _ops: &[Op],
     ) -> Result<Vec<(Op, Result<(), Errno>)>, String> {
         Ok(Vec::new())
+    }
+}
+
+/// russet's writer, driven as `russet mount --read-write` drives it, through the
+/// operation-sequence fuzzer's adapter (`russet_opfuzz::apply_to_image`): the kernel's
+/// lookups and checks, the mount's rules, commits at `fsync`, `Commit` and `Remount`,
+/// and a clean unmount at the end. Once the mount goes read-only for want of room, the
+/// remaining operations are not applied.
+pub struct RussetWriter;
+
+impl Writer for RussetWriter {
+    fn apply(&mut self, image: &Path, ops: &[Op]) -> Result<Applied, String> {
+        russet_opfuzz::apply_to_image(image, ops)?
+            .into_iter()
+            .map(|(op, result)| {
+                let result = result.map_err(|code| {
+                    Errno::from_code(code).ok_or_else(|| format!("{op}: errno {code}"))
+                });
+                match result {
+                    Ok(()) => Ok((op, Ok(()))),
+                    Err(Ok(errno)) => Ok((op, Err(errno))),
+                    Err(Err(unknown)) => Err(unknown),
+                }
+            })
+            .collect()
     }
 }

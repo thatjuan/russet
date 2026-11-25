@@ -28,6 +28,8 @@ pub struct Config {
     pub commit: String,
     /// The `russet` binary, for `russet verify`.
     pub russet: PathBuf,
+    /// Which writer the Linux side uses: `russet` or `noop`.
+    pub writer: String,
 }
 
 /// Where a chain starts and what it does: enough to run it again exactly.
@@ -59,6 +61,8 @@ pub struct Chain<'a> {
     offset: u64,
     /// The model before the current round, for `restore`.
     saved_model: Option<Model>,
+    /// Blocks on the main free queue after the Linux side and after macOS, this round.
+    queue: (Option<u64>, Option<u64>),
 }
 
 impl<'a> Chain<'a> {
@@ -80,6 +84,7 @@ impl<'a> Chain<'a> {
             model,
             offset,
             saved_model: None,
+            queue: (None, None),
         })
     }
 
@@ -91,6 +96,7 @@ impl<'a> Chain<'a> {
         let (linux_seed, macos_seed) = self.plan.seeds(k);
         let mut failures = Vec::new();
         let mut macos = Value::Null;
+        self.queue = (None, None);
         let result = self.round_inner(
             k,
             vm,
@@ -119,6 +125,9 @@ impl<'a> Chain<'a> {
             "linux_ops": self.cfg.linux_ops,
             "macos_ops": self.cfg.macos_ops,
             "plant": self.plan.plant,
+            "writer": self.cfg.writer,
+            "queue_before_macos": self.queue.0,
+            "queue_after_macos": self.queue.1,
             "verdict": if failed { "fail" } else { "pass" },
             "failures": failures,
             "image": if failed { Value::from(self.image.to_string_lossy().into_owned()) } else { Value::Null },
@@ -152,6 +161,7 @@ impl<'a> Chain<'a> {
             }
         }
         failures.extend(checker(&self.image, "before macOS"));
+        self.queue.0 = queued(&self.image);
         let mut expected: Value =
             serde_json::from_str(&self.model.to_manifest()).map_err(|e| e.to_string())?;
         if self.plan.plant == Some(k) {
@@ -230,6 +240,7 @@ impl<'a> Chain<'a> {
             failures.extend(shown.iter().take(20).map(|l| format!("russet verify: {l}")));
         }
         failures.extend(checker(&self.image, "after macOS"));
+        self.queue.1 = queued(&self.image);
         self.model = Model::from_manifest(&read("manifest2.json")?, self.cfg.step)
             .map_err(|e| e.to_string())?;
         Ok(())
@@ -262,6 +273,18 @@ impl<'a> Chain<'a> {
 }
 
 /// The full checker's findings on `image`, as failures.
+/// The blocks on the main free queue of `image`'s newest checkpoint. Read after the
+/// Linux side and after macOS, they show macOS releasing or reusing what russet queued.
+fn queued(image: &Path) -> Option<u64> {
+    let device = FileDevice::open(image).ok()?;
+    let container = Container::open(Arc::new(device)).ok()?;
+    let head = container.space_manager().ok()?;
+    let main = head
+        .free_queues
+        .get(russet_core::ondisk::snapshot::SFQ_MAIN)?;
+    Some(main.count.get())
+}
+
 fn checker(image: &Path, when: &str) -> Vec<String> {
     let container = match FileDevice::open(image)
         .map_err(|e| e.to_string())
