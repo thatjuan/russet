@@ -234,6 +234,12 @@ impl Allocator {
         &self.main.committed
     }
 
+    pub(crate) fn owns_pending(&self, range: &Range<u64>) -> bool {
+        self.taken
+            .intersections(range.clone())
+            .any(|owned| owned == *range)
+    }
+
     pub fn free_blocks(&self) -> u64 {
         self.free_count
     }
@@ -275,6 +281,64 @@ impl Allocator {
             start: range.start,
             blocks,
         })
+    }
+
+    /// Reserve the new parts of one write together. Space failures leave the
+    /// pending allocation unchanged, including when a request spans several holes.
+    pub(crate) fn alloc_scattered(
+        &mut self,
+        needs: &[u64],
+        mut hint: Option<u64>,
+        headroom: impl FnOnce(usize) -> u64,
+    ) -> Result<Vec<Vec<Extent>>, Error> {
+        let blocks = needs.iter().copied().try_fold(0u64, add)?;
+        self.check_queue_room()?;
+        let remaining = self
+            .free_count
+            .checked_sub(blocks)
+            .ok_or(Error::NoSpace { blocks })?;
+        if remaining < self.floor {
+            return Err(Error::FreeSpaceFloor {
+                remaining,
+                floor: self.floor,
+            });
+        }
+        let mut free = self.main.free.clone();
+        let mut result = Vec::with_capacity(needs.len());
+        let mut pieces = 0usize;
+        for &need in needs {
+            let mut left = need;
+            let mut group = Vec::new();
+            while left != 0 {
+                let range = free
+                    .find_fragment(left, hint)
+                    .ok_or(Error::NoSpace { blocks })?;
+                let len = range.end.saturating_sub(range.start);
+                group.push(Extent {
+                    start: range.start,
+                    blocks: len,
+                });
+                left = left.saturating_sub(len);
+                pieces = pieces.saturating_add(1);
+                hint = Some(range.end);
+                free.remove(range)?;
+            }
+            result.push(group);
+        }
+        let floor = self.floor.saturating_add(headroom(pieces));
+        if remaining < floor {
+            return Err(Error::FreeSpaceFloor { remaining, floor });
+        }
+        for extent in result.iter().flatten() {
+            self.taken.insert(
+                extent
+                    .range()
+                    .ok_or(Error::Corrupt("data reservation range"))?,
+            )?;
+        }
+        self.main.free = free;
+        self.free_count = remaining;
+        Ok(result)
     }
 
     /// Queues a run under this transaction's xid. Neighbouring runs freed by the same

@@ -1,4 +1,4 @@
-//! Step A's three creations, staged on a transaction: `create`, `mkdir` and `symlink`
+//! Step A's catalog operations: `create`, `mkdir`, `symlink` and write-through data
 //! (WRITE-DESIGN.md "Catalog operations in step A"). Each writes what macOS writes for
 //! the same call, as `docs/format/census/` records it, with owner and group 99.
 //!
@@ -15,14 +15,18 @@ use russet_core::catalog::{DrecKey, key_header, split_key};
 use russet_core::check::Created;
 use russet_core::names::{NameRule, hash};
 use russet_core::ondisk::catalog::{
-    DT_DIR, DT_LNK, DT_REG, DrecVal, INO_EXT_TYPE_NAME, INODE_NO_RSRC_FORK, InodeVal, S_IFMT,
-    SYMLINK_EA_NAME, TYPE_DIR_REC, TYPE_INODE, TYPE_XATTR, XATTR_DATA_EMBEDDED, XattrVal,
+    DT_DIR, DT_LNK, DT_REG, DrecVal, Dstream, INO_EXT_TYPE_DSTREAM, INO_EXT_TYPE_NAME,
+    INO_EXT_TYPE_SPARSE_BYTES, INODE_NO_RSRC_FORK, InodeVal, S_IFMT, SYMLINK_EA_NAME, TYPE_DIR_REC,
+    TYPE_INODE, TYPE_XATTR, XATTR_DATA_EMBEDDED, XField, XattrVal, XfBlob,
 };
 use russet_core::{FileKind, Inode, InodeId};
 use zerocopy::{FromBytes, IntoBytes};
 
 use crate::eligibility::{may_create_in, may_modify, name_ok};
 use crate::txn::Txn;
+
+pub(crate) mod file;
+pub use file::{StagedData, read_staged, staged_data, write};
 
 /// The owner and group of every new inode: what macOS stores on a volume whose
 /// ownership is ignored, and shows as the user looking at it.
@@ -63,6 +67,18 @@ pub enum Error {
     Corrupt(&'static str),
     #[error("identifier or counter overflow")]
     Overflow,
+    #[error("data may only be written to a regular file")]
+    NotFile,
+    #[error("write range is too large")]
+    FileTooLarge,
+    #[error(transparent)]
+    Allocation(#[from] crate::alloc::Error),
+    #[error(transparent)]
+    Commit(#[from] crate::commit::Error),
+    #[error(transparent)]
+    Read(#[from] russet_core::Error),
+    #[error(transparent)]
+    Transaction(#[from] crate::txn::Error),
 }
 
 impl Error {
@@ -76,7 +92,15 @@ impl Error {
             Error::NotPermitted => libc::EPERM,
             Error::NotDirectory => libc::ENOTDIR,
             Error::NotFound => libc::ENOENT,
-            Error::Tree(_) | Error::Corrupt(_) | Error::Overflow => libc::EIO,
+            Error::NotFile => libc::EISDIR,
+            Error::FileTooLarge => libc::EFBIG,
+            Error::Allocation(
+                crate::alloc::Error::NoSpace { .. }
+                | crate::alloc::Error::FreeSpaceFloor { .. }
+                | crate::alloc::Error::MainQueueLimit { .. },
+            ) => libc::ENOSPC,
+            Error::Commit(crate::commit::Error::ReadOnly) => libc::EROFS,
+            _ => libc::EIO,
         }
     }
 }
@@ -366,6 +390,77 @@ fn name_field(name: &[u8]) -> Result<Vec<u8>, Error> {
         0,
     );
     Ok(field)
+}
+
+fn inode_fields(bytes: &[u8]) -> Result<Vec<(XField, &[u8])>, crate::txn::Error> {
+    use crate::txn::Error::Corrupt;
+
+    if bytes.is_empty() {
+        return Ok(Vec::new());
+    }
+    let (blob, rest) =
+        XfBlob::ref_from_prefix(bytes).map_err(|_| Corrupt("inode extended fields"))?;
+    let (headers, mut data) =
+        <[XField]>::ref_from_prefix_with_elems(rest, usize::from(blob.num_exts.get()))
+            .map_err(|_| Corrupt("inode extended-field headers"))?;
+    headers
+        .iter()
+        .map(|field| {
+            let size = usize::from(field.x_size.get());
+            let value = data
+                .get(..size)
+                .ok_or(Corrupt("inode extended-field value"))?;
+            data = data.get(size.next_multiple_of(8)..).unwrap_or_default();
+            Ok((*field, value))
+        })
+        .collect()
+}
+
+/// Keep unrelated inode fields and insert the stream and optional sparse-byte count.
+fn data_fields(old: &[u8], stream: &Dstream, sparse: u64) -> Result<Vec<u8>, crate::txn::Error> {
+    use crate::txn::Error::Overflow;
+
+    let mut fields = inode_fields(old)?;
+    fields.retain(|(field, _)| {
+        !matches!(
+            field.x_type,
+            INO_EXT_TYPE_DSTREAM | INO_EXT_TYPE_SPARSE_BYTES
+        )
+    });
+    let sparse_bytes = sparse.to_le_bytes();
+    let field = |kind, flags, value: &[u8]| XField {
+        x_type: kind,
+        x_flags: flags,
+        x_size: (value.len() as u16).into(),
+    };
+    let value = stream.as_bytes();
+    fields.push((field(INO_EXT_TYPE_DSTREAM, 0x20, value), value));
+    if sparse != 0 {
+        fields.push((
+            field(INO_EXT_TYPE_SPARSE_BYTES, 0x28, &sparse_bytes),
+            &sparse_bytes,
+        ));
+    }
+    fields.sort_unstable_by_key(|(field, _)| field.x_type);
+    let used = fields
+        .iter()
+        .map(|(_, value)| value.len().next_multiple_of(8))
+        .sum::<usize>();
+    let mut out = XfBlob {
+        num_exts: u16::try_from(fields.len()).map_err(|_| Overflow)?.into(),
+        used_data: u16::try_from(used).map_err(|_| Overflow)?.into(),
+    }
+    .as_bytes()
+    .to_vec();
+    for (header, _) in &fields {
+        out.extend_from_slice(header.as_bytes());
+    }
+    for (_, value) in fields {
+        out.extend_from_slice(value);
+        let pad = value.len().next_multiple_of(8).saturating_sub(value.len());
+        out.resize(out.len().saturating_add(pad), 0);
+    }
+    Ok(out)
 }
 
 /// The `com.apple.fs.symlink` record of symlink `id`: embedded and owned by the file
