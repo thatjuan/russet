@@ -11,8 +11,9 @@
 # Covers: creations in new and existing directories, visible at once and with no stale
 # negative entry, also under another case; data written through and read back before
 # and after the commit; rewrites, truncation, rename, removal and embedded attributes;
-# open descriptors across unlink and replacement, including across group commits;
-# refusals of changes to what existed before the mount, including after remount;
+# open descriptors across unlink and replacement, including across group commits and
+# after remount; removal of a pre-existing file, symlink and directory; refusals of
+# other changes to what existed before the mount;
 # a copy of a tree of empty files with cp -r; `russet unmount`
 # waiting for the server; a file whose fsync returned surviving SIGKILL of the server
 # and its keeper; SIGTERM committing and leaving block 0 current; and two writers with
@@ -144,8 +145,8 @@ mkdir -p "$mnt/new/a/b/c"
 chmod 600 "$mnt/new/file"
 touch -d 2001-02-03T04:05:06Z "$mnt/new/file"
 [[ $(stat -c '%a %Y' "$mnt/new/file") == "600 981173106" ]] || fail "chmod and touch -d gave $(stat -c '%a %Y' "$mnt/new/file")"
-echo "== changes to what existed before the mount are refused"
-for op in "os.open(p, os.O_WRONLY)" "os.chmod(p, 0o600)" "os.utime(p)" "os.unlink(p)" \
+echo "== write and rename of pre-existing files are refused"
+for op in "os.open(p, os.O_WRONLY)" "os.chmod(p, 0o600)" "os.utime(p)" \
     "os.rename(p, p + '.x')" "os.link(p, p + '.l')" "os.truncate(p, 0)" \
     "os.setxattr(p, 'user.x', b'1')" "os.removexattr(p, 'user.x')"; do
     got=$(errno_of "$op" "$mnt/files/size-1")
@@ -224,11 +225,29 @@ mount_rw
 [[ $(stat -c '%a %Y' "$mnt/new/file") == "600 981173106" ]] || fail "the attributes did not survive"
 cmp -s "$work/data" "$mnt/new/data" || fail "the data did not survive a remount"
 cmp -s "$work/hello" "$mnt/new/saved" || fail "the renamed file did not survive"
-for op in "os.rename(p, p + '.x')" "os.unlink(p)" "os.truncate(p, 1)" \
+for op in "os.rename(p, p + '.x')" "os.truncate(p, 1)" \
     "os.open(p, os.O_WRONLY)" "os.removexattr(p, 'user.keep')"; do
     got=$(errno_of "$op" "$mnt/new/saved")
     [[ $got == EPERM ]] || fail "$op on a file from a previous mount gave $got"
 done
+echo "== an open pre-existing file survives its last unlink"
+python3 - "$mnt" <<PYCODE
+import os, sys
+from pathlib import Path
+
+root = Path(sys.argv[1])
+path = root / "new/saved"
+want = path.read_bytes()
+with path.open("rb") as handle:
+    path.unlink()
+    assert not path.exists()
+    assert os.fstat(handle.fileno()).st_nlink == 0
+    os.fsync(handle.fileno())
+    assert handle.read() == want
+    assert os.fstat(handle.fileno()).st_nlink == 0
+(root / "empty").rmdir()
+(root / "symlinks/dangling").unlink()
+PYCODE
 unmount_rw || fail "russet unmount after remount"
 
 echo "== open descriptors survive unlink and rename-over across commits"

@@ -74,11 +74,12 @@ A server confined that way cannot unmount, so its parent, the keeper, stays unco
 
 ### Writing
 
-This is step A of the write design: create-only on plain volumes in image files. With `--read-write` on an image file whose volume passes every test, a mount may make new things and change what it made itself, and nothing that existed before it:
+With `--read-write` on an eligible image file, a mount supports these operations.
 
 - New files, directories and symlinks, anywhere a directory does not keep statistics, with names whose case folding russet can reproduce. They are stored with owner and group 99, macOS's unknown owner, which macOS shows as whoever looks; `chown` of them is accepted and changes nothing.
-- On what this mount made: writing, rewriting, growing and shrinking data; `chmod` and `touch`; renaming, including over another of its files; unlinking and removing empty directories; and setting and removing embedded extended attributes (values up to 3,804 bytes).
-- Everything else answers `EPERM`: any change to a file or directory that existed before the mount, or that an earlier mount made; hard links, device nodes, FIFOs, `fallocate` and `copy_file_range`.
+- On entries the mount created, it can write and truncate files, use `chmod` and `touch`, rename over other entries it created, and set or remove embedded extended attributes up to 3,804 bytes.
+- It can unlink regular files and symlinks and remove empty directories, including entries from before the mount. Deletion under directory statistics, deletion of special files, and deletion of dataless or purgeable objects return `EPERM`. When cleanup would exceed one checkpoint, deletion returns `ENOSPC` and leaves the name in place.
+- Other changes to pre-existing entries return `EPERM`, as do creating hard links, device nodes or FIFOs, `fallocate` and `copy_file_range`.
 
 A volume encrypted in software with one key ("APFS (Encrypted)") is written once it is unlocked, with the same secret options as a read-only mount: new data and catalog nodes are encrypted as macOS encrypts them, and the keybags and crypto fields are never changed. A block device is refused in this stage, as are other kinds of encryption, containers of more than one volume, volumes with snapshots, a role or a seal, and volumes last written by a macOS release russet has not been tested against (`russet info` says why for each).
 

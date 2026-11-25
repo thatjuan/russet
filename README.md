@@ -7,7 +7,7 @@
 
 # russet
 
-russet mounts Apple File System (APFS) volumes on Linux, including volumes encrypted with a password. Mounts are read-only unless you ask to write. Writing is in its first stage: on a plain or password-encrypted volume in an image file, a mount can add files, directories and symlinks and change what it added, and it touches nothing that was there before ([Writing to an image](#writing-to-an-image)).
+russet mounts Apple File System (APFS) volumes on Linux, including volumes encrypted with a password. Mounts are read-only unless you ask to write. On a plain or password-encrypted volume in an image file, russet can create and edit new entries and delete eligible existing entries. [Writing to an image](#writing-to-an-image)
 
 It is a FUSE server written in Rust, under the MIT licence. Plug in a Mac-formatted external drive or Time Machine disk, or point it at a raw image, and russet mounts the volume as an ordinary directory. On the benchmarks in this repository it matches or beats the other Linux readers on every workload, and it reads an encrypted volume at least three quarters as fast as a plain one.
 
@@ -122,10 +122,11 @@ cp -r photos ~/mnt/
 russet unmount ~/mnt
 ```
 
-This is steps A and B of the design, and it works on image files only:
+Writing works on image files.
 
-- A mount can create files, directories and symlinks. On what it created, it can write, truncate, `chmod`, `touch`, rename (also over another file it created), unlink, `rmdir`, and set and remove extended attributes of up to 3,804 bytes.
-- Everything else answers `EPERM`. That covers any change to a file or directory that existed before the mount or that an earlier mount created, hard links, device nodes, FIFOs, `fallocate` and `copy_file_range`.
+- A mount can create files, directories and symlinks. On what it created, it can write, truncate, `chmod`, `touch`, rename (also over another file it created), and set and remove extended attributes of up to 3,804 bytes.
+- A mount can unlink regular files and symlinks and remove empty directories, including pre-existing entries. Deletion returns `EPERM` for objects under directory statistics, special files, and dataless or purgeable objects. An unlink whose cleanup exceeds one checkpoint returns `ENOSPC`.
+- Other changes to pre-existing entries return `EPERM`, as do creating hard links, device nodes or FIFOs, `fallocate` and `copy_file_range`.
 - New files are stored with owner and group 99, which macOS shows as whoever looks. A `chown` of them succeeds and changes nothing.
 - An encrypted volume is written once it is unlocked with its password, as for a read-only mount, if it is encrypted in software with one key, as "APFS (Encrypted)" volumes are. New data and catalog nodes are encrypted as macOS encrypts them, and the keybags are never changed.
 - russet refuses block devices, other kinds of encryption, containers of more than one volume, volumes with snapshots, a role or a seal, volumes last written by a macOS release it has not been tested against (macOS 27.2.1 and 26.6.2 so far), and containers with too little free space. Such a volume is mounted read-only and every reason is printed; `--read-write=require` fails with exit code 6 instead. `russet info` gives the same reasons without mounting.
