@@ -18,10 +18,11 @@ zeroize = "1.9.2"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 env_logger = "0.11"
-fuser = "0.19"
+# The first post-0.19.0 commit that waits for destroy() before replying to FUSE_DESTROY.
+fuser = { git = "https://github.com/cberner/fuser.git", rev = "a1d01b3c7b07f5dbbab23c2731f1c373a9850516" }
 landlock = "0.4.8"
 log = "0.4"
-nix = { version = "0.31", features = ["fs", "mount", "poll", "process", "resource", "signal"] }
+nix = { version = "0.32", features = ["fs", "mount", "poll", "process", "resource", "signal", "user"] }
 rayon = "1.12.0"
 rpassword = "7.5.5"
 

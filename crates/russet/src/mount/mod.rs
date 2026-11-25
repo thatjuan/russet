@@ -30,7 +30,7 @@ use nix::sys::signal::{SigSet, Signal};
 use nix::unistd::ForkResult;
 use russet_core::device::ReadWrite as Writable;
 use russet_core::{CacheSizes, Container, Error, FileDevice, SnapshotSelector, Volume, VolumeInfo};
-use russet_write::commit::{Session as WriteSession, rollback_path};
+use russet_write::commit::rollback_path;
 use russet_write::eligibility::Access;
 
 use crate::open::{
@@ -133,9 +133,15 @@ pub fn mount(args: MountArgs) -> ExitCode {
                 Some(detach()?)
             };
             let point = prepared.mountpoint.clone();
+            let block_source = prepared.block_source.clone();
+            let source = source(&args, block_source.as_deref());
             let ((prepared, ready), keeper) = keeper::split(
                 &point,
-                &source(&args),
+                &source,
+                block_source.as_deref().map(|device| keeper::BlockMount {
+                    device,
+                    allow_other: args.allow_other,
+                }),
                 !args.foreground,
                 signals,
                 (prepared, ready),
@@ -168,8 +174,10 @@ struct Prepared {
     snapshot: Option<SnapshotSelector>,
     unlock: Unlock,
     mountpoint: PathBuf,
-    /// With `--read-write`: the device held for writing, or why it could not be.
-    hold: Option<Result<Arc<FileDevice<Writable>>, Access>>,
+    /// Root mounts of block devices let the kernel hold the device.
+    block_source: Option<PathBuf>,
+    /// With `--read-write` on an image: the hold, or why it could not be taken.
+    hold: Result<Option<Arc<FileDevice<Writable>>>, Access>,
 }
 
 fn prepare(args: &MountArgs) -> Result<Prepared, Failure> {
@@ -182,10 +190,17 @@ fn prepare(args: &MountArgs) -> Result<Prepared, Failure> {
         message: format!("{}: {err}", args.device.display()),
     })?;
     let device = Arc::new(device);
-    // Held from here on, so that nothing else opens the image for writing.
-    let hold = args
-        .read_write
-        .map(|_| crate::writable::hold(&args.device).map(Arc::new));
+    let is_block_device = crate::writable::is_block_device(&args.device);
+    let block_source = (nix::unistd::geteuid().is_root() && is_block_device)
+        .then(|| std::path::absolute(&args.device))
+        .transpose()?;
+    // Block devices are ineligible. A writable probe would also leave an O_EXCL
+    // descriptor in the launcher until the kernel tried to take its own hold.
+    let hold = if args.read_write.is_some() && !is_block_device {
+        crate::writable::hold(&args.device).map(|file| Some(Arc::new(file)))
+    } else {
+        Ok(None)
+    };
     let container = Arc::new(Container::open(Arc::clone(&device) as _)?);
     let select = &args.select;
     let volume = choose_volume(&container, select.volume.as_deref())?;
@@ -208,6 +223,7 @@ fn prepare(args: &MountArgs) -> Result<Prepared, Failure> {
         snapshot,
         unlock,
         mountpoint,
+        block_source,
         hold,
     })
 }
@@ -238,12 +254,12 @@ fn serve(
     args: &MountArgs,
     prepared: Prepared,
     ready: Option<File>,
-    keeper: keeper::Keeper,
+    mut keeper: keeper::Keeper,
     signals: SigSet,
 ) -> Result<(), Failure> {
     let device = Arc::clone(&prepared.device);
     let result = decoding_pool(args)
-        .and_then(|decoders| open_and_mount(args, prepared, decoders))
+        .and_then(|decoders| open_and_mount(args, prepared, decoders, &mut keeper))
         .and_then(|mounted| {
             // Opened now: a confined server cannot open it later.
             let null = ready.is_some().then(dev_null).transpose()?;
@@ -367,9 +383,9 @@ fn read_stats(device: &FileDevice) -> String {
     )
 }
 
-/// The mount's source in mountinfo: the device as given.
-fn source(args: &MountArgs) -> String {
-    args.device.display().to_string()
+/// A block mount's source is absolute because the keeper changes directory.
+fn source(args: &MountArgs, block_source: Option<&Path>) -> String {
+    block_source.unwrap_or(&args.device).display().to_string()
 }
 
 /// Starts the global pool that decodes compressed chunks, before the unlock, which uses
@@ -418,6 +434,7 @@ fn open_and_mount(
     args: &MountArgs,
     prepared: Prepared,
     decoders: usize,
+    keeper: &mut keeper::Keeper,
 ) -> Result<Mounted, Failure> {
     let Prepared {
         device: _,
@@ -426,14 +443,13 @@ fn open_and_mount(
         snapshot,
         unlock: secret,
         mountpoint,
+        block_source,
         hold,
     } = prepared;
     let key = volume_key(&container, &volume, secret, args.select.user)?;
-    let held = match (args.read_write, hold) {
-        (Some(mode), Some(hold)) => {
-            read_write(args, mode, &container, &volume, key.as_ref(), hold)?
-        }
-        _ => None,
+    let held = match args.read_write {
+        Some(mode) => read_write(args, mode, &container, &volume, key.as_ref(), hold)?,
+        None => None,
     };
     let from_key_file = args.select.secret.key_file.is_some();
     let block_size = container.block_size();
@@ -476,7 +492,7 @@ fn open_and_mount(
         MountOption::NoSuid,
         MountOption::NoDev,
         MountOption::DefaultPermissions,
-        MountOption::FSName(source(args)),
+        MountOption::FSName(source(args, block_source.as_deref())),
         MountOption::Subtype("russet".into()),
     ];
     config.acl = if args.allow_other {
@@ -494,20 +510,45 @@ fn open_and_mount(
         .map(|_| control::bind(&mountpoint))
         .transpose()?;
     let fs = fs::RussetFs::new(Arc::clone(&volume), writer.clone(), owner, block_size);
-    let session = Session::new(fs, &mountpoint, &config).map_err(|err| Failure {
+    let mount_error = |err: std::io::Error| Failure {
         code: 1,
         message: format!("cannot mount on {}: {err}", mountpoint.display()),
+    };
+    let block_fd = keeper.mount_block(writer.is_some()).map_err(|err| {
+        let busy = err.raw_os_error() == Some(libc::EBUSY);
+        let mut failure = mount_error(err);
+        if busy && writer.is_some() {
+            failure.message.push_str(
+                ". The device is held or this kernel forbids writes to mounted block devices",
+            );
+        }
+        failure
     })?;
+    let session = match block_fd {
+        Some(fd) => Session::from_fd(fs, fd, config.acl, config),
+        None => Session::new(fs, &mountpoint, &config),
+    }
+    .map_err(mount_error)?;
     if let Some(writer) = &writer {
         writer.set_notifier(session.notifier());
     }
-    raise_read_ahead(&mountpoint, &source(args));
+    raise_read_ahead(
+        &mountpoint,
+        &source(args, block_source.as_deref()),
+        block_source.is_some(),
+    );
     if writer.is_some() {
-        eprintln!(
-            "russet: mounted read-write. A plain umount of this mount does not wait for \
-             the last commit; `russet unmount {}` does",
-            mountpoint.display()
-        );
+        if block_source.is_some() {
+            eprintln!(
+                "russet: mounted read-write. A lazy unmount does not wait for the last commit"
+            );
+        } else {
+            eprintln!(
+                "russet: mounted read-write. A plain umount of this mount does not wait for \
+                 the last commit; `russet unmount {}` does",
+                mountpoint.display()
+            );
+        }
     }
     info!(
         "mounted {} on {} with {threads} threads, {decoders} decoders and {} MiB of caches",
@@ -533,10 +574,7 @@ fn start_writer(
         code: 1,
         message: format!("cannot open {} for writing: {err}", args.device.display()),
     };
-    let mut session = WriteSession::with_rollback(device, rollback_path(&args.device))
-        .map_err(|e| fail(e.to_string()))?;
-    session.start_rollback().map_err(|e| fail(e.to_string()))?;
-    Writer::new(session, sizes).map_err(fail)
+    Writer::new(device, rollback_path(&args.device), sizes).map_err(fail)
 }
 
 /// Decides whether the volume may be written, for `--read-write`, and returns the held
@@ -548,13 +586,13 @@ fn read_write(
     container: &Container,
     volume: &VolumeInfo,
     key: Option<&russet_core::VolumeKey>,
-    hold: Result<Arc<FileDevice<Writable>>, Access>,
+    hold: Result<Option<Arc<FileDevice<Writable>>>, Access>,
 ) -> Result<Option<Arc<FileDevice<Writable>>>, Failure> {
     let access = hold.as_ref().err().cloned().unwrap_or(Access::Exclusive);
     let judged = crate::writable::judge_held(&args.device, container, volume, key, access);
     let reasons: Vec<String> = match (judged, hold) {
-        (Ok(_eligible), Ok(device)) => return Ok(Some(device)),
-        (Ok(_), Err(_)) => vec!["the device could not be held for writing".to_owned()],
+        (Ok(_eligible), Ok(Some(device))) => return Ok(Some(device)),
+        (Ok(_), _) => vec!["the device could not be held for writing".to_owned()],
         (Err(refusals), _) => refusals.iter().map(ToString::to_string).collect(),
     };
     if mode == ReadWrite::Require {
@@ -580,14 +618,16 @@ fn read_write(
 /// Sets the read-ahead window of the mount's backing-device info, which the kernel
 /// limits to its default whatever the server negotiates. It must follow the FUSE
 /// handshake, which would clamp it again, and it needs root; without root it prints how.
-fn raise_read_ahead(mountpoint: &Path, source: &str) {
+fn raise_read_ahead(mountpoint: &Path, source: &str, fuseblk: bool) {
     let Some(dev) = std::fs::read_to_string("/proc/self/mountinfo")
         .ok()
         .and_then(|info| russet_mount(&info, mountpoint, source))
     else {
         return;
     };
-    let path = format!("/sys/class/bdi/{dev}/read_ahead_kb");
+    // A fuseblk mount has a private BDI distinct from the actual block device's.
+    let suffix = if fuseblk { "-fuseblk" } else { "" };
+    let path = format!("/sys/class/bdi/{dev}{suffix}/read_ahead_kb");
     match std::fs::write(&path, READ_AHEAD_KB.to_string()) {
         Ok(()) => debug!("read-ahead {READ_AHEAD_KB} KiB"),
         Err(_) => eprintln!(
@@ -606,12 +646,12 @@ fn russet_mount(mountinfo: &str, mountpoint: &Path, source: &str) -> Option<Stri
         .lines()
         .rev()
         .find(|line| line.split(' ').nth(4) == Some(point.as_str()))?;
-    // After the separator ` - ` come the type and the source. A mount made by root
-    // has the type `fuse`, one made through fusermount3 `fuse.russet`.
+    // Block devices mounted by the keeper have the russet subtype. Plain mounts
+    // made by fuser are `fuse` as root or `fuse.russet` through fusermount3.
     let (mount, fs) = newest.split_once(" - ")?;
     let dev = mount.split(' ').nth(2)?;
     let mut fs = fs.split(' ');
-    let fuse = matches!(fs.next(), Some("fuse" | "fuse.russet"));
+    let fuse = matches!(fs.next(), Some("fuse" | "fuse.russet" | "fuseblk.russet"));
     (fuse && fs.next() == Some(escape(source).as_str())).then(|| dev.to_owned())
 }
 
@@ -651,6 +691,7 @@ mod tests {
 43 22 0:64 / /mnt/d rw - fuse /dev/sdb2 ro
 44 43 0:65 / /mnt/d rw - tmpfs tmpfs rw
 45 22 0:66 / /mnt/e rw - fuse.other /dev/sdb2 ro
+46 22 7:0 / /mnt/f ro - fuseblk.russet /dev/loop0 ro
 ";
         let mount = |point: &str, source| russet_mount(info, Path::new(point), source);
         assert_eq!(mount("/mnt/a b", "/x y.img").as_deref(), Some("0:62"));
@@ -661,5 +702,6 @@ mod tests {
         // Something else mounted over a russet mount hides it.
         assert_eq!(mount("/mnt/d", "/dev/sdb2"), None);
         assert_eq!(mount("/mnt/e", "/dev/sdb2"), None);
+        assert_eq!(mount("/mnt/f", "/dev/loop0").as_deref(), Some("7:0"));
     }
 }

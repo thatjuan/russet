@@ -35,7 +35,7 @@ Lists the container (UUID, block size, block count, size, transaction id) and ea
 
 Mounts one volume, or one snapshot of it, on `<MOUNTPOINT>`, an existing directory. Linux only.
 
-The mount is `ro` (`rw` with `--read-write` on a volume that may be written), `nosuid`, `nodev` and `default_permissions`, with the file-system type `fuse.russet` and the device as its source. Everything that can fail with a usage, unlock or format error is checked before the mount is made, so a failure leaves nothing mounted. Without `--foreground` the command returns once the mount is ready and the server keeps running in the background until the volume is unmounted.
+The mount is `ro` (`rw` with `--read-write` on a volume that may be written), `nosuid`, `nodev` and `default_permissions`, with the device as its source. Root mounts of block devices use `fuseblk.russet` and hold the device in the kernel until unmount. Image mounts and unprivileged mounts use plain FUSE. Usage, unlock and format errors are checked before the mount is made. Without `--foreground` the command returns once the mount is ready and the server keeps running in the background until the volume is unmounted.
 
 With no secret option, an encrypted volume's password or personal recovery key is read from the terminal. Every unlock record of the volume is tried, unless `--user` names one.
 
@@ -83,7 +83,7 @@ Writes go to the device as they arrive. The records that make them visible are c
 
 Before the main free queue's bound or the free-space floor would refuse a commit, the mount commits what it has, and once not even one more change fits it becomes read-only with nothing lost: `fsync` still succeeds, every change answers `EROFS`, and a `write` that meets the floor first answers `ENOSPC`. Mounting the volume once on a Mac then releases the queued blocks, and writing can resume. A commit that fails otherwise also makes the mount read-only, and what was not yet committed is lost.
 
-A plain `umount` or `fusermount3 -u` of a read-write mount does not wait for the last commit. `russet unmount` does.
+Use `russet unmount` to wait for the last commit of a read-write image mount. A plain `umount` or `fusermount3 -u` of an image mount can return before the commit finishes. A lazy unmount (`umount -l`) also returns without waiting for the server, including on `fuseblk`.
 
 ## russet unmount
 

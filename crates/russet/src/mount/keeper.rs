@@ -2,8 +2,9 @@
 //!
 //! A sandboxed server cannot unmount: as root it has no `CAP_SYS_ADMIN`, and without
 //! root `fusermount3` is a setuid program that `no_new_privs` and Landlock keep it from
-//! running. So `split` forks before anything is unlocked or mounted, and the parent
-//! stays behind holding nothing but the mount point. It unmounts, lazily as
+//! running. So `split` forks before anything is unlocked or mounted. The parent
+//! makes a block-device mount on request, then drops its copy of the FUSE descriptor.
+//! It unmounts, lazily as
 //! `fusermount3 -u -z` does, when the server asks over a pipe (the server got
 //! `SIGTERM`, `SIGINT` or `SIGHUP`), when the keeper gets one of those itself, and when
 //! the server dies and leaves its mount behind. It passes `SIGUSR1` on to the server,
@@ -16,16 +17,15 @@
 //! socket no server answers on.
 
 use std::fs::File;
-use std::io::{Read, Write};
-use std::os::fd::AsFd;
+use std::io::{self, Read, Write};
+use std::os::fd::{AsFd, AsRawFd, OwnedFd};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::process::Command;
 
 use log::warn;
 use nix::errno::Errno;
-use nix::fcntl::OFlag;
-use nix::mount::MntFlags;
+use nix::mount::{MntFlags, MsFlags};
 use nix::poll::{PollFd, PollFlags, PollTimeout};
 use nix::sys::signal::{SigSet, Signal, kill};
 use nix::sys::signalfd::SignalFd;
@@ -34,53 +34,104 @@ use nix::unistd::{ForkResult, Pid};
 
 use crate::open::Failure;
 
-/// The server's end of the pipe to the keeper.
-pub struct Keeper(File);
+/// A device mount uses a FUSE descriptor inherited by both processes. Only the keeper
+/// makes the mount, and only the server uses the descriptor afterwards.
+#[derive(Clone, Copy)]
+pub struct BlockMount<'a> {
+    pub device: &'a Path,
+    pub allow_other: bool,
+}
+
+/// The server's connection to the keeper.
+pub struct Keeper {
+    requests: UnixStream,
+    fuse: Option<File>,
+}
 
 impl Keeper {
+    /// Asks the keeper to mount the block device, then takes the session descriptor.
+    pub fn mount_block(&mut self, writable: bool) -> io::Result<Option<OwnedFd>> {
+        let Some(fuse) = self.fuse.take() else {
+            return Ok(None);
+        };
+        self.requests
+            .write_all(if writable { b"w" } else { b"r" })?;
+        let mut status = [0; size_of::<i32>()];
+        self.requests.read_exact(&mut status)?;
+        match i32::from_ne_bytes(status) {
+            0 => Ok(Some(fuse.into())),
+            errno => Err(io::Error::from_raw_os_error(errno)),
+        }
+    }
+
     /// Asks the keeper to unmount; the server's session then ends once the kernel lets
     /// go of the mount.
     pub fn unmount(&mut self) {
-        if let Err(err) = self.0.write_all(b"u") {
+        if let Err(err) = self.requests.write_all(b"u") {
             warn!("cannot ask for the unmount: {err}");
         }
     }
 }
 
 /// Forks. The child, which becomes the server, gets `held` back with its end of the
-/// pipe. The parent drops `held` and keeps `mountpoint` and the mount's `source` until
-/// the server exits, then
+/// socket. The parent drops `held` and keeps `mountpoint` and the mount's `source`
+/// until the server exits, then
 /// exits with its code; when `detached`, it first lets go of the terminal and the
 /// working directory. `signals` must already be blocked.
 pub fn split<T>(
     mountpoint: &Path,
     source: &str,
+    block_mount: Option<BlockMount<'_>>,
     detached: bool,
     signals: SigSet,
     held: T,
 ) -> Result<(T, Keeper), Failure> {
-    let (read, write) = nix::unistd::pipe2(OFlag::O_CLOEXEC)?;
+    let fuse = block_mount
+        .map(|_| File::options().read(true).write(true).open("/dev/fuse"))
+        .transpose()?;
+    let (parent, child_socket) = UnixStream::pair()?;
     // SAFETY: no other thread exists yet, so the child inherits a consistent process.
     match unsafe { nix::unistd::fork() }? {
         ForkResult::Child => {
-            drop(read);
-            Ok((held, Keeper(File::from(write))))
+            drop(parent);
+            Ok((
+                held,
+                Keeper {
+                    requests: child_socket,
+                    fuse,
+                },
+            ))
         }
         ForkResult::Parent { child } => {
-            drop(write);
+            drop(child_socket);
             // The device, the container and any secret are the server's alone.
             drop(held);
             if detached {
                 let _ = super::dev_null().and_then(|null| super::quiet(&null));
             }
-            let code = keep(mountpoint, source, child, File::from(read), signals);
+            let code = keep(
+                mountpoint,
+                source,
+                child,
+                parent,
+                signals,
+                block_mount.zip(fuse),
+            );
             std::process::exit(code);
         }
     }
 }
 
 /// The keeper's loop; returns the server's exit code.
-fn keep(mountpoint: &Path, source: &str, server: Pid, mut requests: File, signals: SigSet) -> i32 {
+fn keep(
+    mountpoint: &Path,
+    source: &str,
+    server: Pid,
+    mut requests: UnixStream,
+    signals: SigSet,
+    mut block_mount: Option<(BlockMount<'_>, File)>,
+) -> i32 {
+    let is_block_mount = block_mount.is_some();
     let signal_fd = match SignalFd::new(&signals) {
         Ok(fd) => Some(fd),
         Err(err) => {
@@ -111,7 +162,7 @@ fn keep(mountpoint: &Path, source: &str, server: Pid, mut requests: File, signal
             if let Some(Ok(sig)) = got.map(|info| Signal::try_from(info.ssi_signo as i32)) {
                 // Before the mount exists the server has the signal blocked and acts on
                 // it, by asking for the unmount, once it serves.
-                if sig == Signal::SIGUSR1 || !unmount(mountpoint, source) {
+                if sig == Signal::SIGUSR1 || is_block_mount || !unmount(mountpoint, source) {
                     let _ = kill(server, sig);
                 }
             }
@@ -120,13 +171,24 @@ fn keep(mountpoint: &Path, source: &str, server: Pid, mut requests: File, signal
             let mut byte = [0u8];
             match requests.read(&mut byte) {
                 Ok(0) | Err(_) => break,
-                Ok(_) => {
+                Ok(_) if byte[0] == b'u' => {
                     unmount(mountpoint, source);
+                }
+                Ok(_) => {
+                    let status = match (byte[0], block_mount.take()) {
+                        (mode @ (b'r' | b'w'), Some((block, fuse))) => {
+                            mount_block(block, fuse, mountpoint, mode == b'w')
+                                .err()
+                                .map_or(0, |err| err as i32)
+                        }
+                        _ => Errno::EINVAL as i32,
+                    };
+                    let _ = requests.write_all(&status.to_ne_bytes());
                 }
             }
         }
     }
-    // The pipe closes when the server exits. A server that died serving leaves a mount
+    // The socket closes when the server exits. A server that died serving leaves a mount
     // whose every request fails; remove it, and only it.
     let code = loop {
         match waitpid(server, None) {
@@ -145,6 +207,32 @@ fn keep(mountpoint: &Path, source: &str, server: Pid, mut requests: File, signal
         let _ = std::fs::remove_file(socket);
     }
     code
+}
+
+/// Mounts with the same permissions as an image mount. The kernel owns the exclusive
+/// hold and waits for the server's FUSE_DESTROY reply before releasing it.
+fn mount_block(block: BlockMount<'_>, fuse: File, point: &Path, writable: bool) -> nix::Result<()> {
+    let root_mode = nix::sys::stat::stat(point)?.st_mode;
+    let mut options = format!(
+        "fd={},rootmode={root_mode:o},user_id={},group_id={},default_permissions,blksize=4096",
+        fuse.as_raw_fd(),
+        nix::unistd::geteuid(),
+        nix::unistd::getegid()
+    );
+    if block.allow_other {
+        options.push_str(",allow_other");
+    }
+    let mut flags = MsFlags::MS_NOSUID | MsFlags::MS_NODEV;
+    if !writable {
+        flags |= MsFlags::MS_RDONLY;
+    }
+    nix::mount::mount(
+        Some(block.device),
+        point,
+        Some("fuseblk.russet"),
+        flags,
+        Some(options.as_str()),
+    )
 }
 
 /// Whether the FUSE mount on `mountpoint` has lost its server: the kernel then answers

@@ -48,7 +48,7 @@ pub fn hold(device: &Path) -> Result<FileDevice<ReadWrite>, Access> {
 }
 
 #[cfg(unix)]
-fn is_block_device(path: &Path) -> bool {
+pub(crate) fn is_block_device(path: &Path) -> bool {
     use std::os::unix::fs::FileTypeExt;
     std::fs::metadata(path).is_ok_and(|m| m.file_type().is_block_device())
 }
