@@ -252,13 +252,23 @@ impl Run {
         });
         let hours = started.elapsed().as_secs_f64() / 3600.0;
         let mut all_passed = true;
+        let mut errors = Vec::new();
         for (release, outcome) in releases.iter().zip(outcomes) {
-            let (done, failed) = outcome?;
+            let (done, failed) = match outcome {
+                Ok(counts) => counts,
+                Err(e) => {
+                    errors.push(format!("macOS {release}: {e}"));
+                    continue;
+                }
+            };
             all_passed &= failed == 0;
             eprintln!(
                 "roundtrip: macOS {release}: {done} round trips, {failed} failed, {:.0} an hour",
                 done as f64 / hours.max(1e-9)
             );
+        }
+        if !errors.is_empty() {
+            return Err(errors.join("; "));
         }
         Ok(all_passed)
     }
