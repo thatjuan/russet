@@ -15,6 +15,8 @@ set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/.." && pwd)
+# shellcheck source-path=SCRIPTDIR source=../tests/mount/write-retries.sh
+source "$root/tests/mount/write-retries.sh"
 [[ $# -gt 0 ]] || set -- host:main-mac russet-macos26
 PATH=$PATH:$HOME/.cargo/bin
 (cd "$root" && cargo build -q -p russet -p russet-roundtrip)
@@ -46,11 +48,18 @@ PY
 python3 "$here/guest/apply-ops.py" "$out/src" "$out/ops.jsonl" | sort | uniq -c
 gunzip -c "$root/fixtures/out/plain-ci.img.gz" | cp --sparse=always /dev/stdin "$out/copy-tree.img"
 image=$out/copy-tree.img
-"$russet" mount "$image" "$out/mnt" --read-write=require
+mount_with_retry_log "$russet" "$image" "$out/mnt" "$out/mount.log"
 start=$SECONDS
 cp -r "$out/src/copy" "$out/mnt/copy"
 "$russet" unmount "$out/mnt"
 echo "cp -r and russet unmount took $((SECONDS - start)) s"
+wait "$retry_mount_pid"
+retries=$(write_room_retries "$out/mount.log") || {
+    echo "missing write room retry count" >&2
+    exit 1
+}
+echo "copy-tree: $retries write room retries"
+[[ $retries == 0 ]]
 rm -f "$image.russet-rollback"
 
 "$root/target/debug/roundtrip" expect "$root/fixtures/out/plain-ci.manifest.json" "$out/ops.jsonl" >"$out/copy-tree.manifest.json"
