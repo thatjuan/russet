@@ -72,6 +72,12 @@ cross_delete() (
 	"$here/vm.sh" pull "$vm" "out/$name.ops-results.txt" "$work"
 	python3 "$here/compare.py" "$work/linux.json" "$work/$name.manifest1.json"
 	[[ $(cat "$work/$name.ops-results.txt") == $'ok\nok\nok' ]]
+	python3 -c '
+import json, sys
+entries = json.load(open(sys.argv[1]))["entries"]
+if not any(entry["path"].startswith(".fseventsd/") for entry in entries):
+    sys.exit("the writable macOS mount left no FSEvents records to check")
+' "$work/$name.manifest2.json"
 	"$here/vm.sh" pull "$vm" "$guest_image" "$work"
 	printf '%s\n' '{"op":"unlink","path":"from-macos"}' >"$linux_ops"
 	"$bin/roundtrip" expect "$work/$name.manifest2.json" "$linux_ops" --step C >"$work/after-mac.json"
