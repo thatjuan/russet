@@ -202,7 +202,7 @@ impl Tree<'_> {
             else {
                 continue;
             };
-            self.check_header(&node, &pending, addr, findings);
+            self.check_header(&node, &pending, addr, sizes, findings);
             if exact_xid && rewritten && node.header().is_none_or(|h| h.xid.get() != self.max_xid) {
                 findings.add(
                     Invariant::Objects,
@@ -274,7 +274,7 @@ impl Tree<'_> {
             high: boundary.high.clone(),
         };
         while let Some((addr, node)) = self.load(&pending, node_size, sizes, findings) {
-            self.check_header(&node, &pending, addr, findings);
+            self.check_header(&node, &pending, addr, sizes, findings);
             self.check_keys(&node, &pending, addr, findings);
             if node.is_leaf() || node.level() == 0 {
                 break;
@@ -440,7 +440,7 @@ impl Tree<'_> {
                 },
             };
             // The header first: a mapping to another node shows as that node's identifier.
-            self.check_header(&node, &pending, addr, findings);
+            self.check_header(&node, &pending, addr, sizes, findings);
             if !seen.insert(addr) {
                 let msg = format!("{}: node reached twice", self.what);
                 findings.add(Invariant::Allocation, Some(addr), Some(pending.oid), msg);
@@ -555,7 +555,25 @@ impl Tree<'_> {
         }
     }
 
-    fn check_header(&self, node: &Node, pending: &Pending, addr: u64, findings: &mut Findings) {
+    fn check_header(
+        &self,
+        node: &Node,
+        pending: &Pending,
+        addr: u64,
+        sizes: Option<FixedSizes>,
+        findings: &mut Findings,
+    ) {
+        if let Some(want) = sizes.and_then(|s| fixed_toc(s, node))
+            && node.toc_len() != want
+        {
+            let msg = format!(
+                "{}: table of contents of {} bytes, where a fixed-size node at level {} has {want}",
+                self.what,
+                node.toc_len(),
+                node.level()
+            );
+            findings.add(Invariant::Trees, Some(addr), Some(pending.oid), msg);
+        }
         let Some(header) = node.header() else {
             return;
         };
@@ -659,4 +677,23 @@ impl Tree<'_> {
             previous = Some(key);
         }
     }
+}
+
+/// The table of contents macOS gives every node of a fixed-size tree: room for as many
+/// entries as the node could hold, in steps of eight, an index entry's value being its
+/// child's 8-byte identifier. Every fixed-size node of the fixtures has it, and
+/// `fsck_apfs` rejects an object-map index root without it ("invalid btn_table_space").
+fn fixed_toc(sizes: FixedSizes, node: &Node) -> Option<usize> {
+    const NODE_HEADER: usize = 56;
+    const FOOTER: usize = 40;
+    const ENTRY: usize = 4;
+    let footer = if node.is_root() { FOOTER } else { 0 };
+    let space = node.size().checked_sub(NODE_HEADER)?.checked_sub(footer)?;
+    let val = if node.is_leaf() {
+        sizes.val
+    } else {
+        size_of::<u64>()
+    };
+    let entries = space.checked_div(sizes.key.checked_add(val)?.checked_add(ENTRY)?)?;
+    entries.checked_next_multiple_of(8)?.checked_mul(ENTRY)
 }

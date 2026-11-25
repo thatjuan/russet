@@ -527,7 +527,8 @@ impl MutTree {
                     .checked_add(1)
                     .filter(|&l| l < MAX_DEPTH)
                     .ok_or(Error::NodeFull)?;
-                let root_toc = node.toc_len;
+                // A fixed-size tree's new root gets the full table of its level.
+                let root_toc = self.builder.fixed_toc(level, true).unwrap_or(node.toc_len);
                 node.toc_len = child_toc;
                 let left = plan.new_branch(node)?;
                 node = TreeNode {
