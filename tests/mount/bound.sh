@@ -122,6 +122,7 @@ echo "== two writers until the bound"
 fresh
 : >"$work/done.1"
 : >"$work/done.2"
+writers=()
 for w in 1 2; do
     (
         mkdir "$mnt/w$w" && echo "d w$w" >>"$work/done.$w" || exit 0
@@ -133,13 +134,16 @@ for w in 1 2; do
             n=$((n + 1))
         done
     ) &
+    writers+=("$!")
 done
+readers=()
 for r in 1 2 3 4; do
     ( while mountpoint -q "$mnt" && [[ ! -e $work/stop ]]; do find "$mnt" -maxdepth 2 >/dev/null 2>&1 || true; done ) &
+    readers+=("$!")
 done
-wait %1 %2
+wait "${writers[@]}"
 touch "$work/stop"
-wait
+wait "${readers[@]}"
 cat "$work/done.1" "$work/done.2" >"$work/done"
 finish "two writers"
 
