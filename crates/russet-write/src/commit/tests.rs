@@ -20,10 +20,10 @@ const NOW: u64 = 1_795_500_000_000_000_000;
 const NAME: &[u8] = b"russet-commit";
 const BS: u64 = 4096;
 
-struct Temp(PathBuf);
+pub(super) struct Temp(PathBuf);
 
 impl Temp {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         static NEXT: AtomicU64 = AtomicU64::new(0);
         let name = format!(
             "russet-commit-{}-{}",
@@ -35,7 +35,7 @@ impl Temp {
         Self(path)
     }
 
-    fn image(&self) -> PathBuf {
+    pub(super) fn image(&self) -> PathBuf {
         self.0.join("copy.img")
     }
 }
