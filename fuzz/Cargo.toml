@@ -8,9 +8,12 @@ edition = "2024"
 cargo-fuzz = true
 
 [dependencies]
+arbitrary = { version = "1", features = ["derive"] }
 libfuzzer-sys = "0.4"
 russet-codecs = { path = "../crates/russet-codecs" }
 russet-core = { path = "../crates/russet-core" }
+russet-model = { path = "../crates/russet-model" }
+russet-opfuzz = { path = "../harness/opfuzz" }
 
 # Not part of the main workspace: cargo-fuzz builds it with nightly.
 [workspace]
@@ -95,6 +98,13 @@ bench = false
 [[bin]]
 name = "gpt"
 path = "fuzz_targets/gpt.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "operation_sequence"
+path = "fuzz_targets/operation_sequence.rs"
 test = false
 doc = false
 bench = false

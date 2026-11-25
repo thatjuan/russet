@@ -13,6 +13,7 @@ The reader takes disks from strangers, so every input must end in an error: neve
 | `decmpfs` | a 16-bit length, the `com.apple.decmpfs` value, the resource fork | the inline payload, the chunk index and a read through it |
 | `gpt` | a disk of up to 64 KiB | partition discovery |
 | `decode_zlib`, `decode_lzvn`, `decode_lzfse`, `decode_lzbitmap` | compressed bytes | each codec into a 64 KiB buffer |
+| `operation_sequence` | seed, fixture, length, damage selector and operation edits | [writer operations against the model](../harness/opfuzz/README.md) on clean and damaged images |
 
 Inputs with a second part put it after the image's last whole 4096-byte block.
 
