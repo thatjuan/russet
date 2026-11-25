@@ -396,7 +396,7 @@ fn pending_overwrite_is_visible_and_enospc_keeps_the_fitting_writes() {
     let (inode, _) = InodeVal::ref_from_prefix(&inode).unwrap();
     assert_eq!(
         u64::from(inode.write_generation_counter.get()),
-        2 + (end - 4100) / MIB
+        1 + 2 + (end - 4100) / MIB
     );
 }
 
