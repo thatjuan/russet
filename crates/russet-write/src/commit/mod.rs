@@ -123,6 +123,8 @@ impl<D: WritableDevice + 'static> Session<D> {
         Self::with_rollback_options(device, path, Options::default())
     }
 
+    /// Uses the caller's session policy after the caller has checked eligibility
+    /// and taken the exclusive write hold.
     pub fn with_rollback_options(
         device: Arc<D>,
         path: PathBuf,
@@ -572,5 +574,7 @@ impl<D: WritableDevice> WritableDevice for Partition<D> {
     }
 }
 
+#[cfg(test)]
+mod release_tests;
 #[cfg(test)]
 mod tests;

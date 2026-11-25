@@ -137,6 +137,26 @@ impl SessionAllocation {
     pub fn initially_free(&self, range: &Range<u64>) -> bool {
         self.initially_free.covers(range)
     }
+
+    /// Queue records are released whole, so separate session allocations from
+    /// blocks that belonged to the initial checkpoint even when they touch.
+    fn split_retirements(&self, runs: &Runs) -> Vec<Range<u64>> {
+        let mut pieces = Vec::new();
+        for range in runs.iter() {
+            let mut start = range.start;
+            for free in self.initially_free.intersections(range.clone()) {
+                if start < free.start {
+                    pieces.push(start..free.start);
+                }
+                start = free.end;
+                pieces.push(free);
+            }
+            if start < range.end {
+                pieces.push(start..range.end);
+            }
+        }
+        pieces
+    }
 }
 
 /// A container-wide allocator owned by the transaction. One mutable owner serializes
@@ -512,7 +532,12 @@ impl Allocator {
             .saturating_sub(2)
             .saturating_sub(self.main_queue.nodes())
             .saturating_sub(1);
-        let quick = spare.saturating_mul(QUEUE_LEAF_FLOOR).saturating_sub(key.1);
+        let pending_runs = self.session.as_ref().map_or(key.1, |session| {
+            session.split_retirements(&self.retired).len() as u64
+        });
+        let quick = spare
+            .saturating_mul(QUEUE_LEAF_FLOOR)
+            .saturating_sub(pending_runs);
         let fits = |extra: u64| -> Result<bool, Error> {
             let (nodes, limit) = self.project_main_queue(extra)?;
             Ok(nodes.saturating_add(1) < u64::from(limit))

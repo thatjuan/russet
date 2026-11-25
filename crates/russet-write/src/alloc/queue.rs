@@ -219,21 +219,7 @@ impl Queue {
         let Some(session) = session else {
             return self.append(xid, runs, source);
         };
-        let mut pieces = Vec::new();
-        for range in runs.iter() {
-            let mut start = range.start;
-            for free in session.initially_free.intersections(range.clone()) {
-                if start < free.start {
-                    pieces.push(start..free.start);
-                }
-                start = free.end;
-                pieces.push(free);
-            }
-            if start < range.end {
-                pieces.push(start..range.end);
-            }
-        }
-        self.append_runs(xid, pieces.into_iter(), source)
+        self.append_runs(xid, session.split_retirements(runs).into_iter(), source)
     }
 
     fn append_runs(
