@@ -404,6 +404,38 @@ impl Allocator {
         Ok(())
     }
 
+    /// The main free queue's tree after this transaction's retirements and `extra`
+    /// more one-block runs that coalesce with nothing: its node count and its node
+    /// limit. A queue is refused one node below its limit (`Queue::check_main_limit`).
+    /// It rehearses the append on a copy of the committed queue and changes nothing.
+    pub(crate) fn project_main_queue(&self, extra: u64) -> Result<(u64, u16), Error> {
+        let mut candidate = self.queue_source.load(self.main_queue.reference)?;
+        let mut runs = self.retired.clone();
+        // Past the container's end and two apart: their keys sort after every real
+        // block of this xid, where the real ones go too, and they never merge.
+        let base = add(self.main.committed.len(), 1)?;
+        for i in 0..extra {
+            let start = add(
+                base,
+                i.checked_mul(2).ok_or(Error::Corrupt("queue projection"))?,
+            )?;
+            runs.insert(start..add(start, 1)?)?;
+        }
+        candidate.append(self.xid, &runs, &self.queue_source)?;
+        Ok((candidate.nodes(), candidate.reference.tree_node_limit.get()))
+    }
+
+    /// The nodes of the main free queue's tree as committed.
+    #[cfg(test)]
+    pub(crate) fn main_queue_nodes(&self) -> u64 {
+        self.main_queue.nodes()
+    }
+
+    /// The free blocks this transaction may still take before the floor.
+    pub(crate) fn above_floor(&self) -> u64 {
+        self.free_count.saturating_sub(self.floor)
+    }
+
     fn check_queue_room(&mut self) -> Result<(), Error> {
         if self.pending_checked {
             return Ok(());
