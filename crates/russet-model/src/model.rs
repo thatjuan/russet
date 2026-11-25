@@ -311,7 +311,9 @@ impl Model {
                 if target.is_empty() {
                     return Err(Errno::ENOENT);
                 }
-                if target.len() > TARGET_MAX {
+                // Steps A and B store the target and its NUL as an embedded attribute.
+                let embedded = self.step <= Step::B && target.len() as u64 >= EMBEDDED_XATTR_MAX;
+                if target.len() > TARGET_MAX || embedded {
                     return Err(Errno::ENAMETOOLONG);
                 }
                 self.make(path, Kind::Symlink(target.clone()), SYMLINK_MODE)

@@ -21,4 +21,5 @@ pub mod commit;
 pub mod crash;
 pub mod device;
 pub mod eligibility;
+pub mod ops;
 pub mod txn;

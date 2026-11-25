@@ -10,6 +10,7 @@ description = "Writes APFS volumes: the layers between the writer and the medium
 crash = ["dep:rayon", "dep:russet-model", "dep:sha2"]
 
 [dependencies]
+libc = "0.2"
 log = "0.4"
 russet-core = { version = "0.1.0", path = "../russet-core" }
 rayon = { version = "1.12.0", optional = true }

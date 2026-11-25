@@ -1,0 +1,392 @@
+//! Step A's three creations, staged on a transaction: `create`, `mkdir` and `symlink`
+//! (WRITE-DESIGN.md "Catalog operations in step A"). Each writes what macOS writes for
+//! the same call, as `docs/format/census/` records it, with owner and group 99.
+//!
+//! A caller begins a transaction with `commit::Session::begin` and keeps a `Vec<Created>`
+//! beside it. Each operation stages its records on the transaction and pushes what the
+//! reader should then find, updating a staged parent as it gains children. The caller
+//! prepares the transaction with `Session::prepare`, hands the list to
+//! `Session::commit`, which checks each entry before publishing, and after a successful
+//! commit adds it to the mount's [`SessionCreated`].
+
+use std::collections::BTreeSet;
+
+use russet_core::catalog::{DrecKey, key_header, split_key};
+use russet_core::check::Created;
+use russet_core::names::{NameRule, hash};
+use russet_core::ondisk::catalog::{
+    DT_DIR, DT_LNK, DT_REG, DrecVal, INO_EXT_TYPE_NAME, INODE_NO_RSRC_FORK, InodeVal, S_IFMT,
+    SYMLINK_EA_NAME, TYPE_DIR_REC, TYPE_INODE, TYPE_XATTR, XATTR_DATA_EMBEDDED, XattrVal,
+};
+use russet_core::{FileKind, Inode, InodeId};
+use zerocopy::{FromBytes, IntoBytes};
+
+use crate::eligibility::{may_create_in, may_modify, name_ok};
+use crate::txn::Txn;
+
+/// The owner and group of every new inode: what macOS stores on a volume whose
+/// ownership is ignored, and shows as the user looking at it.
+pub const OWNER: u32 = 99;
+/// The longest name, in bytes of UTF-8.
+pub const NAME_MAX: usize = 255;
+/// The largest embedded attribute value; a symlink target and its NUL must fit.
+const XATTR_MAX_EMBEDDED: usize = 3804;
+/// `XATTR_FILE_SYSTEM_OWNED`: the file system maintains the attribute.
+const XATTR_FILE_SYSTEM_OWNED: u16 = 0x0004;
+/// `XF_DO_NOT_COPY` on an extended field, set on every inode's name.
+const XF_DO_NOT_COPY: u8 = 0x02;
+/// The permission bits a mode may carry besides its type.
+const PERMISSIONS: u16 = 0o7777;
+/// A symlink's mode on macOS, whatever the caller's umask.
+const SYMLINK_MODE: u16 = 0o120_755;
+
+/// Why an operation was refused, with the errno the FUSE server answers.
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error("the name exists in the directory")]
+    Exists,
+    #[error("the name holds a character whose folding russet cannot reproduce exactly")]
+    Unrepresentable,
+    #[error("the name or symlink target is too long")]
+    TooLong,
+    #[error("the name is empty, `.` or `..`, or holds '/' or NUL, or the target holds NUL")]
+    Invalid,
+    #[error("the directory may not be changed by this version")]
+    NotPermitted,
+    #[error("the parent is not a directory")]
+    NotDirectory,
+    #[error("the parent or the symlink target does not exist")]
+    NotFound,
+    #[error(transparent)]
+    Tree(#[from] crate::btree::Error),
+    #[error("corrupt catalog: {0}")]
+    Corrupt(&'static str),
+    #[error("identifier or counter overflow")]
+    Overflow,
+}
+
+impl Error {
+    /// The errno for the FUSE reply.
+    pub fn errno(&self) -> i32 {
+        match self {
+            Error::Exists => libc::EEXIST,
+            Error::Unrepresentable => libc::EILSEQ,
+            Error::TooLong => libc::ENAMETOOLONG,
+            Error::Invalid => libc::EINVAL,
+            Error::NotPermitted => libc::EPERM,
+            Error::NotDirectory => libc::ENOTDIR,
+            Error::NotFound => libc::ENOENT,
+            Error::Tree(_) | Error::Corrupt(_) | Error::Overflow => libc::EIO,
+        }
+    }
+}
+
+/// The inodes a mount has created, by identifier. The operations of #69 change only
+/// these. It starts empty at every mount: after a remount everything is pre-existing.
+#[derive(Debug, Default)]
+pub struct SessionCreated(BTreeSet<u64>);
+
+impl SessionCreated {
+    /// Records the creations of a commit that has returned successfully.
+    pub fn extend(&mut self, created: &[Created]) {
+        self.0.extend(created.iter().map(|c| c.inode.id.0));
+    }
+
+    pub fn contains(&self, id: InodeId) -> bool {
+        self.0.contains(&id.0)
+    }
+}
+
+/// Stages a new empty regular file `name` in `parent`, with permission bits `mode`.
+/// An empty file has no data stream until its first data.
+pub fn create(
+    tx: &mut Txn,
+    staged: &mut Vec<Created>,
+    parent: InodeId,
+    name: &[u8],
+    mode: u16,
+    now: u64,
+) -> Result<InodeId, Error> {
+    let mode = (mode & PERMISSIONS) | (DT_REG << 12);
+    stage(tx, staged, parent, name, mode, None, now)
+}
+
+/// Stages a new empty directory `name` in `parent`, with permission bits `mode`.
+pub fn mkdir(
+    tx: &mut Txn,
+    staged: &mut Vec<Created>,
+    parent: InodeId,
+    name: &[u8],
+    mode: u16,
+    now: u64,
+) -> Result<InodeId, Error> {
+    let mode = (mode & PERMISSIONS) | (DT_DIR << 12);
+    stage(tx, staged, parent, name, mode, None, now)
+}
+
+/// Stages a new symlink `name` in `parent` pointing at `target`, stored with a NUL in
+/// the `com.apple.fs.symlink` attribute.
+pub fn symlink(
+    tx: &mut Txn,
+    staged: &mut Vec<Created>,
+    parent: InodeId,
+    name: &[u8],
+    target: &[u8],
+    now: u64,
+) -> Result<InodeId, Error> {
+    if target.is_empty() {
+        return Err(Error::NotFound);
+    }
+    if target.contains(&0) {
+        return Err(Error::Invalid);
+    }
+    if target.len() >= XATTR_MAX_EMBEDDED {
+        return Err(Error::TooLong);
+    }
+    stage(tx, staged, parent, name, SYMLINK_MODE, Some(target), now)
+}
+
+fn stage(
+    tx: &mut Txn,
+    staged: &mut Vec<Created>,
+    parent: InodeId,
+    name: &[u8],
+    mode: u16,
+    target: Option<&[u8]>,
+    now: u64,
+) -> Result<InodeId, Error> {
+    let rule = tx.name_rule();
+    check_name(rule, name)?;
+    let parent_key = key_header(parent.0, TYPE_INODE);
+    let mut parent_value = tx
+        .catalog()
+        .get(&parent_key)?
+        .and_then(|r| r.value)
+        .ok_or(Error::NotFound)?;
+    let (dir, _) = InodeVal::mut_from_prefix(&mut parent_value)
+        .map_err(|_| Error::Corrupt("parent inode record"))?;
+    if (dir.mode.get() & S_IFMT) >> 12 != DT_DIR {
+        return Err(Error::NotDirectory);
+    }
+    if !may_create_in(dir) || !may_modify(dir) {
+        return Err(Error::NotPermitted);
+    }
+    let entry_key = drec_key(rule, parent.0, name)?;
+    if exists(tx, rule, parent.0, name, &entry_key)? {
+        return Err(Error::Exists);
+    }
+
+    let dt = (mode & S_IFMT) >> 12;
+    let counters = tx.volume_counters_mut();
+    let id = counters.next_obj_id;
+    counters.next_obj_id = id.checked_add(1).ok_or(Error::Overflow)?;
+    let count = match dt {
+        DT_DIR => &mut counters.directories,
+        DT_LNK => &mut counters.symlinks,
+        _ => &mut counters.files,
+    };
+    *count = count.checked_add(1).ok_or(Error::Overflow)?;
+
+    // A directory's count is of its entries; anything else counts its one link.
+    let links = u32::from(dt != DT_DIR);
+    let inode = InodeVal {
+        parent_id: parent.0.into(),
+        private_id: id.into(),
+        create_time: now.into(),
+        mod_time: now.into(),
+        change_time: now.into(),
+        access_time: now.into(),
+        internal_flags: INODE_NO_RSRC_FORK.into(),
+        nchildren_or_nlink: links.into(),
+        default_protection_class: 0.into(),
+        write_generation_counter: 1.into(),
+        bsd_flags: 0.into(),
+        owner: OWNER.into(),
+        group: OWNER.into(),
+        mode: mode.into(),
+        pad1: 0.into(),
+        uncompressed_size: 0.into(),
+    };
+    let mut value = inode.as_bytes().to_vec();
+    value.extend(name_field(name)?);
+    let catalog = tx.catalog_mut();
+    catalog.insert(&key_header(id, TYPE_INODE), Some(value))?;
+    let entry = DrecVal {
+        file_id: id.into(),
+        date_added: now.into(),
+        flags: dt.into(),
+    };
+    catalog.insert(&entry_key, Some(entry.as_bytes().to_vec()))?;
+    if let Some(target) = target {
+        let (key, value) = symlink_record(id, target)?;
+        catalog.insert(&key, Some(value))?;
+    }
+
+    let (dir, _) = InodeVal::mut_from_prefix(&mut parent_value)
+        .map_err(|_| Error::Corrupt("parent inode record"))?;
+    let children = dir.nchildren_or_nlink.get().checked_add(1);
+    let generation = dir.write_generation_counter.get().checked_add(1);
+    dir.nchildren_or_nlink = children.ok_or(Error::Overflow)?.into();
+    dir.write_generation_counter = generation.ok_or(Error::Overflow)?.into();
+    dir.mod_time = now.into();
+    dir.change_time = now.into();
+    catalog.replace(&parent_key, Some(parent_value))?;
+
+    let time = i64::try_from(now).map_err(|_| Error::Overflow)?;
+    let kind = match dt {
+        DT_DIR => FileKind::Dir,
+        DT_LNK => FileKind::Symlink,
+        _ => FileKind::File,
+    };
+    // A parent created in this transaction is read back with its new child.
+    if let Some(dir) = staged.iter_mut().find(|c| c.inode.id == parent) {
+        dir.inode.nlink = dir.inode.nlink.checked_add(1).ok_or(Error::Overflow)?;
+        dir.inode.mtime_ns = time;
+        dir.inode.ctime_ns = time;
+    }
+    staged.push(Created {
+        parent,
+        name: name.to_vec(),
+        inode: Inode {
+            id: InodeId(id),
+            parent,
+            kind,
+            mode,
+            uid: OWNER,
+            gid: OWNER,
+            nlink: if kind == FileKind::Dir { 2 } else { 1 },
+            size: 0,
+            allocated: 0,
+            atime_ns: time,
+            mtime_ns: time,
+            ctime_ns: time,
+            crtime_ns: time,
+            bsd_flags: 0,
+            rdev: None,
+            sparse_bytes: 0,
+            private_id: id,
+            name: Some(name.to_vec()),
+            compression: None,
+        },
+        symlink: target.map(<[u8]>::to_vec),
+    });
+    Ok(InodeId(id))
+}
+
+/// The refusals a name meets before the directory is looked at.
+fn check_name(rule: NameRule, name: &[u8]) -> Result<(), Error> {
+    if name.is_empty() || name == b"." || name == b".." || name.contains(&b'/') || name.contains(&0)
+    {
+        return Err(Error::Invalid);
+    }
+    if name.len() > NAME_MAX {
+        return Err(Error::TooLong);
+    }
+    if !name_ok(rule, name) {
+        return Err(Error::Unrepresentable);
+    }
+    Ok(())
+}
+
+/// The directory-entry key of `name` in `dir`: on a hashed volume the length (with the
+/// NUL) and the hash of the name's canonical form, otherwise the length alone.
+fn drec_key(rule: NameRule, dir: u64, name: &[u8]) -> Result<Vec<u8>, Error> {
+    let len = name.len().checked_add(1).ok_or(Error::Overflow)?;
+    let mut key = key_header(dir, TYPE_DIR_REC).to_vec();
+    if rule.hashed() {
+        let canonical = rule.canonical(name).ok_or(Error::Unrepresentable)?;
+        let word = (hash(&canonical) << 10) | u32::try_from(len).map_err(|_| Error::TooLong)?;
+        key.extend_from_slice(&word.to_le_bytes());
+    } else {
+        let len = u16::try_from(len).map_err(|_| Error::TooLong)?;
+        key.extend_from_slice(&len.to_le_bytes());
+    }
+    key.extend_from_slice(name);
+    key.push(0);
+    Ok(key)
+}
+
+/// Whether `dir` has an entry the volume treats as `name`. On a hashed volume every
+/// entry with the same hash is compared by canonical form, which finds `Café` in NFC
+/// and NFD alike and, on a case-insensitive volume, `README` beside `readme`.
+fn exists(tx: &Txn, rule: NameRule, dir: u64, name: &[u8], key: &[u8]) -> Result<bool, Error> {
+    if !rule.hashed() {
+        return Ok(tx.catalog().get(key)?.is_some());
+    }
+    let canonical = rule.canonical(name);
+    let word = key
+        .get(8..12)
+        .and_then(|w| w.first_chunk::<4>())
+        .map(|w| u32::from_le_bytes(*w))
+        .ok_or(Error::Corrupt("directory-entry key"))?;
+    let hash_bits = word >> 10;
+    let mut from = key_header(dir, TYPE_DIR_REC).to_vec();
+    from.extend_from_slice(&(hash_bits << 10).to_le_bytes());
+    let mut found = false;
+    let mut bad = false;
+    tx.catalog().scan(&from, |record| {
+        if !matches!(split_key(&record.key), Some((id, TYPE_DIR_REC, _)) if id == dir) {
+            return false;
+        }
+        match DrecKey::parse(&record.key, rule, 0) {
+            Ok(Some(entry)) if entry.field >> 10 == hash_bits => {
+                found = rule.canonical(entry.name) == canonical;
+                !found
+            }
+            Ok(Some(_)) => false,
+            _ => {
+                bad = true;
+                false
+            }
+        }
+    })?;
+    if bad {
+        return Err(Error::Corrupt("directory-entry key"));
+    }
+    Ok(found)
+}
+
+/// The name extended field every inode carries: one field, `INO_EXT_TYPE_NAME` with
+/// `XF_DO_NOT_COPY`, holding the name and a NUL, padded to eight bytes.
+fn name_field(name: &[u8]) -> Result<Vec<u8>, Error> {
+    let len = name.len().checked_add(1).ok_or(Error::Overflow)?;
+    let padded = len.checked_next_multiple_of(8).ok_or(Error::Overflow)?;
+    let len16 = u16::try_from(len).map_err(|_| Error::TooLong)?;
+    let padded16 = u16::try_from(padded).map_err(|_| Error::TooLong)?;
+    let mut field = Vec::with_capacity(padded.saturating_add(8));
+    field.extend_from_slice(&1u16.to_le_bytes());
+    field.extend_from_slice(&padded16.to_le_bytes());
+    field.extend_from_slice(&[INO_EXT_TYPE_NAME, XF_DO_NOT_COPY]);
+    field.extend_from_slice(&len16.to_le_bytes());
+    field.extend_from_slice(name);
+    field.resize(
+        field
+            .len()
+            .saturating_add(padded.saturating_sub(name.len())),
+        0,
+    );
+    Ok(field)
+}
+
+/// The `com.apple.fs.symlink` record of symlink `id`: embedded and owned by the file
+/// system, the target and a NUL.
+fn symlink_record(id: u64, target: &[u8]) -> Result<(Vec<u8>, Vec<u8>), Error> {
+    let name_len =
+        u16::try_from(SYMLINK_EA_NAME.len().saturating_add(1)).map_err(|_| Error::Overflow)?;
+    let mut key = key_header(id, TYPE_XATTR).to_vec();
+    key.extend_from_slice(&name_len.to_le_bytes());
+    key.extend_from_slice(SYMLINK_EA_NAME);
+    key.push(0);
+    let data_len = target.len().checked_add(1).ok_or(Error::Overflow)?;
+    let head = XattrVal {
+        flags: (XATTR_DATA_EMBEDDED | XATTR_FILE_SYSTEM_OWNED).into(),
+        xdata_len: u16::try_from(data_len).map_err(|_| Error::TooLong)?.into(),
+    };
+    let mut value = head.as_bytes().to_vec();
+    value.extend_from_slice(target);
+    value.push(0);
+    Ok((key, value))
+}
+
+#[cfg(test)]
+mod tests;
