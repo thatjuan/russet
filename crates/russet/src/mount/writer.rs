@@ -73,6 +73,8 @@ struct State {
     writing: HashMap<u64, u32>,
     /// Why the mount went read-only, once it has.
     failed: Option<String>,
+    /// Whether a failure lost staged changes; stopping at the queue's bound loses none.
+    lost: bool,
     closed: bool,
 }
 
@@ -91,6 +93,7 @@ impl Writer {
                 last_change: None,
                 writing: HashMap::new(),
                 failed: None,
+                lost: false,
                 closed: false,
             }),
             reader: RwLock::new(Arc::new(reader)),
@@ -410,7 +413,9 @@ impl Writer {
     /// `fsync` and `fsyncdir`: commits whatever is staged and returns once it is durable.
     pub fn sync(&self) -> Result<(), Errno> {
         let mut state = self.lock();
-        if state.failed.is_some() && state.tx.is_none() {
+        // After a failure that lost changes nothing is durable that was not before;
+        // stopping at the bound committed everything first.
+        if state.lost {
             return Err(Errno::EIO);
         }
         self.commit(&mut state)
@@ -451,7 +456,7 @@ impl Writer {
             info!("closed the image cleanly");
         }
         match (&state.failed, committed) {
-            (None, Ok(())) => Ok(()),
+            (_, Ok(())) if !state.lost => Ok(()),
             (failed, _) => Err(failed.clone().unwrap_or_default()),
         }
     }
@@ -461,7 +466,8 @@ impl Writer {
         self.lock().tx.as_ref().map(Txn::available)
     }
 
-    /// Notes a change: the timer's clocks, and a commit at once past the size bound.
+    /// Notes a change: the timer's clocks, and a commit at once past the size bound or
+    /// when the next commit would have no room for another operation.
     fn changed(&self, state: &mut State) -> Result<(), Errno> {
         let now = Instant::now();
         state.first_change.get_or_insert(now);
@@ -471,10 +477,31 @@ impl Writer {
             .as_ref()
             .map_or(0, |tx| tx.catalog().changed_nodes().count());
         let block = state.session.committed().block_size() as usize;
-        if staged.saturating_mul(block) > MAX_STAGED_BYTES {
+        if staged.saturating_mul(block) > MAX_STAGED_BYTES || !has_room(state.tx.as_ref()) {
             self.commit(state)?;
+            self.measure_room(state);
         }
         Ok(())
+    }
+
+    /// After a commit made for room: when even an empty transaction leaves no room for
+    /// another operation, the main free queue's bound or the floor is reached, and the
+    /// mount goes read-only having committed everything it answered (issue 127).
+    fn measure_room(&self, state: &mut State) {
+        if state.failed.is_some() {
+            return;
+        }
+        match state.session.begin() {
+            Ok(tx) if has_room(Some(&tx)) => state.tx = Some(tx),
+            Ok(_) => fail(
+                state,
+                "the main free queue or the free-space floor leaves no room for another \
+                 change. Everything written so far is committed. Mount the volume on a Mac \
+                 once, which releases the blocks queued for freeing; writing can then resume"
+                    .into(),
+            ),
+            Err(err) => fail(state, format!("cannot begin a transaction: {err}")),
+        }
     }
 
     /// Commits the open transaction, if it has changes. A failure makes the mount
@@ -517,6 +544,7 @@ impl Writer {
                 // of and the attributes it cached for the touched inodes.
                 let touched = std::mem::take(&mut state.touched).into_iter().collect();
                 self.forget(names.into_iter().collect(), touched);
+                state.lost = true;
                 fail(state, commit_failure(&err));
                 Err(Errno::EIO)
             }
@@ -576,6 +604,18 @@ impl State {
             Ok(())
         }
     }
+}
+
+/// Whether a commit after one more operation on `tx` would still pass the main free
+/// queue's bound and the floor. A projection that fails to read counts as no room.
+fn has_room(tx: Option<&Txn>) -> bool {
+    tx.is_none_or(|tx| match tx.headroom() {
+        Ok(room) => room.fits_another(),
+        Err(err) => {
+            warn!("cannot project the next commit: {err}");
+            false
+        }
+    })
 }
 
 /// Makes the mount read-only, with `why` logged and kept for `failure`.
