@@ -393,8 +393,7 @@ fn a_full_index_splits_below_an_existing_root() {
     panic!("no non-root index split");
 }
 
-fn two_level_catalog(disk: &Image, leaves: &[Vec<Record>]) -> MutTree {
-    let kind = Kind::Catalog;
+fn indexed(disk: &Image, kind: Kind, leaves: &[Vec<Record>]) -> MutTree {
     let mut info = kind.info();
     let builder = NodeBuilder::new(&info, kind.max_key()).unwrap();
     let mut index = Vec::new();
@@ -441,7 +440,7 @@ fn removing_the_last_record_detaches_the_leaf_and_fixes_the_separator() {
         key: Kind::Catalog.key(1),
         value: Some(vec![2; 20]),
     };
-    let mut tree = two_level_catalog(&disk, &[vec![a.clone()], vec![b.clone()]]);
+    let mut tree = indexed(&disk, Kind::Catalog, &[vec![a.clone()], vec![b.clone()]]);
     tree.remove(&a.key).unwrap();
     assert_eq!(
         tree.removed_nodes().collect::<Vec<_>>(),
@@ -461,7 +460,7 @@ fn removing_the_last_record_is_refused_if_it_would_empty_the_parent() {
         key: Kind::Catalog.key(0),
         value: Some(vec![1; 130]),
     };
-    let mut tree = two_level_catalog(&disk, &[vec![record.clone()]]);
+    let mut tree = indexed(&disk, Kind::Catalog, &[vec![record.clone()]]);
     assert!(matches!(tree.remove(&record.key), Err(Error::EmptyParent)));
     assert_eq!(tree.changed_nodes().count(), 0);
     assert_eq!(tree.removed_nodes().count(), 0);
@@ -470,6 +469,32 @@ fn removing_the_last_record_is_refused_if_it_would_empty_the_parent() {
         Kind::Catalog,
         &BTreeMap::from([(record.key, record.value)]),
     );
+}
+
+#[test]
+fn a_relocated_physical_child_copies_the_parent_while_a_virtual_child_keeps_its_id() {
+    for (kind, expected) in [
+        (Kind::Omap, vec![NodeId::Existing(2), NodeId::Existing(1)]),
+        (Kind::Catalog, vec![NodeId::Existing(2)]),
+    ] {
+        let disk = Image::new();
+        let key = kind.key(0);
+        let record = Record {
+            key: key.clone(),
+            value: Some(vec![1; 16]),
+        };
+        let mut tree = indexed(&disk, kind, &[vec![record]]);
+        let original = disk.0.to_vec();
+        let value = Some(vec![2; 16]);
+        tree.replace(&key, value.clone()).unwrap();
+        assert_eq!(
+            tree.changed_nodes().map(|n| n.id()).collect::<Vec<_>>(),
+            expected
+        );
+        assert_eq!(disk.0.to_vec(), original);
+        disk.check(&tree, kind, &BTreeMap::from([(key, value)]));
+        assert_eq!(&disk.0.to_vec()[..3 * SIZE], &original[..3 * SIZE]);
+    }
 }
 
 #[test]

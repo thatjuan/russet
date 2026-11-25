@@ -30,7 +30,7 @@ pub enum NodeId {
     New(u64),
 }
 
-/// The original location of a node, used to free its block and update its mapping.
+/// The original identifier and block of a committed node.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NodeLocation {
     pub oid: u64,
