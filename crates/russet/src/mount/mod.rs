@@ -316,6 +316,7 @@ fn serve(
                         );
                         info!("{}", read_stats(&device));
                         info!("caches: {}", stats.cache_stats());
+                        log_write_room_retries("");
                     }
                     Ok(signal) => {
                         info!("{signal}: unmounting");
@@ -334,12 +335,20 @@ fn serve(
     session.run()?;
     debug!("caches at unmount: {}", volume.cache_stats());
     if let Some(writer) = writer {
+        log_write_room_retries(" at unmount");
         writer.close().map_err(|err| Failure {
             code: 1,
             message: format!("the last commit failed: {err}"),
         })?;
     }
     Ok(())
+}
+
+fn log_write_room_retries(when: &str) {
+    info!(
+        "write room retries{when}: {}",
+        writer::WRITE_ROOM_RETRIES.load(Ordering::Relaxed)
+    );
 }
 
 /// The read counters: requests and their average size, and the device reads behind

@@ -31,6 +31,8 @@ use omap::ObjectMap;
 use place::{Placement, Plan};
 
 const MAX_CATALOG_KEY: usize = 268;
+/// Largest write request the mount accepts and budgets for when projecting headroom.
+pub const MAX_WRITE_BYTES: u32 = 1 << 20;
 /// The two xid copies beyond the documented volume fields, as seen in the fixtures.
 const VOLUME_XID_OFFSETS: [usize; 2] = [1056, 1120];
 
@@ -331,45 +333,6 @@ impl Txn {
         let extent = self.allocator.alloc(blocks, hint)?;
         self.data_extents.push(extent);
         Ok(extent)
-    }
-
-    pub(crate) fn reserve_write(
-        &mut self,
-        needs: &[u64],
-        hint: Option<u64>,
-        file_runs: u64,
-    ) -> Result<Vec<Vec<Extent>>, crate::alloc::Error> {
-        let existing = self
-            .files
-            .values()
-            .map(|file| file.staged_runs())
-            .fold(file_runs, u64::saturating_add);
-        // A changed key can split every node in its path and add a root. Include
-        // both object maps and their objects as well as the catalog and extent tree.
-        let nodes = |tree: &MutTree| tree.height().saturating_mul(2).saturating_add(1);
-        let catalog = nodes(&self.catalog);
-        let omap = nodes(&self.volume_omap.tree);
-        let extentref = nodes(&self.extentref);
-        let base = self
-            .catalog
-            .dirty_count()
-            .saturating_mul(omap.saturating_add(1))
-            .saturating_add(self.extentref.dirty_count())
-            .saturating_add(nodes(&self.container_omap.tree))
-            .saturating_add(3);
-        let extents = self.allocator.alloc_scattered(needs, hint, |more| {
-            let edits = existing.saturating_add(more as u64).saturating_mul(3);
-            base.saturating_add(
-                edits.saturating_mul(catalog.saturating_mul(omap.saturating_add(1))),
-            )
-            .saturating_add(
-                (more as u64)
-                    .saturating_add(existing)
-                    .saturating_mul(extentref),
-            )
-        })?;
-        self.data_extents.extend(extents.iter().flatten().copied());
-        Ok(extents)
     }
 
     pub(crate) fn owns_data(&self, range: &std::ops::Range<u64>) -> bool {

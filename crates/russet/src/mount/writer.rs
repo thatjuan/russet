@@ -15,6 +15,7 @@
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
 use std::os::unix::ffi::OsStrExt;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -42,6 +43,8 @@ const MAX_STAGED_BYTES: usize = 16 << 20;
 const MAX_LISTED: usize = 1024;
 /// How often the timer thread looks.
 pub const TICK: Duration = Duration::from_millis(200);
+/// Writes that reached the commit-and-retry fallback for space or queue room.
+pub(super) static WRITE_ROOM_RETRIES: AtomicU64 = AtomicU64::new(0);
 
 /// What a creation makes.
 pub enum Kind<'a> {
@@ -213,6 +216,7 @@ impl Writer {
             Err(err)
                 if refused_for_room(&err) && state.tx.as_ref().is_some_and(|tx| !tx.is_empty()) =>
             {
+                WRITE_ROOM_RETRIES.fetch_add(1, Ordering::Relaxed);
                 log::debug!("committing for a write refused for room: {err}");
                 self.commit(state)?;
                 self.measure_room(state);
