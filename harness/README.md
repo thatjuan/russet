@@ -43,15 +43,6 @@ A round passes when both runs of `fsck_apfs` pass, macOS's first manifest matche
 - **Interruptions.** VMPal updates itself and relaunches, which suspends the VMs it runs. A round that fails in a `vm.sh` step while its VM is no longer running or answering over SSH is recorded with the verdict `interrupted`, not `fail`, and counted apart. Its image and model are put back as they were before the round, the VM is turned off and reverted, and the round runs again, up to three times. After a fourth interruption of the same round, the run stops. A failure in a healthy VM, such as `fsck_apfs` rejecting the image, is always a result.
 - **Replay.** `roundtrip replay` runs the line's chain again from its first round with the same seeds and options, up to that round, and prints each verdict. `--plant` tells the model, in one seeded round per release, that a file holds other content; that round must fail, and its line must fail again on replay.
 
-### The census
-
-```sh
-harness/census.sh [<op>...]
-harness/census-pages.py [<op>...]
-```
-
-`census.sh` performs each operation `guest/census-op.sh` lists on macOS (all of them when none is named), in `russet-macos27` and then `russet-macos26` (`RUSSET_CENSUS_VMS`), under the lock. For each, the guest makes a fresh 40 MiB raw image formatted by `newfs_apfs`, lays down a small baseline, and copies the image once the baseline is unmounted. It then mounts the image again, performs the operation, unmounts and copies it again, and checks both copies with `fsck_apfs -n`. Back on this host, `russet census` compares the two states. Results go to `target/harness/census/<vm>/<op>/`. `census-pages.py` turns them into [docs/format/census/](../docs/format/census/README.md), keeping each page's hand-written comparison with the write-path note. All 18 operations of the first run on both VMs took about 3 minutes on 2026-11-24: about 2 s per operation, judging by when the results arrived, and the rest booting and shutting down.
-
 #### Measured rate
 
 Each round trip took the no-op writer and 20 macOS operations through `plain-ci` (100 MiB), `plain-cs` and `gpt` (40 MiB), in chains of five, measured on 2026-11-25:
@@ -62,6 +53,15 @@ Each round trip took the no-op writer and 20 macOS operations through `plain-ci`
 | macOS 27.2.1 in `russet-macos27`, before it hung | 10 | 0 | 4 to 5 s after a 17 s first round | about 700, with a revert every 50 | about 1.5 h | about 14 h |
 
 The VM figure comes from the trial runs, since VMPal could not revert either VM afterwards; it needs a full run of 200 per release once they are back. With the releases in parallel, a step gate's 1,000 round trips on each takes about as long as the slower of the two.
+
+### The census
+
+```sh
+harness/census.sh [<op>...]
+harness/census-pages.py [<op>...]
+```
+
+`census.sh` performs each operation `guest/census-op.sh` lists on macOS (all of them when none is named), in `russet-macos27` and then `russet-macos26` (`RUSSET_CENSUS_VMS`), under the lock. For each, the guest makes a fresh 40 MiB raw image formatted by `newfs_apfs`, lays down a small baseline, and copies the image once the baseline is unmounted. It then mounts the image again, performs the operation, unmounts and copies it again, and checks both copies with `fsck_apfs -n`. Back on this host, `russet census` compares the two states. Results go to `target/harness/census/<vm>/<op>/`. `census-pages.py` turns them into [docs/format/census/](../docs/format/census/README.md), keeping each page's hand-written comparison with the write-path note. All 18 operations of the first run on both VMs took about 3 minutes on 2026-11-24: about 2 s per operation, judging by when the results arrived, and the rest booting and shutting down.
 
 ### main-mac as a host
 
