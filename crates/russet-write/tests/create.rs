@@ -319,7 +319,7 @@ fn writes_at_block_boundaries_and_across_holes() {
 }
 
 #[test]
-fn pending_overwrite_is_visible_and_enospc_keeps_the_fitting_writes() {
+fn rewrites_are_visible_and_enospc_keeps_the_fitting_writes() {
     let (image, _) = start("file-data-enospc", "plain-cs-100");
     let mut session = Session::open_image(&image).unwrap();
     let now = now();
@@ -379,15 +379,24 @@ fn pending_overwrite_is_visible_and_enospc_keeps_the_fitting_writes() {
     let prepared = session.prepare(tx, now).unwrap();
     session.commit(prepared, &staged, &[]).unwrap();
     let mut tx = session.begin().unwrap();
-    let err = ops::write(&mut session, &mut tx, &mut [], id, 4096, b"old block", now).unwrap_err();
-    assert_eq!(err.errno(), libc::EPERM);
-    tx.abandon();
+    let patch = b"new block";
+    assert_eq!(
+        ops::write(&mut session, &mut tx, &mut [], id, 4096, patch, now).unwrap(),
+        patch.len()
+    );
+    let prepared = session.prepare(tx, now).unwrap();
+    session.commit(prepared, &[], &[]).unwrap();
     session.close_clean().unwrap();
     let (_, volume) = reopen(&image);
     assert!(volume.lookup(ROOT, b"abandoned").unwrap().is_none());
     assert_eq!(volume.inode(id).unwrap().size, end);
-    assert_eq!(volume.read(id, 4092, &mut read).unwrap(), read.len());
-    assert_eq!(&read, b"\0\0aXYdef");
+    let mut rewritten = [0xff; 18];
+    assert_eq!(
+        volume.read(id, 4092, &mut rewritten).unwrap(),
+        rewritten.len()
+    );
+    assert_eq!(&rewritten[..13], b"\0\0aXnew block");
+    assert_eq!(&rewritten[13..], &bytes[5..10]);
     let inode = volume
         .catalog()
         .get(&key_header(id.0, TYPE_INODE))
@@ -396,7 +405,7 @@ fn pending_overwrite_is_visible_and_enospc_keeps_the_fitting_writes() {
     let (inode, _) = InodeVal::ref_from_prefix(&inode).unwrap();
     assert_eq!(
         u64::from(inode.write_generation_counter.get()),
-        1 + 2 + (end - 4100) / MIB
+        1 + 3 + (end - 4100) / MIB
     );
 }
 
