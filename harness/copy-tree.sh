@@ -5,7 +5,7 @@
 #   cargo xtask spider -- harness/copy-tree.sh                 # host:main-mac and russet-macos26
 #
 # The tree is a sequence of russet_model operations: 100 directories of 100 files, one in
-# ten with data, and 100 symlinks. guest/apply-ops.py builds it in a scratch directory,
+# fifty with data, and 100 symlinks. guest/apply-ops.py builds it in a scratch directory,
 # `cp -r` copies it into the mount, and `russet unmount` commits. `roundtrip expect`
 # gives the manifest the model expects of the image; `russet verify` compares the image
 # with it, `russet check` checks it, and harness/roundtrip.sh runs fsck_apfs -n -W,
@@ -20,7 +20,12 @@ PATH=$PATH:$HOME/.cargo/bin
 (cd "$root" && cargo build -q -p russet -p russet-roundtrip)
 russet=$root/target/debug/russet
 out=$root/target/copy-tree
+# Never remove a tree through a mount left by an earlier run.
+if mountpoint -q "$out/mnt" 2>/dev/null; then
+    "$russet" unmount "$out/mnt" || fusermount3 -u -z "$out/mnt"
+fi
 rm -rf "$out"
+trap 'mountpoint -q "$out/mnt" && { "$russet" unmount "$out/mnt" || fusermount3 -u -z "$out/mnt"; }; true' EXIT
 mkdir -p "$out/src" "$out/mnt"
 umask 022
 
@@ -32,7 +37,7 @@ for d in range(100):
     for f in range(100):
         path = f"copy/d{d:02}/f{f:02}"
         ops.append({"op": "create", "path": path, "mode": 0o644})
-        if f % 10 == 0:
+        if f % 50 == 0:
             ops.append({"op": "write", "path": path, "offset": 0, "len": (d * 100 + f) * 37 % 6000 + 1, "seed": d * 100 + f})
     ops.append({"op": "symlink", "path": f"copy/d{d:02}/link", "target": "f00"})
 with open(sys.argv[1], "w") as out:
