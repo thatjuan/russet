@@ -58,7 +58,7 @@ Each round trip took the no-op writer and 20 macOS operations through `plain-ci`
 | Where | Round trips | Failed | Mean per round trip | Round trips an hour | Step gate, 1,000 | Stage 1 exit, 10,000 |
 |---|---|---|---|---|---|---|
 | macOS 27.2.1 on `host:main-mac` | 200 | 0 | 3.4 s | 1,060 | 57 min | 9.5 h |
-| macOS 27.2.1 in `russet-macos27`, before it hung | 9 | 0 | 4 to 5 s after a 17 s first round | about 700, with a revert every 50 | about 1.5 h | about 14 h |
+| macOS 27.2.1 in `russet-macos27`, before it hung | 10 | 0 | 4 to 5 s after a 17 s first round | about 700, with a revert every 50 | about 1.5 h | about 14 h |
 
 The VM figure comes from the trial runs, since VMPal could not revert either VM afterwards; it needs a full run of 200 per release once they are back. With the releases in parallel, a step gate's 1,000 round trips on each takes about as long as the slower of the two.
 
