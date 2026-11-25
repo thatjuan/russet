@@ -140,6 +140,7 @@ impl<'a> Chain<'a> {
         // 1. On Linux: the writer's operations, the checker, the expected manifest.
         let mut ops = generate_from(&self.model, linux_seed, self.cfg.linux_ops);
         if vm.is_host() {
+            ops.retain(|op| !hidden_from_the_walk(op));
             ops.iter_mut().for_each(keep_searchable);
         }
         for (op, result) in writer.apply(&self.image, &ops)? {
@@ -339,6 +340,17 @@ pub fn unpack(gz: &Path, out: &Path) -> Result<(), String> {
     file.set_len(len).map_err(|e| e.to_string())
 }
 
+/// Whether `op` names a path that macOS keeps to root, such as `.fseventsd` and what is
+/// in it. On a host target the walk cannot list those, so the model rebuilt from its
+/// manifest would forget what the Linux operations put there; there they are dropped.
+fn hidden_from_the_walk(op: &Op) -> bool {
+    let to = match op {
+        Op::Rename { to, .. } | Op::Link { to, .. } => Some(to.as_str()),
+        _ => None,
+    };
+    op.path().into_iter().chain(to).any(allowed_path)
+}
+
 /// On a host target macOS's walk runs as the user, who cannot look inside a directory
 /// left without u+rx (`apply-ops.py` skips such a chmod for the same reason). There the
 /// Linux operations keep those bits in every mode they give, so a directory keeps them.
@@ -351,6 +363,33 @@ fn keep_searchable(op: &mut Op) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The gate (#72) met a directory russet made in `.fseventsd`, which the walk on
+    /// main-mac left out, so the next round's model said ENOENT where the writer, which
+    /// found it, said EPERM.
+    #[test]
+    fn a_host_leaves_what_macos_keeps_to_root_alone() {
+        let ops = [
+            Op::Mkdir {
+                path: ".fseventsd/x y".into(),
+                mode: 0o755,
+            },
+            Op::Rename {
+                from: "a".into(),
+                to: ".fseventsd/a".into(),
+            },
+            Op::Rmdir {
+                path: ".fseventsd".into(),
+            },
+            Op::Rename {
+                from: "a".into(),
+                to: "b".into(),
+            },
+            Op::Commit,
+        ];
+        let kept: Vec<_> = ops.iter().filter(|op| !hidden_from_the_walk(op)).collect();
+        assert_eq!(kept, [&ops[3], &ops[4]]);
+    }
 
     /// The gate (#72) met a directory chmodded to 0600 by russet, which the walk on
     /// main-mac could list but not look inside.
