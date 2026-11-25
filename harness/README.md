@@ -51,6 +51,18 @@ harness/census-pages.py [<op>...]
 
 `census.sh` performs each operation `guest/census-op.sh` lists on macOS (all of them when none is named), in `russet-macos27` and then `russet-macos26` (`RUSSET_CENSUS_VMS`), under the lock. For each, the guest makes a fresh 40 MiB raw image formatted by `newfs_apfs`, lays down a small baseline, and copies the image once the baseline is unmounted. It then mounts the image again, performs the operation, unmounts and copies it again, and checks both copies with `fsck_apfs -n`. Back on this host, `russet census` compares the two states. Results go to `target/harness/census/<vm>/<op>/`. `census-pages.py` turns them into [docs/format/census/](../docs/format/census/README.md), keeping each page's hand-written comparison with the write-path note. All 18 operations of the first run on both VMs took about 3 minutes on 2026-11-24: about 2 s per operation, judging by when the results arrived, and the rest booting and shutting down.
 
+### main-mac as a host
+
+The target `host:main-mac` gives `vm.sh`'s verbs to main-mac itself, which runs macOS 27.2.1 (26B131) like `russet-macos27`. It exists for when that VM cannot be used: on 2026-11-24, VMPal could not shut it down or revert it. main-mac is Juan's development machine, so the target keeps to these rules:
+
+- **User only.** It runs as the user who logs in there, and never calls `sudo`, since `sudo` asks for a password there. `vm.sh run` sets `RUSSET_HOST=1`, and the guest scripts then skip `sudo`. The manifest walk skips directories it may not list, such as the `.fseventsd` a read-write mount leaves to root, which the comparisons allow.
+- **Files.** All files live in a run folder, `/Volumes/ExtendedStorage/development/russet-harness/run`. `start` and `revert` make it afresh, after checking that ExtendedStorage is mounted, and `stop` deletes it. `vm.sh run` sets `HOME` to that folder, so `images/`, `out/` and `harness/` are where the guest scripts expect them. Mount points are the exception: macOS refuses a user's mount on any directory of ExtendedStorage, which is itself mounted `noowners`, so they go in `~/.russet-harness-mnt`, which `start` makes and `stop` deletes.
+- **Disks.** Only images in the run folder are attached, with `hdiutil attach -nobrowse -nomount -noautofsck`. `stop` and `revert` detach only the images whose path is under the run folder, as `hdiutil info` lists them; no other disk, volume or mount is touched.
+- **No system-wide changes.** Nothing changes Spotlight, settings, Finder or other processes.
+- **SSH.** `vm.sh` reaches main-mac with the harness key, which must stay unrestricted for this target, since it runs commands other than the gate. Like the VMs, the target is used under the harness lock.
+
+For example, `harness/roundtrip.sh fixtures/out/plain-cs.img.gz fixtures/out/plain-cs.manifest.json host:main-mac`, or `roundtrip run --release 27 --target 27=host:main-mac`.
+
 ### One run at a time
 
 Every run reverts the VMs, so two runs at once break each other. A run therefore holds the harness lock: an `flock` on `~/.russet-harness.lock` on spider, taken directly there and through an SSH session to spider from any other host, so runs from spider, main-mac and jmbp all queue on the same lock. `roundtrip.sh` takes it for its whole run. A bare `vm.sh` call takes it for that one call, unless the script running it already holds it. An experiment made of several `vm.sh` calls runs under `locked.sh`, so that nothing else gets in between:
