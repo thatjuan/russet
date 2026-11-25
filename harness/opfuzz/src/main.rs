@@ -41,6 +41,10 @@ enum Command {
     },
     /// Replay a saved case, using its operation list even if the generator has changed.
     Replay { case: PathBuf },
+    /// Apply ops.jsonl, one `russet_model::Op` per line, to an image file as
+    /// `russet mount --read-write` would, printing each operation's result; for
+    /// replaying a round trip's Linux side (`roundtrip ops`).
+    Apply { image: PathBuf, ops: PathBuf },
     /// Judge every crash state of every one- and two-operation workload (#71).
     Crash {
         #[arg(long, default_value = "gpt")]
@@ -131,6 +135,16 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
             println!("{total}");
             if total.failed != 0 {
                 return Err(first_failure(&reports).into());
+            }
+        }
+        Command::Apply { image, ops } => {
+            let ops = std::fs::read_to_string(ops)?
+                .lines()
+                .filter(|l| !l.trim().is_empty())
+                .map(russet_model::Op::parse)
+                .collect::<Result<Vec<_>, _>>()?;
+            for (op, result) in russet_opfuzz::apply_to_image(&image, &ops)? {
+                println!("{result:?} {op}");
             }
         }
         Command::Replay { case } => {

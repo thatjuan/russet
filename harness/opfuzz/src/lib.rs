@@ -494,18 +494,19 @@ pub fn apply_to_image(image: &std::path::Path, ops: &[Op]) -> Result<Applied, St
         if writer.read_only().is_some() {
             break;
         }
+        let at = |e: String| format!("operation {} ({op}): {e}", applied.len());
         let result = match op {
             Op::Commit | Op::Remount => Ok(()),
-            _ => writer.apply(op, false)?,
+            _ => writer.apply(op, false).map_err(at)?,
         };
         if result.is_ok() && matches!(op, Op::Commit | Op::Fsync { .. } | Op::Remount) {
-            writer.commit().map_err(show)?;
+            writer.commit().map_err(show).map_err(at)?;
+        }
+        if matches!(op, Op::Remount) {
+            writer.close().map_err(at)?;
+            writer = mount().map_err(at)?;
         }
         applied.push((op.clone(), result));
-        if matches!(op, Op::Remount) {
-            writer.close()?;
-            writer = mount()?;
-        }
     }
     writer.commit().map_err(show)?;
     writer.close()?;
