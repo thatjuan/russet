@@ -4,7 +4,10 @@
 //! guard over russet-core's `FileDevice::open_rw`, in the order the design gives: new
 //! blocks, flush, superblock, flush, then block 0.
 //!
-//!   accept <image> <variant>
+//!   accept <image> <variant> [write-log]
+//!
+//! The `base` variant can also record its write log, marking the successful fsync
+//! right after the checkpoint superblock's flush.
 //!
 //! Variants:
 //!   base      one commit: an empty file `russet-accept` in the root directory
@@ -28,11 +31,12 @@ mod tree;
 mod tx;
 
 use std::num::NonZeroU32;
+use std::path::Path;
 use std::process::ExitCode;
 
 use russet_core::device::AlignedBuf;
 use russet_core::{FileDevice, WritableDevice};
-use russet_write::device::{Bitmap, GuardDevice};
+use russet_write::device::{Bitmap, GuardDevice, Log, RecordingDevice};
 
 use tx::{Commit, Img, Options, Tx};
 
@@ -49,11 +53,21 @@ pub fn le64(b: &[u8], at: usize) -> u64 {
 }
 
 const ROOT_DIR: u64 = 2;
+const BASE_NAME: &str = "russet-accept";
+const BASE_FSYNC: u64 = 1; // `create`, then `fsync` in the crash workload.
+const FULL: Options = Options {
+    block0: true,
+    stamp: true,
+};
 
 /// Writes `c` to the image through the guard, and into `img`.
-fn apply(path: &str, img: &mut Img, c: &Commit) -> Result<()> {
+fn apply<D: WritableDevice>(
+    dev: D,
+    img: &mut Img,
+    c: &Commit,
+    synced: impl FnOnce(&D),
+) -> Result<GuardDevice<D>> {
     let bs = img.bs;
-    let dev = FileDevice::open_rw(path).map_err(|e| e.to_string())?;
     let blocks = (img.b.len() / bs) as u64;
     let mut bitmap = Bitmap::new(blocks);
     for b in 0..blocks.min(c.committed_bitmap.len() as u64 * 8) {
@@ -80,6 +94,7 @@ fn apply(path: &str, img: &mut Img, c: &Commit) -> Result<()> {
     g.flush().map_err(|e| e.to_string())?;
     write(c.superblock.0, &c.superblock.1)?;
     g.flush().map_err(|e| e.to_string())?;
+    synced(g.inner());
     if let Some(b0) = &c.block0 {
         g.declare_unmount();
         write(0, b0)?;
@@ -99,7 +114,7 @@ fn apply(path: &str, img: &mut Img, c: &Commit) -> Result<()> {
         c.superblock.0,
         if c.block0.is_some() { ", block 0" } else { "" }
     );
-    Ok(())
+    Ok(g)
 }
 
 /// One transaction: `ops` changes the catalog, then the commit is written.
@@ -109,23 +124,40 @@ fn commit(
     opt: &Options,
     ops: impl FnOnce(&mut Tx) -> Result<()>,
 ) -> Result<()> {
+    let c = prepare(img, opt, ops)?;
+    let dev = FileDevice::open_rw(path).map_err(|e| e.to_string())?;
+    apply(dev, img, &c, |_| {}).map(drop)
+}
+
+fn prepare(img: &Img, opt: &Options, ops: impl FnOnce(&mut Tx) -> Result<()>) -> Result<Commit> {
     let mut tx = Tx::open(img)?;
     ops(&mut tx)?;
-    let c = tx.finish(img, opt)?;
-    apply(path, img, &c)
+    tx.finish(img, opt)
+}
+
+fn base(tx: &mut Tx) -> Result<()> {
+    ops::create(tx, ROOT_DIR, BASE_NAME, false).map(drop)
+}
+
+fn image(path: &Path) -> Result<Img> {
+    let b = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok(Img { b, bs: 4096 })
+}
+
+fn record_base(path: &Path) -> Result<Log> {
+    let mut img = image(path)?;
+    let c = prepare(&img, &FULL, base)?;
+    let dev = FileDevice::open_rw(path).map_err(|e| e.to_string())?;
+    let guard = apply(RecordingDevice::new(dev), &mut img, &c, |dev| {
+        dev.mark_synced(BASE_FSYNC);
+    })?;
+    Ok(guard.inner().log())
 }
 
 fn run(path: &str, variant: &str) -> Result<()> {
-    let b = std::fs::read(path).map_err(|e| format!("{path}: {e}"))?;
-    let mut img = Img { b, bs: 4096 };
-    let full = Options {
-        block0: true,
-        stamp: true,
-    };
+    let mut img = image(Path::new(path))?;
     match variant {
-        "base" => commit(path, &mut img, &full, |tx| {
-            ops::create(tx, ROOT_DIR, "russet-accept", false).map(drop)
-        }),
+        "base" => commit(path, &mut img, &FULL, base),
         "noblock0" => commit(
             path,
             &mut img,
@@ -133,7 +165,7 @@ fn run(path: &str, variant: &str) -> Result<()> {
                 block0: false,
                 stamp: true,
             },
-            |tx| ops::create(tx, ROOT_DIR, "russet-accept", false).map(drop),
+            base,
         ),
         "nostamp" => commit(
             path,
@@ -142,11 +174,11 @@ fn run(path: &str, variant: &str) -> Result<()> {
                 block0: true,
                 stamp: false,
             },
-            |tx| ops::create(tx, ROOT_DIR, "russet-accept", false).map(drop),
+            base,
         ),
         "many" => {
             for i in 0..200 {
-                commit(path, &mut img, &full, |tx| {
+                commit(path, &mut img, &FULL, |tx| {
                     ops::create(tx, ROOT_DIR, &format!("many-{i:03}"), false).map(drop)
                 })?;
             }
@@ -155,7 +187,7 @@ fn run(path: &str, variant: &str) -> Result<()> {
         "split" | "single" | "empty" | "emptied" => {
             let mut files: Vec<(String, u64)> = Vec::new();
             let mut dir = 0;
-            commit(path, &mut img, &full, |tx| {
+            commit(path, &mut img, &FULL, |tx| {
                 dir = ops::create(tx, ROOT_DIR, "split", true)?;
                 let nodes = tx.catalog.nodes.len();
                 let mut i = 0;
@@ -183,7 +215,7 @@ fn run(path: &str, variant: &str) -> Result<()> {
             if variant == "split" {
                 return Ok(());
             }
-            commit(path, &mut img, &full, |tx| {
+            commit(path, &mut img, &FULL, |tx| {
                 tx.catalog.drop_empty = variant == "emptied";
                 let (leaf, inodes, n) = ops::last_leaf_inodes(tx);
                 if inodes.len() != n {
@@ -215,11 +247,18 @@ fn run(path: &str, variant: &str) -> Result<()> {
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let [path, variant] = args.as_slice() else {
-        eprintln!("usage: accept <image> base|noblock0|nostamp|many|split|single|empty|emptied");
-        return ExitCode::FAILURE;
+    let result = match args.as_slice() {
+        [path, variant] => run(path, variant),
+        [path, variant, log] if variant == "base" => save_log(Path::new(path), Path::new(log)),
+        _ => {
+            eprintln!(
+                "usage: accept <image> base|noblock0|nostamp|many|split|single|empty|emptied"
+            );
+            eprintln!("       accept <image> base <write-log>");
+            return ExitCode::FAILURE;
+        }
     };
-    match run(path, variant) {
+    match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("accept: {e}");
@@ -227,3 +266,13 @@ fn main() -> ExitCode {
         }
     }
 }
+
+fn save_log(path: &Path, log: &Path) -> Result<()> {
+    let out = std::fs::File::create_new(log).map_err(|e| format!("{}: {e}", log.display()))?;
+    record_base(path)?
+        .save(out)
+        .map_err(|e| format!("{}: {e}", log.display()))
+}
+
+#[cfg(test)]
+mod crash;

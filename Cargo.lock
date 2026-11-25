@@ -1051,8 +1051,11 @@ dependencies = [
 name = "russet-accept"
 version = "0.1.0"
 dependencies = [
+ "flate2",
  "russet-core",
+ "russet-model",
  "russet-write",
+ "serde_json",
  "zerocopy",
 ]
 
@@ -1135,7 +1138,10 @@ dependencies = [
 name = "russet-write"
 version = "0.1.0"
 dependencies = [
+ "rayon",
  "russet-core",
+ "russet-model",
+ "sha2",
 ]
 
 [[package]]
