@@ -9,7 +9,7 @@
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
-all=(plain-ci plain-cs gpt enc-new enc-rolled compressed plain-cs-100 enc-new-100)
+all=(plain-ci plain-cs gpt enc-new enc-rolled compressed plain-cs-100 enc-new-100 enc-rolled-100)
 # shellcheck source-path=SCRIPTDIR source=lib.sh
 source "$here/lib.sh"
 
@@ -65,6 +65,16 @@ build() {
 		mkdir -p "$root"
 		diskutil apfs unlockVolume "$volume" -user disk -passphrase "$passphrase" -mountpoint "$root" >/dev/null
 		python3 "$here/content.py" small "$root" --marker
+		;;
+	enc-rolled-100)
+		# enc-rolled at 100 MiB, above the writer's 64 MiB free-space floor, for step B.
+		passphrase=test-passphrase-6
+		udif 100m EncRolled100 "$img"
+		attach "$img"
+		mount_rw "$root"
+		python3 "$here/content.py" small "$root" --marker
+		diskutil apfs encryptVolume "$volume" -user disk -passphrase "$passphrase" >/dev/null
+		wait_for_encryption
 		;;
 	enc-rolled)
 		passphrase=test-passphrase-2

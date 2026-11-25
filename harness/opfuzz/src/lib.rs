@@ -503,24 +503,49 @@ pub type Applied = Vec<(Op, Result<(), i32>)>;
 /// the same operations stays in step. A volume eligibility refuses for anything but
 /// room is an error.
 pub fn apply_to_image(image: &std::path::Path, ops: &[Op]) -> Result<Applied, String> {
-    apply_to_image_with_release(image, ops, false)
+    apply_to_image_with_release(image, ops, false, None)
 }
 
-/// Like `apply_to_image`, with optional session-allocated main-queue release.
+/// Like `apply_to_image`, with optional session-allocated main-queue release, and the
+/// passphrase that unlocks an encrypted volume.
 pub fn apply_to_image_with_release(
     image: &std::path::Path,
     ops: &[Op],
     release_session_blocks: bool,
+    passphrase: Option<&str>,
 ) -> Result<Applied, String> {
     if !image.metadata().map_err(show)?.is_file() {
         return Err("the round trip requires an image file".into());
     }
     let device = Arc::new(russet_core::FileDevice::open_rw(image).map_err(show)?);
-    let floor = russet_write::alloc::free_space_floor(&*open(device.clone())?);
+    let container = open(device.clone())?;
+    let floor = russet_write::alloc::free_space_floor(&container);
+    let key = match passphrase {
+        Some(passphrase) => {
+            let (_, sb) = container
+                .volume_superblocks()
+                .map_err(show)?
+                .into_iter()
+                .next()
+                .ok_or("no volume")?;
+            Some(russet_core::unlock(&container, &sb, passphrase.as_bytes(), None).map_err(show)?)
+        }
+        None => None,
+    };
+    drop(container);
+    let copy = |k: &russet_core::VolumeKey| russet_core::VolumeKey::from_bytes(*k.bytes());
     let options = russet_write::commit::Options {
         release_session_blocks,
     };
-    let mount = || Writer::mount_with_options(device.clone(), floor, false, options, None);
+    let mount = || {
+        Writer::mount_with_options(
+            device.clone(),
+            floor,
+            false,
+            options,
+            key.as_ref().map(copy),
+        )
+    };
     let mut writer = mount()?;
     let mut applied = Vec::new();
     for op in ops {
