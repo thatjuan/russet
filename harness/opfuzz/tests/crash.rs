@@ -50,3 +50,36 @@ fn an_fsync_returned_before_its_commit_is_caught() {
     let reports = suite.crash_replay(Fixture::Gpt, &recorded).unwrap();
     assert!(reports[0].lost_sync > 0, "{reports:?}");
 }
+
+/// A tear of block 0 at unmount that leaves the old tail must still read as the new
+/// block: macOS 27 and 26 do not recognise a container whose block 0 fails its
+/// checksum. So the block may differ from the old one only in its first sector.
+#[test]
+fn block_zero_changes_only_its_first_sector_at_unmount() {
+    use std::io::Read;
+    let fixtures = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/out");
+    let manifest: serde_json::Value = serde_json::from_reader(
+        std::fs::File::open(format!("{fixtures}/gpt.manifest.json")).unwrap(),
+    )
+    .unwrap();
+    let offset = manifest["container_offset"].as_u64().unwrap();
+    let mut image = Vec::new();
+    flate2::read::GzDecoder::new(std::fs::File::open(format!("{fixtures}/gpt.img.gz")).unwrap())
+        .read_to_end(&mut image)
+        .unwrap();
+    let old = &image[offset as usize..offset as usize + 4096];
+    let (recorded, _) = Suite::default().crash(Fixture::Gpt, &workload()).unwrap();
+    let new = recorded
+        .log
+        .ops
+        .iter()
+        .rev()
+        .find_map(|op| match op {
+            DeviceOp::Write { offset: at, data } if *at == offset => Some(data),
+            _ => None,
+        })
+        .unwrap();
+    assert_ne!(new[..512], old[..512]);
+    let differs = (512..4096).find(|&i| new[i] != old[i]);
+    assert_eq!(differs, None, "block 0 changes past its first sector");
+}

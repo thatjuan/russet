@@ -5,7 +5,7 @@ use russet_core::device::AlignedBuf;
 use russet_core::ondisk::checkpoint::MAP_LAST;
 use russet_core::ondisk::object::{OBJ_PHYSICAL, TYPE_CHECKPOINT_MAP};
 use russet_core::ondisk::spaceman::TYPE_SPACEMAN_FREE_QUEUE;
-use russet_core::ondisk::superblock::XP_NONCONTIGUOUS;
+use russet_core::ondisk::superblock::{NX_MAGIC, XP_NONCONTIGUOUS};
 use russet_core::ondisk::{CheckpointMap, CheckpointMapping, NxSuperblock, ObjHeader};
 use russet_core::{Container, checksum};
 use zerocopy::{FromBytes, IntoBytes};
@@ -263,12 +263,32 @@ impl Checkpoint {
         nx.xp_data_index = (layout.data.next as u32).into();
         nx.xp_data_len = (count as u32).into();
         nx.xp_data_next = layout.data.next_after(count).into();
+        // The count of checksums computed only counts, and block 0 may run ahead of the
+        // newest checkpoint (macOS's runs 3 ahead). Taking block 0's makes the copy
+        // written there at unmount differ from the old block 0 only in its first
+        // 512-byte sector, so a write torn after that sector, leaving the old tail,
+        // still reads as the whole new block (#71).
+        if let Some(count) = block_zero_checksum_count(old)?
+            && let Some(first) = nx.counters.first_mut()
+        {
+            *first = count.into();
+        }
         Ok(Self {
             ephemeral,
             map: (map, map_bytes),
             superblock,
         })
     }
+}
+
+/// `nx_counters[0]` of the superblock in block 0, if block 0 holds one.
+fn block_zero_checksum_count(container: &Container) -> Result<Option<u64>, Error> {
+    let size = container.block_size() as usize;
+    let bytes = container.blocks().read(0, size, "block zero")?;
+    Ok(NxSuperblock::ref_from_prefix(&bytes)
+        .ok()
+        .filter(|(nx, _)| nx.magic.get() == NX_MAGIC)
+        .and_then(|(nx, _)| nx.counters.first().map(|c| c.get())))
 }
 
 pub(super) fn stamp(bytes: &mut [u8]) -> Result<(), Error> {
