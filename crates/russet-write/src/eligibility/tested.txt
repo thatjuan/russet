@@ -1,0 +1,10 @@
+# The writers whose volumes a read-write mount accepts, one identity per line, as they
+# appear in a volume's apfs_modified_by (or apfs_formatted_by, for a volume that has
+# not been modified since it was made). A macOS build joins the list when it has passed
+# a step's gate (WRITE-DESIGN.md "Stages and gates"). Any russet release is accepted
+# without being listed. Lines starting with # are comments.
+
+# macOS 27.2.1 (26B131): the kernel extension, and the two tools that format volumes.
+apfs_kext (3288.41.1)
+newfs_apfs (3288.41.1)
+storagekitd (3288.41.1)

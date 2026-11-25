@@ -103,6 +103,14 @@ pub struct Sealed {
     pub next_oid: u64,
 }
 
+/// The free blocks a writable mount keeps in step A: 64 MiB or 2% of the container,
+/// whichever is larger. The allocator refuses to go below it, and eligibility refuses a
+/// mount that starts below it.
+pub fn free_space_floor(container: &Container) -> u64 {
+    let reserve = (64 * 1024 * 1024u64).div_ceil(u64::from(container.block_size()));
+    reserve.max(container.block_count().div_ceil(50))
+}
+
 /// A container-wide allocator owned by the transaction. One mutable owner serializes
 /// reservations and frees for all volumes. Dropping it discards its staged changes.
 pub struct Allocator {
@@ -126,10 +134,9 @@ pub struct Allocator {
 }
 
 impl Allocator {
-    /// Uses the step A floor of 64 MiB or 2% of the container, whichever is larger.
+    /// Uses the step A floor, `free_space_floor`.
     pub fn load(container: &Container) -> Result<Self, Error> {
-        let reserve = (64 * 1024 * 1024u64).div_ceil(u64::from(container.block_size()));
-        Self::load_with_floor(container, reserve.max(container.block_count().div_ceil(50)))
+        Self::load_with_floor(container, free_space_floor(container))
     }
 
     /// Takes the free-space floor in blocks. This also lets small test images exercise
