@@ -15,7 +15,7 @@
 #   seq      fio sequential read, 1 MiB, buffered, one job                  MiB/s
 #   small    read every file, 8 readers (readtree)                          files/s
 # Prints the median of <runs> (default 3) as a Markdown table, and every run's figure
-# with the one-minute load average at its start, which should be under 1.
+# with the one-minute load average at its start, which it waits to fall under 1.
 set -euo pipefail
 export LC_ALL=C
 [[ $# -ge 1 ]] || { sed -n '2,/^set /{/^set /d;s/^# \{0,1\}//;p}' "$0" >&2; exit 2; }
@@ -67,6 +67,12 @@ declare -A figures
 record() { figures[$1]+="$2 "; echo "$1: $2" >&2; }
 
 for run in $(seq "$runs"); do
+    # Each run waits, up to ten minutes, for the one-minute load to settle under 1,
+    # which the previous run's copying keeps above it for a while.
+    for _ in $(seq 120); do
+        awk '{exit !($1 < 1)}' /proc/loadavg && break
+        sleep 5
+    done
     load=$(cut -d' ' -f1 /proc/loadavg)
     echo "== run $run, load $load" >&2
     record load "$load"
