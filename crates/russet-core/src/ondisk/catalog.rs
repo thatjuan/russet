@@ -46,6 +46,10 @@ pub const INO_EXT_TYPE_RDEV: u8 = 14;
 /// defined.
 pub const FILE_EXTENT_LEN_MASK: u64 = 0x00ff_ffff_ffff_ffff;
 
+/// `INODE_NO_RSRC_FORK` in `internal_flags`: the inode has no resource fork. `fsck_apfs`
+/// requires it on every inode without one, directories included (docs/format/acceptance.md).
+pub const INODE_NO_RSRC_FORK: u64 = 0x8000;
+
 /// `bsd_flags` bit of a file whose data is compressed (`UF_COMPRESSED`).
 pub const UF_COMPRESSED: u32 = 0x20;
 

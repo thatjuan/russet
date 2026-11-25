@@ -15,9 +15,10 @@ use crate::crypto::unlock::volume_keybag_location;
 use crate::names::{NameRule, hash};
 use crate::ondisk::catalog::{
     DREC_TYPE_MASK, DT_DIR, DrecVal, Dstream, FILE_EXTENT_LEN_MASK, FileExtentVal,
-    INO_EXT_TYPE_DSTREAM, INO_EXT_TYPE_NAME, InodeVal, ROOT_DIR_INO_NUM, S_IFMT, TYPE_DIR_REC,
-    TYPE_FILE_EXTENT, TYPE_INODE, TYPE_SIBLING_LINK, TYPE_SNAP_NAME, TYPE_XATTR,
-    XATTR_DATA_EMBEDDED, XATTR_DATA_STREAM, XField, XattrDstream, XattrVal, XfBlob,
+    INO_EXT_TYPE_DSTREAM, INO_EXT_TYPE_NAME, INODE_NO_RSRC_FORK, InodeVal, RESOURCE_FORK_EA_NAME,
+    ROOT_DIR_INO_NUM, S_IFMT, TYPE_DIR_REC, TYPE_FILE_EXTENT, TYPE_INODE, TYPE_SIBLING_LINK,
+    TYPE_SNAP_NAME, TYPE_XATTR, XATTR_DATA_EMBEDDED, XATTR_DATA_STREAM, XField, XattrDstream,
+    XattrVal, XfBlob,
 };
 use crate::ondisk::object::OBJ_STORAGE_MASK;
 use crate::ondisk::omap::VAL_ENCRYPTED;
@@ -378,6 +379,7 @@ struct InodeRec {
     count: u32,
     name: Option<Vec<u8>>,
     stream: Option<Dstream>,
+    internal_flags: u64,
 }
 
 struct DrecRec {
@@ -507,6 +509,7 @@ impl Catalog {
                         count: ino.nchildren_or_nlink.get(),
                         name,
                         stream,
+                        internal_flags: ino.internal_flags.get(),
                     },
                 );
             }
@@ -885,6 +888,26 @@ impl Catalog {
                 .saturating_add(1);
             owners.insert(ino.private_id);
             self.check_stream(ino.private_id, ds, &vol, findings);
+        }
+        // An inode without a resource fork says so (`INODE_NO_RSRC_FORK`), as `fsck_apfs`
+        // requires.
+        let forks: BTreeSet<u64> = self
+            .xattrs
+            .iter()
+            .filter(|x| x.name == RESOURCE_FORK_EA_NAME)
+            .map(|x| x.oid)
+            .collect();
+        for (&id, ino) in &self.inodes {
+            if !forks.contains(&id) && ino.internal_flags & INODE_NO_RSRC_FORK == 0 {
+                streams(
+                    findings,
+                    Some(id),
+                    format!(
+                        "inode {id:#x} has no resource fork and lacks INODE_NO_RSRC_FORK (internal flags {:#x})",
+                        ino.internal_flags
+                    ),
+                );
+            }
         }
         for x in &self.xattrs {
             if let Some(ds) = &x.stream {
