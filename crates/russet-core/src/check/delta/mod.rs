@@ -86,6 +86,9 @@ pub struct Created {
     pub parent: InodeId,
     pub name: Vec<u8>,
     pub inode: Inode,
+    /// A symlink's target, without the terminating NUL stored on disk; `None` for
+    /// anything else.
+    pub symlink: Option<Vec<u8>>,
 }
 
 /// A logical range and the SHA-256 of its final contents.

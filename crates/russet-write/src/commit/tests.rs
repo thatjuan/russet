@@ -144,6 +144,7 @@ fn prepare<D: WritableDevice + 'static>(session: &Session<D>, name: &[u8]) -> (P
             parent,
             name: name.to_vec(),
             inode,
+            symlink: None,
         },
     )
 }

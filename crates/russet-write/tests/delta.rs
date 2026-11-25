@@ -310,6 +310,7 @@ fn expected_create(parent: InodeId, id: u64, size: u64) -> Created {
             name: Some(NAME.to_vec()),
             compression: None,
         },
+        symlink: None,
     }
 }
 
