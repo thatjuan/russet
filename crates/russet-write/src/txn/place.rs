@@ -1,5 +1,7 @@
 use std::collections::BTreeMap;
 
+use russet_core::crypto::Xts;
+use russet_core::crypto::xts::first_unit;
 use russet_core::device::AlignedBuf;
 
 use crate::alloc::{Allocator, Extent};
@@ -103,11 +105,15 @@ impl Placement {
         Ok(())
     }
 
+    /// Places the catalog's changed nodes and maps them. On an encrypted volume each
+    /// node is checksummed in plaintext, then encrypted with its own block as the tweak,
+    /// as macOS writes them; its mapping carries the map's encrypted flag.
     pub fn catalog(
         &mut self,
         tree: &MutTree,
         ids: &BTreeMap<NodeId, u64>,
         omap: &mut ObjectMap,
+        xts: Option<&Xts>,
     ) -> Result<(), Error> {
         let mut placed = BTreeMap::new();
         for node in tree.changed_nodes() {
@@ -116,8 +122,13 @@ impl Placement {
                 .get(&node.id())
                 .copied()
                 .ok_or(Error::Corrupt("catalog node has no staged identifier"))?;
-            let bytes = node.encode(oid, self.xid, |child| resolve(&placed, child))?;
-            self.push(block, bytes)?;
+            let mut bytes = node.encode(oid, self.xid, |child| resolve(&placed, child))?;
+            stamp(&mut bytes)?;
+            if let Some(xts) = xts {
+                let size = u32::try_from(bytes.len()).map_err(|_| Error::Overflow)?;
+                xts.encrypt_units(first_unit(block, size), &mut bytes);
+            }
+            self.objects.push(PlacedObject { block, bytes });
             placed.insert(node.id(), oid);
             omap.set_address(oid, self.xid, block)?;
         }

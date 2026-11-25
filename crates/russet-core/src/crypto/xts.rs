@@ -1,5 +1,5 @@
-//! XTS-AES-128 decryption in 512-byte units, the transform APFS applies to keybags,
-//! encrypted metadata and file data.
+//! XTS-AES-128 in 512-byte units, the transform APFS applies to keybags, encrypted
+//! metadata and file data: decryption for the reader, encryption for the writer.
 
 use aes::Aes128;
 use aes::cipher::array::Array;
@@ -29,10 +29,20 @@ impl Xts {
     /// Decrypts `data` in place, unit `i` of it having unit number `first_unit + i`.
     /// `data` should be a whole number of units; a trailing partial unit is left as is.
     pub fn decrypt_units(&self, first_unit: u64, data: &mut [u8]) {
+        self.units(first_unit, data, Direction::Decrypt);
+    }
+
+    /// Encrypts `data` in place, unit `i` of it having unit number `first_unit + i`:
+    /// the inverse of `decrypt_units`. A trailing partial unit is left as is.
+    pub fn encrypt_units(&self, first_unit: u64, data: &mut [u8]) {
+        self.units(first_unit, data, Direction::Encrypt);
+    }
+
+    fn units(&self, first_unit: u64, data: &mut [u8], direction: Direction) {
         let (units, _) = data.as_chunks_mut::<UNIT>();
         let mut unit_no = first_unit;
         for batch in units.chunks_mut(BATCH) {
-            self.decrypt_batch(unit_no, batch);
+            self.batch(unit_no, batch, direction);
             unit_no = unit_no.wrapping_add(batch.len() as u64);
         }
     }
@@ -42,7 +52,7 @@ impl Xts {
     /// cipher blocks, go through the cipher in one call each, because every call costs a
     /// fixed set-up (the VAES backend broadcasts the round keys) and keeps the pipeline
     /// full only for long runs.
-    fn decrypt_batch(&self, first_unit: u64, units: &mut [[u8; UNIT]]) {
+    fn batch(&self, first_unit: u64, units: &mut [[u8; UNIT]], direction: Direction) {
         let mut starts = [Array::default(); BATCH];
         let starts = starts.get_mut(..units.len()).unwrap_or_default();
         for (no, start) in (first_unit..).zip(starts.iter_mut()) {
@@ -62,10 +72,19 @@ impl Xts {
         }
         let (blocks, _) = units.as_flattened_mut().as_chunks_mut::<16>();
         xor_tweaks(blocks, &tweaks);
-        self.data
-            .decrypt_blocks(Array::cast_slice_from_core_mut(blocks));
+        let blocks16 = Array::cast_slice_from_core_mut(blocks);
+        match direction {
+            Direction::Decrypt => self.data.decrypt_blocks(blocks16),
+            Direction::Encrypt => self.data.encrypt_blocks(blocks16),
+        }
         xor_tweaks(blocks, &tweaks);
     }
+}
+
+#[derive(Clone, Copy)]
+enum Direction {
+    Decrypt,
+    Encrypt,
 }
 
 /// The unit number of the first 512-byte unit of block `block`.
@@ -111,6 +130,64 @@ mod tests {
         Xts::new(&key(key1), &key(key2)).decrypt_units(unit, &mut buf);
         buf.truncate(ctx.len());
         buf
+    }
+
+    /// Encrypts `ptx` as the start of one unit, the other direction of `decrypt`.
+    fn encrypt(key1: &str, key2: &str, unit: u64, ptx: &[u8]) -> String {
+        let mut buf = vec![0u8; UNIT.max(ptx.len())];
+        buf[..ptx.len()].copy_from_slice(ptx);
+        Xts::new(&key(key1), &key(key2)).encrypt_units(unit, &mut buf);
+        buf[..ptx.len()]
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect()
+    }
+
+    #[test]
+    fn ieee_1619_vectors_1_to_4_encrypt() {
+        let zero = "00000000000000000000000000000000";
+        assert_eq!(
+            encrypt(zero, zero, 0, &[0; 32]),
+            "917cf69ebd68b2ec9b9fe9a3eadda692cd43d2f59598ed858c02c2652fbf922e"
+        );
+        let (k1, k2) = (
+            "11111111111111111111111111111111",
+            "22222222222222222222222222222222",
+        );
+        assert_eq!(
+            encrypt(k1, k2, 0x33_3333_3333, &[0x44; 32]),
+            "c454185e6a16936e39334038acef838bfb186fff7480adc4289382ecd6d394f0"
+        );
+        assert_eq!(
+            encrypt(
+                "fffefdfcfbfaf9f8f7f6f5f4f3f2f1f0",
+                k2,
+                0x33_3333_3333,
+                &[0x44; 32]
+            ),
+            "af85336b597afc1a900b2eb21ec949d292df4c047e0b21532186a5971a227a89"
+        );
+        let ptx: Vec<u8> = (0..512).map(|i| i as u8).collect();
+        assert_eq!(
+            encrypt(
+                "27182818284590452353602874713526",
+                "31415926535897932384626433832795",
+                0,
+                &ptx
+            ),
+            VECTOR_4_CTX
+        );
+    }
+
+    #[test]
+    fn encrypting_then_decrypting_returns_the_plaintext() {
+        let xts = Xts::new(&[5; 16], &[6; 16]);
+        let ptx: Vec<u8> = (0..(BATCH + 5) * UNIT).map(|i| (i * 13) as u8).collect();
+        let mut buf = ptx.clone();
+        xts.encrypt_units(777, &mut buf);
+        assert_ne!(buf, ptx);
+        xts.decrypt_units(777, &mut buf);
+        assert_eq!(buf, ptx);
     }
 
     // IEEE 1619-2007, Annex B, XTS-AES-128 vectors 1 to 3.

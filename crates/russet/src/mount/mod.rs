@@ -29,7 +29,9 @@ use log::{debug, error, info, warn};
 use nix::sys::signal::{SigSet, Signal};
 use nix::unistd::ForkResult;
 use russet_core::device::ReadWrite as Writable;
-use russet_core::{CacheSizes, Container, Error, FileDevice, SnapshotSelector, Volume, VolumeInfo};
+use russet_core::{
+    CacheSizes, Container, Error, FileDevice, SnapshotSelector, Volume, VolumeInfo, VolumeKey,
+};
 use russet_write::commit::rollback_path;
 use russet_write::eligibility::Access;
 
@@ -458,7 +460,10 @@ fn open_and_mount(
     let block_size = container.block_size();
     let sizes = CacheSizes::from_mb(args.cache_mb);
     let writer = match held {
-        Some(device) => Some(Arc::new(start_writer(args, device, sizes)?)),
+        Some(device) => {
+            let key = key.as_ref().map(|k| VolumeKey::from_bytes(*k.bytes()));
+            Some(Arc::new(start_writer(args, device, key, sizes)?))
+        }
         None => None,
     };
     let volume = match &writer {
@@ -571,13 +576,14 @@ fn open_and_mount(
 fn start_writer(
     args: &MountArgs,
     device: Arc<FileDevice<Writable>>,
+    key: Option<VolumeKey>,
     sizes: CacheSizes,
 ) -> Result<Writer, Failure> {
     let fail = |err: String| Failure {
         code: 1,
         message: format!("cannot open {} for writing: {err}", args.device.display()),
     };
-    Writer::new(device, rollback_path(&args.device), sizes).map_err(fail)
+    Writer::new(device, rollback_path(&args.device), key, sizes).map_err(fail)
 }
 
 /// Decides whether the volume may be written, for `--read-write`, and returns the held

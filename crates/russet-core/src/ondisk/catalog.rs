@@ -11,6 +11,9 @@ pub const OBJ_TYPE_SHIFT: u32 = 60;
 
 // Record types (`j_obj_types`).
 pub const TYPE_INODE: u8 = 3;
+/// A crypto-state record; a one-key volume has one, id `CRYPTO_SW_ID`, which the writer
+/// never changes.
+pub const TYPE_CRYPTO_STATE: u8 = 7;
 pub const TYPE_XATTR: u8 = 4;
 pub const TYPE_SIBLING_LINK: u8 = 5;
 pub const TYPE_FILE_EXTENT: u8 = 8;
@@ -44,9 +47,15 @@ pub const INO_EXT_TYPE_DSTREAM: u8 = 8;
 pub const INO_EXT_TYPE_SPARSE_BYTES: u8 = 13;
 pub const INO_EXT_TYPE_RDEV: u8 = 14;
 
-/// The length bits of a file extent's `len_and_flags`; the top 8 bits are flags, none
-/// defined.
+/// The length bits of a file extent's `len_and_flags`; the top 8 bits are flags.
 pub const FILE_EXTENT_LEN_MASK: u64 = 0x00ff_ffff_ffff_ffff;
+/// File-extent flag 0x01, in the top byte of `len_and_flags`: the extent's blocks are
+/// encrypted. `fsck_apfs` requires it on every extent with data on an encrypted volume;
+/// the reference lists no flags (docs/format/encrypted-extents.md).
+pub const FILE_EXTENT_CRYPTO_FLAG: u64 = 0x01 << 56;
+/// `CRYPTO_SW_ID`: the crypto identifier of a software-encrypted volume, which every data
+/// stream there carries as its `default_crypto_id`.
+pub const CRYPTO_SW_ID: u64 = 4;
 
 /// `INODE_NO_RSRC_FORK` in `internal_flags`: the inode has no resource fork. `fsck_apfs`
 /// requires it on every inode without one, directories included (docs/format/acceptance.md).

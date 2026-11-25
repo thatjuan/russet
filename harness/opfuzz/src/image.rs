@@ -10,7 +10,9 @@ use russet_core::device::{ALIGN, AlignedBuf};
 use russet_core::gpt::{apfs_partition_range, container_device};
 use russet_core::ondisk::snapshot::SFQ_MAIN;
 use russet_core::ondisk::superblock::XP_NONCONTIGUOUS;
-use russet_core::{BlockDevice, Container, InodeId, MemDevice, Volume, WritableDevice};
+use russet_core::{
+    BlockDevice, Container, InodeId, MemDevice, Volume, VolumeKey, WritableDevice, unlock,
+};
 use russet_damage::{Fault, damage};
 use russet_model::content::splitmix64;
 use russet_model::{Header, ManifestEntry, Model, Step};
@@ -43,6 +45,8 @@ pub(crate) struct Template {
     pub floor: u64,
     /// Whether `floor` stands in for the production floor, which the fixture is below.
     pub waive_floor: bool,
+    /// The volume key of an encrypted fixture.
+    key: Option<VolumeKey>,
     pub offset: u64,
     bitmap: Bitmap,
     /// Allocated blocks a mount rewrites by design: block 0, the checkpoint
@@ -60,6 +64,16 @@ struct Manifest {
 }
 
 impl Template {
+    /// A copy of the volume key of an encrypted fixture, for a session or a reader.
+    pub fn key(&self) -> Option<VolumeKey> {
+        self.key.as_ref().map(|k| VolumeKey::from_bytes(*k.bytes()))
+    }
+
+    /// The key as the checker takes it: by volume index.
+    pub fn keys(&self) -> Vec<(usize, VolumeKey)> {
+        self.key().map(|k| (0, k)).into_iter().collect()
+    }
+
     pub fn load(fixture: Fixture) -> Result<Self, String> {
         let path = format!("{FIXTURES}/{}", fixture.name());
         let mut manifest: Manifest =
@@ -75,16 +89,32 @@ impl Template {
             .map_err(show)?
             .map_or(0, |p| p.start);
         let container = open(device.clone())?;
+        // An encrypted fixture's key, from the passphrase its manifest records.
+        let key = match &manifest.header.volume.passphrase {
+            Some(passphrase) => {
+                let (_, sb) = container
+                    .volume_superblocks()
+                    .map_err(show)?
+                    .into_iter()
+                    .next()
+                    .ok_or("no volume")?;
+                Some(unlock(&container, &sb, passphrase.as_bytes(), None).map_err(show)?)
+            }
+            None => None,
+        };
         let allocator = Allocator::load(&container).map_err(show)?;
         // The two 40 MiB fixtures predate the 64 MiB production reserve. The
         // harness gives them enough space for commits while exercising the same floor.
         let floor = match fixture {
             Fixture::PlainCi => free_space_floor(&container),
-            Fixture::PlainCs | Fixture::Gpt => container.block_count() / 8,
+            Fixture::PlainCs | Fixture::Gpt | Fixture::EncNew | Fixture::EncRolled => {
+                container.block_count() / 8
+            }
         };
         let block_size = u64::from(container.block_size());
         let fixed = fixed_areas(&container)?;
-        let volume = volume(container)?;
+        let copy = |k: &VolumeKey| VolumeKey::from_bytes(*k.bytes());
+        let volume = volume(container, key.as_ref().map(copy))?;
         // macOS mounts these images with ownership ignored. Compare raw IDs,
         // keeping the manifest's independently measured content and metadata.
         for entry in &mut manifest.entries {
@@ -111,6 +141,7 @@ impl Template {
             model,
             floor,
             waive_floor: !matches!(fixture, Fixture::PlainCi),
+            key,
             offset,
             bitmap: allocator.committed_bitmap().clone(),
             fixed,
@@ -247,12 +278,12 @@ pub(crate) fn open(device: Arc<dyn BlockDevice>) -> Result<Arc<Container>, Strin
         .map_err(show)
 }
 
-pub(crate) fn volume(container: Arc<Container>) -> Result<Volume, String> {
+pub(crate) fn volume(container: Arc<Container>, key: Option<VolumeKey>) -> Result<Volume, String> {
     let infos = container.volumes().map_err(show)?;
     let [info] = infos.as_slice() else {
         return Err("expected a single volume".into());
     };
-    Volume::open(container, info, None, None).map_err(show)
+    Volume::open(container, info, key, None).map_err(show)
 }
 
 /// The block ranges of the container's fixed areas, from its superblock and space

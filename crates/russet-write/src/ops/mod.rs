@@ -263,7 +263,8 @@ fn stage(
         access_time: now.into(),
         internal_flags: INODE_NO_RSRC_FORK.into(),
         nchildren_or_nlink: links.into(),
-        default_protection_class: 0.into(),
+        // macOS gives a regular file class 3 on a volume created encrypted.
+        default_protection_class: if dt == DT_REG && tx.encrypted() { 3 } else { 0 }.into(),
         write_generation_counter: 1.into(),
         bsd_flags: 0.into(),
         owner: OWNER.into(),

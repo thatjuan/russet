@@ -1,9 +1,11 @@
 # shellcheck shell=bash
 # Shared by the workloads that collect the read-write server's retry count.
 
+# mount_with_retry_log <russet> <image> <mount point> <log> [<mount options>...]
 mount_with_retry_log() {
     local russet=$1 img=$2 mnt=$3 log=$4 i
-    RUST_LOG=russet=info,fuser=error "$russet" mount "$img" "$mnt" \
+    shift 4
+    RUST_LOG=russet=info,fuser=error "$russet" mount "$@" "$img" "$mnt" \
         --read-write=require --foreground >"$log" 2>&1 &
     retry_mount_pid=$!
     for ((i = 0; i < 100; i++)); do

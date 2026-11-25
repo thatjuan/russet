@@ -56,7 +56,7 @@ With no secret option, an encrypted volume's password or personal recovery key i
 | `--foreground` | Stay attached to the terminal and log to standard error. |
 | `--no-sandbox` | Keep the capabilities and skip the Landlock rules after mounting. For debugging. |
 | `--recover-block0` | Find the checkpoint ring if the container's block 0 is damaged. The mount is read-only. |
-| `--read-write`, `--read-write=require` | Ask for a writable mount. Each test of the write design is applied first: one volume in the container, no role, snapshots, seal, volume group or encryption, a clean unmount, a writer russet has been tested against, a tested space-manager shape, room on the free queue, at least 64 MiB or 2% of the container free, and an image file nobody else holds. A volume that fails any of them is mounted read-only and every reason is printed. With `=require` the command fails with exit code 6 instead. Incompatible with `--snapshot` and `--recover-block0`. See [Writing](#writing). |
+| `--read-write`, `--read-write=require` | Ask for a writable mount. Each test of the write design is applied first: one volume in the container, no role, snapshots, seal or volume group, no encryption but one unlocked key, a clean unmount, a writer russet has been tested against, a tested space-manager shape, room on the free queue, at least 64 MiB or 2% of the container free, and an image file nobody else holds. A volume that fails any of them is mounted read-only and every reason is printed. With `=require` the command fails with exit code 6 instead. Incompatible with `--snapshot` and `--recover-block0`. See [Writing](#writing). |
 
 At most one of `--passphrase-fd`, `--passphrase-file` and `--key-file` may be given.
 
@@ -80,7 +80,7 @@ This is step A of the write design: create-only on plain volumes in image files.
 - On what this mount made: writing, rewriting, growing and shrinking data; `chmod` and `touch`; renaming, including over another of its files; unlinking and removing empty directories; and setting and removing embedded extended attributes (values up to 3,804 bytes).
 - Everything else answers `EPERM`: any change to a file or directory that existed before the mount, or that an earlier mount made; hard links, device nodes, FIFOs, `fallocate` and `copy_file_range`.
 
-A block device is refused in this stage, as are encrypted volumes, containers of more than one volume, volumes with snapshots, a role or a seal, and volumes last written by a macOS release russet has not been tested against (`russet info` says why for each).
+A volume encrypted in software with one key ("APFS (Encrypted)") is written once it is unlocked, with the same secret options as a read-only mount: new data and catalog nodes are encrypted as macOS encrypts them, and the keybags and crypto fields are never changed. A block device is refused in this stage, as are other kinds of encryption, containers of more than one volume, volumes with snapshots, a role or a seal, and volumes last written by a macOS release russet has not been tested against (`russet info` says why for each).
 
 Writes go to the device as they arrive. The records that make them visible are committed at `fsync` or `fsyncdir`, which return once the commit is on the device; five seconds after the first uncommitted change; one second after writing goes idle; and at unmount. Before the first commit the server saves what it will overwrite to `<image>.russet-rollback`.
 

@@ -28,10 +28,10 @@ use russet_core::check::Created;
 use russet_core::device::ReadWrite;
 use russet_core::ondisk::catalog::{PRIV_DIR_INO_NUM, SYMLINK_EA_NAME, TYPE_DIR_REC, TYPE_INODE};
 use russet_core::{
-    BlockDevice, CacheSizes, DirCursor, DirEntry, FileDevice, Inode, InodeId, Volume,
+    BlockDevice, CacheSizes, DirCursor, DirEntry, FileDevice, Inode, InodeId, Volume, VolumeKey,
     WritableDevice,
 };
-use russet_write::commit::Session;
+use russet_write::commit::{Options, Session};
 use russet_write::ops::{self, AttrChange, RenameOptions, SessionCreated, XattrChange};
 use russet_write::txn::Txn;
 
@@ -145,16 +145,20 @@ struct State {
 }
 
 impl Writer {
+    /// The writer of a read-write mount on `device`; `key` is the volume key of an
+    /// unlocked encrypted volume.
     pub fn new(
         device: Arc<FileDevice<ReadWrite>>,
         rollback: PathBuf,
+        key: Option<VolumeKey>,
         sizes: CacheSizes,
     ) -> Result<Self, String> {
         let borrowed = Arc::new(MountDevice {
             file: Arc::downgrade(&device),
             len: device.len(),
         });
-        let mut session = Session::with_rollback(borrowed, rollback).map_err(|e| e.to_string())?;
+        let mut session = Session::with_rollback_keyed(borrowed, rollback, Options::default(), key)
+            .map_err(|e| e.to_string())?;
         session.start_rollback().map_err(|e| e.to_string())?;
         let reader = open_volume(&session, sizes)?;
         Ok(Self {
@@ -849,7 +853,8 @@ fn open_volume(session: &Session<MountDevice>, sizes: CacheSizes) -> Result<Volu
         .into_iter()
         .next()
         .ok_or("the container has no volume")?;
-    Volume::open_sized(container, &info, None, None, sizes).map_err(|e| e.to_string())
+    Volume::open_sized(container, &info, session.reader_key(), None, sizes)
+        .map_err(|e| e.to_string())
 }
 
 fn now() -> u64 {

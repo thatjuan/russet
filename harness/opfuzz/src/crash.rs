@@ -98,7 +98,12 @@ pub(crate) fn record(template: &Template, ops: &[Op]) -> Result<Recorded, String
     let device = Arc::new(RecordingDevice::new(MemDevice::new(
         template.image.to_vec(),
     )));
-    let mut writer = Writer::mount(device.clone(), template.floor, template.waive_floor)?;
+    let mut writer = Writer::mount(
+        device.clone(),
+        template.floor,
+        template.waive_floor,
+        template.key(),
+    )?;
     if writer.read_only().is_some() {
         return Err("the template mounts read-only".into());
     }
@@ -204,7 +209,7 @@ pub(crate) fn pieces<'a>(
 pub(crate) fn judge(template: &Template, recorded: &Recorded) -> Result<Vec<RunReport>, String> {
     pieces(template, recorded)?
         .iter()
-        .map(|p| judge_log(&p.log, &p.image, &p.before, p.ops, &[]))
+        .map(|p| judge_log(&p.log, &p.image, &p.before, p.ops, &template.keys()))
         .collect()
 }
 
@@ -278,7 +283,12 @@ pub(crate) fn record_on<D: WritableDevice + 'static>(
     ops: &[Op],
 ) -> Result<Log, String> {
     let device = Arc::new(RecordingDevice::new(device));
-    let mut writer = Writer::mount(device.clone(), template.floor, template.waive_floor)?;
+    let mut writer = Writer::mount(
+        device.clone(),
+        template.floor,
+        template.waive_floor,
+        template.key(),
+    )?;
     for (i, op) in ops.iter().enumerate() {
         let result = writer.apply(op, false)?;
         if result.is_ok() && matches!(op, Op::Fsync { .. }) {

@@ -22,15 +22,20 @@ use std::sync::Arc;
 
 use russet_core::catalog::{key_header, split_key};
 use russet_core::check::Created;
+use russet_core::crypto::unlock::volume_keybag_location;
+use russet_core::ondisk::Prange;
 use russet_core::ondisk::catalog::{
-    FileExtentVal, InodeVal, ROOT_DIR_INO_NUM, TYPE_FILE_EXTENT, TYPE_INODE,
+    CRYPTO_SW_ID, FileExtentVal, InodeVal, ROOT_DIR_INO_NUM, TYPE_CRYPTO_STATE, TYPE_FILE_EXTENT,
+    TYPE_INODE,
 };
-use russet_core::{Container, FileDevice, InodeId, Volume, check};
+use russet_core::ondisk::superblock::NX_CRYPTO_SW;
+use russet_core::ondisk::volume::INCOMPAT_ENC_ROLLED;
+use russet_core::{Container, FileDevice, InodeId, Volume, VolumeKey, check, unlock};
 use russet_model::content::data;
 use russet_model::{Model, Op, Step};
 use russet_write::commit::{Session, rollback_path};
 use russet_write::ops::{self, SessionCreated};
-use zerocopy::FromBytes;
+use zerocopy::{FromBytes, IntoBytes};
 
 /// The time now, in nanoseconds: `fsck_apfs -W` fails a volume modified in the future.
 fn now() -> u64 {
@@ -49,19 +54,56 @@ fn start(test: &str, template: &str) -> (PathBuf, Model) {
     let _ = std::fs::remove_file(rollback_path(&image));
     let manifest = common::workspace().join(format!("fixtures/out/{template}.manifest.json"));
     let model = Model::from_manifest(&std::fs::read_to_string(manifest).unwrap(), Step::A).unwrap();
+    // An encrypted template's passphrase goes beside the image, for `run` and `reopen`.
+    let passphrase = image.with_extension("passphrase");
+    let _ = std::fs::remove_file(&passphrase);
+    if let Some(p) = common::manifest(template)["volume"]["passphrase"].as_str() {
+        std::fs::write(&passphrase, p).unwrap();
+    }
     (image, model)
+}
+
+/// The volume key of `image` when its template is encrypted, from the passphrase
+/// `start` left beside it.
+fn key(image: &Path) -> Option<VolumeKey> {
+    let passphrase = std::fs::read(image.with_extension("passphrase")).ok()?;
+    let container = Container::open(Arc::new(FileDevice::open(image).unwrap())).unwrap();
+    let (_, sb) = container.volume_superblocks().unwrap().remove(0);
+    Some(unlock(&container, &sb, &passphrase, None).unwrap())
+}
+
+/// The free-space floor for `image`: the production floor on the 100 MiB fixtures, an
+/// eighth of the container on the 40 MiB encrypted ones, as the operation harness uses.
+fn floor(image: &Path) -> Option<u64> {
+    let container = Container::open(Arc::new(FileDevice::open(image).unwrap())).unwrap();
+    (container.block_count() < 25_600).then(|| container.block_count() / 8)
+}
+
+/// A session on `image`, unlocked when it is encrypted.
+fn session(image: &Path) -> Session<FileDevice<russet_core::device::ReadWrite>> {
+    Session::open_image_keyed(image, key(image)).unwrap()
+}
+
+fn begin(
+    session: &Session<FileDevice<russet_core::device::ReadWrite>>,
+    image: &Path,
+) -> russet_write::txn::Txn {
+    match floor(image) {
+        Some(floor) => session.begin_with_floor(floor).unwrap(),
+        None => session.begin().unwrap(),
+    }
 }
 
 /// Applies `ops` to the model and through a session on `image`,
 /// committing every `per_commit` and closing cleanly. Asserts that the writer and the
 /// model agree on every result, and writes the model's manifest beside the image.
 fn run(image: &Path, model: &mut Model, ops: &[Op], per_commit: usize) -> SessionCreated {
-    let mut session = Session::open_image(image).unwrap();
+    let mut session = session(image);
     let mut ids: BTreeMap<String, InodeId> = BTreeMap::from([(String::new(), ROOT)]);
     let mut mine = SessionCreated::default();
     for chunk in ops.chunks(per_commit) {
         let now = now();
-        let mut tx = session.begin().unwrap();
+        let mut tx = begin(&session, image);
         let mut staged: Vec<Created> = Vec::new();
         for op in chunk {
             let path = op.path().unwrap();
@@ -129,10 +171,11 @@ fn reopen(image: &Path) -> (Arc<Container>, Volume) {
     let device =
         russet_core::gpt::container_device(Arc::new(FileDevice::open(image).unwrap())).unwrap();
     let container = Arc::new(Container::open(device).unwrap());
-    let report = check::full(&container, &[]);
-    assert!(report.is_clean(), "{report:?}");
     let info = container.volumes().unwrap().remove(0);
-    let volume = Volume::open(container.clone(), &info, None, None).unwrap();
+    let keys: Vec<_> = key(image).map(|k| (info.index, k)).into_iter().collect();
+    let report = check::full(&container, &keys);
+    assert!(report.is_clean(), "{report:?}");
+    let volume = Volume::open(container.clone(), &info, key(image), None).unwrap();
     (container, volume)
 }
 
@@ -210,6 +253,79 @@ fn a_mixed_batch_on(test: &str, template: &str) {
     }
 }
 
+/// The bytes step B never writes, by name: both keybags' blocks, the container
+/// superblock's keybag locations, crypto flag and `nx_newest_mounted_version`, and the
+/// volume's `apfs_meta_crypto`, crypto flags, rolled flag and id-4 crypto-state record.
+fn crypto_bytes(image: &Path) -> Vec<(&'static str, Vec<u8>)> {
+    let container = Arc::new(Container::open(Arc::new(FileDevice::open(image).unwrap())).unwrap());
+    let nx = container.superblock().clone();
+    let (_, sb) = container.volume_superblocks().unwrap().remove(0);
+    let bs = u64::from(container.block_size());
+    let range = |p: Prange| {
+        container
+            .blocks()
+            .read(p.start.get(), (p.block_count.get() * bs) as usize, "keybag")
+            .unwrap()
+            .to_vec()
+    };
+    let volume_bag = volume_keybag_location(&container, &sb.uuid)
+        .unwrap()
+        .unwrap();
+    let (_, volume) = reopen(image);
+    let state = volume
+        .catalog()
+        .get(&key_header(CRYPTO_SW_ID, TYPE_CRYPTO_STATE))
+        .unwrap()
+        .unwrap();
+    vec![
+        ("container keybag", range(nx.keylocker)),
+        ("volume keybag", range(volume_bag)),
+        ("nx_keylocker", nx.keylocker.as_bytes().to_vec()),
+        ("nx_mkb_locker", nx.mkb_locker.as_bytes().to_vec()),
+        (
+            "nx_newest_mounted_version",
+            nx.newest_mounted_version.as_bytes().to_vec(),
+        ),
+        (
+            "NX_CRYPTO_SW",
+            (nx.flags.get() & NX_CRYPTO_SW).to_le_bytes().to_vec(),
+        ),
+        ("apfs_meta_crypto", sb.meta_crypto.as_bytes().to_vec()),
+        (
+            "crypto fs_flags",
+            (sb.fs_flags.get() & 0x0f).to_le_bytes().to_vec(),
+        ),
+        (
+            "INCOMPAT_ENC_ROLLED",
+            (sb.incompatible_features.get() & INCOMPAT_ENC_ROLLED)
+                .to_le_bytes()
+                .to_vec(),
+        ),
+        ("crypto state 4", state),
+    ]
+}
+
+/// The mixed batch on an encrypted fixture, which also leaves every key and crypto field
+/// as it found them.
+fn a_mixed_batch_keeps_the_crypto_fields_on(test: &str, template: &str) {
+    let (image, _) = start(test, template);
+    let before = crypto_bytes(&image);
+    a_mixed_batch_on(test, template);
+    for ((name, was), (_, now)) in before.iter().zip(crypto_bytes(&image)) {
+        assert_eq!(was, &now, "{name} changed");
+    }
+}
+
+#[test]
+fn a_mixed_batch_of_1000_on_enc_new() {
+    a_mixed_batch_keeps_the_crypto_fields_on("batch-enc-new", "enc-new");
+}
+
+#[test]
+fn a_mixed_batch_of_1000_on_enc_rolled() {
+    a_mixed_batch_keeps_the_crypto_fields_on("batch-enc-rolled", "enc-rolled");
+}
+
 #[test]
 fn a_mixed_batch_of_1000_on_plain_ci() {
     a_mixed_batch_on("batch-plain-ci", "plain-ci");
@@ -282,7 +398,23 @@ fn extents(volume: &Volume, id: InodeId) -> Vec<FileExtentVal> {
 
 #[test]
 fn writes_at_block_boundaries_and_across_holes() {
-    let (image, mut model) = start("file-data", "plain-ci");
+    writes_at_block_boundaries_and_across_holes_on("file-data", "plain-ci");
+}
+
+#[test]
+fn writes_at_block_boundaries_and_across_holes_on_enc_new() {
+    writes_at_block_boundaries_and_across_holes_on("file-data-enc-new", "enc-new");
+}
+
+#[test]
+fn writes_at_block_boundaries_and_across_holes_on_enc_rolled() {
+    writes_at_block_boundaries_and_across_holes_on("file-data-enc-rolled", "enc-rolled");
+}
+
+/// On an encrypted volume an extent with data also carries its first block as
+/// `crypto_id` and flag 0x01, and the hole neither.
+fn writes_at_block_boundaries_and_across_holes_on(test: &str, template: &str) {
+    let (image, mut model) = start(test, template);
     let (_, original) = reopen(&image);
     let mut ops = Vec::new();
     let mut blocks = 0;
@@ -310,7 +442,35 @@ fn writes_at_block_boundaries_and_across_holes() {
     assert_eq!(spans.len(), 2);
     assert_eq!(spans[0].phys_block_num.get(), 0);
     assert_eq!(spans[0].len_and_flags.get(), 8 * MIB);
+    assert_eq!(spans[0].crypto_id.get(), 0);
     assert_ne!(spans[1].phys_block_num.get(), 0);
+    let encrypted = key(&image).is_some();
+    assert_eq!(
+        spans[1].crypto_id.get(),
+        if encrypted {
+            spans[1].phys_block_num.get()
+        } else {
+            0
+        }
+    );
+    assert_eq!(
+        spans[1].len_and_flags.get() >> 56,
+        u64::from(encrypted),
+        "flag 0x01 on an encrypted extent with data"
+    );
+    // Every file reads back as written: through the key on an encrypted volume.
+    let entries = model.entries();
+    for entry in entries.iter().filter(|e| e.path.starts_with("size-")) {
+        let id = volume
+            .lookup(ROOT, entry.path.as_bytes())
+            .unwrap()
+            .unwrap()
+            .id;
+        let mut buf = vec![0; entry.size.unwrap_or(0) as usize];
+        assert_eq!(volume.read(id, 0, &mut buf).unwrap(), buf.len());
+        let digest = russet_model::content::sha256_hex(&buf);
+        assert_eq!(Some(digest), entry.sha256.clone(), "{}", entry.path);
+    }
     assert_eq!(
         volume.superblock().total_blocks_alloced.get()
             - original.superblock().total_blocks_alloced.get(),

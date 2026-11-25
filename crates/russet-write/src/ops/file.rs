@@ -9,8 +9,8 @@ use russet_core::catalog::{key_header, split_key};
 use russet_core::check::{Created, WrittenRange};
 use russet_core::device::AlignedBuf;
 use russet_core::ondisk::catalog::{
-    DT_REG, Dstream, FILE_EXTENT_LEN_MASK, FileExtentVal, INO_EXT_TYPE_DSTREAM, InodeVal, S_IFMT,
-    TYPE_FILE_EXTENT, TYPE_INODE,
+    CRYPTO_SW_ID, DT_REG, Dstream, FILE_EXTENT_CRYPTO_FLAG, FILE_EXTENT_LEN_MASK, FileExtentVal,
+    INO_EXT_TYPE_DSTREAM, InodeVal, S_IFMT, TYPE_FILE_EXTENT, TYPE_INODE,
 };
 use russet_core::{InodeId, WritableDevice};
 use sha2::{Digest, Sha256};
@@ -170,10 +170,7 @@ pub fn read_staged<D: WritableDevice + 'static>(
         let from = start.max(offset);
         let to = run.end().saturating_mul(bs).min(end);
         let length = bytes_for(run.blocks, bs)?;
-        let bytes = session
-            .committed()
-            .blocks()
-            .read(run.phys, length, "staged file data")?;
+        let bytes = session.read_data(run.phys, length)?;
         let src = bytes
             .get((from.saturating_sub(start) as usize)..(to.saturating_sub(start) as usize))
             .ok_or(Error::Corrupt("staged data read bounds"))?;
@@ -261,6 +258,7 @@ impl FileData {
         };
         let mut at = 0;
         let mut bad = false;
+        let encrypted = tx.encrypted();
         tx.catalog()
             .scan(&key_header(id.0, TYPE_FILE_EXTENT), |record| {
                 let Some((oid, TYPE_FILE_EXTENT, offset)) = split_key(&record.key) else {
@@ -282,13 +280,18 @@ impl FileData {
                     bad = true;
                     return false;
                 };
-                let len = val.len_and_flags.get();
+                let len = val.len_and_flags.get() & FILE_EXTENT_LEN_MASK;
+                let flags = val.len_and_flags.get() & !FILE_EXTENT_LEN_MASK;
                 let phys = val.phys_block_num.get();
+                // The writer reads and extends only extents in the pattern it writes:
+                // on an encrypted volume an extent with data has its first block as
+                // crypto_id and flag 0x01, and a hole has neither.
+                let (crypto_id, crypto_flag) = extent_crypto(encrypted, phys);
                 if start != at
                     || len == 0
                     || !len.is_multiple_of(bs)
-                    || len > FILE_EXTENT_LEN_MASK
-                    || val.crypto_id.get() != 0
+                    || flags != crypto_flag
+                    || val.crypto_id.get() != crypto_id
                     || start.checked_add(len).is_none()
                 {
                     bad = true;
@@ -433,10 +436,7 @@ impl FileData {
             return Ok(None);
         };
         let phys = run.phys.saturating_add(block.saturating_sub(run.start));
-        let old = session
-            .committed()
-            .blocks()
-            .read(phys, bs as usize, "session file block")?;
+        let old = session.read_data(phys, bs as usize)?;
         if run.pending {
             let digest: [u8; 32] = Sha256::digest(&*old).into();
             if self.hashes.get(&block) != Some(&digest) {
@@ -641,7 +641,7 @@ impl FileData {
         let stream = Dstream {
             size: size.into(),
             alloced_size: allocated.into(),
-            default_crypto_id: 0.into(),
+            default_crypto_id: if tx.encrypted() { CRYPTO_SW_ID } else { 0 }.into(),
             total_bytes_written: bytes_written.into(),
             total_bytes_read: self.bytes_read.into(),
         };
@@ -659,16 +659,18 @@ impl FileData {
                 .insert(&stream_key, Some(1u32.to_le_bytes().to_vec()))?;
         }
 
+        let encrypted = tx.encrypted();
         let extents = |runs: &[Run], size: u64| {
             spans(runs, 0, size.div_ceil(bs))
                 .into_iter()
                 .map(|run| {
+                    let (crypto_id, flag) = extent_crypto(encrypted, run.phys);
                     (
                         file_key(id, run.start, bs),
                         FileExtentVal {
-                            len_and_flags: run.blocks.saturating_mul(bs).into(),
+                            len_and_flags: (run.blocks.saturating_mul(bs) | flag).into(),
                             phys_block_num: run.phys.into(),
-                            crypto_id: 0.into(),
+                            crypto_id: crypto_id.into(),
                         }
                         .as_bytes()
                         .to_vec(),
@@ -820,6 +822,18 @@ fn inode_record(tx: &Txn, id: InodeId) -> Result<Vec<u8>, txn::Error> {
         .get(&key_header(id.0, TYPE_INODE))?
         .and_then(|entry| entry.value)
         .ok_or(txn::Error::Corrupt("missing staged file inode"))
+}
+
+/// The `crypto_id` and flag bits of an extent starting at block `phys`: on an encrypted
+/// volume an extent with data takes its first block as `crypto_id`, the tweak its
+/// blocks were encrypted with, and flag 0x01; a hole (`phys` 0) and every extent of a
+/// plain volume take neither (docs/format/encrypted-extents.md).
+fn extent_crypto(encrypted: bool, phys: u64) -> (u64, u64) {
+    if encrypted && phys != 0 {
+        (phys, FILE_EXTENT_CRYPTO_FLAG)
+    } else {
+        (0, 0)
+    }
 }
 
 fn file_key(id: InodeId, block: u64, bs: u64) -> Vec<u8> {

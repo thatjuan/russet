@@ -85,6 +85,7 @@ fn releases_at_f_plus_two_through_2000_commits_and_rolls_back_exactly() {
                 written_blocks: &commit.pre_publication_writes,
                 created: &created,
                 written_ranges: &[],
+                keys: &[],
             };
             // Treat blocks that the writer released as pre-mount allocations.
             // The same candidate must now be rejected.
