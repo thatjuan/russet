@@ -80,6 +80,21 @@ wait_ssh() {
 	fail "$1: no SSH after two minutes"
 }
 
+# shut_down <vm>: ask the guest to shut down over SSH and wait up to a minute for it to stop,
+# then leave the rest to mac.sh stop. vmpal's own shutdown goes through VMPal Tools, which
+# do not connect in russet-macos26 since VMPal 0.124, and its five-minute wait then ends in
+# a forced stop.
+shut_down() {
+	local _
+	if [[ $(mac state "$1") == running ]] && guest "$1" -o ConnectTimeout=5 'sudo shutdown -h now' >/dev/null 2>&1; then
+		for _ in $(seq 30); do
+			[[ $(mac state "$1") == stopped ]] && break
+			sleep 2
+		done
+	fi
+	mac stop "$1"
+}
+
 # GNU tar needs -S to store holes; bsdtar finds them by itself and takes -S to make them on
 # extraction.
 sparse_create() { if tar --version 2>/dev/null | grep -q 'GNU tar'; then echo -cSf; else echo -cf; fi; }
@@ -147,9 +162,9 @@ start)
 	mac start "$vm"
 	wait_ssh "$vm"
 	;;
-stop) mac stop "$vm" ;;
+stop) shut_down "$vm" ;;
 revert)
-	mac stop "$vm"
+	shut_down "$vm"
 	mac revert "$vm"
 	mac start "$vm"
 	wait_ssh "$vm"
