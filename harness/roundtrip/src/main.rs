@@ -304,6 +304,7 @@ impl Run {
             .plant
             .then(|| splitmix64(release_seed) % self.rounds.max(1));
         let (mut done, mut failed, mut in_batch, mut chain_no) = (0u64, 0u64, 0u64, 0u64);
+        let mut needs_revert = false;
         vm.revert()?;
         while done < self.rounds {
             let template = &self.templates[(chain_no as usize) % self.templates.len()];
@@ -329,9 +330,10 @@ impl Run {
                 if done >= self.rounds {
                     break;
                 }
-                if in_batch == self.batch {
+                if in_batch == self.batch || needs_revert {
                     vm.revert()?;
                     in_batch = 0;
+                    needs_revert = false;
                 }
                 let verdict = chain.round(k, &vm, &mut NoopWriter);
                 done += 1;
@@ -346,6 +348,16 @@ impl Run {
                 if fail {
                     failed += 1;
                     chain_failed = true;
+                    // A round that failed in the harness rather than in the volume (a VM
+                    // that went away) gets a fresh VM; when that fails too, the release
+                    // stops instead of failing every round left.
+                    needs_revert = verdict["failures"].as_array().is_some_and(|f| {
+                        f.iter().any(|f| {
+                            f.as_str().is_some_and(|f| {
+                                f.starts_with("vm.sh") || f.starts_with("in the VM: vm.sh")
+                            })
+                        })
+                    });
                     break;
                 }
             }

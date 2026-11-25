@@ -66,7 +66,17 @@ start)
 	fail "$vm is not running two minutes after starting"
 	;;
 stop)
-	[[ $(field state) == stopped ]] && exit 0
+	state=$(field state)
+	[[ $state == stopped ]] && exit 0
+	# A VM VMPal suspended (as when VMPal relaunches to update itself) stays suspended
+	# through vmpal stop; it is turned off, as nothing in it is kept.
+	if [[ $state == suspended ]]; then
+		msg="$(date -u +%Y-%m-%dT%H:%M:%SZ) $vm was suspended; forced it off"
+		echo "mac.sh: $msg" >&2
+		echo "$msg" >>"$HOME/Library/Logs/russet-harness.log"
+		cli stop "$vm" --force >/dev/null
+		exit 0
+	fi
 	# vmpal waits five minutes for the guest to shut down. A guest that hangs in shutdown
 	# (seen after a Finder AppleEvent timed out in a session without a GUI) is then turned
 	# off: the harness reverts it to "clean" before its next use, so nothing in it is kept.
