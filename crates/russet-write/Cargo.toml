@@ -14,6 +14,11 @@ russet-core = { version = "0.1.0", path = "../russet-core" }
 rayon = { version = "1.12.0", optional = true }
 russet-model = { version = "0.1.0", path = "../russet-model", optional = true }
 sha2 = { version = "0.11.1", optional = true }
+thiserror.workspace = true
+zerocopy = "0.8"
+
+[dev-dependencies]
+flate2 = "1"
 
 [lints]
 workspace = true

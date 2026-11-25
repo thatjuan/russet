@@ -1149,10 +1149,13 @@ dependencies = [
 name = "russet-write"
 version = "0.1.0"
 dependencies = [
+ "flate2",
  "rayon",
  "russet-core",
  "russet-model",
  "sha2",
+ "thiserror",
+ "zerocopy",
 ]
 
 [[package]]
