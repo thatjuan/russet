@@ -219,6 +219,9 @@ impl Image {
             if let Some(first) = first {
                 assert_eq!(node.key(0), Some(first.as_slice()));
             }
+            if let Some(want) = tree.builder.fixed_toc(node.level(), node.is_root()) {
+                assert_eq!(node.toc_len(), want, "table of node {at}");
+            }
             if node.is_root() {
                 let info = node.info().unwrap();
                 assert_eq!(info.key_count.get(), map.len() as u64);
@@ -270,6 +273,25 @@ impl Image {
         expected.sort_by(|a, b| kind.cmp(&a.0, &b.0));
         assert_eq!(actual, expected, "{kind:?}");
     }
+}
+
+#[test]
+fn a_queue_splits_when_ghosts_fill_its_fixed_table() {
+    let disk = Image::new();
+    let kind = Kind::Queue;
+    let mut tree = disk.empty(kind);
+    let mut expected = BTreeMap::new();
+    for i in 0..144 {
+        let key = kind.key(i);
+        tree.insert(&key, None).unwrap();
+        expected.insert(key, None);
+    }
+    assert_eq!(tree.info().node_count.get(), 1);
+    let key = kind.key(144);
+    tree.insert(&key, None).unwrap();
+    expected.insert(key, None);
+    assert_eq!(tree.info().node_count.get(), 3);
+    disk.check(&tree, kind, &expected);
 }
 
 fn random_edits(kind: Kind) {

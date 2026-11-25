@@ -576,16 +576,11 @@ impl MutTree {
         let right = if self.fits(&node, root)? {
             None
         } else {
-            let child_toc = if self.builder.fixed.is_some() {
-                node.toc_len
-            } else {
-                0
-            };
-            let left_toc = if root { child_toc } else { node.toc_len };
-            let split = self.split_point(&node, left_toc, child_toc)?;
+            let left_toc = if root { 0 } else { node.toc_len };
+            let split = self.split_point(&node, left_toc)?;
             let right = TreeNode {
                 level: node.level,
-                toc_len: child_toc,
+                toc_len: 0,
                 entries: node.entries.split_off(split),
             };
             let right = plan.new_branch(right)?;
@@ -595,9 +590,8 @@ impl MutTree {
                     .checked_add(1)
                     .filter(|&l| l < MAX_DEPTH)
                     .ok_or(Error::NodeFull)?;
-                // A fixed-size tree's new root gets the full table of its level.
-                let root_toc = self.builder.fixed_toc(level, true).unwrap_or(node.toc_len);
-                node.toc_len = child_toc;
+                let root_toc = node.toc_len;
+                node.toc_len = 0;
                 let left = plan.new_branch(node)?;
                 node = TreeNode {
                     level,
@@ -663,20 +657,20 @@ impl MutTree {
     }
 
     fn fits(&self, node: &TreeNode, root: bool) -> Result<bool, Error> {
-        Ok(self.builder.retaining_toc(node.toc_len).used(
+        match self.builder.retaining_toc(node.toc_len).used(
             node.entries.len(),
             self.payload(node)?,
+            node.level,
             root,
-        )? <= self.builder.size)
+        ) {
+            Ok(bytes) => Ok(bytes <= self.builder.size),
+            Err(Error::NodeFull) => Ok(false),
+            Err(err) => Err(err),
+        }
     }
 
     /// Chooses the closest split to half the packed bytes for which both halves fit.
-    fn split_point(
-        &self,
-        node: &TreeNode,
-        left_toc: usize,
-        right_toc: usize,
-    ) -> Result<usize, Error> {
+    fn split_point(&self, node: &TreeNode, left_toc: usize) -> Result<usize, Error> {
         let total = self.payload(node)?;
         let mut before = 0usize;
         let mut best = None;
@@ -686,14 +680,19 @@ impl MutTree {
                 .ok_or(Error::NodeFull)?;
             let right_count = node.entries.len().checked_sub(i).ok_or(Error::NodeFull)?;
             let right_payload = total.checked_sub(before).ok_or(Error::NodeFull)?;
-            let left = self
+            let Ok(left) = self
                 .builder
                 .retaining_toc(left_toc)
-                .used(i, before, false)?;
-            let right =
-                self.builder
-                    .retaining_toc(right_toc)
-                    .used(right_count, right_payload, false)?;
+                .used(i, before, node.level, false)
+            else {
+                continue;
+            };
+            let Ok(right) = self
+                .builder
+                .used(right_count, right_payload, node.level, false)
+            else {
+                continue;
+            };
             if left.max(right) <= self.builder.size {
                 let diff = left.abs_diff(right);
                 if best.is_none_or(|(old, _)| diff < old) {
