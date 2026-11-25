@@ -6,8 +6,9 @@ mod common;
 use std::sync::Arc;
 
 use russet_core::catalog::key_header;
+use russet_core::ondisk::c_string;
 use russet_core::ondisk::catalog::{InodeVal, PRIV_DIR_INO_NUM, TYPE_INODE};
-use russet_core::{FileDevice, InodeId, Volume, check};
+use russet_core::{Container, FileDevice, InodeId, Volume, VolumeKey, check, unlock};
 use russet_write::eligibility::{
     INODE_DIR_STATS_ORIGIN, INODE_IS_PURGEABLE, INODE_WANTS_TO_BE_PURGEABLE, SF_DATALESS,
 };
@@ -16,6 +17,11 @@ use zerocopy::FromBytes;
 
 const ROOT: InodeId = InodeId(2);
 const NOW: u64 = 1_795_600_000_000_000_000;
+
+fn open_volume(container: Arc<Container>, key: Option<VolumeKey>) -> Volume {
+    let info = common::first_volume(&container);
+    Volume::open(container, &info, key, None).unwrap()
+}
 
 #[test]
 fn insufficient_room_leaves_the_public_entry_and_transaction_unchanged() {
@@ -78,16 +84,7 @@ fn a_preexisting_orphan_needs_a_writable_macos_mount() {
     let _ = std::fs::remove_file(&journal);
 
     let mut session = Session::open_image(&image).unwrap();
-    let volume = |container: Arc<russet_core::Container>| {
-        Volume::open(
-            container.clone(),
-            &common::first_volume(&container),
-            None,
-            None,
-        )
-        .unwrap()
-    };
-    let before = volume(session.committed().clone());
+    let before = open_volume(session.committed().clone(), None);
     let parent = before.lookup(ROOT, b"files").unwrap().unwrap().id;
     let id = before.lookup(parent, b"size-4096").unwrap().unwrap().id;
     let mut tx = session.begin().unwrap();
@@ -98,7 +95,7 @@ fn a_preexisting_orphan_needs_a_writable_macos_mount() {
     assert!(unlinked.retained);
     let prepared = session.prepare(tx, NOW).unwrap();
     session.commit(prepared, &staged, &[]).unwrap();
-    let after = volume(session.committed().clone());
+    let after = open_volume(session.committed().clone(), None);
     let orphan = russet_core::catalog::unlinked_name(id);
     assert!(after.lookup(parent, b"size-4096").unwrap().is_none());
     assert!(
@@ -122,4 +119,70 @@ fn a_preexisting_orphan_needs_a_writable_macos_mount() {
             .err()
             .is_some_and(|err| err.to_string().contains("awaits cleanup"))
     );
+}
+
+#[test]
+fn the_first_delete_stamps_the_volume_and_preserves_fsevents() {
+    let fixture = "enc-new-100";
+    let image = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("delete-fsevents.img");
+    std::fs::copy(common::fixture(fixture), &image).unwrap();
+    let journal = russet_write::commit::rollback_path(&image);
+    let _ = std::fs::remove_file(&journal);
+    let manifest = common::manifest(fixture);
+    let passphrase = manifest
+        .pointer("/volume/passphrase")
+        .and_then(serde_json::Value::as_str)
+        .unwrap();
+    let key = {
+        let container = Container::open(Arc::new(FileDevice::open(&image).unwrap())).unwrap();
+        let (_, sb) = container.volume_superblocks().unwrap().remove(0);
+        unlock(&container, &sb, passphrase.as_bytes(), None).unwrap()
+    };
+    let reader_key = || VolumeKey::from_bytes(*key.bytes());
+    let mut session = Session::open_image_keyed(&image, Some(reader_key())).unwrap();
+    let before = open_volume(session.committed().clone(), Some(reader_key()));
+    let fsevents = |volume: &Volume| {
+        let dir = volume.lookup(ROOT, b".fseventsd").unwrap().unwrap();
+        let mut logs = Vec::new();
+        volume
+            .read_dir(dir.id, None, &mut |entry, _| {
+                let inode = volume.inode(entry.id).unwrap();
+                let mut content = vec![0; usize::try_from(inode.size).unwrap()];
+                assert_eq!(
+                    volume.read(entry.id, 0, &mut content).unwrap(),
+                    content.len()
+                );
+                logs.push((entry.clone(), content));
+                true
+            })
+            .unwrap();
+        assert!(
+            logs.iter()
+                .any(|(entry, _)| entry.name == b"fseventsd-uuid")
+        );
+        assert!(
+            logs.iter()
+                .any(|(entry, _)| entry.name != b"fseventsd-uuid")
+        );
+        logs
+    };
+    let expected = fsevents(&before);
+    let parent = before.lookup(ROOT, b"files").unwrap().unwrap().id;
+    let mut tx = session.begin().unwrap();
+    let mut staged = Vec::new();
+    ops::unlink(&session, &mut tx, &mut staged, parent, b"size-4097", NOW).unwrap();
+    let prepared = session.prepare(tx, NOW).unwrap();
+    let report = session.commit(prepared, &staged, &[]).unwrap();
+    let after = open_volume(session.committed().clone(), Some(reader_key()));
+    assert_eq!(fsevents(&after), expected);
+    let writer = after.superblock().modified_by.first().unwrap();
+    assert_eq!(
+        c_string(&writer.id),
+        concat!("russet (", env!("CARGO_PKG_VERSION"), ")")
+    );
+    assert_eq!(writer.last_xid.get(), report.xid);
+    session.close_clean().unwrap();
+    drop((before, after, session));
+    std::fs::remove_file(image).unwrap();
+    std::fs::remove_file(journal).unwrap();
 }
