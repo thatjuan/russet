@@ -107,6 +107,9 @@ pub struct Expectation<'a> {
     pub written_blocks: &'a [(u64, u64)],
     pub created: &'a [Created],
     pub written_ranges: &'a [WrittenRange],
+    /// The volume key of an encrypted volume, by volume index: the check decrypts the
+    /// catalog nodes and file data it reads back with it.
+    pub keys: &'a [(usize, crate::VolumeKey)],
 }
 
 pub(in crate::check) struct SessionExpectation<'a> {

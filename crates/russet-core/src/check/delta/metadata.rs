@@ -7,12 +7,13 @@ use crate::btree::KeyCmp;
 use crate::cache::{SMALL_NODE_BYTES, node_cache};
 use crate::catalog::compare_keys;
 use crate::container::read_volume_superblock;
+use crate::device::Blocks;
 use crate::names::NameRule;
 use crate::ondisk::object::{OBJ_PHYSICAL, OBJ_STORAGE_MASK, TYPE_OMAP};
-use crate::ondisk::omap::{OmapKey, OmapVal};
+use crate::ondisk::omap::{OmapKey, OmapVal, VAL_ENCRYPTED};
 use crate::ondisk::volume::{FS_UNENCRYPTED, INCOMPAT_SEALED_VOLUME};
 use crate::ondisk::{ApfsSuperblock, ObjHeader, parse};
-use crate::{Container, Result, Volume, corrupt, omap};
+use crate::{Container, Result, Volume, VolumeKey, corrupt, omap};
 
 use super::allocation::Allocation;
 use super::{Findings, Invariant, Runs, SessionExpectation, count, merge, operations};
@@ -63,7 +64,7 @@ pub(super) fn check(
         .ok_or(corrupt("candidate has no volume", 0))?;
     let oid = oid.get();
     if volumes.next().is_some() {
-        return Err(corrupt("delta check requires one plain volume", 0));
+        return Err(corrupt("delta check requires one volume", 0));
     }
     let (container_old, container_new) = check.object_maps(
         old.superblock().omap_oid.get(),
@@ -71,11 +72,17 @@ pub(super) fn check(
         None,
     )?;
     let maps = Records::diff(&container_old, &container_new);
+    let key = session
+        .operations
+        .keys
+        .iter()
+        .find(|(i, _)| *i == index)
+        .map(|(_, key)| key);
     let (from, to) = match (lookup_volume(old, oid)?, lookup_volume(new, oid)?) {
         (from, to) if from != to => (from, to),
         _ => return Err(corrupt("candidate did not remap volume superblock", oid)),
     };
-    let changed = check.map_changes(&maps, new.block_size());
+    let changed = check.map_changes(&maps, new.block_size(), 0);
     if changed.len() != 1 || !changed.contains(&oid) {
         check.findings.add(
             Invariant::Mappings,
@@ -93,7 +100,8 @@ pub(super) fn check(
         || new_sb.header.oid.get() != oid
         || old_sb.header.xid.get() > old.xid()
         || new_sb.header.xid.get() != new.xid()
-        || old_sb.fs_flags.get() & FS_UNENCRYPTED == 0
+        // An encrypted volume is checked only with its key.
+        || (old_sb.fs_flags.get() & FS_UNENCRYPTED == 0 && key.is_none())
         || old_sb.num_snapshots.get() != 0
         || new_sb.incompatible_features.get() & INCOMPAT_SEALED_VOLUME != 0
         || new_sb.extentref_tree_type.get() & OBJ_STORAGE_MASK != OBJ_PHYSICAL
@@ -108,12 +116,25 @@ pub(super) fn check(
     let (omap_old, omap_new) =
         check.object_maps(old_sb.omap_oid.get(), new_sb.omap_oid.get(), Some(index))?;
     let changed_records = Records::diff(&omap_old, &omap_new);
-    let changed = check.map_changes(&changed_records, new.block_size());
+    // Every catalog node of an encrypted volume is encrypted, so mapped with the flag.
+    let encrypted = old_sb.fs_flags.get() & FS_UNENCRYPTED == 0;
+    let value_flags = if encrypted { VAL_ENCRYPTED } else { 0 };
+    let changed = check.map_changes(&changed_records, new.block_size(), value_flags);
     let new_mappings = mapping_addresses(&changed_records.new);
     let old_mappings = mapping_addresses(&changed_records.old);
 
     let info = new.find_volume(&crate::VolumeSelector::Index(index))?;
-    let volume = Volume::open(new.clone(), &info, None, None)?;
+    let copy = |key: &VolumeKey| VolumeKey::from_bytes(*key.bytes());
+    let volume = Volume::open(new.clone(), &info, key.map(copy), None)?;
+    // Catalog nodes are read through the volume key, and each must decrypt to a node
+    // whose checksum verifies.
+    let (old_blocks, new_blocks) = match key {
+        Some(key) => (
+            old.blocks().decrypted(key.xts()),
+            new.blocks().decrypted(key.xts()),
+        ),
+        None => (old.blocks().clone(), new.blocks().clone()),
+    };
     let cmp = compare_keys(volume.name_rule());
     let old_omap = omap::Omap::open(
         old.blocks().clone(),
@@ -136,8 +157,24 @@ pub(super) fn check(
             .flatten()
             .map(|m| m.paddr)
     };
-    let old_tree = tree(old, "catalog", &old_resolve, &cmp, Storage::Virtual, 0x0e);
-    let new_tree = tree(new, "catalog", &new_resolve, &cmp, Storage::Virtual, 0x0e);
+    let old_tree = tree_in(
+        old,
+        &old_blocks,
+        "catalog",
+        &old_resolve,
+        &cmp,
+        Storage::Virtual,
+        0x0e,
+    );
+    let new_tree = tree_in(
+        new,
+        &new_blocks,
+        "catalog",
+        &new_resolve,
+        &cmp,
+        Storage::Virtual,
+        0x0e,
+    );
     let (old_root, new_root) = (old_sb.root_tree_oid.get(), new_sb.root_tree_oid.get());
     let mut bridges = old_tree.virtual_paths(old_root, &old_mappings, check.findings);
     bridges.extend(new_tree.virtual_paths(new_root, &new_mappings, check.findings));
@@ -332,7 +369,9 @@ impl Check<'_> {
         self.added.extend(new.nodes.iter().map(|&(_, p)| (p, 1)));
     }
 
-    fn map_changes(&mut self, records: &Records<'_>, size: u32) -> BTreeSet<u64> {
+    /// The identifiers whose mappings changed. Every changed mapping must carry
+    /// `flags`: `VAL_ENCRYPTED` in an encrypted volume's map, else none.
+    fn map_changes(&mut self, records: &Records<'_>, size: u32, flags: u32) -> BTreeSet<u64> {
         let mut changed = BTreeSet::new();
         for (records, fresh) in [(&records.old, false), (&records.new, true)] {
             let mut seen = BTreeSet::new();
@@ -346,7 +385,7 @@ impl Check<'_> {
                         if !seen.insert(id)
                             || id == 0
                             || entry.paddr.get() == 0
-                            || entry.flags.get() != 0
+                            || entry.flags.get() != flags
                             || entry.size.get() != size
                             || (fresh && key.xid.get() != self.new.xid())
                         {
@@ -398,9 +437,30 @@ fn tree<'a>(
     storage: Storage,
     subtype: u32,
 ) -> Tree<'a> {
+    tree_in(
+        container,
+        container.blocks(),
+        what,
+        resolve,
+        cmp,
+        storage,
+        subtype,
+    )
+}
+
+/// `tree` reading its nodes through `blocks`, such as a catalog's decrypting view.
+fn tree_in<'a>(
+    container: &'a Container,
+    blocks: &'a Blocks,
+    what: &str,
+    resolve: &'a dyn Fn(u64) -> Option<u64>,
+    cmp: &'a KeyCmp,
+    storage: Storage,
+    subtype: u32,
+) -> Tree<'a> {
     Tree {
         what: what.to_owned(),
-        blocks: container.blocks(),
+        blocks,
         resolve,
         cmp,
         storage,

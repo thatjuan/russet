@@ -18,11 +18,21 @@ pub(super) struct ObjectMap {
     bytes: AlignedBuf,
     pub tree: MutTree,
     size: u32,
+    /// The flags every mapping carries: `VAL_ENCRYPTED` in an encrypted volume's
+    /// map, whose objects are all encrypted, else none.
+    value_flags: u32,
     original: BTreeMap<u64, (OmapKey, u64)>,
 }
 
 impl ObjectMap {
-    pub fn load(container: &Container, block: u64, is_container_map: bool) -> Result<Self, Error> {
+    /// Loads the object map at `block`. Every mapping must carry `value_flags`, which
+    /// new mappings get too.
+    pub fn load(
+        container: &Container,
+        block: u64,
+        is_container_map: bool,
+        value_flags: u32,
+    ) -> Result<Self, Error> {
         let blocks = container.blocks();
         let bytes = blocks.read_object(block, "writable object map")?;
         let map = parse::<OmapPhys>(&bytes, "writable object map", block)?;
@@ -78,14 +88,14 @@ impl ObjectMap {
             if oid == 0
                 || key.xid.get() == 0
                 || key.xid.get() > container.xid()
-                || value.flags.get() != 0
+                || value.flags.get() != value_flags
                 || value.size.get() != size
                 || at == 0
                 || at >= container.block_count()
                 || original.insert(oid, (key, at)).is_some()
             {
                 return Err(Error::Corrupt(
-                    "object map needs one plain, live block per identifier",
+                    "object map needs one live block per identifier, all with the same flags",
                 ));
             }
         }
@@ -94,6 +104,7 @@ impl ObjectMap {
             bytes,
             tree,
             size,
+            value_flags,
             original,
         })
     }
@@ -160,7 +171,7 @@ impl ObjectMap {
 
     fn value(&self, block: u64) -> Vec<u8> {
         OmapVal {
-            flags: 0.into(),
+            flags: self.value_flags.into(),
             size: self.size.into(),
             paddr: block.into(),
         }

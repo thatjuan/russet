@@ -134,6 +134,7 @@ impl Staged {
                 written_blocks,
                 created: std::slice::from_ref(&self.created),
                 written_ranges: &self.ranges,
+                keys: &[],
             },
         )
     }
@@ -653,6 +654,7 @@ fn one_create_reads_fewer_than_300_blocks_on_the_benchmark_image() {
             written_blocks: &written_blocks,
             created: &[created],
             written_ranges: &[],
+            keys: &[],
         },
     );
     let reads = disk.reads.load(Ordering::Relaxed);

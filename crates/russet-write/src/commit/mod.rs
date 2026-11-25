@@ -12,10 +12,11 @@ use std::sync::Arc;
 
 use log::debug;
 use russet_core::check::{self, Candidate, Created, Expectation, Report, WrittenRange};
+use russet_core::crypto::xts::first_unit;
 use russet_core::device::{ALIGN, AlignedBuf, ReadWrite, check_write};
 use russet_core::ondisk::object::TYPE_FS;
 use russet_core::ondisk::{ApfsSuperblock, ObjHeader};
-use russet_core::{BlockDevice, Container, FileDevice, WritableDevice, gpt};
+use russet_core::{BlockDevice, Container, FileDevice, VolumeKey, WritableDevice, gpt};
 use zerocopy::FromBytes;
 
 use crate::alloc::Allocator;
@@ -73,6 +74,9 @@ pub struct Session<D> {
     journal: Option<Journal>,
     read_only: bool,
     created: SessionCreated,
+    /// The volume key of an unlocked encrypted volume, and the volume's index for the
+    /// checker. Zeroised when the session ends; never logged.
+    key: Option<(usize, Arc<VolumeKey>)>,
 }
 
 impl Session<FileDevice<ReadWrite>> {
@@ -80,13 +84,22 @@ impl Session<FileDevice<ReadWrite>> {
         if !std::fs::metadata(image)?.is_file() {
             return Err(Error::Invalid("read-write sessions require an image file"));
         }
-        Self::with_rollback(Arc::new(FileDevice::open_rw(image)?), rollback_path(image))
+        Self::open_image_keyed(image, None)
+    }
+
+    /// `open_image` on a volume that may be encrypted, with its key (step B).
+    pub fn open_image_keyed(image: &Path, key: Option<VolumeKey>) -> Result<Self, Error> {
+        if !std::fs::metadata(image)?.is_file() {
+            return Err(Error::Invalid("read-write sessions require an image file"));
+        }
+        let device = Arc::new(FileDevice::open_rw(image)?);
+        Self::with_rollback_keyed(device, rollback_path(image), key)
     }
 }
 
 impl<D: BlockDevice + 'static> Session<DryRunDevice<D>> {
     pub fn dry_run(device: D) -> Result<Self, Error> {
-        Self::new(Arc::new(DryRunDevice::new(device)), None)
+        Self::new(Arc::new(DryRunDevice::new(device)), None, None)
     }
 }
 
@@ -95,16 +108,35 @@ impl<D: WritableDevice + 'static> Session<D> {
     /// rollback file. Every write and flush still reaches the supplied device.
     #[cfg(feature = "crash")]
     pub fn test_device(device: Arc<D>) -> Result<Self, Error> {
-        Self::new(device, None)
+        Self::new(device, None, None)
+    }
+
+    /// `test_device` on a volume that may be encrypted, with its key.
+    #[cfg(feature = "crash")]
+    pub fn test_device_keyed(device: Arc<D>, key: Option<VolumeKey>) -> Result<Self, Error> {
+        Self::new(device, None, key)
     }
 
     /// Uses a device already held exclusively by the caller, for example an image
     /// opened by the eligibility check or a RecordingDevice in the test harness.
     pub fn with_rollback(device: Arc<D>, path: PathBuf) -> Result<Self, Error> {
-        Self::new(device, Some(path))
+        Self::new(device, Some(path), None)
     }
 
-    fn new(device: Arc<D>, rollback_path: Option<PathBuf>) -> Result<Self, Error> {
+    /// `with_rollback` on a volume that may be encrypted, with its key (step B).
+    pub fn with_rollback_keyed(
+        device: Arc<D>,
+        path: PathBuf,
+        key: Option<VolumeKey>,
+    ) -> Result<Self, Error> {
+        Self::new(device, Some(path), key)
+    }
+
+    fn new(
+        device: Arc<D>,
+        rollback_path: Option<PathBuf>,
+        key: Option<VolumeKey>,
+    ) -> Result<Self, Error> {
         let partition = Partition::open(device)?;
         let initial = Container::open(Arc::clone(&partition) as Arc<dyn BlockDevice>)?;
         if initial.size() > partition.len() {
@@ -112,7 +144,17 @@ impl<D: WritableDevice + 'static> Session<D> {
                 "container extends past the image or partition",
             ));
         }
-        let report = check::full(&initial, &[]);
+        let key = match key {
+            Some(key) => {
+                let infos = initial.volumes()?;
+                let [info] = infos.as_slice() else {
+                    return Err(Error::Invalid("expected a single volume"));
+                };
+                Some((info.index, Arc::new(key)))
+            }
+            None => None,
+        };
+        let report = check::full(&initial, &check_keys(&key));
         if !report.is_clean() || !report.notes.is_empty() {
             return Err(Error::InitialCheck(report));
         }
@@ -139,7 +181,29 @@ impl<D: WritableDevice + 'static> Session<D> {
             journal: None,
             read_only: false,
             created: SessionCreated::default(),
+            key,
         })
+    }
+
+    /// The key for `check::full` and the delta check: a copy, zeroised when dropped.
+    fn keys(&self) -> Vec<(usize, VolumeKey)> {
+        check_keys(&self.key)
+    }
+
+    fn volume_key(&self) -> Option<Arc<VolumeKey>> {
+        self.key.as_ref().map(|(_, key)| Arc::clone(key))
+    }
+
+    /// Reads `len` bytes of file data from committed or reserved block `phys`, decrypted
+    /// on an encrypted volume. The writer stores every extent it reads with its first
+    /// block as `crypto_id`, so each block's tweak is its own address.
+    pub(crate) fn read_data(&self, phys: u64, len: usize) -> Result<AlignedBuf, Error> {
+        let mut bytes = self.current.blocks().read(phys, len, "file data")?;
+        if let Some((_, key)) = &self.key {
+            key.xts()
+                .decrypt_units(first_unit(phys, self.current.block_size()), &mut bytes);
+        }
+        Ok(bytes)
     }
 
     pub fn committed(&self) -> &Arc<Container> {
@@ -172,14 +236,14 @@ impl<D: WritableDevice + 'static> Session<D> {
 
     pub fn begin(&self) -> Result<Txn, Error> {
         self.require_writable()?;
-        Txn::begin(&self.current).map_err(Into::into)
+        Txn::begin_keyed(&self.current, None, self.volume_key()).map_err(Into::into)
     }
 
     /// `begin` with an explicit free-space floor in blocks, for images below the step A
     /// floor, such as the census's 40 MiB baselines. A mount never uses it.
     pub fn begin_with_floor(&self, floor: u64) -> Result<Txn, Error> {
         self.require_writable()?;
-        Txn::begin_with_floor(&self.current, floor).map_err(Into::into)
+        Txn::begin_keyed(&self.current, Some(floor), self.volume_key()).map_err(Into::into)
     }
 
     pub fn prepare(&self, transaction: Txn, modified_at_ns: u64) -> Result<Prepared, Error> {
@@ -217,6 +281,15 @@ impl<D: WritableDevice + 'static> Session<D> {
                 "data write is outside the transaction's reservation",
             ));
         }
+        // Allocated, then encrypted, then written: the tweak is the block's address,
+        // which the extent records as its crypto_id.
+        let encrypted = transaction.xts().map(|xts| {
+            let mut buf = AlignedBuf::zeroed(bytes.len());
+            buf.copy_from_slice(bytes);
+            xts.encrypt_units(first_unit(start, self.current.block_size()), &mut buf);
+            buf
+        });
+        let bytes = encrypted.as_deref().unwrap_or(bytes);
         let result = self
             .start_journal()
             .and_then(|()| self.write(start, bytes, "data"));
@@ -331,6 +404,7 @@ impl<D: WritableDevice + 'static> Session<D> {
             Candidate::open(&prepared.container_superblock, &self.current).map_err(Error::Check)?;
         let mut ranges = std::mem::take(&mut prepared.written_ranges);
         ranges.extend_from_slice(written_ranges);
+        let keys = self.keys();
         let report = check::delta_for_session(
             &candidate,
             &self.current,
@@ -338,6 +412,7 @@ impl<D: WritableDevice + 'static> Session<D> {
                 written_blocks: &writes,
                 created,
                 written_ranges: &ranges,
+                keys: &keys,
             },
             self.created.ids(),
         );
@@ -445,6 +520,12 @@ impl<D: WritableDevice + 'static> Session<D> {
         self.disk.write_at(offset, bytes)?;
         Ok(())
     }
+}
+
+fn check_keys(key: &Option<(usize, Arc<VolumeKey>)>) -> Vec<(usize, VolumeKey)> {
+    key.iter()
+        .map(|(index, key)| (*index, VolumeKey::from_bytes(*key.bytes())))
+        .collect()
 }
 
 fn union(mut runs: Vec<Range<u64>>) -> Vec<Range<u64>> {

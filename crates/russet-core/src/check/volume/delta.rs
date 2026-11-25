@@ -5,7 +5,8 @@
 use crate::catalog::{named_key, plain_key};
 use crate::data::Mapping;
 use crate::ondisk::ApfsSuperblock;
-use crate::ondisk::catalog::{DECMPFS_EA_NAME, SYMLINK_EA_NAME};
+use crate::ondisk::catalog::{CRYPTO_SW_ID, DECMPFS_EA_NAME, SYMLINK_EA_NAME};
+use crate::ondisk::volume::FS_UNENCRYPTED;
 use crate::{Result, Volume};
 
 use super::*;
@@ -23,6 +24,7 @@ pub(in crate::check) fn check(
     findings: &mut Findings,
 ) -> Result<(Runs, Runs)> {
     let rule = volume.name_rule();
+    let encrypted = committed.fs_flags.get() & FS_UNENCRYPTED == 0;
     let old = records(&catalog.old, rule, findings);
     let mut new = records(&catalog.new, rule, findings);
     let expected = session.operations;
@@ -76,8 +78,8 @@ pub(in crate::check) fn check(
     }
 
     let bs = u64::from(block_size);
-    let old_data = data_runs(&old, bs, findings);
-    let new_data = data_runs(&new, bs, findings);
+    let old_data = data_runs(&old, bs, encrypted, findings);
+    let new_data = data_runs(&new, bs, encrypted, findings);
     let old_phys = physical_runs(&extents.old, findings);
     let new_phys = physical_runs(&extents.new, findings);
     let removed = subtract(&old_data, &new_data);
@@ -130,12 +132,17 @@ pub(in crate::check) fn check(
                 "changed data stream must have one reference".into(),
             );
         }
-        if ds.default_crypto_id.get() != 0 {
+        // A software-encrypted volume's streams carry CRYPTO_SW_ID, a plain one's none.
+        let crypto_id = if encrypted { CRYPTO_SW_ID } else { 0 };
+        if ds.default_crypto_id.get() != crypto_id {
             findings.add(
                 Invariant::Crypto,
                 None,
                 Some(stream),
-                "plain data stream has a default crypto ID".into(),
+                format!(
+                    "data stream has default crypto ID {}, not {crypto_id}",
+                    ds.default_crypto_id.get()
+                ),
             );
         }
         new.extents.remove(&stream);
@@ -469,16 +476,30 @@ fn counters(sb: &ApfsSuperblock, records: &Catalog) -> [(u64, u64); 4] {
     result
 }
 
-fn data_runs(catalog: &Catalog, bs: u64, findings: &mut Findings) -> Runs {
+/// The data blocks of `catalog`'s extents. On an encrypted volume an extent with data
+/// needs flag 0x01 and a nonzero `crypto_id`, its tweak; a hole, and every extent of a
+/// plain volume, has neither (docs/format/encrypted-extents.md). Whether the tweak is
+/// right only reading the data back shows, which `operations` does.
+fn data_runs(catalog: &Catalog, bs: u64, encrypted: bool, findings: &mut Findings) -> Runs {
     let mut blocks = Vec::new();
     for (&id, extents) in &catalog.extents {
         for e in extents {
-            if e.flags & EXTENT_CRYPTO_FLAG != 0 || e.crypto_id != 0 {
+            let flagged = e.flags & FILE_EXTENT_CRYPTO_FLAG != 0;
+            let fine = if encrypted && e.phys != 0 {
+                flagged && e.crypto_id != 0
+            } else {
+                !flagged && e.crypto_id == 0
+            };
+            if !fine {
                 findings.add(
                     Invariant::Crypto,
                     Some(e.phys),
                     Some(id),
-                    "plaintext extent has a crypto flag or tweak".into(),
+                    if encrypted && e.phys != 0 {
+                        "encrypted extent lacks its crypto flag or tweak".into()
+                    } else {
+                        "plaintext extent or hole has a crypto flag or tweak".into()
+                    },
                 );
             }
             if e.len == 0

@@ -16,11 +16,11 @@ use crate::crypto::VolumeKey;
 use crate::crypto::unlock::volume_keybag_location;
 use crate::names::{NameRule, hash};
 use crate::ondisk::catalog::{
-    DREC_TYPE_MASK, DT_DIR, DT_REG, DrecVal, Dstream, FILE_EXTENT_LEN_MASK, FileExtentVal,
-    INO_EXT_TYPE_DSTREAM, INO_EXT_TYPE_NAME, INODE_NO_RSRC_FORK, InodeVal, PRIV_DIR_INO_NUM,
-    RESOURCE_FORK_EA_NAME, ROOT_DIR_INO_NUM, S_IFMT, TYPE_DIR_REC, TYPE_FILE_EXTENT, TYPE_INODE,
-    TYPE_SIBLING_LINK, TYPE_SNAP_NAME, TYPE_XATTR, XATTR_DATA_EMBEDDED, XATTR_DATA_STREAM, XField,
-    XattrDstream, XattrVal, XfBlob,
+    DREC_TYPE_MASK, DT_DIR, DT_REG, DrecVal, Dstream, FILE_EXTENT_CRYPTO_FLAG,
+    FILE_EXTENT_LEN_MASK, FileExtentVal, INO_EXT_TYPE_DSTREAM, INO_EXT_TYPE_NAME,
+    INODE_NO_RSRC_FORK, InodeVal, PRIV_DIR_INO_NUM, RESOURCE_FORK_EA_NAME, ROOT_DIR_INO_NUM,
+    S_IFMT, TYPE_DIR_REC, TYPE_FILE_EXTENT, TYPE_INODE, TYPE_SIBLING_LINK, TYPE_SNAP_NAME,
+    TYPE_XATTR, XATTR_DATA_EMBEDDED, XATTR_DATA_STREAM, XField, XattrDstream, XattrVal, XfBlob,
 };
 use crate::ondisk::object::OBJ_STORAGE_MASK;
 use crate::ondisk::omap::VAL_ENCRYPTED;
@@ -50,9 +50,6 @@ const DREC_EXT_TYPE_SIBLING_ID: u8 = 1;
 const XATTR_FLAGS_SEEN: u16 = 0x0001 | 0x0002 | 0x0004 | 0x0010;
 /// The largest embedded attribute value.
 const XATTR_MAX_EMBEDDED: usize = 3804;
-/// File-extent flag 0x01 (in the top byte of `len_and_flags`): the blocks are encrypted
-/// (docs/format/encrypted-extents.md).
-const EXTENT_CRYPTO_FLAG: u64 = 0x01 << 56;
 /// The low 60 bits of a physical extent's `len_and_kind`.
 const PEXT_LEN_MASK: u64 = 0x0fff_ffff_ffff_ffff;
 
@@ -1027,7 +1024,7 @@ impl Catalog {
                     findings.add(Invariant::Allocation, Some(e.phys), Some(id), msg);
                 }
                 // Encryption: data extents carry the flag and a tweak; plaintext neither.
-                let flagged = e.flags & EXTENT_CRYPTO_FLAG != 0;
+                let flagged = e.flags & FILE_EXTENT_CRYPTO_FLAG != 0;
                 if encrypted && (!flagged || e.crypto_id == 0) {
                     let msg = format!(
                         "{vol}: extent of {id:#x} at block {} has crypto flag {flagged} and crypto_id {}",
@@ -1045,7 +1042,7 @@ impl Catalog {
             }
             for e in extents
                 .iter()
-                .filter(|e| e.phys == 0 && e.flags & EXTENT_CRYPTO_FLAG != 0)
+                .filter(|e| e.phys == 0 && e.flags & FILE_EXTENT_CRYPTO_FLAG != 0)
             {
                 findings.add(
                     Invariant::Crypto,

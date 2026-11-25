@@ -7,20 +7,22 @@ mod place;
 
 use std::collections::BTreeMap;
 use std::ops::Range;
+use std::sync::Arc;
 
-use russet_core::Container;
-use russet_core::InodeId;
 use russet_core::catalog::compare_keys;
 use russet_core::check::WrittenRange;
+use russet_core::crypto::Xts;
 use russet_core::device::AlignedBuf;
 use russet_core::names::NameRule;
 use russet_core::ondisk::object::OBJ_STORAGE_MASK;
+use russet_core::ondisk::omap::VAL_ENCRYPTED;
 use russet_core::ondisk::superblock::XP_NONCONTIGUOUS;
 use russet_core::ondisk::volume::{
-    FS_UNENCRYPTED, INCOMPAT_CASE_INSENSITIVE, INCOMPAT_NORMALIZATION_INSENSITIVE,
+    FS_ONEKEY, FS_UNENCRYPTED, INCOMPAT_CASE_INSENSITIVE, INCOMPAT_NORMALIZATION_INSENSITIVE,
     INCOMPAT_SEALED_VOLUME, ModifiedBy,
 };
 use russet_core::ondisk::{ApfsSuperblock, NxSuperblock, parse};
+use russet_core::{Container, InodeId, VolumeKey};
 use zerocopy::{FromBytes, IntoBytes};
 
 use crate::alloc::{AllocationCounts, Allocator, Extent, Sealed};
@@ -145,6 +147,8 @@ pub struct Txn {
     pub(crate) files: BTreeMap<InodeId, crate::ops::file::FileData>,
     pub(crate) streamed: Vec<Range<u64>>,
     block_size: u64,
+    /// The volume key of an encrypted volume, `None` on a plain one.
+    key: Option<Arc<VolumeKey>>,
 }
 
 fn subtract(range: Range<u64>, cut: &Range<u64>) -> impl Iterator<Item = Range<u64>> {
@@ -157,20 +161,36 @@ fn subtract(range: Range<u64>, cut: &Range<u64>) -> impl Iterator<Item = Range<u
 }
 
 impl Txn {
-    /// Opens the stage A transaction views on a single plain volume. Call after
-    /// admission to a writable mount and while holding the container's writer lock.
+    /// Opens the transaction views on a single plain volume. Call after admission to a
+    /// writable mount and while holding the container's writer lock.
     pub fn begin(committed: &Container) -> Result<Self, Error> {
-        let allocator = Allocator::load(committed)?;
-        Self::load(committed, allocator)
+        Self::begin_keyed(committed, None, None)
     }
 
     /// Uses an explicit free-space floor in blocks, for example on a small test image.
     pub fn begin_with_floor(committed: &Container, floor: u64) -> Result<Self, Error> {
-        let allocator = Allocator::load_with_floor(committed, floor)?;
-        Self::load(committed, allocator)
+        Self::begin_keyed(committed, Some(floor), None)
     }
 
-    fn load(committed: &Container, allocator: Allocator) -> Result<Self, Error> {
+    /// `begin`, or `begin_with_floor` when `floor` is given, on a plain volume or, with
+    /// its volume key, a one-key software-encrypted one (step B).
+    pub fn begin_keyed(
+        committed: &Container,
+        floor: Option<u64>,
+        key: Option<Arc<VolumeKey>>,
+    ) -> Result<Self, Error> {
+        let allocator = match floor {
+            Some(floor) => Allocator::load_with_floor(committed, floor)?,
+            None => Allocator::load(committed)?,
+        };
+        Self::load(committed, allocator, key)
+    }
+
+    fn load(
+        committed: &Container,
+        allocator: Allocator,
+        key: Option<Arc<VolumeKey>>,
+    ) -> Result<Self, Error> {
         let volumes = committed.volume_superblocks()?;
         let [(index, volume)] = volumes.as_slice() else {
             return Err(Error::Unsupported("expected a single volume"));
@@ -182,7 +202,15 @@ impl Txn {
             .map(|oid| oid.get())
             .ok_or(Error::Corrupt("volume identifier slot"))?;
         let flags = volume.incompatible_features.get();
-        if volume.fs_flags.get() & FS_UNENCRYPTED == 0
+        let encrypted = volume.fs_flags.get() & FS_UNENCRYPTED == 0;
+        // Step B writes one-key software encryption only, with the volume's key.
+        let key = match key {
+            Some(key) if encrypted => Some(key),
+            None if !encrypted => None,
+            Some(_) => return Err(Error::Unsupported("a volume key for a plain volume")),
+            None => return Err(Error::Unsupported("an encrypted volume without its key")),
+        };
+        if (encrypted && volume.fs_flags.get() & FS_ONEKEY == 0)
             || flags & INCOMPAT_SEALED_VOLUME != 0
             || volume.num_snapshots.get() != 0
             || volume.revert_to_xid.get() != 0
@@ -190,10 +218,10 @@ impl Txn {
             || volume.er_state_oid.get() != 0
         {
             return Err(Error::Unsupported(
-                "expected a plain, unsealed volume with no snapshots or pending revert",
+                "expected a plain or one-key volume, unsealed, with no snapshots, pending revert or encryption transition",
             ));
         }
-        let container_omap = ObjectMap::load(committed, nx.omap_oid.get(), true)?;
+        let container_omap = ObjectMap::load(committed, nx.omap_oid.get(), true, 0)?;
         let (mapping, volume_block) = container_omap
             .original(volume_oid)
             .ok_or(Error::MissingMapping(volume_oid))?;
@@ -203,8 +231,14 @@ impl Txn {
         {
             return Err(Error::Corrupt("volume superblock mapping"));
         }
-        let volume_omap = ObjectMap::load(committed, volume.omap_oid.get(), false)?;
+        // Every catalog node of an encrypted volume is encrypted, and so mapped.
+        let value_flags = if encrypted { VAL_ENCRYPTED } else { 0 };
+        let volume_omap = ObjectMap::load(committed, volume.omap_oid.get(), false, value_flags)?;
         let blocks = committed.blocks();
+        let catalog_blocks = match &key {
+            Some(key) => blocks.decrypted(key.xts()),
+            None => blocks.clone(),
+        };
         let name_rule = if flags & INCOMPAT_CASE_INSENSITIVE != 0 {
             NameRule::CaseInsensitive
         } else if flags & INCOMPAT_NORMALIZATION_INSENSITIVE != 0 {
@@ -213,7 +247,7 @@ impl Txn {
             NameRule::Exact
         };
         let catalog = MutTree::load(
-            blocks,
+            &catalog_blocks,
             volume.root_tree_oid.get(),
             MAX_CATALOG_KEY,
             compare_keys(name_rule),
@@ -267,7 +301,19 @@ impl Txn {
             files: BTreeMap::new(),
             streamed: Vec::new(),
             block_size: u64::from(committed.block_size()),
+            key,
         })
+    }
+
+    /// The volume key's cipher on an encrypted volume: what file data and catalog
+    /// nodes are written with.
+    pub(crate) fn xts(&self) -> Option<Xts> {
+        self.key.as_ref().map(|key| key.xts())
+    }
+
+    /// Whether the volume is encrypted, so its extents carry `crypto_id` and flag 0x01.
+    pub fn encrypted(&self) -> bool {
+        self.key.is_some()
     }
 
     pub fn xid(&self) -> u64 {
@@ -438,7 +484,8 @@ impl Txn {
             container_omap_blocks: omap_blocks,
         };
         let mut placement = Placement::new(&mut self.allocator, plan.blocks, xid)?;
-        placement.catalog(&self.catalog, &ids, &mut self.volume_omap)?;
+        let xts = self.xts();
+        placement.catalog(&self.catalog, &ids, &mut self.volume_omap, xts.as_ref())?;
         let extent_root = placement.physical_tree(&self.extentref)?;
         let volume_map = placement.omap(self.volume_omap)?;
         let volume_block = placement.next_block()?;
