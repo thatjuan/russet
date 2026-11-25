@@ -2,7 +2,7 @@
 
 This is the design for writing to APFS volumes with russet. The evidence behind it is in [research/WRITE-REPORT.md](../research/WRITE-REPORT.md), [research/notes/write/](../research/notes/write/) and the experiments' pages in [format/](format/); the decisions it rests on were taken on 2026-11-24 from that report's list. Built so far: the device layers under [Code layout](#code-layout), `russet-model`, and the full checker of `russet-core::check` ([format/checker.md](format/checker.md)).
 
-The five experiments on macOS are done, and this revision of 2026-11-25 applies what they found ([Experiments](#experiments)) and the decisions taken on them. The design is fixed on that evidence. Two confirmations on macOS 26.6.2 are still to run; each is marked **(macOS 26 pending)** where it applies, and macOS 26 stays off the tested list until they pass.
+The five experiments on macOS are done, and this revision of 2026-11-25 applies what they found ([Experiments](#experiments)) and the decisions taken on them. The design is fixed on that evidence. The confirmation runs on macOS 26.6.2 passed.
 
 ## Decisions taken on 2026-11-25
 
@@ -15,7 +15,7 @@ Juan settled the four questions the experiments left open:
    - At the cap, or at the free-space floor, the writer makes no further commit: the mount drops to read-only and says to mount the volume on macOS once, which releases the queue. macOS accepted a queue of 2,112 blocks left by 200 of our commits and released all of it by its 33-transaction rule ([acceptance.md](format/acceptance.md)).
 2. **The largest container.** Step A accepts one chunk-info block, which is every container up to 15.75 GiB. Several chunk-info blocks listed directly in the space manager, with a one-block internal-pool bitmap (up to about 1.3 TiB), are accepted before stage 1 ends (issue 110); the stage 1 exit gate exercises a 1 TiB image. Address blocks, which appear somewhere between 2 and 2.9 TiB, are refused ([space-manager-scale.md](format/space-manager-scale.md)).
 3. **The gates.** They stay at 1,000 macOS round trips per release for each step and 10,000 for the stage 1 exit ([Stages and gates](#stages-and-gates)).
-4. **macOS 26.** The design is fixed on macOS 27's evidence. macOS 26.6.2 stays off the tested list until its pending runs pass: the acceptance experiment's pass, and `fsck_apfs` on the checker's three newest faults. Step A's gate requires them.
+4. **macOS 26.** macOS 26.6.2 joins the tested list after passing the acceptance experiment and agreeing with macOS 27 on all three damaged images. [Acceptance results](format/acceptance.md), [checker results](format/checker.md).
 
 ## What is being built
 
@@ -54,7 +54,7 @@ Rule 1 is enforced twice: by the allocator, and by a guard on the device that kn
 - One volume in the container, role none, not sealed, not in a volume group, no snapshots and no revert pending.
 - Unencrypted (step A), or one-key software encryption, unlocked (from step B). No encryption, decryption or key-rolling transition; no per-file keys; no hardware crypto; no Fusion.
 - Cleanly unmounted: block 0 matches the newest checkpoint. The reaper is idle: `nr_completed_id + 1` equals `nr_next_reap_id`, `NR_CONTINUE` is clear and no reap list holds entries.
-- Last written by a macOS release on the tested list (read from `apfs_modified_by`), or by russet. The list is macOS 27.2.1; macOS 26.6.2 joins it when its acceptance run passes **(macOS 26 pending)**.
+- Last written by a tested release or by russet. The tested releases are macOS 27.2.1 (26B131) and macOS 26.6.2 (25G83). Russet checks the writer in `apfs_modified_by` or the formatter in `apfs_formatted_by` for a volume that has yet to be modified.
 - No feature bit, record kind or flag the writer does not implement, anywhere the writer looks.
 - A contiguous checkpoint area whose newest checkpoint has one map block ([commit.md](format/commit.md)).
 - A space manager of a tested shape ([space-manager-scale.md](format/space-manager-scale.md)): first, one chunk-info block, no address block, a one-block internal-pool bitmap, every allocation-zone record zero and no tier-2 device, which is every container up to 15.75 GiB; then, once tested, several chunk-info blocks listed directly in the space manager with a one-block pool bitmap, up to about 1.3 TiB. Address blocks and pool bitmaps of more than one block are refused.
@@ -236,7 +236,7 @@ Each was a script and a byte comparison, run on macOS through the harness, with 
 | # | Experiment | Page | What it settled |
 |---|---|---|---|
 | 1 (#48) | Commit order: thirty synced commits on a 40 MiB image | [commit.md](format/commit.md) | The order and flush points; block 0 only at unmount; ring wrap; one map block; rollback must save the pool. macOS 27 and 26 |
-| 2 (#55) | Acceptance: hand-built create-only commits, `fsck_apfs`, a macOS mount that writes, `fsck_apfs` again | [acceptance.md](format/acceptance.md) | Accepted, with three rules: index keys, `INODE_NO_RSRC_FORK`, no empty leaves. Split points, an unreleased queue, the stamp and a stale block 0 accepted. macOS 27; **macOS 26 pending** |
+| 2 (#55) | Acceptance: hand-built create-only commits, `fsck_apfs`, a macOS mount that writes, `fsck_apfs` again | [acceptance.md](format/acceptance.md) | Accepted, with three rules: index keys, `INODE_NO_RSRC_FORK`, no empty leaves. Split points, an unreleased queue, the stamp and a stale block 0 accepted. macOS 27 and 26 |
 | 3 (#49) | Free queues: create and delete a 1 MiB file 200 times, and more | [free-queues.md](format/free-queues.md) | The pool's release rule; the main queue's three release triggers and its bound. macOS 27 and 26 |
 | 4 (#50) | Encrypted extents: patched `crypto_id` and flags | [encrypted-extents.md](format/encrypted-extents.md) | `crypto_id` is the tweak and nothing else; flag 0x01 required. The design's rule stands. macOS 27 and 26 |
 | 5 (#51) | Scale: sparse images from 1 GiB to 8 TiB | [space-manager-scale.md](format/space-manager-scale.md) | The shapes and their formulas; what a commit rewrites across chunk-info and address blocks; zones stay zero. macOS 27 |
@@ -252,7 +252,7 @@ The round-trip counts were confirmed on 2026-11-25; the others are starting valu
 | Stage 2 entry | Unplug tests on three USB bridges and one hard disk; the `fuseblk` unmount shown to wait; the release of session-allocated blocks from F+2 built and through a step's round trips | |
 | Stage 2 exit | Eight weeks with no corruption defect; two macOS releases absorbed | |
 
-The times come from the round-trip runner's measured rate (`harness/README.md`, "Measured rate", 2026-11-25): 1,060 round trips an hour on macOS 27 on `host:main-mac` (3.4 s each, 200 runs), and about 700 an hour in a VM, where a revert every 50 rounds adds to 4 to 5 s each (10 trial runs; a full run of 200 per release follows once both VMs run again). The releases run in parallel, so a gate takes as long as the slower one: the low figure is the host's, the high one the VM's. Apple's licence allows two macOS guests on main-mac, so round trips cannot be spread over more VMs. The crash runner judges about 326 states a second on spider ([acceptance.md](format/acceptance.md#crash-states-on-spider)), so the crash states of a gate take minutes. The fuzzer's rate is not measured yet. Both run on spider, in parallel with the VMs.
+In runs of 200 round trips, macOS 27 reached 1,060 an hour on `host:main-mac` and macOS 26 reached 772 an hour in its VM, including a revert every 50 rounds. The releases run in parallel, so the slower one sets the gate time. Apple's licence allows two macOS guests on main-mac, so round trips cannot be spread over more VMs. The crash runner judges about 326 states a second on spider, so the crash states of a gate take minutes. The fuzzer's rate is not measured yet. Both run on spider, in parallel with the VMs. [Round-trip measurements](../harness/README.md#measured-rate), [crash results](format/acceptance.md#crash-states-on-spider).
 
 A new macOS release is read-only until it has passed the step gate, and is then added to the tested list.
 
@@ -269,7 +269,6 @@ What the experiments left unknown, and what the writer does meanwhile.
 | Pool bitmaps of more than one block (above about 1.3 TiB) | Refuse them |
 | Allocation zones that are not zero | Refuse them |
 | Removing a leaf whose parent it would leave empty | Refuse the removal (`EPERM`) |
-| The acceptance experiment and the checker's three newest faults on macOS 26 **(macOS 26 pending)** | macOS 26 stays off the tested list |
 | Finder's view of a volume we wrote; Spotlight on a host Mac | Nothing: macOS 27 in the VM mounted and indexed the volume without complaint |
 | Whether macOS accepts a queue from which the writer released its own blocks at F+2 | Built and round-tripped before stage 2 opens; until then step A releases nothing |
 

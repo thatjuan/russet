@@ -142,9 +142,11 @@ The best other reader is linux-apfs-rw (the out-of-tree kernel module) everywher
 
 ## What is unproven
 
-Every fixture russet is tested against was made by macOS 27. These have not been tried on a real specimen:
+macOS 27 made the committed fixtures. The round-trip harness also tested volumes written by macOS 26.6.2 (25G83). Both that release and macOS 27.2.1 (26B131) are on the write design's tested list. [Write design](docs/WRITE-DESIGN.md#what-a-read-write-mount-accepts).
 
-- Volumes written by macOS releases before 27.
+These have not been tried on a real specimen:
+
+- Volumes written by macOS releases earlier than 26.6.2.
 - Unlocking with a personal recovery key. The code tries the key as typed and without its hyphens, and which form macOS uses is unconfirmed ([#10](https://github.com/thatjuan/russet/issues/10)).
 - Snapshots made by macOS. They are tested against a snapshot tree built by hand, because a stock Mac would not snapshot a test image ([#10](https://github.com/thatjuan/russet/issues/10)), and parts of their format are open questions ([#38](https://github.com/thatjuan/russet/issues/38)).
 - Sealed system volumes and volume groups ([#10](https://github.com/thatjuan/russet/issues/10)).
