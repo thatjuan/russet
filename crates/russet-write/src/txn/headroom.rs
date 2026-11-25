@@ -34,9 +34,9 @@ pub struct Headroom {
     /// One-block entries the queue still takes beyond the pending retirements, or
     /// `None` when it takes none.
     pub queue_room: Option<u64>,
-    /// Blocks a commit now retires to the queue, at most.
+    /// Metadata blocks a commit now retires to the queue, at most.
     pub retired: u64,
-    /// The same after one more operation.
+    /// Queue entries another operation and the ensuing commit may add.
     pub retired_after_another: u64,
     /// Blocks a commit now allocates for metadata, at most.
     pub allocated: u64,
@@ -204,13 +204,19 @@ fn operation_cost(catalog: &MutTree, extentref: &MutTree, omap: &MutTree, pieces
         EXTENT_RECORD,
         Spread::Scattered,
     );
-    catalog.add(extents).add(records(
+    let mappings = records(
         omap,
         Kind::Physical,
         catalog.allocated.saturating_add(catalog.retired),
         OMAP_RECORD,
         Spread::Scattered,
-    ))
+    );
+    catalog.add(extents).add(mappings).add(Cost {
+        // A replacement can queue one old data run per piece. A run with a length
+        // value takes more room than a one-block entry, so allow two entries for it.
+        retired: pieces.saturating_mul(2),
+        allocated: 0,
+    })
 }
 
 impl Txn {
