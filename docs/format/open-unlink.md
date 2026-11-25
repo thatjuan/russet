@@ -18,3 +18,9 @@ the backing image before closing the descriptor.
 The hexadecimal portion of the private name is the inode identifier in lowercase,
 without leading zeroes. The link count excludes that private entry. The original
 parent and name are historical once the link count is zero, and can be reused.
+
+After russet committed an unlink with a descriptor still open, killing its server
+and keeper left a checkpoint with the private entry and no original name.
+`fsck_apfs -n -W` accepted it on macOS 27.2.1 and 26.6.2. A normal writable
+mount on either version removed the private entry and inode, and the container
+passed `fsck_apfs -n -W` again after unmount.
