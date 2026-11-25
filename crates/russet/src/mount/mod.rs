@@ -81,7 +81,7 @@ pub struct MountArgs {
     /// and the reasons printed; with `=require` the command fails with exit code 6
     /// instead.
     #[arg(long, value_enum, value_name = "require", num_args = 0..=1,
-          require_equals = true, default_missing_value = "prefer", conflicts_with = "snapshot")]
+          require_equals = true, default_missing_value = "prefer", conflicts_with_all = ["snapshot", "recover_block0"])]
     read_write: Option<ReadWrite>,
 }
 
@@ -201,7 +201,10 @@ fn prepare(args: &MountArgs) -> Result<Prepared, Failure> {
     } else {
         Ok(None)
     };
-    let container = Arc::new(Container::open(Arc::clone(&device) as _)?);
+    let container = Arc::new(crate::open::open_container(
+        device.clone(),
+        args.select.recover_block0,
+    )?);
     let select = &args.select;
     let volume = choose_volume(&container, select.volume.as_deref())?;
     let snapshot = choose_snapshot(&container, &volume, select.snapshot.as_deref())?;
