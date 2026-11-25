@@ -43,7 +43,15 @@ cleanup() {
 trap cleanup EXIT
 [[ -n $container ]] || { echo "no APFS container in: $listing" >"$out/fsck1.txt"; exit 1; }
 vol=${container}s1
-mount_rw() { diskutil mount nobrowse -mountOptions noowners -mountPoint "$mnt" "$vol"; }
+# At $mnt where diskarbitrationd allows it. On a host Mac it refuses a mount point on
+# ExtendedStorage (status 0xF8DA000A), so the volume then goes to its default place under
+# /Volumes, and $mnt becomes that.
+mount_rw() {
+	diskutil mount nobrowse -mountOptions noowners -mountPoint "$mnt" "$vol" 2>/dev/null ||
+		diskutil mount nobrowse -mountOptions noowners "$vol" || return 1
+	mnt=$(mount | awk -v d="/dev/$vol" '$1 == d { sub(/^[^ ]+ on /, ""); sub(/ \(.*$/, ""); print; exit }')
+	[[ -n $mnt ]] && echo "mounted at $mnt"
+}
 
 if [[ $mode == prep ]]; then
 	{ mount_rw || { sleep 5; mount_rw; }; } >"$out/prep.txt" 2>&1 &&
@@ -55,7 +63,7 @@ fsck_apfs -n -W -l "/dev/$container" >"$out/fsck1.txt" 2>&1
 echo $? >"$out/fsck1.status"
 start=$(date '+%Y-%m-%d %H:%M:%S')
 {
-	mount_rw && echo "mounted at $mnt"
+	mount_rw
 	echo "--- /"; ls -la "$mnt"
 	[[ -d $mnt/split ]] && { echo "--- /split"; ls "$mnt/split" | wc -l; }
 	[[ $mode == events ]] && { echo "--- .fseventsd before"; ls -la "$mnt/.fseventsd"; }
