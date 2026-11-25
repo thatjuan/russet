@@ -1,8 +1,21 @@
 # Write support
 
-This is the design for writing to APFS volumes with russet. The evidence behind it is in [research/WRITE-REPORT.md](../research/WRITE-REPORT.md) and [research/notes/write/](../research/notes/write/); the decisions it rests on were taken on 2026-11-24 from that report's list. Built so far: the device layers under [Code layout](#code-layout), `russet-model`, and the full checker of `russet-core::check` ([format/checker.md](format/checker.md)).
+This is the design for writing to APFS volumes with russet. The evidence behind it is in [research/WRITE-REPORT.md](../research/WRITE-REPORT.md), [research/notes/write/](../research/notes/write/) and the experiments' pages in [format/](format/); the decisions it rests on were taken on 2026-11-24 from that report's list. Built so far: the device layers under [Code layout](#code-layout), `russet-model`, and the full checker of `russet-core::check` ([format/checker.md](format/checker.md)).
 
-Five experiments on macOS come before any of the writer is built, and this document is revised from their findings before it is treated as fixed. Each section that depends on one says so; [Experiments first](#experiments-first) lists them.
+The five experiments on macOS are done, and this revision of 2026-11-25 applies what they found ([Experiments](#experiments)) and the decisions taken on them. The design is fixed on that evidence. Two confirmations on macOS 26.6.2 are still to run; each is marked **(macOS 26 pending)** where it applies, and macOS 26 stays off the tested list until they pass.
+
+## Decisions taken on 2026-11-25
+
+Juan settled the four questions the experiments left open:
+
+1. **The main free queue.** Step A never releases a main-queue entry. Before stage 2, when the writer first meets block devices, it releases blocks the session both allocated and freed, from F+2 (issue 109). Step C releases the rest as macOS does, from F+2, except blocks the pre-mount checkpoint references, which stay queued until the session ends so that `russet rollback` stays exact. F+2 is the earliest both macOS releases were seen to use; macOS 27 also uses F+1 ([free-queues.md](format/free-queues.md)).
+   - Never releasing caps a session by commits, not files. A commit happens at each `fsync`, five seconds after a change, one second after writing goes idle, and at unmount. A create-only commit queues about seven blocks of old metadata in 1 to 7 entries, about 1.6 in the acceptance runs. The queue's tree may not exceed its node limit: 3 on 40 MiB, 6 on 100 MiB, 116 at 1 GiB, 136 to 139 at 1.2 GiB and 512 from 20 GiB up. A leaf holds about 144 entries, so the cap is about 180 commits on 40 MiB, 450 on 100 MiB, 12,000 at 1.2 GiB and 46,000 on 20 GiB or more.
+   - For someone copying files with `cp` or a file manager, the copy makes about one commit every five seconds; on any container above about 1 GiB the volume fills long before the cap. A program that calls `fsync` after each file (`git`, `rsync --fsync`, package managers, editors saving) makes a commit per file, and reaches the cap after about 46,000 files on a large volume or a few hundred on a very small image.
+   - Freed space does not come back during a step A session: deleting a file the session created queues its data, so copying a 1 GiB file, deleting it and copying it again needs 2 GiB. The release of session-allocated blocks before stage 2 removes that.
+   - At the cap, or at the free-space floor, the writer makes no further commit: the mount drops to read-only and says to mount the volume on macOS once, which releases the queue. macOS accepted a queue of 2,112 blocks left by 200 of our commits and released all of it by its 33-transaction rule ([acceptance.md](format/acceptance.md)).
+2. **The largest container.** Step A accepts one chunk-info block, which is every container up to 15.75 GiB. Several chunk-info blocks listed directly in the space manager, with a one-block internal-pool bitmap (up to about 1.3 TiB), are accepted before stage 1 ends (issue 110); the stage 1 exit gate exercises a 1 TiB image. Address blocks, which appear somewhere between 2 and 2.9 TiB, are refused ([space-manager-scale.md](format/space-manager-scale.md)).
+3. **The gates.** They stay at 1,000 macOS round trips per release for each step and 10,000 for the stage 1 exit ([Stages and gates](#stages-and-gates)).
+4. **macOS 26.** The design is fixed on macOS 27's evidence. macOS 26.6.2 stays off the tested list until its pending runs pass: the acceptance experiment's pass, and `fsck_apfs` on the checker's three newest faults. Step A's gate requires them.
 
 ## What is being built
 
@@ -29,10 +42,10 @@ Fixed by decision: new files are never compressed; a compressed file's content i
 
 ## Two rules everything else serves
 
-1. **Nothing reachable from the committed checkpoint is ever overwritten.** A transaction writes only to blocks the committed state calls free and to checkpoint-ring slots outside the committed checkpoint. Its blocks are invisible to any mount until one superblock is written.
+1. **Nothing reachable from the committed checkpoint is ever overwritten.** A transaction writes only to blocks the committed state calls free, to internal-pool blocks the pool may reuse, and to checkpoint-ring slots outside the committed checkpoint. Its blocks are invisible to any mount until one superblock is written.
 2. **Every commit is checked before that superblock is written.** The candidate state is read back from the device through the reading code and checked. A failure abandons the transaction, with nothing to undo, and the mount drops to read-only.
 
-Rule 1 is enforced twice: by the allocator, and by a guard on the device that knows the committed allocation and refuses any other write, whatever the writer's logic asked for.
+Rule 1 is enforced twice: by the allocator, and by a guard on the device that knows the committed allocation and refuses any other write, whatever the writer's logic asked for. The acceptance experiment wrote every commit through that guard ([acceptance.md](format/acceptance.md)).
 
 ## What a read-write mount accepts
 
@@ -40,11 +53,13 @@ Rule 1 is enforced twice: by the allocator, and by a guard on the device that kn
 
 - One volume in the container, role none, not sealed, not in a volume group, no snapshots and no revert pending.
 - Unencrypted (step A), or one-key software encryption, unlocked (from step B). No encryption, decryption or key-rolling transition; no per-file keys; no hardware crypto; no Fusion.
-- Cleanly unmounted: block 0 matches the newest checkpoint. The reaper is idle.
-- Last written by a macOS release on the tested list (read from `apfs_modified_by`), or by russet.
+- Cleanly unmounted: block 0 matches the newest checkpoint. The reaper is idle: `nr_completed_id + 1` equals `nr_next_reap_id`, `NR_CONTINUE` is clear and no reap list holds entries.
+- Last written by a macOS release on the tested list (read from `apfs_modified_by`), or by russet. The list is macOS 27.2.1; macOS 26.6.2 joins it when its acceptance run passes **(macOS 26 pending)**.
 - No feature bit, record kind or flag the writer does not implement, anywhere the writer looks.
-- A contiguous checkpoint area, and a space manager of a tested shape ([docs/format/space-manager-scale.md](format/space-manager-scale.md)): first, one chunk-info block, no address block, a one-block internal-pool bitmap, every allocation-zone record zero and no tier-2 device, which is every container up to 15.75 GiB; then, once tested, several chunk-info blocks listed directly in the space manager with a one-block pool bitmap, up to about 1.3 TiB. Address blocks and pool bitmaps of more than one block are refused until exercised.
-- Free space above a floor that covers the largest commit (starting value: 64 MiB or 2% of the container, whichever is larger).
+- A contiguous checkpoint area whose newest checkpoint has one map block ([commit.md](format/commit.md)).
+- A space manager of a tested shape ([space-manager-scale.md](format/space-manager-scale.md)): first, one chunk-info block, no address block, a one-block internal-pool bitmap, every allocation-zone record zero and no tier-2 device, which is every container up to 15.75 GiB; then, once tested, several chunk-info blocks listed directly in the space manager with a one-block pool bitmap, up to about 1.3 TiB. Address blocks and pool bitmaps of more than one block are refused.
+- A main free queue well inside its node limit, with room for the session's commits.
+- Free space above a floor that covers the largest commit and macOS's own reserve (starting value: 64 MiB or 2% of the container, whichever is larger). macOS refuses an allocation that would leave it less than about 1.5 MiB on a 40 MiB volume ([free-queues.md](format/free-queues.md)); the floor is far above that.
 - A device nobody else holds.
 
 Per file, on any mount: dataless and purgeable files are never modified; nothing is created or renamed under a directory that maintains directory statistics until that record is understood; a name whose case folding russet cannot reproduce exactly is refused for create and rename (repository issue 23 bounds this).
@@ -66,6 +81,8 @@ The writer is its own crate, so a read-only build path contains none of it.
 
 Devices are layered: `GuardDevice(RecordingDevice(FileDevice))`. `RecordingDevice` logs every write and flush for crash testing and is otherwise absent. A dry run replaces the bottom layer with one that discards writes.
 
+`harness/experiments/acceptance/` holds `accept`, a throwaway program that builds whole commits the way this design describes. It is not the writer, but the writer can be compared with it, and its node and free-queue code shows what macOS accepted.
+
 ## A transaction
 
 A transaction is everything between two commits. It holds, in memory:
@@ -79,36 +96,48 @@ File data is written through to the device as it arrives, into blocks allocated 
 
 ### Allocation
 
-*Depends on experiments 2, 3 and 5.*
+From [free-queues.md](format/free-queues.md) and [space-manager-scale.md](format/space-manager-scale.md).
 
 - One lock for the container: volumes share the space manager.
-- A block may be handed out only if its bit is clear in the committed bitmap and this transaction has not taken it. A block on a free queue has its bit set and is therefore never handed out.
-- Old copies of metadata the transaction replaces go on the main free queue under the transaction's xid, with their bits still set. In steps A and B the writer never releases a main-queue entry: macOS does that when it next mounts. Experiment 3 says what bounds the queue; until then a mount is refused when the queue is near the size its node limit suggests.
-- The internal pool is small (six blocks on a small container), so its queue must be released by the writer. A pool block is reused no earlier than two transactions after it was freed, which is the earliest macOS was seen to do it, unless experiment 3 shows a stricter rule.
-- Each commit writes a new chunk-info block and bitmap block for every chunk it touched, takes the next slot in the pool bitmap ring, and updates the free counts. Counts are recomputed from the bitmaps and compared, not incremented blindly.
-- The accounting identities found in the fixtures are asserted at every commit: allocated bits equal the volumes' allocation counts plus the queues plus the fixed areas.
+- A block may be handed out only if its bit is clear in the committed bitmap and this transaction has not taken it. A block on a free queue keeps its bit set and is therefore never handed out. `fsck_apfs` does not check that a queued block's bit is still set, so the checker does (invariant 8, [checker.md](format/checker.md)).
+- The blocks a commit takes are taken in one run where the bitmap allows it. Old copies freed together by the next commit then form one queue entry, which is what keeps macOS's queues short.
+- Old copies of metadata the transaction replaces go on the main free queue under the transaction's xid, with their bits still set, as extents: a value with the length, or a ghost for one block. In step A the writer never releases a main-queue entry; macOS releases them on its next mount, every entry older than 33 transactions. From stage 2, the writer releases blocks the session both allocated and freed, oldest first, never one with an xid above X − 2 in the commit with xid X; from step C, every entry except blocks the pre-mount checkpoint references. A released block's bit is cleared in the commit that removes its entry.
+- The bound on the main queue is its tree's node limit (`sfq_tree_node_limit`). A leaf holds about 144 entries with values, and a tree within limit L about (L − 1) × 144. When the queue's tree would come within one node of its limit, or free space would fall below the floor, the writer makes no further commit and the mount drops to read-only, saying that a mount on macOS releases the queue.
+- The free queues' trees are ephemeral objects: every node is in the checkpoint map and rewritten in the data ring at every commit. A queue that outgrows one node becomes an index root over leaves, each leaf a new ephemeral object with an identifier from `nx_next_oid`.
+- The internal pool's queue is released by the writer. In the commit with xid X, when the commit needs pool blocks and the pool has none free, the oldest pool-queue entries are released, never one with an xid above X − 2. That matches macOS, whose ages come from the pool's size: 2 with a six-block pool, 15 with a 33-block pool.
+- Each commit writes a new bitmap block for every chunk whose bitmap changed, and a new copy of every chunk-info block that holds such a chunk, each in a pool block, and updates each rewritten chunk-info block's address in the space manager. Chunk-info blocks with no changed chunk keep their block and xid. A chunk with no allocation has no bitmap block until its first allocation. The commit takes the next slot in the pool bitmap ring and updates the free counts. Counts are recomputed from the bitmaps and compared, not incremented blindly.
+- The accounting identities found in the fixtures are asserted at every commit: allocated bits equal the volumes' allocation counts plus the queues plus the fixed areas, and `sm_free_count` equals the clear bits.
+- statfs counts the blocks on the main queue as free, as macOS's does. A write that the queued blocks would satisfy, but the bitmap cannot, returns `ENOSPC`.
 
 ### Objects and B-trees
 
+From [acceptance.md](format/acceptance.md).
+
 - A changed catalog node is written to a new block and its mapping replaced in the volume's object map. Its ancestors are not copied unless a split reaches them. Object-map nodes are physical, so a changed one is copied together with the path to its root.
-- Inserts split a full node in two at the midpoint by bytes. macOS's own leaves range from 13% to 97% full and `fsck_apfs` accepts them, so the writer does not imitate Apple's split points. Deleting a record leaves a node as sparse as it becomes; nodes are not merged. Whether an empty leaf is acceptable is settled by experiment 2, and until then the last record of a leaf is never removed.
+- The root of a tree is rewritten whenever its tree info changes. Every insert and removal changes the record count, and every split the node count, and the checker and `fsck_apfs` compare both with the tree.
+- Inserts split a full node in two at the midpoint by bytes. `fsck_apfs` and macOS accepted that split at a full root-directory leaf and at the catalog's last leaf. A root that splits becomes an index node over the two halves.
+- An index entry's key equals its child's first key, in every tree, after every insert, replacement and removal. Keeping it within the bounds the parent sets is not enough: `fsck_apfs` rejects a key below the child's first ("minkey is less than index 0 (should be equal)").
+- Deleting a record leaves a node as sparse as it becomes; nodes are not merged. A leaf may keep one record, but not none: `fsck_apfs` rejects an empty node below the root ("invalid btn_nkeys (0)"). When a removal empties a leaf, the leaf is taken out of the tree: its index entry, its object-map mapping and its block go, and the tree's node count drops by one. A removal that would also empty the leaf's parent is refused (open point).
 - Every new object carries the transaction's xid, its identifier and type, and a checksum computed last.
+- Node layout as macOS writes it, all accepted: the table of contents grown in Apple's steps of eight entries, keys and values aligned to eight bytes unless the tree says otherwise, empty free lists, ghosts for one-block free-queue extents.
 
 ### The commit
 
-*Depends on experiment 1.*
+From [commit.md](format/commit.md).
 
-1. Assign blocks to every staged metadata object and write them, with the new chunk-info and bitmap blocks.
-2. Write the ephemeral objects (space manager, reaper, the two free-queue roots, any reap list) and the checkpoint map into the next slots of the two rings. Every checkpoint rewrites all of them, as macOS does. A commit that would reach the committed checkpoint's slots is refused.
+1. Assign blocks to every staged metadata object and write them, with the new chunk-info and bitmap blocks and the next slot of the internal-pool bitmap ring.
+2. Write the ephemeral objects (space manager, reaper, every node of the two free-queue trees, any reap list) and the checkpoint map into the next slots of the two rings. Every checkpoint rewrites all of them, as macOS does. Slot positions are taken modulo each ring's size. A checkpoint's ephemeral objects may straddle the end of the data ring, and the map lists them with their split addresses, as macOS's do. A commit that would reach the committed checkpoint's slots is refused.
 3. Flush the device.
 4. Check the candidate: open it from the superblock held in memory, reading from the device, and run the delta checker. On failure, abandon.
 5. Write the container superblock into its ring slot.
 6. Flush the device. The transaction is now durable: waiting `fsync` calls return, the guard takes the new allocation as committed, and the transaction's frees count as queued.
-7. Block 0 is rewritten only at clean unmount.
+7. Block 0 is rewritten only at clean unmount: after the last commit's second flush, as a copy of its superblock, followed by a third flush. A crash leaves block 0 behind the newest checkpoint, which a mount finds in the ring; `fsck_apfs` and macOS accepted a stale block 0.
+
+macOS writes in the same order, with the same two flushes, on macOS 27 and 26. It also writes nothing at mount until the first change, and so does the writer. The order within the group before the first flush carries no meaning, since nothing orders it but the flush. The checkpoint map is one block: four or five ephemeral objects on a small container, and more only while a free queue spans several nodes, well below the 101 a block holds.
 
 A failed write or flush is fatal: the server stops writing and the mount becomes read-only. An abandoned transaction leaves blocks written in free space; nothing references them.
 
-Before the first commit of a mount, block 0 and both checkpoint rings are saved to a file beside the image (or under `/var/lib/russet` for a device). `russet rollback` restores them, which returns the container to its state before the mount exactly, as long as macOS has not written to it since.
+Before the first commit of a mount, block 0, both checkpoint rings, the internal pool and its bitmap ring are saved to a file beside the image (or under `/var/lib/russet` for a device). `russet rollback` restores them, which returns the container to its state before the mount exactly, as long as macOS has not written to it since. The pool and its ring are needed because the pool is reused from F+2: the third commit of a mount overwrites the chunk-info block that the pre-mount checkpoint names. For the same reason only three of the four checkpoints in the descriptor ring are ever usable. No block the pre-mount checkpoint references is ever released during the session.
 
 ### When a commit happens
 
@@ -123,7 +152,7 @@ A file that is still open for writing and has not been synced is left out of a t
 
 | Request | Writes |
 |---|---|
-| `create` | An inode (with its name field) and a directory entry under the name's hash; the parent's child count and times; the volume's file count and next identifier |
+| `create` | An inode (with its name field and `internal_flags` 0x8000) and a directory entry under the name's hash; the parent's child count and times; the volume's file count and next identifier |
 | `mkdir` | The same, with the directory count |
 | `symlink` | The same, plus the target attribute; the symlink count |
 | `write` to a session-created file | A file extent and a physical-extent record with a reference count of one for each new run; the data stream's sizes; the allocation counters. A gap leaves a hole and sets the sparse flag and field |
@@ -135,19 +164,34 @@ Anything else answers `EPERM` when the target existed before the mount, and `ERO
 
 Session-created objects are tracked by inode identifier in memory. The set is empty after a remount, and everything on the volume is then pre-existing.
 
-Every operation updates the times and generation counters the report's table lists for it. On the first change of a mount the writer records `russet (<version>)` in `apfs_modified_by`, shifting the history as macOS does.
+Every new inode has `INODE_NO_RSRC_FORK` (0x8000) in `internal_flags`, directories included. macOS sets it on every inode it creates ([census](format/census/create.md)), and `fsck_apfs -W` fails a volume where it is missing.
 
-`.fseventsd` is left alone in steps A and B. Emptying it means deleting files that already existed, which create-only cannot do; it is done from step C, once experiment 2 has shown how macOS treats a volume whose event log has a gap.
+Every operation updates the times and generation counters macOS updates for it, as the census records them ([format/census/](format/census/README.md)), where it differs from the report's table:
+
+- `write_generation_counter` moves once per `write` call, not once per operation. It does not move on `chmod` or on setting times.
+- Setting a modification time earlier than the creation time moves the creation time back to it.
+- An empty file has no data-stream field and no stream-id record until its first data.
+
+On the first change of a mount the writer records `russet (<version>)` in `apfs_modified_by`, shifting the history as macOS does. macOS accepted the stamp, and also accepted a commit without one, so `fsck_apfs` does not require it. macOS itself stamps at every read-write mount, change or not. The writer stamps only when it commits a change, since a mount that changes nothing writes nothing.
+
+`.fseventsd` is left alone in steps A and B. Emptying it means deleting files that already existed, which create-only cannot do; it is done from step C. A volume with an event log, given our commit and mounted on macOS 27, logged no gap or rescan beyond what the same image logged without our commit, and Spotlight indexed our file ([acceptance.md](format/acceptance.md)).
+
+For later steps, the census already shows four conventions the writer follows when it gets there:
+
+- A large attribute's stream has flags 0x11 and no stream-id record.
+- A rename over an existing name rewrites the target's entry in place.
+- A cut inside the last block keeps the extent and `alloced_size`.
+- A write to a clone counts the sharing in the stream-id record, with the new physical extent owned by the inode.
 
 ## Encrypted volumes (step B)
 
-*Depends on experiment 4.*
+From [encrypted-extents.md](format/encrypted-extents.md). Every point below was the design's already; the experiment confirmed it.
 
-- A new extent is encrypted in 512-byte units with the volume key, the tweak counted from the extent's first physical block. Its record stores that block as `crypto_id` and sets extent flag 0x01. Holes carry neither.
+- A new extent is encrypted in 512-byte units with the volume key, the tweak counted from the extent's first physical block, in blocks from the container's start. Its record stores that block as `crypto_id` and sets extent flag 0x01. Holes carry neither. That is the only pattern macOS writes. `fsck_apfs` requires the flag on every extent with data, and accepts any non-zero `crypto_id`, which is the tweak and nothing else.
 - A new or copied catalog node is checksummed in plaintext, encrypted with its own block address as the tweak, and mapped with the encrypted flag. Object maps, the extent-reference tree and superblocks stay plaintext.
 - The keybags, unlock records, `apfs_meta_crypto`, the crypto flags and `nx_newest_mounted_version` are never written.
-- Data always goes to newly allocated blocks.
-- The pre-commit check decrypts every new extent with its recorded `crypto_id` and compares it with what was written: a wrong tweak on file data fails no checksum and would otherwise be silent.
+- Data always goes to newly allocated blocks, and data the writer moves is re-encrypted for its new block. macOS would accept moved ciphertext under its old `crypto_id`, as it does for clones; re-encrypting keeps every extent in the pattern macOS writes. macOS overwrites encrypted extents in place with their recorded `crypto_id`, so an extent russet writes stays readable after macOS modifies it.
+- The pre-commit check decrypts every new extent with its recorded `crypto_id` and compares it with what was written. A wrong tweak on file data fails no checksum: macOS mounted such a file and read it as garbage, and `fsck_apfs` passed it.
 
 ## The FUSE server
 
@@ -156,10 +200,11 @@ Every operation updates the times and generation counters the report's table lis
 - Write-through, 1 MiB requests, no writeback cache. Direct device writes.
 - On a read-write mount: negative directory entries get a zero lifetime; `FUSE_ATOMIC_O_TRUNC` is not negotiated; `open` and `release` are handled for files open for writing, so the server knows which files are still being written.
 - `fsync`, `fsyncdir` and `flush` are implemented and never answer `ENOSYS`.
-- `statfs` reports free space after the current transaction's allocations.
+- `statfs` reports free space after the current transaction's allocations, with queued blocks counted as free.
 - Device mounts (stage 2) are made by russet's parent process as `fuseblk`, as root, so the kernel holds the device and sends `FUSE_DESTROY` synchronously; the server replies only after its last commit. This needs a `fuser` release newer than 0.19.0, which replies before running the handler.
 - For mounts that cannot be `fuseblk` (image files, unprivileged), `russet unmount <mountpoint>` commits, unmounts and returns only when the server has exited. A plain `umount` there does not wait, and the mount says so when it is made.
 - The server warns when a device reports no write cache.
+- A process the server starts while it holds a device (such as `fusermount`) shares the device's exclusive hold until it executes its program. A reopen in that window finds the device held ([issue 98](https://github.com/thatjuan/russet/issues/98)).
 
 ## Verification
 
@@ -168,13 +213,13 @@ Built before the writer, and run against macOS's own images first: every check m
 | Part | What it is | Catches |
 |---|---|---|
 | Model | The expected tree and contents after a sequence of operations | Wrong contents, the one failure no structural checker sees |
-| Checker, full | A walk of all metadata asserting the invariants of the report's section 7 | Double allocation, leaks, bad counts, dangling identifiers, disorder |
+| Checker, full | A walk of all metadata asserting nine invariants ([checker.md](format/checker.md)) | Double allocation, leaks, bad counts, dangling identifiers, disorder, the rules `fsck_apfs` enforces on keys, empty nodes and inode flags |
 | Checker, delta | The same invariants over objects carrying the candidate xid, run before every commit | The same, in proportion to the transaction |
 | Guard device | Refuses a write to a committed block | In-place damage, by construction |
-| macOS round trip | In a VM: `fsck_apfs -n -W`, mount, manifest; macOS writes; russet reads and writes again. macOS 27 and 26 | Anything macOS rejects or reads differently |
+| macOS round trip | `fsck_apfs -n -W`, mount, manifest; macOS writes; russet reads and writes again. macOS 27 and 26 | Anything macOS rejects or reads differently |
 | Crash states | From a recording device: every prefix of the write log, subsets of unflushed writes, torn writes | Bad ordering, missing flushes |
 | Operation fuzzer | Seeded sequences against the model, on clean and on damaged images | Whatever the hand-written tests did not think of |
-| Census | The record kinds and fields macOS writes for an operation, against ours | Undocumented conventions |
+| Census | The record kinds and fields macOS writes for an operation, against ours ([format/census/](format/census/README.md)) | Undocumented conventions |
 
 A crash state must open as exactly the state before or after a commit, pass the full checker, and hold everything whose `fsync` had returned. On a damaged image no block allocated in the original may change.
 
@@ -182,30 +227,51 @@ A crash state must open as exactly the state before or after a commit, pass the 
 
 The writer supplies an adapter that executes `russet-model` operations and returns their results. Feed all device writes and flushes through `RecordingDevice` beneath the guard and call `mark_synced` at each successful `fsync` or `fsyncdir` return, with the operation's zero-based index in that workload. Run one candidate commit at a time. Supply the starting image and its model alongside the operations included in that commit. When exercising a sequence of commits, capture those inputs at each boundary. Use raw stored owner and group IDs and known hashes for the starting content. Encrypted test volumes also need their volume key.
 
-## Experiments first
+`fsck_apfs` and the checker each catch what the other misses. `fsck_apfs` passed a queued block marked free, which the checker flags. The checker had passed the three defects the acceptance experiment found, until it learnt their rules. Every round trip therefore runs both, and `fsck_apfs` checks encrypted volumes only while they are unlocked, never with `-F`, which reports good volumes corrupt.
 
-Each is a script and a byte comparison, run in a macOS VM through the harness, with its findings written to `docs/format/`.
+## Experiments
 
-| # | Experiment | Design points that wait on it |
-|---|---|---|
-| 1 | Commit order: thirty synced commits on a 40 MiB image, copying the backing file after each | The commit's order and flush points; when block 0 is written; how the data ring wraps; checkpoints with more than one map block |
-| 2 | Acceptance: one hand-built create-only transaction, then `fsck_apfs`, a macOS mount that writes, and `fsck_apfs` again | Whether the whole approach is accepted: our split points, an unreleased main queue, the `apfs_modified_by` stamp, an empty leaf, a gap in the event log |
-| 3 | Free queues: create and delete a 1 MiB file 200 times | When the pool queue may be released; what bounds the main queue; the whole of step C's freeing |
-| 4 | Encrypted extents: whether `fsck_apfs` and the kernel require `crypto_id` to equal the block | Step B's extent rule |
-| 5 | Scale: sparse images of 20 GiB and 8 TiB | Allocation across several chunk-info blocks and an address block; allocation zones; ring sizes; the largest container a read-write mount accepts |
+Each was a script and a byte comparison, run on macOS through the harness, with its findings in `docs/format/`.
+
+| # | Experiment | Page | What it settled |
+|---|---|---|---|
+| 1 (#48) | Commit order: thirty synced commits on a 40 MiB image | [commit.md](format/commit.md) | The order and flush points; block 0 only at unmount; ring wrap; one map block; rollback must save the pool. macOS 27 and 26 |
+| 2 (#55) | Acceptance: hand-built create-only commits, `fsck_apfs`, a macOS mount that writes, `fsck_apfs` again | [acceptance.md](format/acceptance.md) | Accepted, with three rules: index keys, `INODE_NO_RSRC_FORK`, no empty leaves. Split points, an unreleased queue, the stamp and a stale block 0 accepted. macOS 27; **macOS 26 pending** |
+| 3 (#49) | Free queues: create and delete a 1 MiB file 200 times, and more | [free-queues.md](format/free-queues.md) | The pool's release rule; the main queue's three release triggers and its bound. macOS 27 and 26 |
+| 4 (#50) | Encrypted extents: patched `crypto_id` and flags | [encrypted-extents.md](format/encrypted-extents.md) | `crypto_id` is the tweak and nothing else; flag 0x01 required. The design's rule stands. macOS 27 and 26 |
+| 5 (#51) | Scale: sparse images from 1 GiB to 8 TiB | [space-manager-scale.md](format/space-manager-scale.md) | The shapes and their formulas; what a commit rewrites across chunk-info and address blocks; zones stay zero. macOS 27 |
 
 ## Stages and gates
 
-The counts are starting values.
+The round-trip counts were confirmed on 2026-11-25; the others are starting values.
 
-| Gate | Passes when |
-|---|---|
-| Step (A, B, C, D each) | 1 million fuzzed operation sequences with no invariant failure or model mismatch; 1,000 clean macOS round trips on each of macOS 27 and 26; every crash state of all one- and two-operation workloads valid |
-| Stage 1 exit, after A and B | 100 million fuzzed sequences; 10,000 round trips per macOS release; 1,000 crash states accepted by macOS; images of 8 GiB and 1 TiB exercised |
-| Stage 2 entry | Unplug tests on three USB bridges and one hard disk; the `fuseblk` unmount shown to wait |
-| Stage 2 exit | Eight weeks with no corruption defect; two macOS releases absorbed |
+| Gate | Passes when | Time on the hardware we have |
+|---|---|---|
+| Step (A, B, C, D each) | 1 million fuzzed operation sequences with no invariant failure or model mismatch; 1,000 clean macOS round trips on each of macOS 27 and 26; every crash state of all one- and two-operation workloads valid | Round trips: 3 to 4.5 hours, both VMs at once |
+| Stage 1 exit, after A and B | 100 million fuzzed sequences; 10,000 round trips per macOS release; 1,000 crash states accepted by macOS; images of 8 GiB and 1 TiB exercised | Round trips: 1.5 to 2 days |
+| Stage 2 entry | Unplug tests on three USB bridges and one hard disk; the `fuseblk` unmount shown to wait; the release of session-allocated blocks from F+2 built and through a step's round trips | |
+| Stage 2 exit | Eight weeks with no corruption defect; two macOS releases absorbed | |
+
+The times assume 12 to 16 s per round trip per VM, estimated from the harness's measured steps: push, check and pull of a small image 3 to 7 s, done twice, plus macOS's writes, and a revert of 30 to 40 s every 50 rounds. The two macOS VMs are the only ones the licence allows on main-mac, so round trips cannot be spread further. The crash runner judges about 326 states a second on spider ([acceptance.md](format/acceptance.md#crash-states-on-spider)), so the crash states of a gate take minutes. The fuzzer's rate is not measured yet. Both run on spider, in parallel with the VMs.
 
 A new macOS release is read-only until it has passed the step gate, and is then added to the tested list.
+
+## Open points
+
+What the experiments left unknown, and what the writer does meanwhile.
+
+| Unknown | Meanwhile |
+|---|---|
+| What macOS does when a free queue reaches its node limit; macOS's own rules never let it | Never come within one node of the limit: stop committing and drop to read-only |
+| The main queue's size trigger as a formula (about 500 blocks on 40 MiB, above 4,583 on 1.2 GiB) | Nothing depends on it while the writer does not release the main queue |
+| A checkpoint map of more than one block | Refuse a container whose newest checkpoint has one |
+| A write behind a second address block; containers above about 2.9 TiB | Refuse address blocks |
+| Pool bitmaps of more than one block (above about 1.3 TiB) | Refuse them |
+| Allocation zones that are not zero | Refuse them |
+| Removing a leaf whose parent it would leave empty | Refuse the removal (`EPERM`) |
+| The acceptance experiment and the checker's three newest faults on macOS 26 **(macOS 26 pending)** | macOS 26 stays off the tested list |
+| Finder's view of a volume we wrote; Spotlight on a host Mac | Nothing: macOS 27 in the VM mounted and indexed the volume without complaint |
+| Whether macOS accepts a queue from which the writer released its own blocks at F+2 | Built and round-tripped before stage 2 opens; until then step A releases nothing |
 
 ## What stays out
 
