@@ -79,7 +79,7 @@ n=0
 while :; do
     mkdir "$mnt/d$n" 2>"$work/op.err" || break
     echo "d d$n" >>"$work/done"
-    : >"$mnt/d$n/f" 2>"$work/op.err" || break
+    touch "$mnt/d$n/f" 2>"$work/op.err" || break
     echo "f d$n/f" >>"$work/done"
     ln -s f "$mnt/d$n/l" 2>"$work/op.err" || break
     echo "l d$n/l" >>"$work/done"
@@ -118,7 +118,7 @@ for w in 1 2; do
         n=0
         while mkdir "$mnt/w$w/d$n" 2>/dev/null; do
             echo "d w$w/d$n" >>"$work/done.$w"
-            : >"$mnt/w$w/d$n/f" 2>/dev/null || break
+            touch "$mnt/w$w/d$n/f" 2>/dev/null || break
             echo "f w$w/d$n/f" >>"$work/done.$w"
             n=$((n + 1))
         done
