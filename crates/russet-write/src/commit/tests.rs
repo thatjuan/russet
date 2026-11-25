@@ -158,6 +158,19 @@ fn commit_and_unmount_flush_in_order() {
     let mut session = Session::with_rollback(disk.clone(), rollback_path(&temp.image())).unwrap();
     assert!(disk.log().ops.is_empty());
     assert!(!rollback_path(&temp.image()).exists());
+    let toc_len = |container: &Container| {
+        use russet_core::btree::Node;
+        use russet_core::ondisk::OmapPhys;
+
+        let map = container
+            .blocks()
+            .read_object(container.superblock().omap_oid.get(), "omap")
+            .unwrap();
+        let root = OmapPhys::ref_from_prefix(&map).unwrap().0.tree_oid.get();
+        let bytes = container.blocks().read_object(root, "omap root").unwrap();
+        Node::decode(root, bytes, None).unwrap().toc_len()
+    };
+    let committed_toc_len = toc_len(session.committed());
     let (batch, created) = prepare(&session, NAME);
     let id = created.inode.id;
     let report = session.commit(batch, &[created], &[]).unwrap();
@@ -174,6 +187,7 @@ fn commit_and_unmount_flush_in_order() {
         matches!(&log[split..], [Op::Flush, Op::Write { offset, .. }, Op::Flush] if *offset == report.superblock * BS)
     );
     assert_eq!(session.committed().xid(), report.xid);
+    assert_eq!(toc_len(session.committed()), committed_toc_len);
     let reopened = reopen(disk.clone());
     assert!(check::full(&reopened, &[]).is_clean());
     let view = volume(reopened);
