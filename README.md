@@ -7,7 +7,7 @@
 
 # russet
 
-russet mounts Apple File System (APFS) volumes on Linux, including volumes encrypted with a password. It only reads: every mount is read-only, and russet never writes to the device.
+russet mounts Apple File System (APFS) volumes on Linux, including volumes encrypted with a password. Mounts are read-only unless you ask to write. Writing is in its first stage: on a plain volume in an image file, a mount can add files, directories and symlinks and change what it added, and it touches nothing that was there before ([Writing to an image](#writing-to-an-image)).
 
 It is a FUSE server written in Rust, under the MIT licence. Plug in a Mac-formatted external drive or Time Machine disk, or point it at a raw image, and russet mounts the volume as an ordinary directory. On the benchmarks in this repository it matches or beats the other Linux readers on every workload, and it reads an encrypted volume at least three quarters as fast as a plain one.
 
@@ -112,6 +112,25 @@ $ russet mount multi.img ~/mnt --volume MultiCS
 
 `--snapshot <NAME|XID>` mounts a snapshot of the chosen volume as it was when the snapshot was taken, by its name or its transaction id. `russet info` lists the snapshots of each volume, oldest first.
 
+### Writing to an image
+
+`--read-write` makes the mount writable when the volume passes every test of the [write design](docs/WRITE-DESIGN.md#what-a-read-write-mount-accepts). End the mount with `russet unmount`, which commits what is left and waits for the server to exit; `fusermount3 -u` does not wait for the last commit.
+
+```sh
+russet mount --read-write disk.img ~/mnt
+cp -r photos ~/mnt/
+russet unmount ~/mnt
+```
+
+This is step A of the design, and it works on image files only:
+
+- A mount can create files, directories and symlinks. On what it created, it can write, truncate, `chmod`, `touch`, rename (also over another file it created), unlink, `rmdir`, and set and remove extended attributes of up to 3,804 bytes.
+- Everything else answers `EPERM`. That covers any change to a file or directory that existed before the mount or that an earlier mount created, hard links, device nodes, FIFOs, `fallocate` and `copy_file_range`.
+- New files are stored with owner and group 99, which macOS shows as whoever looks. A `chown` of them succeeds and changes nothing.
+- russet refuses block devices, encrypted volumes, containers of more than one volume, volumes with snapshots, a role or a seal, volumes last written by a macOS release it has not been tested against (macOS 27.2.1 and 26.6.2 so far), and containers with too little free space. Such a volume is mounted read-only and every reason is printed; `--read-write=require` fails with exit code 6 instead. `russet info` gives the same reasons without mounting.
+
+Writes are committed at `fsync`, a few seconds after a change, and at unmount. Before its first commit, a mount saves the blocks it will overwrite to `<image>.russet-rollback`. `russet rollback <image>` puts the image back as it was before the mount, and refuses once macOS has written to it since. `russet check <image>` checks every invariant of the container's metadata, which the writer also checks before each commit.
+
 The full option reference is [docs/man/russet.1.md](docs/man/russet.1.md); `russet mount --help` gives a summary.
 
 ## Behaviour worth knowing
@@ -140,9 +159,21 @@ Measured on 2026-11-23 on a Ryzen 9 9955HX with Linux 7.3, each 24 GB image on a
 
 The best other reader is linux-apfs-rw (the out-of-tree kernel module) everywhere except the cold walk, where apfs-fuse is faster. linux-apfs-rw cannot read encrypted volumes, so apfs-fuse is the only comparison there. On LZVN, russet and linux-apfs-rw are level within the spread of the runs. Random reads beat the raw device because russet reads small blocks through the device's page cache, whose read-ahead fetches their neighbours early; why sequential reads come out 8% above the raw figure is not settled. [The results](bench/results/2026-11-23-russet.md) give the spread of every figure and say how each was made. These figures come from a build of the source before the sandbox; the static release binary, confined, measures within the spread of the same build on every workload ([comparison](bench/results/2026-11-24-release.md)). No external SSD has been measured yet.
 
+### Writing
+
+Measured on 2026-11-25 with `bench/write.sh` on the same machine, through a read-write mount of a blank 8 GiB APFS image that macOS 27 made. Each run starts from a fresh sparse copy of the image on a WD_BLACK SN770 (ext4), with the load average under 1. Each write is timed to the end of `russet unmount`, which commits; each read follows a read-only remount and a dropped page cache. Each figure is the median of three runs.
+
+| Workload | Write | Read |
+|---|---:|---:|
+| Sequential, one 4 GiB file, MiB/s | 312 | 2,924 |
+| `cp -r` of 100,000 files of 1 to 8 KiB, files/s | 677 | 65,607 |
+| 4 KiB files, each written and `fsync`'d, files/s | 210 | |
+
+The runs were within 1% of each other for sequential writes and within 4% for small files; the `fsync` figure ranged from 183 to 217. On the machine's other NVMe drives, a RAID 1 of QLC SSDs, sustained writing exhausts their SLC cache, and direct sequential writes to them fell from 2,000 to under 250 MiB/s within a quarter of an hour, which is why the benchmark ran on the SN770 ([step A gate](docs/gates/step-a.md#write-benchmark)).
+
 ## What is unproven
 
-macOS 27 made the committed fixtures. The round-trip harness also tested volumes written by macOS 26.6.2 (25G83). Both that release and macOS 27.2.1 (26B131) are on the write design's tested list. [Write design](docs/WRITE-DESIGN.md#what-a-read-write-mount-accepts).
+macOS 27 made the committed fixtures. The round-trip harness also tested volumes written by macOS 26.6.2 (25G83). Both that release and macOS 27.2.1 (26B131) are on the write design's tested list. [Write design](docs/WRITE-DESIGN.md#what-a-read-write-mount-accepts). Writing passed its first gate on both releases: a million fuzzed operation sequences, 1,000 round trips with macOS on each, and every crash state of the one- and two-operation workloads ([step A gate](docs/gates/step-a.md)).
 
 These have not been tried on a real specimen:
 
@@ -165,6 +196,7 @@ These have not been tried on a real specimen:
 | 3 | A volume russet cannot read; the message says why |
 | 4 | A wrong or missing password or recovery key |
 | 5 | A volume whose keys are held by a Mac's Secure Enclave |
+| 6 | `mount --read-write=require` on a volume that would be mounted read-only |
 
 Errors go to standard error on one line. If a volume fails to mount or reads wrongly, [open an issue](https://github.com/thatjuan/russet/issues) with the command you ran, its error line, `russet --version`, `uname -r`, and the output of `russet info --json` for the device. That output describes the container, its volumes and their unlock records, and holds no secret. Never include the password or recovery key. For a problem while reading, add the log of the same mount with `--foreground` and `RUST_LOG=debug`; it never contains key material.
 
@@ -188,7 +220,7 @@ On macOS, `russet info` fails on block devices such as `/dev/disk4s1`; it reads 
 
 ## Safety
 
-russet opens the device read-only and mounts with `ro`, `nosuid` and `nodev`, with the kernel checking permissions. It verifies the checksum of every metadata block before using it.
+russet opens the device read-only and mounts with `ro`, `nosuid` and `nodev`, with the kernel checking permissions, unless asked for `--read-write` on an image file that qualifies. It verifies the checksum of every metadata block before using it. A writable mount never overwrites a block the committed state uses, and it reads back and checks every commit before the superblock that makes it visible is written; a failed check drops the mount to read-only with the image as it was at the last commit.
 
 Once the mount exists and before it answers the first request, the server confines itself: it sets `no_new_privs`, drops every capability if it runs as root, and applies a Landlock rule set that allows no file-system access and no TCP connections. It keeps only the descriptors it already holds, the device, `/dev/fuse` and standard error, so a bug in the parser is shut in a process that can read one device. Its unconfined parent, which holds nothing but the mount point, stays behind to unmount. On a kernel without Landlock the server logs one warning and runs without it. `--no-sandbox` turns the confinement off for debugging.
 

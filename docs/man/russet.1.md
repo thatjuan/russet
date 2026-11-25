@@ -71,11 +71,13 @@ A server confined that way cannot unmount, so its parent, the keeper, stays unco
 
 ### Writing
 
-With `--read-write` on an image file whose volume passes every test, the mount is writable within the limits of this version, which creates and never changes what existed before the mount:
+This is step A of the write design: create-only on plain volumes in image files. With `--read-write` on an image file whose volume passes every test, a mount may make new things and change what it made itself, and nothing that existed before it:
 
 - New files, directories and symlinks, anywhere a directory does not keep statistics, with names whose case folding russet can reproduce. They are stored with owner and group 99, macOS's unknown owner, which macOS shows as whoever looks; `chown` of them is accepted and changes nothing.
-- Data written to the new files, and `chmod`, `touch` and growing them with `truncate`.
-- Everything else answers `EPERM`: changing, renaming or removing anything, shrinking a file, hard links, device nodes and FIFOs, and extended attributes.
+- On what this mount made: writing, rewriting, growing and shrinking data; `chmod` and `touch`; renaming, including over another of its files; unlinking and removing empty directories; and setting and removing embedded extended attributes (values up to 3,804 bytes).
+- Everything else answers `EPERM`: any change to a file or directory that existed before the mount, or that an earlier mount made; hard links, device nodes, FIFOs, `fallocate` and `copy_file_range`.
+
+A block device is refused in this stage, as are encrypted volumes, containers of more than one volume, volumes with snapshots, a role or a seal, and volumes last written by a macOS release russet has not been tested against (`russet info` says why for each).
 
 Writes go to the device as they arrive. The records that make them visible are committed at `fsync` or `fsyncdir`, which return once the commit is on the device; five seconds after the first uncommitted change; one second after writing goes idle; and at unmount. Before the first commit the server saves what it will overwrite to `<image>.russet-rollback`.
 
