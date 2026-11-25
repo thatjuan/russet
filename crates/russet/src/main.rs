@@ -1,4 +1,4 @@
-//! The `russet` command line: `info`, `mount` (Linux only), `verify`, `census` and `check`.
+//! The `russet` command line: `info`, `mount` (Linux only), `verify`, `census`, `check` and `rollback`.
 
 mod census;
 #[cfg(target_os = "linux")]
@@ -33,6 +33,11 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Restore an image to its state before its last russet write session.
+    Rollback {
+        /// The image with its .russet-rollback file alongside it.
+        image: PathBuf,
+    },
     /// List a container's volumes and whether each can be mounted.
     Info {
         /// An image file, a block device or a partition.
@@ -91,6 +96,20 @@ enum Command {
 
 fn main() -> ExitCode {
     match Cli::parse().command {
+        Command::Rollback { image } => {
+            #[cfg(target_os = "linux")]
+            let _ = env_logger::try_init();
+            match russet_write::commit::rollback_image(&image) {
+                Ok(xid) => {
+                    println!("Restored checkpoint {xid}");
+                    ExitCode::SUCCESS
+                }
+                Err(err) => {
+                    eprintln!("russet rollback: {err}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
         Command::Info { device, json } => {
             default_sigpipe();
             report(info(&device, json))
