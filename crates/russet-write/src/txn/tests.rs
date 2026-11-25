@@ -7,8 +7,11 @@ use russet_core::btree::{BTree, FixedSizes, Node};
 use russet_core::cache::node_cache;
 use russet_core::catalog::key_header;
 use russet_core::device::Blocks;
+use russet_core::names::hash;
 use russet_core::omap::{self, Omap};
-use russet_core::ondisk::catalog::{InodeVal, TYPE_INODE};
+use russet_core::ondisk::catalog::{
+    DT_REG, DrecVal, INO_EXT_TYPE_NAME, INODE_NO_RSRC_FORK, InodeVal, TYPE_DIR_REC, TYPE_INODE,
+};
 use russet_core::ondisk::object::{OBJ_PHYSICAL, TYPE_BTREE, TYPE_BTREE_NODE, TYPE_FS, TYPE_OMAP};
 use russet_core::ondisk::{ObjHeader, OmapKey, OmapPhys};
 use russet_core::{InodeId, MemDevice, Volume, WritableDevice, checksum};
@@ -133,6 +136,76 @@ fn verify_placement(prepared: &Prepared, container: &Container) {
     }
 }
 
+struct Readback {
+    container_map: Omap,
+    volume_map: Arc<Omap>,
+    volume: AlignedBuf,
+    catalog: BTree,
+}
+
+/// Opens the proposed object graph after placing its ordinary blocks. The reader of
+/// the committed checkpoint still uses the old roots and has separate caches.
+fn read_ordinary(
+    disk: &Arc<MemDevice>,
+    container: &Container,
+    volume: &Volume,
+    prepared: &Prepared,
+) -> Readback {
+    let size = container.block_size();
+    let blocks = Blocks::new(disk.clone(), size);
+    for object in &prepared.objects {
+        disk.write_at(object.block * u64::from(size), &object.bytes)
+            .unwrap();
+    }
+    let nx = parse::<NxSuperblock>(&prepared.container_superblock, "test candidate", 0).unwrap();
+    assert_eq!(nx.header.xid.get(), prepared.xid);
+    assert_eq!(nx.next_xid.get(), prepared.xid + 1);
+    assert_eq!(nx.next_oid.get(), prepared.allocation.next_oid);
+    assert_eq!(nx.header.checksum.get(), 0);
+    let cache = node_cache(1 << 20);
+    let container_map = Omap::open(blocks.clone(), nx.omap_oid.get(), cache.clone(), 100).unwrap();
+    let moved = container_map
+        .lookup(volume.superblock().header.oid.get(), prepared.xid)
+        .unwrap()
+        .unwrap();
+    assert_eq!(moved.paddr, staged_volume(prepared).block);
+    let volume_bytes = blocks
+        .read_object(moved.paddr, "test candidate volume")
+        .unwrap();
+    let new_volume =
+        parse::<ApfsSuperblock>(&volume_bytes, "test candidate volume", moved.paddr).unwrap();
+    let volume_map = Arc::new(
+        Omap::open(
+            blocks.clone(),
+            new_volume.omap_oid.get(),
+            cache.clone(),
+            1024,
+        )
+        .unwrap(),
+    );
+    let xid = prepared.xid;
+    let resolve = volume_map.clone();
+    let catalog = BTree::open(
+        blocks,
+        cache,
+        new_volume.root_tree_oid.get(),
+        compare_keys(volume.name_rule()),
+        move |id| {
+            resolve
+                .lookup(id, xid)?
+                .map(|entry| entry.paddr)
+                .ok_or(russet_core::Error::NotFound)
+        },
+    )
+    .unwrap();
+    Readback {
+        container_map,
+        volume_map,
+        volume: volume_bytes,
+        catalog,
+    }
+}
+
 #[test]
 fn replacing_one_leaf_places_just_the_leaf_and_its_mapping_chain() {
     let (disk, container, volume) = fixture();
@@ -180,62 +253,28 @@ fn replacing_one_leaf_places_just_the_leaf_and_its_mapping_chain() {
     verify_placement(&prepared, &container);
     assert!(disk.to_vec() == before);
 
-    let blocks = Blocks::new(disk.clone(), container.block_size());
-    for object in &prepared.objects {
-        disk.write_at(
-            object.block * u64::from(container.block_size()),
-            &object.bytes,
-        )
-        .unwrap();
-    }
-    let nx = parse::<NxSuperblock>(&prepared.container_superblock, "test candidate", 0).unwrap();
-    assert_eq!(nx.header.xid.get(), prepared.xid);
-    assert_eq!(nx.next_xid.get(), prepared.xid + 1);
-    assert_eq!(nx.next_oid.get(), prepared.allocation.next_oid);
-    assert_eq!(nx.header.checksum.get(), 0);
-    let cache = node_cache(1 << 20);
-    let map = Omap::open(blocks.clone(), nx.omap_oid.get(), cache.clone(), 100).unwrap();
-    assert!(map.lookup(volume_oid, container.xid()).unwrap().is_none());
-    let moved = map.lookup(volume_oid, prepared.xid).unwrap().unwrap();
-    assert_eq!(moved.paddr, staged_volume(&prepared).block);
-    let new_volume = parse::<ApfsSuperblock>(
-        &staged_volume(&prepared).bytes,
-        "test candidate volume",
-        moved.paddr,
-    )
-    .unwrap();
-    let volume_map = Arc::new(
-        Omap::open(
-            blocks.clone(),
-            new_volume.omap_oid.get(),
-            cache.clone(),
-            1024,
-        )
-        .unwrap(),
+    let candidate = read_ordinary(&disk, &container, &volume, &prepared);
+    assert!(
+        candidate
+            .container_map
+            .lookup(volume_oid, container.xid())
+            .unwrap()
+            .is_none()
     );
     assert!(
-        volume_map
+        candidate
+            .volume_map
             .lookup(leaf_oid, container.xid())
             .unwrap()
             .is_none()
     );
-    let leaf = volume_map.lookup(leaf_oid, prepared.xid).unwrap().unwrap();
+    let leaf = candidate
+        .volume_map
+        .lookup(leaf_oid, prepared.xid)
+        .unwrap()
+        .unwrap();
     assert_eq!(leaf.paddr, prepared.objects[0].block);
-    let xid = prepared.xid;
-    let catalog = BTree::open(
-        blocks,
-        cache,
-        new_volume.root_tree_oid.get(),
-        compare_keys(volume.name_rule()),
-        move |id| {
-            volume_map
-                .lookup(id, xid)?
-                .map(|mapping| mapping.paddr)
-                .ok_or(russet_core::Error::NotFound)
-        },
-    )
-    .unwrap();
-    let record = catalog.get(&key).unwrap().unwrap();
+    let record = candidate.catalog.get(&key).unwrap().unwrap();
     assert_eq!(
         parse::<InodeVal>(&record, "test placed inode", leaf.paddr)
             .unwrap()
@@ -318,4 +357,166 @@ fn abandoning_a_transaction_leaves_the_device_byte_identical() {
     assert_eq!(tx.reserve_data(2, None).unwrap().blocks, 2);
     tx.abandon();
     assert!(disk.to_vec() == before);
+}
+
+/// The acceptance experiment's one-file workload, expressed as raw staged records.
+fn stage_empty_file(tx: &mut Txn, parent: u64, name: &[u8]) -> (u64, Vec<u8>) {
+    let id = tx.volume_counters().next_obj_id;
+    let inode = InodeVal {
+        parent_id: parent.into(),
+        private_id: id.into(),
+        create_time: NOW.into(),
+        mod_time: NOW.into(),
+        change_time: NOW.into(),
+        access_time: NOW.into(),
+        internal_flags: INODE_NO_RSRC_FORK.into(),
+        nchildren_or_nlink: 1.into(),
+        default_protection_class: 0.into(),
+        write_generation_counter: 1.into(),
+        bsd_flags: 0.into(),
+        owner: 99.into(),
+        group: 99.into(),
+        mode: 0o100644.into(),
+        pad1: 0.into(),
+        uncompressed_size: 0.into(),
+    };
+    let mut value = inode.as_bytes().to_vec();
+    let length = name.len() + 1;
+    let padding = length.next_multiple_of(8);
+    value.extend_from_slice(&1u16.to_le_bytes());
+    value.extend_from_slice(&(padding as u16).to_le_bytes());
+    value.extend_from_slice(&[INO_EXT_TYPE_NAME, 0x02]);
+    value.extend_from_slice(&(length as u16).to_le_bytes());
+    value.extend_from_slice(name);
+    value.resize(value.len() + padding - name.len(), 0);
+    tx.catalog_mut()
+        .insert(&key_header(id, TYPE_INODE), Some(value))
+        .unwrap();
+
+    let name_hash = hash(&tx.name_rule().canonical(name).unwrap());
+    let mut key = key_header(parent, TYPE_DIR_REC).to_vec();
+    key.extend_from_slice(&((name_hash << 10) | length as u32).to_le_bytes());
+    key.extend_from_slice(name);
+    key.push(0);
+    let entry = DrecVal {
+        file_id: id.into(),
+        date_added: NOW.into(),
+        flags: DT_REG.into(),
+    };
+    tx.catalog_mut()
+        .insert(&key, Some(entry.as_bytes().to_vec()))
+        .unwrap();
+
+    let parent_key = key_header(parent, TYPE_INODE);
+    let mut at = tx
+        .catalog()
+        .get(&parent_key)
+        .unwrap()
+        .unwrap()
+        .value
+        .unwrap();
+    let (parent, _) = InodeVal::mut_from_prefix(&mut at).unwrap();
+    parent.nchildren_or_nlink = (parent.nchildren_or_nlink.get() + 1).into();
+    parent.write_generation_counter = (parent.write_generation_counter.get() + 1).into();
+    parent.mod_time = NOW.into();
+    parent.change_time = NOW.into();
+    tx.catalog_mut().replace(&parent_key, Some(at)).unwrap();
+    let counters = tx.volume_counters_mut();
+    counters.next_obj_id += 1;
+    counters.files += 1;
+    (id, key)
+}
+
+#[test]
+fn one_file_create_places_split_catalog_nodes_and_their_new_mappings() {
+    let (disk, container, volume) = fixture();
+    let next_oid = container.superblock().next_oid.get();
+    let mut tx = Txn::begin(&container).unwrap();
+    let (id, key) = stage_empty_file(&mut tx, volume.root().0, b"russet-accept");
+    let new_nodes = tx
+        .catalog()
+        .changed_nodes()
+        .filter(|n| matches!(n.id(), NodeId::New(_)))
+        .count();
+    assert!(
+        new_nodes > 0,
+        "the acceptance case should split a catalog node"
+    );
+    let prepared = tx.prepare(NOW, &MountSession::default()).unwrap();
+    verify_placement(&prepared, &container);
+    let candidate = read_ordinary(&disk, &container, &volume, &prepared);
+    let sb = parse::<ApfsSuperblock>(&candidate.volume, "test placed volume", 0).unwrap();
+    let old = volume.superblock();
+    assert_eq!(sb.num_files.get(), old.num_files.get() + 1);
+    assert_eq!(sb.next_obj_id.get(), id + 1);
+    assert_eq!(sb.root_tree_oid, old.root_tree_oid);
+    let drec = candidate.catalog.get(&key).unwrap().unwrap();
+    assert_eq!(
+        parse::<DrecVal>(&drec, "test placed entry", 0)
+            .unwrap()
+            .file_id
+            .get(),
+        id
+    );
+    let inode = candidate
+        .catalog
+        .get(&key_header(id, TYPE_INODE))
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        parse::<InodeVal>(&inode, "test placed inode", 0)
+            .unwrap()
+            .create_time
+            .get(),
+        NOW
+    );
+    let mut fresh = 0;
+    let mut ids = BTreeSet::new();
+    candidate
+        .volume_map
+        .records(|oid, xid, entry| {
+            assert!(ids.insert(oid), "multiple live versions for {oid}");
+            if oid >= next_oid {
+                assert!(oid < prepared.allocation.next_oid);
+                assert_eq!(xid, prepared.xid);
+                let node = prepared
+                    .objects
+                    .iter()
+                    .find(|o| o.block == entry.paddr)
+                    .unwrap();
+                assert_eq!(header(node).oid.get(), oid);
+                fresh += 1;
+            }
+            true
+        })
+        .unwrap();
+    assert_eq!(fresh, new_nodes);
+}
+
+#[test]
+fn relocating_an_extent_reference_tree_only_changes_its_physical_path() {
+    let (disk, container, volume) = fixture();
+    let old = volume.superblock();
+    let mut tx = Txn::begin(&container).unwrap();
+    let record = tx.extentref().records().unwrap().remove(0);
+    tx.extentref_mut()
+        .replace(&record.key, record.value.clone())
+        .unwrap();
+    let prepared = tx.prepare(NOW, &MountSession::default()).unwrap();
+    verify_placement(&prepared, &container);
+    let candidate = read_ordinary(&disk, &container, &volume, &prepared);
+    let sb = parse::<ApfsSuperblock>(&candidate.volume, "test placed volume", 0).unwrap();
+    assert_ne!(sb.extentref_tree_oid, old.extentref_tree_oid);
+    assert_eq!(sb.omap_oid, old.omap_oid);
+    assert_eq!(sb.alloc_count, old.alloc_count);
+    let blocks = Blocks::new(disk, container.block_size());
+    let extents = BTree::open(
+        blocks,
+        node_cache(1 << 20),
+        sb.extentref_tree_oid.get(),
+        compare_keys(NameRule::Exact),
+        Ok,
+    )
+    .unwrap();
+    assert_eq!(extents.get(&record.key).unwrap(), record.value);
 }
