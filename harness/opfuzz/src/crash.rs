@@ -9,7 +9,7 @@
 
 use std::sync::Arc;
 
-use russet_core::MemDevice;
+use russet_core::{MemDevice, WritableDevice};
 use russet_model::Op;
 use russet_write::crash::{RunReport, judge_log};
 use russet_write::device::{Log, Op as DeviceOp, RecordingDevice};
@@ -177,4 +177,27 @@ pub(crate) fn judge(template: &Template, recorded: &Recorded) -> Result<Vec<RunR
         }
     }
     Ok(reports)
+}
+
+/// Runs `ops` through the writer on `device`, a copy of `template` on a real block
+/// device, behind a `RecordingDevice`, and returns what the recording saw. The
+/// dm-log-writes cross-check compares it with what reached the kernel.
+pub(crate) fn record_on<D: WritableDevice + 'static>(
+    template: &Template,
+    device: D,
+    ops: &[Op],
+) -> Result<Log, String> {
+    let device = Arc::new(RecordingDevice::new(device));
+    let mut writer = Writer::mount(device.clone(), template.floor, template.waive_floor)?;
+    for (i, op) in ops.iter().enumerate() {
+        let result = writer.apply(op, false)?;
+        if result.is_ok() && matches!(op, Op::Fsync { .. }) {
+            writer.commit().map_err(show)?;
+            device.mark_synced(i as u64);
+        }
+    }
+    writer.commit().map_err(show)?;
+    writer.close()?;
+    drop(writer);
+    Ok(device.log())
 }

@@ -113,6 +113,17 @@ impl Suite {
         Ok((recorded, reports))
     }
 
+    /// Runs `ops` through the writer on `device` behind a recording, for the
+    /// dm-log-writes cross-check.
+    pub fn crash_on<D: russet_core::WritableDevice + 'static>(
+        &self,
+        fixture: Fixture,
+        device: D,
+        ops: &[Op],
+    ) -> Result<russet_write::device::Log, String> {
+        crash::record_on(self.template(fixture)?, device, ops)
+    }
+
     /// Judges a saved recording again.
     pub fn crash_replay(
         &self,

@@ -5,10 +5,11 @@ use std::time::Instant;
 
 use clap::{Parser, Subcommand};
 use rayon::prelude::*;
+use russet_model::Op;
 use russet_opfuzz::crash::Recorded;
 use russet_opfuzz::{Case, Fixture, Outcome, Suite};
 use russet_write::crash::RunReport;
-use russet_write::device::Log;
+use russet_write::device::{Log, Op as DeviceOp};
 
 #[derive(Parser)]
 #[command(about = "Compare APFS writer operation sequences with the russet model")]
@@ -52,6 +53,17 @@ enum Command {
     },
     /// Judge a workload `crash` saved, from its operations and log.
     CrashReplay { dir: PathBuf },
+    /// Run crash workload `workload` through a recording on `device`, a block device
+    /// holding a copy of the fixture, and print the log as JSON lines:
+    /// `{"w":offset,"data":hex}` for a write, `{"f":true}` for a flush. For the
+    /// dm-log-writes cross-check, `harness/crash-dmlog.sh`.
+    DeviceLog {
+        device: PathBuf,
+        #[arg(long, default_value = "gpt")]
+        fixture: Fixture,
+        #[arg(long)]
+        workload: usize,
+    },
 }
 
 fn default_threads() -> usize {
@@ -66,6 +78,31 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
             threads,
             out,
         } => crash_gate(&suite, fixture, threads, &out)?,
+        Command::DeviceLog {
+            device,
+            fixture,
+            workload,
+        } => {
+            let ops = russet_opfuzz::crash::workloads()
+                .into_iter()
+                .nth(workload)
+                .ok_or("no such workload")?;
+            eprintln!(
+                "workload {workload}: {}",
+                ops.iter().map(Op::to_line).collect::<Vec<_>>().join(" ")
+            );
+            let log = suite.crash_on(fixture, russet_core::FileDevice::open_rw(&device)?, &ops)?;
+            for op in &log.ops {
+                match op {
+                    DeviceOp::Write { offset, data } => {
+                        let hex: String = data.iter().map(|b| format!("{b:02x}")).collect();
+                        println!(r#"{{"w":{offset},"data":"{hex}"}}"#);
+                    }
+                    DeviceOp::Flush => println!(r#"{{"f":true}}"#),
+                    DeviceOp::Synced { .. } => {}
+                }
+            }
+        }
         Command::CrashReplay { dir } => {
             let file = std::fs::File::open(dir.join("recorded.json"))?;
             let saved: SavedCrash = serde_json::from_reader(file)?;
