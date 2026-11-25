@@ -23,5 +23,10 @@ if ! "$here/fsck.sh" "$container" >"$out/$name.fsck.txt"; then
 	exit 1
 fi
 mnt=$("$here/mount.sh" "$volume")
+if [[ -n ${RUSSET_STAT_FILE:-} ]]; then
+	blocks=$(stat -f '%b' "$mnt/$RUSSET_STAT_FILE")
+	echo "$RUSSET_STAT_FILE: $blocks allocated 512-byte blocks"
+	[[ $blocks == "$RUSSET_STAT_BLOCKS" ]]
+fi
 python3 "$here/manifest.py" --image "$name" --root "$mnt" --device "$volume" \
 	--container-offset "$offset" ${passphrase:+--passphrase "$passphrase"} -o "$out/$name.manifest.json"
