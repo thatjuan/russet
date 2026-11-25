@@ -7,12 +7,13 @@ russet - mount APFS volumes on Linux, and write new files to plain ones
 ## Synopsis
 
 ```
-russet info <DEVICE> [--json]
+russet info <DEVICE> [--json] [--recover-block0]
 russet mount <DEVICE> <MOUNTPOINT> [OPTIONS]
 russet unmount <MOUNTPOINT>
 russet verify <DEVICE> --manifest <FILE> [OPTIONS]
 russet census <BEFORE> <AFTER> [--json] [--compare <FILE>] [OPTIONS]
 russet check <DEVICE> [--json] [OPTIONS]
+russet repair-block0 <IMAGE> [--write]
 russet rollback <IMAGE>
 russet --version
 ```
@@ -30,6 +31,7 @@ Lists the container (UUID, block size, block count, size, transaction id) and ea
 | Option | Meaning |
 |---|---|
 | `--json` | Print one JSON object with a `container` and a `volumes` array instead of text. |
+| `--recover-block0` | Find the checkpoint ring if the container's block 0 is damaged. See [Recovery](#russet-repair-block0). |
 
 ## russet mount
 
@@ -53,7 +55,8 @@ With no secret option, an encrypted volume's password or personal recovery key i
 | `--cache-mb <N>` | MiB of cache for decoded metadata and per-file state, at least 16. Default: 320. |
 | `--foreground` | Stay attached to the terminal and log to standard error. |
 | `--no-sandbox` | Keep the capabilities and skip the Landlock rules after mounting. For debugging. |
-| `--read-write`, `--read-write=require` | Ask for a writable mount. Each test of the write design is applied first: one volume in the container, no role, snapshots, seal, volume group or encryption, a clean unmount, a writer russet has been tested against, a tested space-manager shape, room on the free queue, at least 64 MiB or 2% of the container free, and an image file nobody else holds. A volume that fails any of them is mounted read-only and every reason is printed. With `=require` the command fails with exit code 6 instead. Not with `--snapshot`. See [Writing](#writing). |
+| `--recover-block0` | Find the checkpoint ring if the container's block 0 is damaged. The mount is read-only. |
+| `--read-write`, `--read-write=require` | Ask for a writable mount. Each test of the write design is applied first: one volume in the container, no role, snapshots, seal, volume group or encryption, a clean unmount, a writer russet has been tested against, a tested space-manager shape, room on the free queue, at least 64 MiB or 2% of the container free, and an image file nobody else holds. A volume that fails any of them is mounted read-only and every reason is printed. With `=require` the command fails with exit code 6 instead. Incompatible with `--snapshot` and `--recover-block0`. See [Writing](#writing). |
 
 At most one of `--passphrase-fd`, `--passphrase-file` and `--key-file` may be given.
 
@@ -96,6 +99,7 @@ Opens the volume as `mount` does, without FUSE, reads every path, and compares e
 | Option | Meaning |
 |---|---|
 | `--manifest <FILE>` | The fixture manifest to compare with. Required. |
+| `--recover-block0` | As for `mount`. |
 | `--volume <NAME\|N>` | As for `mount`. |
 | `--snapshot <NAME\|XID>` | As for `mount`. |
 | `--passphrase-fd <N>` | As for `mount`. |
@@ -113,6 +117,7 @@ With `--compare`, it reads a census of the same change written earlier with `--j
 |---|---|
 | `--json` | Print JSON instead of a table: `{"changes": [{"section", "change", "record", "fields": [{"name", "before", "after"}]}]}`; with `--compare`, `{"only_here", "only_there"}`. |
 | `--compare <FILE>` | The census to compare with. |
+| `--recover-block0` | As for `mount`, in both images. |
 | `--volume <NAME\|N>` | As for `mount`, in both images. |
 | `--snapshot <NAME\|XID>` | As for `mount`. |
 | `--passphrase-fd <N>` | As for `mount`; the same secret opens both images. |
@@ -127,11 +132,22 @@ Checks every invariant of the container's metadata, as the writer does before a 
 | Option | Meaning |
 |---|---|
 | `--json` | Print `{"findings": [{"invariant", "name", "block", "object", "message"}], "notes": [...]}` instead of text. |
+| `--recover-block0` | As for `mount`. |
 | `--volume <NAME\|N>` | The encrypted volume the secret unlocks. Without it, the secret goes to the container's only encrypted volume. |
 | `--passphrase-fd <N>` | As for `mount`. |
 | `--passphrase-file <PATH>` | As for `mount`. |
 | `--key-file <PATH>` | As for `mount`. |
 | `--user <UUID>` | As for `mount`. |
+
+## russet repair-block0
+
+Finds the newest valid checkpoint in the descriptor ring of a raw APFS or GPT image file when block 0 is unreadable or its checksum fails. The dry run prints the selected checkpoint and image byte offset. If block 0 already verifies, the command exits successfully without a repair. A GPT partition must start on a 4 KiB boundary for this command.
+
+Recovery searches the first 16 MiB of the container for a checkpoint superblock and then reads its entire descriptor ring. It verifies the ring's geometry, checkpoint maps and mapped ephemeral objects. Repair refuses a ring with conflicting geometry or unreadable descriptor slots, or one where a normal open would choose a different checkpoint. Use `--recover-block0` for read-only access before applying the repair.
+
+| Option | Meaning |
+|---|---|
+| `--write` | Lock the image, copy the verified checkpoint superblock to block 0 and flush the change. |
 
 ## russet rollback
 

@@ -172,9 +172,21 @@ impl FileDevice {
     pub fn open(path: impl AsRef<Path>) -> io::Result<Self> {
         Self::open_with(path.as_ref(), File::open(path.as_ref())?, ReadOnly)
     }
+
+    /// Opens a regular image for inspection, using only the checked descriptor.
+    pub fn open_image(path: &Path) -> io::Result<Self> {
+        Self::from_image(Self::image_file(path, false)?, ReadOnly)
+    }
 }
 
 impl FileDevice<ReadWrite> {
+    /// Opens and locks a regular image. The descriptor used to check its type is
+    /// also the one used for every read and write.
+    pub fn open_image_rw(path: &Path) -> io::Result<Self> {
+        let file = Self::lock(path, Self::image_file(path, true)?)?;
+        Self::from_image(file, ReadWrite::default())
+    }
+
     /// Opens `path` read-write, held exclusively: on Linux, a block device with `O_EXCL`, which
     /// the kernel refuses while it is mounted or held by another exclusive opener, and
     /// an image file with an exclusive `flock`, which a second `open_rw` fails to take,
@@ -293,6 +305,35 @@ fn device_len(mut file: &File) -> io::Result<u64> {
 }
 
 impl<M: Mode> FileDevice<M> {
+    fn image_file(path: &Path, writable: bool) -> io::Result<File> {
+        use std::os::unix::fs::OpenOptionsExt;
+        let refuse =
+            || io::Error::new(io::ErrorKind::InvalidInput, "expected a regular image file");
+        if !std::fs::metadata(path)?.is_file() {
+            return Err(refuse());
+        }
+        let file = File::options()
+            .read(true)
+            .write(writable)
+            .custom_flags(libc::O_NONBLOCK)
+            .open(path)?;
+        if !file.metadata()?.is_file() {
+            return Err(refuse());
+        }
+        Ok(file)
+    }
+
+    fn from_image(buffered: File, mode: M) -> io::Result<Self> {
+        Ok(Self {
+            len: buffered.metadata()?.len(),
+            buffered,
+            direct: None,
+            reads: AtomicU64::new(0),
+            bytes: AtomicU64::new(0),
+            mode,
+        })
+    }
+
     /// Builds the device around `buffered`, already opened from `path` in the mode's
     /// way, adding the `O_DIRECT` descriptor on Linux.
     fn open_with(path: &Path, buffered: File, mode: M) -> io::Result<Self> {
@@ -308,24 +349,27 @@ impl<M: Mode> FileDevice<M> {
         })
     }
 
-    /// Opens `path` again with `O_DIRECT`, writable in a writable mode. `None` when the
-    /// file system refuses that flag (`EINVAL` on open or on the first read).
+    /// Opens `path` again with `O_DIRECT`, writable in a writable mode. The buffered
+    /// descriptor remains usable if the flag is unsupported or the probe cannot read
+    /// block zero.
     #[cfg(target_os = "linux")]
     fn open_direct(path: &Path, len: u64) -> io::Result<Option<File>> {
         use std::os::unix::fs::OpenOptionsExt;
-        let probe = || -> io::Result<File> {
-            let file = std::fs::OpenOptions::new()
-                .read(true)
-                .write(M::WRITABLE)
-                .custom_flags(libc::O_DIRECT)
-                .open(path)?;
-            if len >= ALIGN_U64 {
-                file.read_exact_at(&mut AlignedBuf::zeroed(ALIGN), 0)?;
-            }
-            Ok(file)
-        };
-        match probe() {
+        let file = File::options()
+            .read(true)
+            .write(M::WRITABLE)
+            .custom_flags(libc::O_DIRECT)
+            .open(path);
+        match file {
             Err(err) if err.raw_os_error() == Some(libc::EINVAL) => Ok(None),
+            Ok(file)
+                if len >= ALIGN_U64
+                    && file
+                        .read_exact_at(&mut AlignedBuf::zeroed(ALIGN), 0)
+                        .is_err() =>
+            {
+                Ok(None)
+            }
             other => other.map(Some),
         }
     }
@@ -434,17 +478,34 @@ impl WritableDevice for MemDevice {
 pub struct OffsetDevice {
     inner: Arc<dyn BlockDevice>,
     offset: u64,
+    len: u64,
 }
 
 impl OffsetDevice {
     pub fn new(inner: Arc<dyn BlockDevice>, offset: u64) -> Self {
-        Self { inner, offset }
+        let len = inner.len().saturating_sub(offset);
+        Self { inner, offset, len }
+    }
+
+    pub(crate) fn within(inner: Arc<dyn BlockDevice>, range: std::ops::Range<u64>) -> Self {
+        let len = range.end.saturating_sub(range.start);
+        Self {
+            inner,
+            offset: range.start,
+            len,
+        }
     }
 }
 
 impl BlockDevice for OffsetDevice {
     fn read_at(&self, offset: u64, buf: &mut [u8]) -> io::Result<()> {
         let overflow = || io::Error::from(io::ErrorKind::UnexpectedEof);
+        if offset
+            .checked_add(buf.len() as u64)
+            .is_none_or(|end| end > self.len)
+        {
+            return Err(overflow());
+        }
         let start = self.offset.checked_add(offset).ok_or_else(overflow)?;
         let skew = start % ALIGN_U64;
         if skew == 0 {
@@ -463,7 +524,7 @@ impl BlockDevice for OffsetDevice {
         Ok(())
     }
     fn len(&self) -> u64 {
-        self.inner.len().saturating_sub(self.offset)
+        self.len
     }
 }
 

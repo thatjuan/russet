@@ -2,11 +2,12 @@
 //! share, and the exit codes their failures map to.
 
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use clap::Args;
 use russet_core::{
-    Container, EncryptionState, Error, SnapshotSelector, Unsupported, VolumeInfo, VolumeKey,
-    VolumeSelector, snapshot, unlock,
+    BlockDevice, Container, EncryptionState, Error, SnapshotSelector, Unsupported, VolumeInfo,
+    VolumeKey, VolumeSelector, snapshot, unlock,
 };
 
 use crate::secret::{Secret, read_key_file};
@@ -14,6 +15,9 @@ use crate::secret::{Secret, read_key_file};
 /// Which volume and snapshot to open, and how to unlock it.
 #[derive(Args)]
 pub struct VolumeArgs {
+    /// Find the checkpoint ring if the container's block 0 is damaged.
+    #[arg(long)]
+    pub recover_block0: bool,
     /// The volume, by name or by index in the container; required when it has several.
     #[arg(long, value_name = "NAME|N")]
     pub volume: Option<String>,
@@ -25,6 +29,17 @@ pub struct VolumeArgs {
     /// Unlock with this unlock record only.
     #[arg(long, value_name = "UUID", value_parser = parse_uuid)]
     pub user: Option<[u8; 16]>,
+}
+
+pub fn open_container(
+    device: Arc<dyn BlockDevice>,
+    recover_block0: bool,
+) -> russet_core::Result<Container> {
+    if recover_block0 {
+        Container::open_recovering_block_zero(device)
+    } else {
+        Container::open(device)
+    }
 }
 
 /// Where an encrypted volume's secret comes from.

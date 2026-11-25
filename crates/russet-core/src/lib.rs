@@ -30,6 +30,7 @@ pub mod gpt;
 pub mod names;
 pub mod omap;
 pub mod ondisk;
+pub mod recovery;
 pub mod snapshot;
 pub mod volume;
 

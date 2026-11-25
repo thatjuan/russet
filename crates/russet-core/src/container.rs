@@ -23,8 +23,8 @@ use crate::ondisk::{
 use crate::snapshot::{self, SnapshotInfo};
 use crate::{Error, Result, Unsupported, checksum, corrupt, gpt};
 
-const MIN_BLOCK_SIZE: u32 = 4096;
-const MAX_BLOCK_SIZE: u32 = 65536;
+pub(crate) const MIN_BLOCK_SIZE: u32 = 4096;
+pub(crate) const MAX_BLOCK_SIZE: u32 = 65536;
 /// The largest ephemeral object read, in bytes: the space manager of a large container
 /// spans several blocks.
 const MAX_EPHEMERAL_BYTES: u32 = 1 << 20;
@@ -87,6 +87,15 @@ impl Container {
         let blocks = Blocks::new(dev, block_size);
         let (addr, sb, mappings) = newest_checkpoint(&blocks, &block0)?;
         Self::from_checkpoint(blocks, addr, sb, mappings)
+    }
+
+    /// Opens a container read-only, finding the descriptor ring independently of
+    /// block zero when that copy cannot be read or fails validation.
+    pub fn open_recovering_block_zero(dev: Arc<dyn BlockDevice>) -> Result<Self> {
+        match crate::recovery::BlockZeroRecovery::plan(Arc::clone(&dev))? {
+            Some(plan) => Ok(plan.into_container()),
+            None => Self::open(dev),
+        }
     }
 
     pub(crate) fn from_checkpoint(
@@ -355,7 +364,7 @@ type Checkpoint = (u64, Box<NxSuperblock>, Vec<CheckpointMapping>);
 
 /// Scans the checkpoint descriptor area and returns the superblock with the highest
 /// xid whose checkpoint-mapping blocks are all present and valid.
-fn newest_checkpoint(blocks: &Blocks, block0: &NxSuperblock) -> Result<Checkpoint> {
+pub(crate) fn newest_checkpoint(blocks: &Blocks, block0: &NxSuperblock) -> Result<Checkpoint> {
     let desc_blocks = block0.xp_desc_blocks.get();
     if (desc_blocks | block0.xp_data_blocks.get()) & XP_NONCONTIGUOUS != 0 {
         return Err(Unsupported::NonContiguousCheckpoint.into());

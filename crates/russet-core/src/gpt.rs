@@ -31,12 +31,25 @@ pub fn container_device(dev: Arc<dyn BlockDevice>) -> Result<Arc<dyn BlockDevice
 
 /// The byte offset of the first APFS partition, or `None` when there is no GPT.
 fn apfs_partition_offset(dev: &dyn BlockDevice) -> Result<Option<u64>> {
-    Ok(apfs_partition_lbas(dev)?.map(|(first, _)| first.saturating_mul(SECTOR)))
+    Ok(apfs_partition_lbas(dev, false)?.map(|(first, _)| first.saturating_mul(SECTOR)))
 }
 
 /// The byte range of the first APFS partition. Writers use both bounds.
 pub fn apfs_partition_range(dev: &dyn BlockDevice) -> Result<Option<Range<u64>>> {
-    let Some((first, last)) = apfs_partition_lbas(dev)? else {
+    partition_range(dev, false)
+}
+
+/// An unreadable initial read may be block zero of a raw container. Once a GPT
+/// signature is seen, its table must still be readable and yield an APFS partition.
+pub(crate) fn recovery_partition_range(dev: &dyn BlockDevice) -> Result<Option<Range<u64>>> {
+    partition_range(dev, true)
+}
+
+fn partition_range(
+    dev: &dyn BlockDevice,
+    allow_unreadable_head: bool,
+) -> Result<Option<Range<u64>>> {
+    let Some((first, last)) = apfs_partition_lbas(dev, allow_unreadable_head)? else {
         return Ok(None);
     };
     let start = first.saturating_mul(SECTOR);
@@ -46,12 +59,21 @@ pub fn apfs_partition_range(dev: &dyn BlockDevice) -> Result<Option<Range<u64>>>
         .ok_or(Unsupported::NotApfs.into())
 }
 
-fn apfs_partition_lbas(dev: &dyn BlockDevice) -> Result<Option<(u64, u64)>> {
+fn apfs_partition_lbas(
+    dev: &dyn BlockDevice,
+    allow_unreadable_head: bool,
+) -> Result<Option<(u64, u64)>> {
     if dev.len() < ALIGN as u64 {
         return Ok(None);
     }
     let mut head = AlignedBuf::zeroed(ALIGN);
-    dev.read_at(0, &mut head)?;
+    if let Err(err) = dev.read_at(0, &mut head) {
+        return if allow_unreadable_head {
+            Ok(None)
+        } else {
+            Err(err.into())
+        };
+    }
     let header = head.get(512..512 + 92).unwrap_or_default();
     if header.get(..8) != Some(SIGNATURE) {
         return Ok(None);
@@ -92,7 +114,11 @@ fn apfs_partition_lbas(dev: &dyn BlockDevice) -> Result<Option<(u64, u64)>> {
             let lba = |at| le::<8>(entry, at).map(u64::from_le_bytes);
             return lba(32)
                 .zip(lba(40))
-                .filter(|(first, _)| first.checked_mul(SECTOR).is_some())
+                .filter(|(first, _)| {
+                    first
+                        .checked_mul(SECTOR)
+                        .is_some_and(|start| !allow_unreadable_head || start >= table_end)
+                })
                 .map(Some)
                 .ok_or(Unsupported::NotApfs.into());
         }
