@@ -3,7 +3,7 @@
 #
 #   mac.sh state <vm>      print the VM's state (running, stopped, suspended, ...)
 #   mac.sh start <vm>      start it in the background and wait until it can run commands
-#   mac.sh stop <vm>       shut it down and wait until it is off
+#   mac.sh stop <vm>       shut it down and wait until it is off; forced off if that fails
 #   mac.sh revert <vm>     revert a shut-down VM to its snapshot "clean"
 #   mac.sh connect <vm>    join stdin and stdout to the guest's SSH port (an ssh ProxyCommand)
 #
@@ -56,7 +56,16 @@ start)
 	cli start "$vm" --background --wait >/dev/null
 	;;
 stop)
-	[[ $(field state) == stopped ]] || cli stop "$vm" >/dev/null
+	[[ $(field state) == stopped ]] && exit 0
+	# vmpal waits five minutes for the guest to shut down. A guest that hangs in shutdown
+	# (seen after a Finder AppleEvent timed out in a session without a GUI) is then turned
+	# off: the harness reverts it to "clean" before its next use, so nothing in it is kept.
+	if ! cli stop "$vm" >/dev/null; then
+		msg="$(date -u +%Y-%m-%dT%H:%M:%SZ) $vm did not shut down; forced it off"
+		echo "mac.sh: $msg" >&2
+		echo "$msg" >>"$HOME/Library/Logs/russet-harness.log"
+		cli stop "$vm" --force >/dev/null
+	fi
 	;;
 revert)
 	[[ $(field state) == stopped ]] || fail "$vm is not shut down"

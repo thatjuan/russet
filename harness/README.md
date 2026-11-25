@@ -68,7 +68,7 @@ The pieces, for experiments that need other steps:
 | Command | Does |
 |---|---|
 | `vm.sh start <vm>` | Start it in the background and wait for its SSH |
-| `vm.sh stop <vm>` | Shut it down |
+| `vm.sh stop <vm>` | Shut it down; if the guest has not shut down after vmpal's five minutes, turn it off, say so, and log it in `~/Library/Logs/russet-harness.log` on main-mac |
 | `vm.sh revert <vm>` | Shut it down, revert to `clean`, start it, and copy `guest/` to `~/harness/` in it |
 | `vm.sh push <vm> <image>` | Copy a file into `~/images/` in the guest, keeping its holes; prints the guest path |
 | `vm.sh pull <vm> <guest path> [<dir>]` | Copy a file or folder out of the guest, keeping holes |
