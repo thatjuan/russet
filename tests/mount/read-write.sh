@@ -69,6 +69,14 @@ wait_gone() {
     return 1
 }
 
+# The server answers unmount before its keeper finishes. A fast remount of
+# the same image at the same path can otherwise race the keeper's final cleanup.
+unmount_rw() {
+    local keeper
+    keeper=$(ps -o ppid= -p "$(server_pid)" | tr -d ' ')
+    "$russet" unmount "$mnt" && wait_gone "$keeper" 5
+}
+
 # The image after a session: no checker finding, and block 0 current.
 check_image() {
     local what=$1
@@ -182,7 +190,7 @@ assert not discard.exists() and not committed.exists() and not (root / "rsync").
 PY
 got=$(errno_of "os.mkdir(p)" "$mnt/new/FILE")
 [[ $got == EEXIST ]] || fail "mkdir of a case alias gave $got"
-time "$russet" unmount "$mnt" || fail "russet unmount"
+time unmount_rw || fail "russet unmount"
 wait_gone "$pid" 5 || fail "the server is still running after russet unmount"
 mountpoint -q "$mnt" && fail "still mounted after russet unmount"
 check_image "the first session"
@@ -197,7 +205,7 @@ for op in "os.rename(p, p + '.x')" "os.unlink(p)" "os.truncate(p, 1)" \
     got=$(errno_of "$op" "$mnt/new/saved")
     [[ $got == EPERM ]] || fail "$op on a file from a previous mount gave $got"
 done
-"$russet" unmount "$mnt" || fail "russet unmount after remount"
+unmount_rw || fail "russet unmount after remount"
 
 echo "== open descriptors survive unlink and rename-over across commits"
 fresh
@@ -254,11 +262,11 @@ done
 if grep -E 'drec 0x3 "0x[[:xdigit:]]+-dead"' "$work/open-unlink.census"; then
     fail "the last release left a private record for an unlinked file"
 fi
-"$russet" unmount "$mnt" || fail "russet unmount after releasing unlinked files"
+unmount_rw || fail "russet unmount after releasing unlinked files"
 check_image "open descriptors after unlink and rename-over"
 mount_rw
 [[ $(cat "$mnt/old") == replacement && ! -e $mnt/replacement ]] || fail "rename-over did not survive remount"
-"$russet" unmount "$mnt" || fail "russet unmount after checking rename-over"
+unmount_rw || fail "russet unmount after checking rename-over"
 
 echo "== cp -r of a tree of empty files"
 src=$work/src
@@ -272,7 +280,7 @@ fresh
 mount_rw
 pid=$(server_pid)
 cp -r "$src" "$mnt/copy" || fail "cp -r"
-"$russet" unmount "$mnt" || fail "russet unmount after cp -r"
+unmount_rw || fail "russet unmount after cp -r"
 "$russet" mount "$img" "$mnt" 2>"$work/ro.err" || { cat "$work/ro.err"; fail "the read-only remount failed"; }
 diff <(cd "$src" && find . -printf '%y %p\n' | sort) <(cd "$mnt/copy" && find . -printf '%y %p\n' | sort) >"$work/diff.txt" ||
     { head "$work/diff.txt"; fail "the copy differs from its source"; }
@@ -330,7 +338,9 @@ for w in 1 2; do
         n=0
         while ((SECONDS < end)); do
             mkdir "$mnt/w$w/d$n" 2>"$work/writer$w.err" && : >"$mnt/w$w/d$n/f" && ln -s f "$mnt/w$w/d$n/l" || break
-            ((n % 500 == 0)) && python3 -c "import os,sys; fd=os.open(sys.argv[1], os.O_RDONLY); os.fsync(fd)" "$mnt/w$w" 2>/dev/null
+            if ((n % 500 == 0)); then
+                python3 -c "import os,sys; fd=os.open(sys.argv[1], os.O_RDONLY); os.fsync(fd)" "$mnt/w$w" 2>"$work/writer$w.err" || break
+            fi
             n=$((n + 1))
         done
         echo "$n" >"$work/writer$w"
@@ -340,16 +350,20 @@ done
 for r in $(seq 8); do
     (
         while ((SECONDS < end)); do
-            find "$mnt" -maxdepth 3 >/dev/null 2>"$work/reader$r.err"
-            # find exits 1 for an entry that vanished as it walked; more is a failure.
-            (($? <= 1)) || { tail -3 "$work/reader$r.err"; exit 1; }
+            status=0
+            LC_ALL=C find "$mnt" -maxdepth 3 >/dev/null 2>"$work/reader$r.err" || status=$?
+            # A refused commit can discard an entry while find is walking.
+            if ((status > 1)) || { ((status == 1)) && grep -qv 'No such file or directory' "$work/reader$r.err"; }; then
+                tail -3 "$work/reader$r.err"
+                exit 1
+            fi
             stat "$mnt"/w1/d* >/dev/null 2>&1 || true
             cat "$mnt/files/size-4097" >/dev/null || exit 1
         done
     ) &
     jobs+=($!)
 done
-for job in "${jobs[@]}"; do wait "$job" || fail "a reader failed"; done
+for job in "${jobs[@]}"; do wait "$job" || fail "a stress worker failed"; done
 echo "the writers made $(($(cat "$work/writer1") + $(cat "$work/writer2"))) directories"
 if "$russet" unmount "$mnt" 2>"$work/unmount.err"; then
     check_image "the stress run"
