@@ -413,7 +413,7 @@ impl Filesystem for RussetFs {
     }
 
     /// The last commit and block 0, on a read-write mount.
-    fn destroy(&mut self) {
+    fn destroy(&self) {
         if let Some(writer) = &self.writer
             && let Err(err) = writer.close()
         {
