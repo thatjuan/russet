@@ -785,7 +785,8 @@ fn open_volume(
         .into_iter()
         .next()
         .ok_or("the container has no volume")?;
-    Volume::open_sized(container, &info, None, None, sizes).map_err(|e| e.to_string())
+    Volume::open_sized(container, &info, session.reader_key(), None, sizes)
+        .map_err(|e| e.to_string())
 }
 
 fn now() -> u64 {

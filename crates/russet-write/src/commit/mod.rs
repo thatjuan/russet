@@ -190,6 +190,14 @@ impl<D: WritableDevice + 'static> Session<D> {
         check_keys(&self.key)
     }
 
+    /// A copy of the volume key, for a reader of the committed volume such as a
+    /// mount's; zeroised when dropped.
+    pub fn reader_key(&self) -> Option<VolumeKey> {
+        self.key
+            .as_ref()
+            .map(|(_, key)| VolumeKey::from_bytes(*key.bytes()))
+    }
+
     fn volume_key(&self) -> Option<Arc<VolumeKey>> {
         self.key.as_ref().map(|(_, key)| Arc::clone(key))
     }

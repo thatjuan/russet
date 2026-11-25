@@ -3,7 +3,11 @@
 # refuses and commits. Linux only, run on spider as an unprivileged user:
 #
 #   cargo xtask spider -- tests/mount/read-write.sh
+#   cargo xtask spider -- env READ_WRITE_FIXTURE=enc-new-100 tests/mount/read-write.sh
 #
+# READ_WRITE_FIXTURE names another fixture of at least 100 MiB with the small or full
+# matrix; an encrypted one is unlocked with the passphrase in its manifest, and `russet
+# info`, which judges without a key, must then find it writable but for the lock.
 # Covers: creations in new and existing directories, visible at once and with no stale
 # negative entry, also under another case; data written through and read back before
 # and after the commit; rewrites, truncation, rename, removal and embedded attributes;
@@ -27,10 +31,20 @@ else
     russet="$root/target/debug/russet"
 fi
 stress=${READ_WRITE_STRESS:-60}
+fixture=${READ_WRITE_FIXTURE:-plain-ci}
 work=$(mktemp -d "${TMPDIR:-/tmp}/russet-rw.XXXXXX")
 mnt="$work/mnt"
-img="$work/plain-ci.img"
+img="$work/$fixture.img"
 mkdir "$mnt"
+passphrase=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["volume"]["passphrase"] or "")' \
+    "$root/fixtures/out/$fixture.manifest.json")
+secret=()
+writable='  writable: yes'
+if [[ -n $passphrase ]]; then
+    printf '%s\n' "$passphrase" >"$work/passphrase"
+    secret=(--passphrase-file "$work/passphrase")
+    writable='  writable: no (the volume is locked; unlock it to write to it)'
+fi
 failures=0
 
 cleanup() {
@@ -46,12 +60,12 @@ fail() {
 }
 
 fresh() {
-    gunzip -c "$root/fixtures/out/plain-ci.img.gz" | cp --sparse=always /dev/stdin "$img"
+    gunzip -c "$root/fixtures/out/$fixture.img.gz" | cp --sparse=always /dev/stdin "$img"
     rm -f "$img.russet-rollback"
 }
 
 mount_rw() {
-    "$russet" mount "$img" "$mnt" --read-write=require 2>"$work/mount.err" || {
+    "$russet" mount "${secret[@]}" "$img" "$mnt" --read-write=require 2>"$work/mount.err" || {
         cat "$work/mount.err"
         fail "the read-write mount failed"
         return 1
@@ -90,11 +104,11 @@ exited() {
 # The image after a session: no checker finding, and block 0 current.
 check_image() {
     local what=$1
-    "$russet" check "$img" >"$work/check.txt" || {
+    "$russet" check "${secret[@]}" "$img" >"$work/check.txt" || {
         tail -5 "$work/check.txt"
         fail "$what: russet check"
     }
-    "$russet" info "$img" | grep -q '  writable: yes' || {
+    "$russet" info "$img" | grep -qF "$writable" || {
         "$russet" info "$img"
         fail "$what: not writable afterwards (an unclean unmount?)"
     }
@@ -204,7 +218,7 @@ time unmount_rw || fail "russet unmount"
 wait_gone "$pid" 5 || fail "the server is still running after russet unmount"
 mountpoint -q "$mnt" && fail "still mounted after russet unmount"
 check_image "the first session"
-[[ ! -e $work/plain-ci.img.russet-rollback ]] && fail "no rollback file"
+[[ ! -e $img.russet-rollback ]] && fail "no rollback file"
 mount_rw
 [[ -L $mnt/new/link && -d $mnt/new/a/b/c && -f $mnt/files/also-new ]] || fail "the creations did not survive a remount"
 [[ $(stat -c '%a %Y' "$mnt/new/file") == "600 981173106" ]] || fail "the attributes did not survive"
@@ -291,7 +305,7 @@ mount_rw
 pid=$(server_pid)
 cp -r "$src" "$mnt/copy" || fail "cp -r"
 unmount_rw || fail "russet unmount after cp -r"
-"$russet" mount "$img" "$mnt" 2>"$work/ro.err" || { cat "$work/ro.err"; fail "the read-only remount failed"; }
+"$russet" mount "${secret[@]}" "$img" "$mnt" 2>"$work/ro.err" || { cat "$work/ro.err"; fail "the read-only remount failed"; }
 diff <(cd "$src" && find . -printf '%y %p\n' | sort) <(cd "$mnt/copy" && find . -printf '%y %p\n' | sort) >"$work/diff.txt" ||
     { head "$work/diff.txt"; fail "the copy differs from its source"; }
 fusermount3 -u "$mnt"
@@ -306,7 +320,7 @@ echo "== a keeper's last steps leave a later mount on its mount point alone"
 for mode in read-only read-write; do
     fresh
     if [[ $mode == read-only ]]; then
-        "$russet" mount "$img" "$mnt" 2>/dev/null
+        "$russet" mount "${secret[@]}" "$img" "$mnt" 2>/dev/null
     else
         mount_rw
     fi
@@ -316,7 +330,7 @@ for mode in read-only read-write; do
     fusermount3 -u "$mnt"
     exited "$pid" || fail "$mode: the server did not exit"
     if [[ $mode == read-only ]]; then
-        "$russet" mount "$img" "$mnt" 2>/dev/null
+        "$russet" mount "${secret[@]}" "$img" "$mnt" 2>/dev/null
     else
         mount_rw
     fi
@@ -355,7 +369,7 @@ retries=$(write_room_retries "$work/mount.err") || fail "the burst: missing writ
 echo "the burst: ${retries:-unknown} write room retries"
 [[ $retries == 0 ]] || fail "the burst reached the write room fallback"
 check_image "the burst"
-"$russet" mount "$img" "$mnt" 2>/dev/null
+"$russet" mount "${secret[@]}" "$img" "$mnt" 2>/dev/null
 [[ $(find "$mnt/burst" -type f -size 4k | wc -l) -eq 400 ]] || fail "the burst's files did not all survive"
 fusermount3 -u "$mnt"
 
@@ -373,11 +387,11 @@ touch "$mnt/unsynced"
 kill -KILL "$pid" "$keeper"
 wait_gone "$pid" 10 || fail "the server survived SIGKILL"
 fusermount3 -u -z "$mnt" 2>/dev/null || true
-"$russet" mount "$img" "$mnt" 2>"$work/ro.err" || { cat "$work/ro.err"; fail "the read-only remount failed"; }
+"$russet" mount "${secret[@]}" "$img" "$mnt" 2>"$work/ro.err" || { cat "$work/ro.err"; fail "the read-only remount failed"; }
 [[ -f $mnt/synced ]] || fail "the fsynced file is gone"
 fusermount3 -u "$mnt"
 sleep 0.5
-"$russet" check "$img" | tail -1 | grep -q '^0 findings' || fail "russet check after SIGKILL"
+"$russet" check "${secret[@]}" "$img" | tail -1 | grep -q '^0 findings' || fail "russet check after SIGKILL"
 "$russet" info "$img" | grep -q 'not cleanly unmounted' || fail "block 0 was current after SIGKILL"
 
 echo "== SIGTERM commits, unmounts and leaves block 0 current"
@@ -390,7 +404,7 @@ wait_gone "$pid" 10 || fail "the server outlived SIGTERM"
 sleep 0.5
 mountpoint -q "$mnt" && fail "still mounted after SIGTERM"
 check_image "SIGTERM"
-"$russet" mount "$img" "$mnt" 2>"$work/ro.err" || { cat "$work/ro.err"; fail "the read-only remount failed"; }
+"$russet" mount "${secret[@]}" "$img" "$mnt" 2>"$work/ro.err" || { cat "$work/ro.err"; fail "the read-only remount failed"; }
 [[ -d $mnt/before-term ]] || fail "the directory made before SIGTERM is gone"
 fusermount3 -u "$mnt"
 sleep 0.5
@@ -442,7 +456,7 @@ echo "the writers made $(($(cat "$work/writer1") + $(cat "$work/writer2"))) dire
 "$russet" unmount "$mnt" 2>"$work/unmount.err" || { cat "$work/unmount.err"; fail "russet unmount after the stress run"; }
 if "$russet" info "$img" | grep -q 'writable: no (the main free queue'; then
     echo "the writers reached the main free queue's bound"
-    "$russet" check "$img" | tail -1 | grep -q '^0 findings' || fail "russet check after the bound"
+    "$russet" check "${secret[@]}" "$img" | tail -1 | grep -q '^0 findings' || fail "russet check after the bound"
     "$russet" info "$img" | grep -q 'not cleanly unmounted' && fail "block 0 is behind after the bound"
 else
     check_image "the stress run"
