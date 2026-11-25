@@ -39,27 +39,28 @@ with open(os.path.join(sample, "states.jsonl")) as f, open(os.path.join(results,
     for state in map(json.loads, f):
         r = found.get(state["id"])
         why = None
+        tree = None
+        walked = os.path.join(results, f"{state['id']}.manifest.json")
+        if r is not None and r.get("mounted") and os.path.exists(walked):
+            have = compare.load(walked)
+            sides = [
+                side for side in ("before", "after")
+                if not any(compare.differences(manifest(state["workload"], state["piece"], side), have))
+            ]
+            tree = "both" if len(sides) == 2 else (sides[0] if sides else None)
+            if tree is None:
+                why = next(compare.differences(manifest(state["workload"], state["piece"], "after"), have))
         if r is None:
             verdict = "missing"
         elif r.get("fsck") != 0:
-            verdict, why = "fsck", r.get("fsck_tail") or r.get("error")
+            verdict = "fsck, mounts as " + tree if tree else ("fsck" if not r.get("mounted") else "fsck, tree")
+            why = "; ".join(r.get("fsck_errors") or [r.get("fsck_tail") or r.get("error") or ""])
         elif not r.get("mounted"):
             verdict, why = "mount", r.get("error")
         elif "error" in r:
             verdict, why = "walk", r["error"]
         else:
-            have = compare.load(os.path.join(results, f"{state['id']}.manifest.json"))
-            sides = [
-                side for side in ("before", "after")
-                if not any(compare.differences(manifest(state["workload"], state["piece"], side), have))
-            ]
-            if sides == ["before", "after"]:
-                verdict = "both"
-            elif sides:
-                verdict = sides[0]
-            else:
-                verdict = "tree"
-                why = next(compare.differences(manifest(state["workload"], state["piece"], "after"), have))
+            verdict = tree or "tree"
         kind = "around the superblock" if state["around_superblock"] else "other"
         counts[(kind, verdict)] = counts.get((kind, verdict), 0) + 1
         if verdict not in ("before", "after", "both"):

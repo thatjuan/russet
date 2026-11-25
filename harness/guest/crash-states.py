@@ -66,6 +66,11 @@ with open(template, "rb") as t, open(work, "r+b") as w, open(os.path.join(out, "
             fsck = run(os.path.join(here, "fsck.sh"), container)
             result["fsck"] = fsck.returncode
             result["fsck_tail"] = tail(fsck.stdout)
+            if fsck.returncode != 0:
+                result["fsck_errors"] = [
+                    line for line in fsck.stdout.splitlines()
+                    if line.startswith(("error", "warning")) or "invalid" in line
+                ]
             mount = run(os.path.join(here, "mount.sh"), container + "s1")
             result["mounted"] = mount.returncode == 0
             if mount.returncode == 0:
