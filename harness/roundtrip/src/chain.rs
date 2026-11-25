@@ -14,7 +14,7 @@ use russet_model::ops::generate_from;
 use russet_model::{Model, Step};
 use serde_json::{Value, json};
 
-use crate::compare::differences;
+use crate::compare::{allowed_path, differences};
 use crate::vm::Vm;
 use crate::writer::Writer;
 
@@ -235,13 +235,19 @@ fn checker(image: &Path, when: &str) -> Vec<String> {
         .collect()
 }
 
-/// Tells the model a file holds other content: the first file with a known hash gets a
-/// different one. A round with this must fail.
+/// Tells the model a file holds other content: the first file with a known hash, outside
+/// what the comparison allows macOS to change (such as `.fseventsd`, which sorts first),
+/// gets a different one. A round with this must fail.
 fn plant(expected: &mut Value) {
-    if let Some(entry) = expected["entries"].as_array_mut().and_then(|e| {
-        e.iter_mut()
-            .find(|e| e["type"] == "file" && e["sha256"].is_string())
-    }) {
+    let chosen = |e: &Value| {
+        e["type"] == "file"
+            && e["sha256"].is_string()
+            && !e["path"].as_str().is_some_and(allowed_path)
+    };
+    if let Some(entry) = expected["entries"]
+        .as_array_mut()
+        .and_then(|e| e.iter_mut().find(|e| chosen(e)))
+    {
         entry["sha256"] = Value::from("0".repeat(64));
     }
 }
@@ -303,6 +309,12 @@ mod tests {
                 Vec::<String>::new(),
                 "{name}"
             );
+            // As after a read-write mount: a file under .fseventsd, which sorts first.
+            let mut event = expected["entries"][0].clone();
+            event["path"] = Value::from(".fseventsd/0000000000000001");
+            event["type"] = Value::from("file");
+            event["sha256"] = Value::from("ab".repeat(32));
+            expected["entries"].as_array_mut().unwrap().insert(0, event);
             plant(&mut expected);
             let found = differences(&expected, &manifest);
             assert!(
