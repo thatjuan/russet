@@ -20,7 +20,12 @@ case_image() {
 import json, sys
 for argument in sys.argv[1:]:
     op, _, path = argument.partition(":")
-    print(json.dumps(dict(op=op, path=path) if path else dict(op=op)))
+    item = dict(op=op)
+    if op == "close":
+        item["handle"] = int(path)
+    elif path:
+        item["path"] = path
+    print(json.dumps(item))
 PY
 	"$bin/roundtrip" expect "$source/$template.manifest.json" "$work/ops.jsonl" --step C >"$expected"
 	"$bin/opfuzz" apply "$image" "$work/ops.jsonl" | tee "$work/out"
@@ -36,7 +41,8 @@ PY
 
 targets=("$@")
 case_image plain-ci delete-ordinary \
-	unlink:files/size-4097 unlink:sparse/8m-hole unlink:symlinks/dangling rmdir:empty \
+	open:files/size-4097 unlink:files/size-4097 commit close:0 \
+	unlink:sparse/8m-hole unlink:symlinks/dangling rmdir:empty \
 	unlink:xattrs/big unlink:rsrc/file unlink:links/a/file unlink:clones/original commit \
 	unlink:clones/clone
 case_image plain-cs-100 delete-sharing \
@@ -51,7 +57,8 @@ cross_delete() (
 	gzip -dc "$source/plain-cs-100.img.gz" | cp --sparse=always /dev/stdin "$image"
 	printf '%s\n' '{"op":"create","path":"from-linux","mode":420}' >"$linux_ops"
 	printf '%s\n' '{"op":"unlink","path":"from-linux"}' \
-		'{"op":"create","path":"from-macos","mode":420}' >"$mac_ops"
+		'{"op":"create","path":"from-macos","mode":420}' \
+		'{"op":"link","from":"from-macos","to":"macos-alias"}' >"$mac_ops"
 	[[ $("$bin/opfuzz" apply "$image" "$linux_ops") == 'Ok(()) '* ]]
 	"$bin/roundtrip" expect "$source/plain-cs-100.manifest.json" "$linux_ops" --step C >"$work/linux.json"
 	"$here/vm.sh" revert "$vm"
@@ -64,7 +71,7 @@ cross_delete() (
 	"$here/vm.sh" pull "$vm" "out/$name.manifest2.json" "$work"
 	"$here/vm.sh" pull "$vm" "out/$name.ops-results.txt" "$work"
 	python3 "$here/compare.py" "$work/linux.json" "$work/$name.manifest1.json"
-	[[ $(cat "$work/$name.ops-results.txt") == $'ok\nok' ]]
+	[[ $(cat "$work/$name.ops-results.txt") == $'ok\nok\nok' ]]
 	"$here/vm.sh" pull "$vm" "$guest_image" "$work"
 	printf '%s\n' '{"op":"unlink","path":"from-macos"}' >"$linux_ops"
 	"$bin/roundtrip" expect "$work/$name.manifest2.json" "$linux_ops" --step C >"$work/after-mac.json"
@@ -72,6 +79,9 @@ cross_delete() (
 	"$bin/russet" check "$image"
 	# Unlike compare.py, russet verify also checks the FSEvents paths and their hashes.
 	"$bin/russet" verify "$image" --manifest "$work/after-mac.json"
+	printf '%s\n' '{"op":"unlink","path":"macos-alias"}' >"$linux_ops"
+	[[ $("$bin/opfuzz" apply "$image" "$linux_ops") == 'Ok(()) '* ]]
+	"$bin/russet" check "$image"
 	guest_image=$("$here/vm.sh" push "$vm" "$image")
 	"$here/vm.sh" run "$vm" harness/check.sh "$guest_image" "$name" 0
 	"$here/vm.sh" pull "$vm" "out/$name.manifest.json" "$work"
