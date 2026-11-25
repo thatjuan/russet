@@ -116,6 +116,7 @@ pub struct Expectation<'a> {
 pub(in crate::check) struct SessionExpectation<'a> {
     pub operations: &'a Expectation<'a>,
     pub previously_created: &'a BTreeSet<u64>,
+    pub deleted: &'a BTreeSet<u64>,
 }
 
 /// The mounted writer's main-queue policy. A release-enabled session supplies
@@ -128,6 +129,11 @@ pub enum MainQueueRelease<'a> {
     Session {
         start_xid: u64,
         initially_free: &'a dyn Fn(Range<u64>) -> bool,
+    },
+    /// A budgeted prefix of eligible entries. The writer supplies the checked
+    /// mount-time classification, which excludes everything reachable at mount.
+    Mount {
+        eligible: &'a dyn Fn(u64, Range<u64>) -> bool,
     },
 }
 
@@ -166,6 +172,25 @@ pub fn delta_for_session_with_release(
     previously_created: &BTreeSet<u64>,
     release: MainQueueRelease<'_>,
 ) -> Report {
+    delta_for_session_with_deletes(
+        candidate,
+        committed,
+        expectation,
+        previously_created,
+        &BTreeSet::new(),
+        release,
+    )
+}
+
+/// Checks pre-existing objects explicitly admitted by the unlink and rmdir paths.
+pub fn delta_for_session_with_deletes(
+    candidate: &Candidate,
+    committed: &Container,
+    expectation: &Expectation<'_>,
+    previously_created: &BTreeSet<u64>,
+    deleted: &BTreeSet<u64>,
+    release: MainQueueRelease<'_>,
+) -> Report {
     let mut findings = Findings::default();
     check(
         candidate,
@@ -173,6 +198,7 @@ pub fn delta_for_session_with_release(
         SessionExpectation {
             operations: expectation,
             previously_created,
+            deleted,
         },
         release,
         &mut findings,

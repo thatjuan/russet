@@ -35,6 +35,7 @@ fuzz_target!(|input: Input| {
             fixture,
             usize::from(input.length) % 72 + 1,
             damaged,
+            false,
         )
         .expect("load the operation fixtures");
     for edit in input.edits.into_iter().take(64) {

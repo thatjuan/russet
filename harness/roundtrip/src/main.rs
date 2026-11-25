@@ -92,7 +92,12 @@ enum Cmd {
     /// Print the manifest the model expects after applying ops.jsonl, one
     /// `russet_model::Op` per line, to the volume a fixture manifest describes; exits 1
     /// if the model refuses an op.
-    Expect { template: PathBuf, ops: PathBuf },
+    Expect {
+        template: PathBuf,
+        ops: PathBuf,
+        #[arg(long, default_value = "A", value_parser = ["A", "B", "C", "D"])]
+        step: String,
+    },
     /// Print the operations a round's Linux side applies: `seed` (a result line's
     /// `linux_seed`) on the model of the image the round starts from, given as the
     /// manifest it was made from (a template's, or the last round's manifest2).
@@ -185,6 +190,7 @@ fn writer_of(cfg: &Config) -> Box<dyn Writer> {
         "noop" => Box::new(NoopWriter),
         _ => Box::new(RussetWriter {
             release_session_blocks: cfg.release_session_blocks,
+            step: cfg.step,
         }),
     }
 }
@@ -298,7 +304,11 @@ fn main() -> ExitCode {
             })
         }
         Cmd::Replay { results, line } => replay(&root, &results, line),
-        Cmd::Expect { template, ops } => expect(&template, &ops),
+        Cmd::Expect {
+            template,
+            ops,
+            step,
+        } => expect(&template, &ops, step_of(&step)),
         Cmd::Queue { image } => chain::queue_entries(&image)
             .ok_or_else(|| format!("{}: no readable free queue", image.display()))
             .map(|(blocks, entries)| {
@@ -337,10 +347,10 @@ fn main() -> ExitCode {
 }
 
 /// `roundtrip expect`: the model of `template` after `ops`, as a manifest on stdout.
-fn expect(template: &Path, ops: &Path) -> Result<bool, String> {
+fn expect(template: &Path, ops: &Path, step: Step) -> Result<bool, String> {
     let read = |p: &Path| std::fs::read_to_string(p).map_err(|e| format!("{}: {e}", p.display()));
     let mut model =
-        russet_model::Model::from_manifest(&read(template)?, Step::A).map_err(|e| e.to_string())?;
+        russet_model::Model::from_manifest(&read(template)?, step).map_err(|e| e.to_string())?;
     let mut ok = true;
     for line in read(ops)?.lines().filter(|l| !l.trim().is_empty()) {
         let op = russet_model::Op::parse(line).map_err(|e| format!("{line}: {e}"))?;

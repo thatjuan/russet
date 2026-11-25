@@ -5,7 +5,9 @@
 use crate::catalog::{named_key, plain_key};
 use crate::data::Mapping;
 use crate::ondisk::ApfsSuperblock;
-use crate::ondisk::catalog::{CRYPTO_SW_ID, DECMPFS_EA_NAME, SYMLINK_EA_NAME};
+use crate::ondisk::catalog::{
+    CRYPTO_SW_ID, DECMPFS_EA_NAME, PHYSICAL_EXTENT_NEW, PhysicalExtentVal, SYMLINK_EA_NAME,
+};
 use crate::ondisk::volume::FS_UNENCRYPTED;
 use crate::{Result, Volume};
 
@@ -30,14 +32,29 @@ pub(in crate::check) fn check(
     let expected = session.operations;
     let previously_created = session.previously_created;
     names(&old, &new, volume, expected, findings)?;
-    attributes(&old, &new, volume, expected, previously_created, findings)?;
-    for id in old
-        .drecs
-        .iter()
-        .map(|d| d.file_id)
-        .chain(old.extents.keys().copied())
-    {
-        if !previously_created.contains(&id) {
+    attributes(&old, &new, volume, session, findings)?;
+    sibling_deletions(&old, &new, session.deleted, findings);
+    let mut removed_streams = stream_deletions(&old, &new, volume, session.deleted, findings)?;
+    for id in old.drecs.iter().map(|d| d.file_id) {
+        if !previously_created.contains(&id) && !session.deleted.contains(&id) {
+            findings.add(
+                Invariant::Streams,
+                None,
+                Some(id),
+                "a directory entry or extent of a pre-existing inode changed".into(),
+            );
+        }
+    }
+    for x in &old.xattrs {
+        if session.deleted.contains(&x.oid)
+            && !new.inodes.contains_key(&x.oid)
+            && let Some(stream) = &x.stream
+        {
+            removed_streams.insert(stream.xattr_obj_id.get());
+        }
+    }
+    for &id in old.extents.keys() {
+        if !previously_created.contains(&id) && !removed_streams.contains(&id) {
             findings.add(
                 Invariant::Streams,
                 None,
@@ -82,16 +99,43 @@ pub(in crate::check) fn check(
     let new_data = data_runs(&new, bs, encrypted, findings);
     let old_phys = physical_runs(&extents.old, findings);
     let new_phys = physical_runs(&extents.new, findings);
-    let removed = subtract(&old_data, &new_data);
-    let added = subtract(&new_data, &old_data);
-    if removed != subtract(&old_phys, &new_phys) || added != subtract(&new_phys, &old_phys) {
+    // The committed check established an exact reference count for every block.
+    // Comparing weighted changes preserves it, including over untouched sharers.
+    let mut changes = BTreeMap::<u64, i64>::new();
+    for (runs, sign) in [
+        (&old_data, 1),
+        (&new_data, -1),
+        (&old_phys, -1),
+        (&new_phys, 1),
+    ] {
+        for &(start, len, refs) in runs {
+            let end = start
+                .checked_add(len)
+                .ok_or(crate::corrupt("extent end", start))?;
+            let delta = refs
+                .checked_mul(sign)
+                .ok_or(crate::corrupt("extent references", start))?;
+            for (pos, change) in [(start, delta), (end, delta.saturating_neg())] {
+                let count = changes.entry(pos).or_default();
+                *count = count
+                    .checked_add(change)
+                    .ok_or(crate::corrupt("extent references", pos))?;
+            }
+        }
+    }
+    if changes.values().any(|&change| change != 0) {
         findings.add(
             Invariant::Allocation,
             None,
             None,
-            "file extents disagree with the changes in the extent-reference tree".into(),
+            "file extent references disagree with the changes in the extent-reference tree".into(),
         );
     }
+    let physical = |runs: &WeightedRuns| merge(runs.iter().map(|&(start, len, _)| (start, len)));
+    let old_phys = physical(&old_phys);
+    let new_phys = physical(&new_phys);
+    let removed = subtract(&old_phys, &new_phys);
+    let added = subtract(&new_phys, &old_phys);
     let mut streams = BTreeMap::new();
     for (&id, inode) in &new.inodes {
         let changed = old.inodes.get(&id).is_none_or(|before| {
@@ -106,7 +150,10 @@ pub(in crate::check) fn check(
         }
     }
     for &stream in new.extents.keys().chain(old.extents.keys()) {
-        if !streams.contains_key(&stream) && !old.inodes.contains_key(&stream) {
+        if !streams.contains_key(&stream)
+            && !old.inodes.contains_key(&stream)
+            && !removed_streams.contains(&stream)
+        {
             findings.add(
                 Invariant::Streams,
                 None,
@@ -194,7 +241,13 @@ fn records(changed: &[&Raw], rule: NameRule, findings: &mut Findings) -> Catalog
             split_key(key),
             Some((
                 _,
-                TYPE_INODE | TYPE_DIR_REC | TYPE_FILE_EXTENT | TYPE_DSTREAM_ID | TYPE_XATTR,
+                TYPE_INODE
+                    | TYPE_DIR_REC
+                    | TYPE_FILE_EXTENT
+                    | TYPE_DSTREAM_ID
+                    | TYPE_XATTR
+                    | TYPE_SIBLING_LINK
+                    | TYPE_SIBLING_MAP,
                 _
             ))
         ) {
@@ -369,13 +422,22 @@ fn attributes(
     old: &Catalog,
     new: &Catalog,
     volume: &Volume,
-    expected: &Expectation<'_>,
-    previously_created: &BTreeSet<u64>,
+    session: &SessionExpectation<'_>,
     findings: &mut Findings,
 ) -> Result<()> {
     let bad =
         |f: &mut Findings, id, msg: &str| f.add(Invariant::Streams, None, Some(id), msg.into());
+    let expected = session.operations;
+    let previously_created = session.previously_created;
     for x in &old.xattrs {
+        if session.deleted.contains(&x.oid)
+            && volume
+                .catalog()
+                .get(&plain_key(x.oid, TYPE_INODE))?
+                .is_none()
+        {
+            continue;
+        }
         let allowed = if x.name == SYMLINK_EA_NAME {
             volume
                 .catalog()
@@ -480,7 +542,9 @@ fn counters(sb: &ApfsSuperblock, records: &Catalog) -> [(u64, u64); 4] {
 /// needs flag 0x01 and a nonzero `crypto_id`, its tweak; a hole, and every extent of a
 /// plain volume, has neither (docs/format/encrypted-extents.md). Whether the tweak is
 /// right only reading the data back shows, which `operations` does.
-fn data_runs(catalog: &Catalog, bs: u64, encrypted: bool, findings: &mut Findings) -> Runs {
+type WeightedRuns = Vec<(u64, u64, i64)>;
+
+fn data_runs(catalog: &Catalog, bs: u64, encrypted: bool, findings: &mut Findings) -> WeightedRuns {
     let mut blocks = Vec::new();
     for (&id, extents) in &catalog.extents {
         for e in extents {
@@ -515,14 +579,14 @@ fn data_runs(catalog: &Catalog, bs: u64, encrypted: bool, findings: &mut Finding
                 );
             }
             if e.phys != 0 {
-                blocks.push((e.phys, e.len.div_ceil(bs)));
+                blocks.push((e.phys, e.len.div_ceil(bs), 1));
             }
         }
     }
-    single_owner(blocks, findings)
+    blocks
 }
 
-fn physical_runs(records: &[&Raw], findings: &mut Findings) -> Runs {
+fn physical_runs(records: &[&Raw], findings: &mut Findings) -> WeightedRuns {
     let mut runs = Vec::new();
     for (key, value) in records.iter().copied() {
         let Some((start, TYPE_EXTENT, [])) = split_key(key) else {
@@ -534,13 +598,24 @@ fn physical_runs(records: &[&Raw], findings: &mut Findings) -> Runs {
             );
             continue;
         };
-        let len = le_u64(value) & PEXT_LEN_MASK;
-        let count = value
-            .get(16..20)
-            .and_then(|n| n.first_chunk::<4>())
-            .copied()
-            .map(i32::from_le_bytes);
-        if start == 0 || len == 0 || start.checked_add(len).is_none() || count != Some(1) {
+        let Ok(value) = PhysicalExtentVal::ref_from_bytes(value) else {
+            findings.add(
+                Invariant::Allocation,
+                Some(start),
+                None,
+                "invalid physical extent record".into(),
+            );
+            continue;
+        };
+        let len = value.len_and_kind.get() & PEXT_LEN_MASK;
+        let count = value.refcnt.get();
+        if start == 0
+            || len == 0
+            || start.checked_add(len).is_none()
+            || value.len_and_kind.get() & !PEXT_LEN_MASK != PHYSICAL_EXTENT_NEW
+            || count == 0
+            || i32::try_from(count).is_err()
+        {
             findings.add(
                 Invariant::Allocation,
                 Some(start),
@@ -548,21 +623,102 @@ fn physical_runs(records: &[&Raw], findings: &mut Findings) -> Runs {
                 "invalid physical extent or reference count".into(),
             );
         }
-        runs.push((start, len));
+        runs.push((start, len, i64::from(count)));
     }
-    single_owner(runs, findings)
-}
-
-fn single_owner(runs: Runs, findings: &mut Findings) -> Runs {
-    let count = |r: &Runs| r.iter().map(|r| r.1).fold(0u64, u64::saturating_add);
-    let merged = merge(runs.iter().copied());
-    if count(&merged) != count(&runs) {
+    let merged = merge(runs.iter().map(|&(start, len, _)| (start, len)));
+    if merged
+        .iter()
+        .map(|&(_, len)| len)
+        .fold(0, u64::saturating_add)
+        != runs
+            .iter()
+            .map(|&(_, len, _)| len)
+            .fold(0, u64::saturating_add)
+    {
         findings.add(
             Invariant::Allocation,
             None,
             None,
-            "changed data blocks are referenced more than once".into(),
+            "physical extent records overlap".into(),
         );
     }
-    merged
+    runs
+}
+
+fn sibling_deletions(
+    old: &Catalog,
+    new: &Catalog,
+    deleted: &BTreeSet<u64>,
+    findings: &mut Findings,
+) {
+    let mut links = BTreeMap::new();
+    let mut maps = BTreeMap::new();
+    for entry in &old.drecs {
+        if let Some(id) = entry.sibling
+            && deleted.contains(&entry.file_id)
+        {
+            links.insert((entry.file_id, id), (entry.dir, entry.name.clone()));
+            maps.insert(id, entry.file_id);
+        }
+    }
+    if !new.sibling_links.is_empty()
+        || !new.sibling_maps.is_empty()
+        || links != old.sibling_links
+        || maps != old.sibling_maps
+    {
+        findings.add(
+            Invariant::Names,
+            None,
+            None,
+            "sibling records disagree with the removed names".into(),
+        );
+    }
+}
+
+fn stream_deletions(
+    old: &Catalog,
+    new: &Catalog,
+    volume: &Volume,
+    deleted: &BTreeSet<u64>,
+    findings: &mut Findings,
+) -> Result<BTreeSet<u64>> {
+    let mut dropped = BTreeMap::<u64, u32>::new();
+    for (&id, inode) in &old.inodes {
+        if deleted.contains(&id) && !new.inodes.contains_key(&id) && inode.stream.is_some() {
+            let refs = dropped.entry(inode.private_id).or_default();
+            *refs = refs
+                .checked_add(1)
+                .ok_or(crate::corrupt("stream references", id))?;
+        }
+    }
+    let mut removed = BTreeSet::new();
+    for (stream, count) in dropped {
+        let before = old.stream_ids.get(&stream).copied().unwrap_or_default();
+        let after = new.stream_ids.get(&stream).copied().unwrap_or_default();
+        if before.checked_sub(count) != Some(after) {
+            findings.add(
+                Invariant::Streams,
+                None,
+                Some(stream),
+                "stream count disagrees with the removed inodes".into(),
+            );
+        }
+        if after == 0 {
+            removed.insert(stream);
+            volume
+                .catalog()
+                .scan(&plain_key(stream, TYPE_FILE_EXTENT), |key, _, _| {
+                    if matches!(split_key(key), Some((id, TYPE_FILE_EXTENT, _)) if id == stream) {
+                        findings.add(
+                            Invariant::Streams,
+                            None,
+                            Some(stream),
+                            "deleted stream still has file extents".into(),
+                        );
+                    }
+                    Ok(false)
+                })?;
+        }
+    }
+    Ok(removed)
 }

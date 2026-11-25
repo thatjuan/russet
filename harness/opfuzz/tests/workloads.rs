@@ -10,6 +10,7 @@ fn content_is_checked_at_commit_and_after_reopening() {
         seed: 0,
         damage: None,
         plant: false,
+        delete: false,
         ops: vec![
             Op::Create {
                 path: "payload".into(),
@@ -57,6 +58,7 @@ fn every_known_damaged_template_refuses_write_admission() {
         seed: 42,
         damage: None,
         plant: false,
+        delete: false,
         ops: vec![Op::Create {
             path: "new-file".into(),
             mode: 0o600,
@@ -103,6 +105,7 @@ fn the_main_queue_bound_drops_the_mount_to_read_only() {
         seed: 0,
         damage: None,
         plant: false,
+        delete: false,
         ops,
     };
     assert_eq!(suite.run(&case).unwrap(), Outcome::Bounded);
@@ -121,6 +124,7 @@ fn a_flipped_allocated_block_leaves_original_blocks_alone() {
                 seed,
                 damage: Some(Damage::Block),
                 plant: false,
+                delete: false,
                 ops: vec![
                     Op::Create {
                         path: "new-file".into(),
@@ -150,6 +154,7 @@ fn passes(fixture: Fixture, lines: &[&str]) {
         seed: 0,
         damage: None,
         plant: false,
+        delete: false,
         ops,
     };
     assert_eq!(Suite::default().run(&case).unwrap(), Outcome::Passed);

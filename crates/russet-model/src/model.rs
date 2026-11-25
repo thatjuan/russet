@@ -20,7 +20,7 @@ pub enum Step {
     A,
     /// Step A on encrypted volumes; the same rules.
     B,
-    /// Adds unlink and rmdir of anything.
+    /// Adds unlink of regular files and symlinks, and rmdir of empty directories.
     C,
     /// Adds overwrite, rename over any name and hard links.
     D,
@@ -331,9 +331,17 @@ impl Model {
         self.step >= Step::D || self.nodes.get(&id).is_some_and(|n| n.created)
     }
 
-    /// Whether the session may remove the object: from step C anything.
+    /// The manifest exposes the BSD dataless flag. Private directory and purge
+    /// records are covered by the actual writer and the on-disk fixture tests.
     fn may_remove(&self, id: NodeId) -> bool {
-        self.step >= Step::C || self.nodes.get(&id).is_some_and(|n| n.created)
+        self.nodes.get(&id).is_some_and(|node| {
+            if self.step >= Step::D {
+                return true;
+            }
+            !matches!(node.kind, Kind::Fifo)
+                && node.flags & 0x4000_0000 == 0
+                && (self.step >= Step::C || node.created)
+        })
     }
 
     /// Applies `op`. On success the model is in the state the volume must be in; on an
@@ -357,7 +365,7 @@ impl Model {
                 }
                 // Steps A and B store the target and its NUL as an embedded attribute,
                 // a limit of the filesystem's own, met after the lookup.
-                if self.step <= Step::B && target.len() as u64 >= EMBEDDED_XATTR_MAX {
+                if self.step < Step::D && target.len() as u64 >= EMBEDDED_XATTR_MAX {
                     return Err(Errno::ENAMETOOLONG);
                 }
                 self.make(path, Kind::Symlink(target.clone()), SYMLINK_MODE)
@@ -384,7 +392,7 @@ impl Model {
                 seed,
             } => {
                 let id = self.xattr_target(path)?;
-                if *len > XATTR_SIZE_MAX || (self.step <= Step::B && *len > EMBEDDED_XATTR_MAX) {
+                if *len > XATTR_SIZE_MAX || (self.step < Step::D && *len > EMBEDDED_XATTR_MAX) {
                     return Err(Errno::E2BIG);
                 }
                 let value = Xattr {

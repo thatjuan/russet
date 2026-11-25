@@ -21,6 +21,7 @@ const ALIGN_U64: u64 = ALIGN as u64;
 const UNIT_U64: u64 = UNIT as u64;
 
 /// A zero-filled heap buffer whose start is 4096-aligned, as `O_DIRECT` requires.
+#[derive(Clone)]
 pub struct AlignedBuf(AVec<u8, ConstAlign<ALIGN>>);
 
 impl AlignedBuf {

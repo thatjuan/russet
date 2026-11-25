@@ -44,6 +44,7 @@ impl Writer for NoopWriter {
 /// remaining operations are not applied.
 pub struct RussetWriter {
     pub release_session_blocks: bool,
+    pub step: russet_model::Step,
 }
 
 impl Writer for RussetWriter {
@@ -53,10 +54,11 @@ impl Writer for RussetWriter {
         ops: &[Op],
         passphrase: Option<&str>,
     ) -> Result<Applied, String> {
-        russet_opfuzz::apply_to_image_with_release(
+        russet_opfuzz::apply_to_image_for_step(
             image,
             ops,
-            self.release_session_blocks,
+            self.release_session_blocks || self.step >= russet_model::Step::C,
+            self.step,
             passphrase,
         )?
         .into_iter()

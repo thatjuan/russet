@@ -1,11 +1,16 @@
-//! Rename and removal of directory entries created during this mount.
+//! Rename of session-created entries, and removal of eligible directory entries.
 
 use russet_core::catalog::{decode_drec, decode_inode, unlinked_name};
-use russet_core::ondisk::catalog::{PRIV_DIR_INO_NUM, TYPE_FILE_EXTENT};
+use russet_core::ondisk::catalog::{
+    DREC_EXT_TYPE_SIBLING_ID, INO_EXT_TYPE_DIR_STATS_KEY, PRIV_DIR_INO_NUM, ROOT_DIR_INO_NUM,
+    TYPE_DIR_STATS, TYPE_DSTREAM_ID, TYPE_FILE_EXTENT, TYPE_SIBLING_LINK, TYPE_SIBLING_MAP,
+};
 
 use super::*;
 use crate::btree::Record;
 use crate::commit::Session;
+
+use super::delete_data::{records_of_type, remove_inode_data};
 
 const PRIVATE: InodeId = InodeId(PRIV_DIR_INO_NUM);
 
@@ -163,7 +168,7 @@ pub fn rename<D: WritableDevice + 'static>(
     }))
 }
 
-/// Removes a session-created regular file or symlink and its records.
+/// Removes one name of a regular file or symlink.
 pub fn unlink<D: WritableDevice + 'static>(
     session: &Session<D>,
     tx: &mut Txn,
@@ -172,7 +177,7 @@ pub fn unlink<D: WritableDevice + 'static>(
     name: &[u8],
     now: u64,
 ) -> Result<InodeId, Error> {
-    remove(session, tx, staged, (parent, name), Remove::File, now)
+    remove(session, tx, staged, (parent, name), Remove::File, now).map(|r| r.inode)
 }
 
 /// Unlinks a regular file whose handles still need its inode and data.
@@ -183,11 +188,16 @@ pub fn unlink_open<D: WritableDevice + 'static>(
     parent: InodeId,
     name: &[u8],
     now: u64,
-) -> Result<InodeId, Error> {
+) -> Result<Unlink, Error> {
     remove(session, tx, staged, (parent, name), Remove::OpenFile, now)
 }
 
-/// Removes a session-created empty directory and its records.
+pub struct Unlink {
+    pub inode: InodeId,
+    pub retained: bool,
+}
+
+/// Removes an eligible empty directory and its records.
 pub fn rmdir<D: WritableDevice + 'static>(
     session: &Session<D>,
     tx: &mut Txn,
@@ -196,7 +206,7 @@ pub fn rmdir<D: WritableDevice + 'static>(
     name: &[u8],
     now: u64,
 ) -> Result<InodeId, Error> {
-    remove(session, tx, staged, (parent, name), Remove::Directory, now)
+    remove(session, tx, staged, (parent, name), Remove::Directory, now).map(|r| r.inode)
 }
 
 enum Remove {
@@ -212,22 +222,50 @@ fn remove<D: WritableDevice + 'static>(
     (parent, name): (InodeId, &[u8]),
     removal: Remove,
     now: u64,
-) -> Result<InodeId, Error> {
-    let entry = entry_to_change(session, tx, staged, parent, name)?;
+) -> Result<Unlink, Error> {
+    require_current(session, tx)?;
+    check_delete_ancestry(tx, parent)?;
+    let record = find_entry(tx, parent, name)?.ok_or(Error::NotFound)?;
+    let entry = decode_entry(tx, parent, record)?;
     let id = entry.inode.id;
+    if id.0 <= PRIV_DIR_INO_NUM {
+        return Err(Error::NotPermitted);
+    }
     check_removal(&entry.inode, matches!(removal, Remove::Directory))?;
-    let (dir, retained) = tx.edit(|tx| {
-        let dir = update_parent(tx, parent, -1, now)?;
-        tx.catalog_mut().remove(&entry.entry.key)?;
-        let retained = retire_entry(tx, &entry, matches!(removal, Remove::OpenFile), now)?;
-        Ok::<_, Error>((dir, retained))
-    })?;
+    let sibling = link_to_remove(tx, &entry, parent)?;
+    let mut edited = tx.clone();
+    let dir = update_parent(&mut edited, parent, -1, now)?;
+    edited.catalog_mut().remove(&entry.entry.key)?;
+    if let Some(sibling) = &sibling {
+        edited.catalog_mut().remove(&sibling.link_key)?;
+        edited.catalog_mut().remove(&sibling.map_key)?;
+    }
+    let retained = if entry.inode.kind != FileKind::Dir && entry.inode.nlink > 1 {
+        update_links(&mut edited, &entry, sibling.and_then(|s| s.primary), now)?;
+        None
+    } else {
+        let keep_open = matches!(removal, Remove::OpenFile);
+        let retained = retire_entry(&mut edited, &entry, keep_open, now)?;
+        if keep_open {
+            let mut cleanup = edited.clone();
+            reap(&mut cleanup, id, now)?;
+            session.check_delete_fit(cleanup, now)?;
+        }
+        retained
+    };
+    edited.deleted.insert(id.0);
+    session.check_delete_fit(edited.clone(), now)?;
+    *tx = edited;
+    let result = Unlink {
+        inode: id,
+        retained: retained.is_some(),
+    };
     update_removed(staged, id, retained);
     update_staged(staged, dir);
-    Ok(id)
+    Ok(result)
 }
 
-/// Removes the remaining records of a session-created file after its last release.
+/// Removes the remaining records of a file held open after unlink in this session.
 pub fn reap_unlinked<D: WritableDevice + 'static>(
     session: &Session<D>,
     tx: &mut Txn,
@@ -235,26 +273,61 @@ pub fn reap_unlinked<D: WritableDevice + 'static>(
     id: InodeId,
     now: u64,
 ) -> Result<(), Error> {
-    require_created(session, tx, staged, id)?;
+    require_current(session, tx)?;
+    let mut edited = tx.clone();
+    reap(&mut edited, id, now)?;
+    session.check_delete_fit(edited.clone(), now)?;
+    *tx = edited;
+    staged.retain(|entry| entry.inode.id != id);
+    Ok(())
+}
+
+fn reap(tx: &mut Txn, id: InodeId, now: u64) -> Result<(), Error> {
     let name = unlinked_name(id);
-    let entry = lookup_entry(tx, PRIVATE, name.as_bytes())?.ok_or(Error::NotFound)?;
-    let inode = decode_inode(id, &inode_value(tx, id)?, 0)?;
-    if entry.id != id
-        || entry.name != name.as_bytes()
-        || inode.kind != FileKind::File
-        || inode.nlink != 0
-        || inode.private_id != id.0
+    let key = drec_key(tx.name_rule(), PRIVATE.0, name.as_bytes())?;
+    let record = tx.catalog().get(&key)?.ok_or(Error::NotFound)?;
+    let entry = decode_entry(tx, PRIVATE, record)?;
+    if entry.inode.id != id || entry.inode.kind != FileKind::File || entry.inode.nlink != 0 {
+        return Err(Error::NotPermitted);
+    }
+    update_parent(tx, PRIVATE, -1, now)?;
+    tx.catalog_mut().remove(&key)?;
+    tx.deleted.insert(id.0);
+    delete_inode(tx, &entry)
+}
+
+fn check_delete_ancestry(tx: &Txn, mut parent: InodeId) -> Result<(), Error> {
+    let mut seen = BTreeSet::new();
+    loop {
+        if parent == PRIVATE || !seen.insert(parent) {
+            return Err(Error::NotPermitted);
+        }
+        let value = inode_value(tx, parent)?;
+        let (raw, fields) =
+            InodeVal::ref_from_prefix(&value).map_err(|_| Error::Corrupt("ancestor inode"))?;
+        if (raw.mode.get() & S_IFMT) >> 12 != DT_DIR {
+            return Err(Error::NotDirectory);
+        }
+        check_stats(tx, parent, raw, fields)?;
+        if parent.0 == ROOT_DIR_INO_NUM {
+            return Ok(());
+        }
+        parent = InodeId(raw.parent_id.get());
+    }
+}
+
+fn check_stats(tx: &Txn, id: InodeId, raw: &InodeVal, fields: &[u8]) -> Result<(), Error> {
+    if !may_create_in(raw)
+        || inode_fields(fields)?
+            .iter()
+            .any(|(f, _)| f.x_type == INO_EXT_TYPE_DIR_STATS_KEY)
+        || tx
+            .catalog()
+            .get(&key_header(id.0, TYPE_DIR_STATS))?
+            .is_some()
     {
         return Err(Error::NotPermitted);
     }
-    let key = drec_key(tx.name_rule(), PRIVATE.0, name.as_bytes())?;
-    let removal = Removal::new(tx, &inode)?;
-    tx.edit(|tx| {
-        update_parent(tx, PRIVATE, -1, now)?;
-        tx.catalog_mut().remove(&key)?;
-        removal.apply(tx)
-    })?;
-    staged.retain(|entry| entry.inode.id != id);
     Ok(())
 }
 
@@ -262,6 +335,7 @@ struct Entry {
     entry: Record,
     value: Vec<u8>,
     inode: Inode,
+    name: Vec<u8>,
 }
 
 fn entry_to_change<D: WritableDevice + 'static>(
@@ -282,37 +356,180 @@ fn changeable_entry<D: WritableDevice + 'static>(
     parent: InodeId,
     entry: Record,
 ) -> Result<Entry, Error> {
-    let name = DrecKey::parse(&entry.key, tx.name_rule(), 0)?
-        .ok_or(Error::Corrupt("directory entry key"))?
-        .name;
+    let entry = decode_entry(tx, parent, entry)?;
+    let inode = &entry.inode;
+    require_created(session, tx, staged, inode.id)?;
+    // A session-created inode has just its primary entry.
+    if inode.parent != parent
+        || inode.private_id != inode.id.0
+        || inode.name.as_deref() != Some(entry.name.as_slice())
+        || (inode.kind != FileKind::Dir && inode.nlink != 1)
+    {
+        return Err(Error::NotPermitted);
+    }
+    Ok(entry)
+}
+
+fn decode_entry(tx: &Txn, parent: InodeId, entry: Record) -> Result<Entry, Error> {
+    let key = DrecKey::parse(&entry.key, tx.name_rule(), 0)?
+        .filter(|k| k.dir == parent.0)
+        .ok_or(Error::Corrupt("directory entry key"))?;
+    let name = key.name.to_vec();
     let decoded = decode_drec(
-        name,
+        &name,
         entry
             .value
             .as_deref()
             .ok_or(Error::Corrupt("directory entry"))?,
         0,
     )?;
-    let id = decoded.id;
-    require_created(session, tx, staged, id)?;
-    let value = inode_value(tx, id)?;
-    let (raw, _) = InodeVal::ref_from_prefix(&value).map_err(|_| Error::Corrupt("inode record"))?;
-    let inode = decode_inode(id, &value, 0)?;
-    // A session-created inode has just its primary entry. Check its identity
-    // before using membership in the session's set to authorize entry removal.
-    if !may_modify(raw)
-        || inode.parent != parent
-        || inode.private_id != id.0
-        || inode.name.as_deref() != Some(name)
-        || (inode.kind != FileKind::Dir && inode.nlink != 1)
-    {
+    let value = inode_value(tx, decoded.id)?;
+    let (raw, fields) =
+        InodeVal::ref_from_prefix(&value).map_err(|_| Error::Corrupt("inode record"))?;
+    let inode = decode_inode(decoded.id, &value, 0)?;
+    if decoded.kind != inode.kind || !may_modify(raw) {
         return Err(Error::NotPermitted);
+    }
+    if inode.kind == FileKind::Dir {
+        check_stats(tx, inode.id, raw, fields)?;
     }
     Ok(Entry {
         entry,
         value,
         inode,
+        name,
     })
+}
+
+struct Sibling {
+    link_key: Vec<u8>,
+    map_key: [u8; 8],
+    primary: Option<(InodeId, Vec<u8>)>,
+}
+
+fn link_to_remove(tx: &Txn, entry: &Entry, parent: InodeId) -> Result<Option<Sibling>, Error> {
+    let inode = &entry.inode;
+    let is_primary = inode.parent == parent && inode.name.as_deref() == Some(entry.name.as_slice());
+    let raw = entry
+        .entry
+        .value
+        .as_deref()
+        .ok_or(Error::Corrupt("directory entry"))?;
+    let (_, fields) =
+        DrecVal::ref_from_prefix(raw).map_err(|_| Error::Corrupt("directory entry"))?;
+    let sibling = inode_fields(fields)?
+        .into_iter()
+        .find(|(f, _)| f.x_type == DREC_EXT_TYPE_SIBLING_ID);
+    let Some((_, bytes)) = sibling else {
+        if !is_primary || (inode.kind != FileKind::Dir && inode.nlink != 1) {
+            return Err(Error::Corrupt(
+                "directory entry has no matching inode primary name",
+            ));
+        }
+        return Ok(None);
+    };
+    if inode.kind == FileKind::Dir || inode.nlink == 0 {
+        return Err(Error::NotPermitted);
+    }
+    let sibling_id =
+        u64::from_le_bytes(bytes.try_into().map_err(|_| Error::Corrupt("sibling id"))?);
+    let mut link_key = key_header(inode.id.0, TYPE_SIBLING_LINK).to_vec();
+    link_key.extend_from_slice(&sibling_id.to_le_bytes());
+    let map_key = key_header(sibling_id, TYPE_SIBLING_MAP);
+    let links = records_of_type(tx, inode.id.0, TYPE_SIBLING_LINK)?;
+    if links.len() as u64 != u64::from(inode.nlink)
+        || links
+            .first()
+            .is_some_and(|first| (first.key == link_key) != is_primary)
+        || tx.catalog().get(&map_key)?.and_then(|r| r.value).as_deref()
+            != Some(inode.id.0.to_le_bytes().as_slice())
+    {
+        return Err(Error::Corrupt("sibling records disagree with inode"));
+    }
+    let link = links
+        .iter()
+        .find(|r| r.key == link_key)
+        .ok_or(Error::Corrupt("missing sibling link"))?;
+    let (link_parent, link_name) = sibling_name(link)?;
+    if link_parent != parent || link_name != entry.name {
+        return Err(Error::Corrupt(
+            "sibling link disagrees with directory entry",
+        ));
+    }
+    let primary = if is_primary {
+        links
+            .get(1)
+            .map(sibling_name)
+            .transpose()?
+            .map(|(parent, name)| (parent, name.to_vec()))
+    } else {
+        None
+    };
+    Ok(Some(Sibling {
+        link_key,
+        map_key,
+        primary,
+    }))
+}
+
+fn sibling_name(record: &Record) -> Result<(InodeId, &[u8]), Error> {
+    let bad = Error::Corrupt("sibling link value");
+    let value = record
+        .value
+        .as_deref()
+        .ok_or(Error::Corrupt("missing sibling link value"))?;
+    let (parent, rest) = value
+        .split_first_chunk::<8>()
+        .ok_or(Error::Corrupt("sibling parent"))?;
+    let (len, name) = rest
+        .split_first_chunk::<2>()
+        .ok_or(Error::Corrupt("sibling name length"))?;
+    let name = name
+        .strip_suffix(&[0])
+        .filter(|n| n.len().checked_add(1) == Some(usize::from(u16::from_le_bytes(*len))))
+        .ok_or(bad)?;
+    Ok((InodeId(u64::from_le_bytes(*parent)), name))
+}
+
+fn update_links(
+    tx: &mut Txn,
+    entry: &Entry,
+    primary: Option<(InodeId, Vec<u8>)>,
+    now: u64,
+) -> Result<(), Error> {
+    let (mut raw, extras) =
+        InodeVal::read_from_prefix(&entry.value).map_err(|_| Error::Corrupt("linked inode"))?;
+    raw.nchildren_or_nlink = entry
+        .inode
+        .nlink
+        .checked_sub(1)
+        .ok_or(Error::Overflow)?
+        .into();
+    raw.change_time = now.into();
+    let mut value = Vec::new();
+    if let Some((parent, mut name)) = primary {
+        raw.parent_id = parent.0.into();
+        value.extend_from_slice(raw.as_bytes());
+        let mut fields = inode_fields(extras)?;
+        name.push(0);
+        let Some((field, data)) = fields
+            .iter_mut()
+            .find(|(f, _)| f.x_type == INO_EXT_TYPE_NAME)
+        else {
+            return Err(Error::Corrupt("linked inode name"));
+        };
+        field.x_size = u16::try_from(name.len())
+            .map_err(|_| Error::Overflow)?
+            .into();
+        *data = &name;
+        value.extend(encode_fields(fields)?);
+    } else {
+        value.extend_from_slice(raw.as_bytes());
+        value.extend_from_slice(extras);
+    }
+    tx.catalog_mut()
+        .replace(&key_header(entry.inode.id.0, TYPE_INODE), Some(value))?;
+    Ok(())
 }
 
 fn check_removal(inode: &Inode, directory: bool) -> Result<(), Error> {
@@ -321,7 +538,8 @@ fn check_removal(inode: &Inode, directory: bool) -> Result<(), Error> {
         (true, FileKind::Dir) => Ok(()),
         (true, _) => Err(Error::NotDirectory),
         (false, FileKind::Dir) => Err(Error::NotFile),
-        (false, _) => Ok(()),
+        (false, FileKind::File | FileKind::Symlink) => Ok(()),
+        (false, _) => Err(Error::NotPermitted),
     }
 }
 
@@ -410,7 +628,7 @@ fn retire_entry(
     now: u64,
 ) -> Result<Option<Inode>, Error> {
     if !keep_open {
-        Removal::new(tx, &entry.inode)?.apply(tx)?;
+        delete_inode(tx, entry)?;
         return Ok(None);
     }
     if entry.inode.kind != FileKind::File {
@@ -440,68 +658,45 @@ fn retire_entry(
     Ok(Some(inode))
 }
 
-struct Removal {
-    id: InodeId,
-    kind: FileKind,
-    counted: bool,
-    keys: Vec<Vec<u8>>,
-    data: Option<file::FileRemoval>,
-}
-
-impl Removal {
-    fn new(tx: &Txn, inode: &Inode) -> Result<Self, Error> {
-        let id = inode.id;
-        let kind = inode.kind;
-        let mut keys = Vec::new();
-        let mut unexpected = false;
-        tx.catalog().scan(&key_header(id.0, 0), |r| {
-            let Some((oid, kind, _)) = split_key(&r.key) else {
-                return false;
-            };
-            if oid != id.0 {
-                return false;
-            }
-            if !matches!(
-                kind,
-                TYPE_INODE | TYPE_XATTR | TYPE_FILE_EXTENT | file::TYPE_DSTREAM_ID
-            ) {
-                unexpected = true;
-                return false;
-            }
-            keys.push(r.key.clone());
-            true
-        })?;
-        if unexpected {
-            return Err(Error::NotPermitted);
+fn delete_inode(tx: &mut Txn, entry: &Entry) -> Result<(), Error> {
+    let inode = &entry.inode;
+    let mut unexpected = false;
+    tx.catalog().scan(&key_header(inode.id.0, 0), |record| {
+        let Some((id, kind, _)) = split_key(&record.key) else {
+            unexpected = true;
+            return false;
+        };
+        if id != inode.id.0 {
+            return false;
         }
-        let data = (kind == FileKind::File)
-            .then(|| file::remove_data(tx, id))
-            .transpose()?;
-        Ok(Self {
-            id,
+        unexpected = !matches!(
             kind,
-            counted: kind != FileKind::File || inode.nlink != 0,
-            keys,
-            data,
-        })
+            TYPE_INODE | TYPE_XATTR | TYPE_DSTREAM_ID | TYPE_FILE_EXTENT
+        );
+        !unexpected
+    })?;
+    if unexpected {
+        return Err(Error::NotPermitted);
     }
-
-    fn apply(self, tx: &mut Txn) -> Result<(), Error> {
-        if self.counted {
-            let counters = tx.volume_counters_mut();
-            let count = match self.kind {
-                FileKind::Dir => &mut counters.directories,
-                FileKind::Symlink => &mut counters.symlinks,
-                _ => &mut counters.files,
-            };
-            *count = count.checked_sub(1).ok_or(Error::Overflow)?;
-        }
-        for key in self.keys {
-            tx.catalog_mut().remove(&key)?;
-        }
-        if let Some(data) = self.data {
-            data.apply(tx, self.id)?;
-        }
-        Ok(())
+    let (_, fields) =
+        InodeVal::ref_from_prefix(&entry.value).map_err(|_| Error::Corrupt("deleted inode"))?;
+    let has_stream = inode_fields(fields)?
+        .into_iter()
+        .any(|(f, _)| f.x_type == INO_EXT_TYPE_DSTREAM);
+    let attrs = records_of_type(tx, inode.id.0, TYPE_XATTR)?;
+    if inode.kind != FileKind::File || inode.nlink != 0 {
+        let counters = tx.volume_counters_mut();
+        let count = match inode.kind {
+            FileKind::Dir => &mut counters.directories,
+            FileKind::Symlink => &mut counters.symlinks,
+            _ => &mut counters.files,
+        };
+        *count = count.checked_sub(1).ok_or(Error::Overflow)?;
     }
+    tx.catalog_mut()
+        .remove(&key_header(inode.id.0, TYPE_INODE))?;
+    for attr in &attrs {
+        tx.catalog_mut().remove(&attr.key)?;
+    }
+    remove_inode_data(tx, inode, has_stream, &attrs)
 }

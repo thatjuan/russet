@@ -179,7 +179,7 @@ impl Checkpoint {
         let map_size = size_of::<CheckpointMap>()
             .saturating_add(count.saturating_mul(size_of::<CheckpointMapping>()));
         if map_size > bs {
-            return Err(Error::Invalid("checkpoint map needs more than one block"));
+            return Err(Error::CheckpointMapFull);
         }
         let slots = layout.data.place(count)?;
         let [map, superblock] = layout

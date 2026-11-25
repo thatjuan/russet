@@ -34,10 +34,9 @@ fn releases_at_f_plus_two_through_2000_commits_and_rolls_back_exactly() {
     std::fs::write(&image, &original).unwrap();
     let mut session = open(&image);
     let starting_xid = session.committed().xid();
-    let before = Allocator::load(session.committed())
-        .unwrap()
-        .committed_bitmap()
-        .clone();
+    let initial = Allocator::load(session.committed()).unwrap();
+    let before = initial.committed_bitmap();
+    let mut released_mount_blocks = false;
     let mut data: Option<Extent> = None;
     let mut pending = Vec::new();
     for i in 0..2000 {
@@ -60,6 +59,11 @@ fn releases_at_f_plus_two_through_2000_commits_and_rolls_back_exactly() {
             pending.push((tx.xid(), data.take().unwrap()));
         }
         let prepared = session.prepare(tx, NOW).unwrap();
+        if !released_mount_blocks {
+            released_mount_blocks = (0..before.len()).any(|block| {
+                initial.queued_at_mount(block) && !prepared.allocation.bitmap.get(block)
+            });
+        }
         if i % 2 == 0 {
             data = Some(prepared.data_extents[0]);
         }
@@ -117,10 +121,11 @@ fn releases_at_f_plus_two_through_2000_commits_and_rolls_back_exactly() {
         .committed_bitmap()
         .clone();
     for block in 0..before.len() {
-        if before.get(block) {
+        if before.get(block) && !initial.queued_at_mount(block) {
             assert!(after.get(block), "initial block {block}");
         }
     }
+    assert!(released_mount_blocks);
     session.close_clean().unwrap();
     drop(session);
     assert_eq!(rollback_image(&image).unwrap(), starting_xid);

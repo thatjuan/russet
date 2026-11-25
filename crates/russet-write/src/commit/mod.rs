@@ -11,19 +11,23 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use log::debug;
+use russet_core::catalog::unlinked_name;
 use russet_core::check::{
     self, Candidate, Created, Expectation, MainQueueRelease, Report, WrittenRange,
 };
 use russet_core::crypto::xts::first_unit;
 use russet_core::device::{ALIGN, AlignedBuf, ReadWrite, check_write};
+use russet_core::ondisk::catalog::PRIV_DIR_INO_NUM;
 use russet_core::ondisk::object::TYPE_FS;
 use russet_core::ondisk::{ApfsSuperblock, ObjHeader};
-use russet_core::{BlockDevice, Container, FileDevice, VolumeKey, WritableDevice, gpt};
+use russet_core::{
+    BlockDevice, Container, FileDevice, InodeId, Volume, VolumeKey, WritableDevice, gpt,
+};
 use zerocopy::FromBytes;
 
 use crate::alloc::{Allocator, SessionAllocation, free_space_floor};
 use crate::device::{DryRunDevice, GuardDevice};
-use crate::ops::SessionCreated;
+use crate::ops::{self, SessionCreated};
 use crate::txn::{MountSession, Prepared, Txn};
 
 use layout::{Checkpoint, Layout, stamp};
@@ -44,6 +48,8 @@ pub enum Error {
     Invalid(&'static str),
     #[error("the new checkpoint would overlap the committed checkpoint")]
     RingFull,
+    #[error("checkpoint map needs more than one block")]
+    CheckpointMapFull,
     #[error("this session is read-only")]
     ReadOnly,
     #[error("pre-commit check failed: {0:?}")]
@@ -64,11 +70,19 @@ pub struct CommitReport {
     pub dry_run: bool,
 }
 
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug)]
 pub struct Options {
-    /// Release session-allocated main-queue entries from F+2. Image-only
-    /// mounts leave this off. The round-trip harness can exercise it on images.
+    /// Release checked mount-time entries and retirements of reusable blocks from F+2.
+    /// The harness can disable this to replay the earlier write gates.
     pub release_session_blocks: bool,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Self {
+            release_session_blocks: true,
+        }
+    }
 }
 
 /// One serialized writer for an exclusively held image. File and directory
@@ -171,26 +185,38 @@ impl<D: WritableDevice + 'static> Session<D> {
         key: Option<VolumeKey>,
     ) -> Result<Self, Error> {
         let partition = Partition::open(device)?;
-        let initial = Container::open(Arc::clone(&partition) as Arc<dyn BlockDevice>)?;
+        let initial = Arc::new(Container::open(
+            Arc::clone(&partition) as Arc<dyn BlockDevice>
+        )?);
         if initial.size() > partition.len() {
             return Err(Error::Invalid(
                 "container extends past the image or partition",
             ));
         }
-        let key = match key {
-            Some(key) => {
-                let infos = initial.volumes()?;
-                let [info] = infos.as_slice() else {
-                    return Err(Error::Invalid("expected a single volume"));
-                };
-                Some((info.index, Arc::new(key)))
-            }
-            None => None,
+        let infos = initial.volumes()?;
+        let [info] = infos.as_slice() else {
+            return Err(Error::Invalid("expected a single volume"));
         };
+        let key = key.map(|key| (info.index, Arc::new(key)));
         let report = check::full(&initial, &check_keys(&key));
         if !report.is_clean() || !report.notes.is_empty() {
             return Err(Error::InitialCheck(report));
         }
+        let reader_key = key
+            .as_ref()
+            .map(|(_, key)| VolumeKey::from_bytes(*key.bytes()));
+        let volume = Volume::open(initial.clone(), info, reader_key, None)?;
+        let mut orphan = false;
+        volume.read_dir(InodeId(PRIV_DIR_INO_NUM), None, &mut |entry, _| {
+            orphan = entry.name == unlinked_name(entry.id).as_bytes();
+            !orphan
+        })?;
+        if orphan {
+            return Err(Error::Invalid(
+                "a file awaits cleanup in the private directory; mount the volume read-write on a Mac",
+            ));
+        }
+        drop(volume);
         let block_size =
             NonZeroU32::new(initial.block_size()).ok_or(Error::Invalid("zero block size"))?;
         Layout::read(&initial)?;
@@ -198,7 +224,8 @@ impl<D: WritableDevice + 'static> Session<D> {
         let initial_bitmap = allocator.committed_bitmap().clone();
         let allocation = options
             .release_session_blocks
-            .then(|| Arc::new(allocator.session_allocation(initial.xid())));
+            .then(|| allocator.session_allocation(initial.xid()).map(Arc::new))
+            .transpose()?;
         drop(allocator);
         drop(initial);
         let partition =
@@ -308,6 +335,37 @@ impl<D: WritableDevice + 'static> Session<D> {
         transaction
             .prepare(modified_at_ns, &self.mount)
             .map_err(Into::into)
+    }
+
+    /// Rehearse placement without touching the device. A refused delete leaves the
+    /// open transaction intact, so the mount can commit it and retry.
+    pub(crate) fn check_delete_fit(&self, tx: Txn, now: u64) -> Result<(), ops::Error> {
+        let rehearse = || {
+            let mut prepared = self.prepare(tx, now)?;
+            let layout = Layout::read(&self.current)?;
+            Checkpoint::place(&self.current, &layout, &mut prepared)?;
+            Ok::<_, Error>(())
+        };
+        use crate::alloc::Error as Alloc;
+        match rehearse() {
+            Err(
+                Error::RingFull
+                | Error::CheckpointMapFull
+                | Error::Allocation(
+                    Alloc::NoSpace { .. }
+                    | Alloc::FreeSpaceFloor { .. }
+                    | Alloc::MainQueueLimit { .. }
+                    | Alloc::PoolExhausted,
+                )
+                | Error::Transaction(crate::txn::Error::Allocation(
+                    Alloc::NoSpace { .. }
+                    | Alloc::FreeSpaceFloor { .. }
+                    | Alloc::MainQueueLimit { .. }
+                    | Alloc::PoolExhausted,
+                )),
+            ) => Err(ops::Error::DeleteTooLarge),
+            other => other.map_err(Into::into),
+        }
     }
 
     /// Writes whole blocks to a data reservation. They are still invisible to the
@@ -456,22 +514,19 @@ impl<D: WritableDevice + 'static> Session<D> {
             Candidate::open(&prepared.container_superblock, &self.current).map_err(Error::Check)?;
         let mut ranges = std::mem::take(&mut prepared.written_ranges);
         ranges.extend_from_slice(written_ranges);
-        let initially_free = |range| {
+        let eligible = |xid, range| {
             self.allocation
                 .as_ref()
-                .is_some_and(|session| session.initially_free(&range))
+                .is_some_and(|session| session.eligible(xid, &range))
         };
         let release = self
             .allocation
             .as_ref()
-            .map_or(MainQueueRelease::Disabled, |session| {
-                MainQueueRelease::Session {
-                    start_xid: session.start_xid(),
-                    initially_free: &initially_free,
-                }
+            .map_or(MainQueueRelease::Disabled, |_| MainQueueRelease::Mount {
+                eligible: &eligible,
             });
         let keys = self.keys();
-        let report = check::delta_for_session_with_release(
+        let report = check::delta_for_session_with_deletes(
             &candidate,
             &self.current,
             &Expectation {
@@ -481,6 +536,7 @@ impl<D: WritableDevice + 'static> Session<D> {
                 keys: &keys,
             },
             self.created.ids(),
+            &prepared.deleted,
             release,
         );
         if !report.is_clean() {

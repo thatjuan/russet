@@ -24,7 +24,7 @@ use crate::ondisk::parse;
 pub(crate) use delta::checkpoint;
 pub use delta::{
     Candidate, Created, Expectation, MainQueueRelease, WrittenRange, delta, delta_for_session,
-    delta_for_session_with_release,
+    delta_for_session_with_deletes, delta_for_session_with_release,
 };
 
 use trees::{Storage, Tree};

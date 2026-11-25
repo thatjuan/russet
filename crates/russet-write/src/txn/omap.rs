@@ -13,6 +13,7 @@ use super::Error;
 
 const MANUALLY_MANAGED: u32 = 1;
 
+#[derive(Clone)]
 pub(super) struct ObjectMap {
     pub block: u64,
     bytes: AlignedBuf,

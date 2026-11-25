@@ -135,7 +135,7 @@ struct State {
     last_change: Option<Instant>,
     /// Open file handles on session creations, by inode.
     handles: HashMap<InodeId, OpenHandles>,
-    /// Session files retained in the APFS private directory after unlink or replacement.
+    /// Files retained in the APFS private directory after unlink or replacement.
     unlinked: HashSet<InodeId>,
     /// Why the mount went read-only, once it has.
     failed: Option<String>,
@@ -223,7 +223,8 @@ impl Writer {
             .filter(|_| state.touched.contains(&dir.0))?;
         Some(
             match ops::lookup_entry(tx, dir, name.as_bytes()).map_err(op_errno) {
-                Ok(Some(entry)) => inode(tx, entry.id)
+                Ok(Some(entry)) => self
+                    .inode_in_tx(tx, entry.id)
                     .and_then(|i| i.ok_or(Errno::EIO))
                     .map(|i| Some((entry, i))),
                 Ok(None) => Ok(None),
@@ -240,7 +241,28 @@ impl Writer {
             .tx
             .as_ref()
             .filter(|_| state.touched.contains(&id.0))?;
-        Some(inode(tx, id).and_then(|i| i.ok_or(Errno::ENOENT)))
+        Some(
+            self.inode_in_tx(tx, id)
+                .and_then(|i| i.ok_or(Errno::ENOENT)),
+        )
+    }
+
+    fn inode_in_tx(&self, tx: &Txn, id: InodeId) -> Result<Option<Inode>, Errno> {
+        use russet_core::ondisk::catalog::UF_COMPRESSED;
+
+        let found = inode(tx, id)?;
+        Ok(found.map(|mut staged| {
+            // Step C edits the link count on compressed files, leaving their
+            // compression attributes and their reader's size calculation intact.
+            if staged.bsd_flags & UF_COMPRESSED != 0
+                && let Ok(committed) = self.reader().inode(id)
+            {
+                staged.size = committed.size;
+                staged.allocated = committed.allocated;
+                staged.compression = committed.compression;
+            }
+            staged
+        }))
     }
 
     /// Reads data written to `id` since the last commit; `None` when there is none and
@@ -430,27 +452,18 @@ impl Writer {
     pub fn remove(&self, parent: InodeId, name: &OsStr, directory: bool) -> Result<(), Errno> {
         let mut state = self.lock();
         let state = &mut *state;
-        state.begin()?;
-        let tx = state.tx.as_mut().ok_or(Errno::EIO)?;
-        let keep_open = !directory && has_open_entry(tx, &state.handles, parent, name)?;
-        let remove = if directory {
-            ops::rmdir
-        } else if keep_open {
-            ops::unlink_open
-        } else {
-            ops::unlink
-        };
-        let id = remove(
-            &state.session,
-            tx,
-            &mut state.staged,
-            parent,
-            name.as_bytes(),
-            now(),
-        )
+        let (id, retained) = match state.remove(parent, name, directory)? {
+            Err(err)
+                if refused_for_room(&err) && state.tx.as_ref().is_some_and(|tx| !tx.is_empty()) =>
+            {
+                self.commit(state)?;
+                state.remove(parent, name, directory)?
+            }
+            other => other,
+        }
         .map_err(op_errno)?;
         state.touched.extend([parent.0, id.0]);
-        if keep_open {
+        if retained {
             state.unlinked.insert(id);
             state.touched.insert(PRIV_DIR_INO_NUM);
         }
@@ -506,14 +519,20 @@ impl Writer {
         Some(ops::xattr_names(tx, id).map_err(op_errno))
     }
 
-    /// Only files the mount created need handle tracking. Only these can be opened for writing.
+    /// Reads of existing files also keep the inode alive across unlink.
     pub fn open(&self, id: InodeId, writing: bool) -> Result<(), Errno> {
         let mut state = self.lock();
         if writing {
             state.writable()?;
         }
-        if !state.session_made(id) {
-            return if writing { Err(Errno::EPERM) } else { Ok(()) };
+        if writing && !state.session_made(id) {
+            return Err(Errno::EPERM);
+        }
+        if state.touched.contains(&id.0)
+            && let Some(tx) = &state.tx
+            && inode(tx, id)?.is_none()
+        {
+            return Err(Errno::ENOENT);
         }
         state.open_file(id, writing)
     }
@@ -526,15 +545,27 @@ impl Writer {
             if handles.is_empty() {
                 state.handles.remove(&id);
                 if state.unlinked.contains(&id) {
-                    let result = state
-                        .reap_unlinked(id)
+                    let result = self
+                        .reap_with_retry(&mut state, id)
                         .and_then(|()| self.changed(&mut state));
                     if let Err(err) = result {
-                        warn!("cannot reclaim unlinked inode {} on release: {err:?}", id.0);
+                        warn!(
+                            "cannot reclaim unlinked inode {} on release: {err:?}; a writable macOS mount can recover its private entry",
+                            id.0
+                        );
                     }
                 }
             }
         }
+    }
+
+    fn reap_with_retry(&self, state: &mut State, id: InodeId) -> Result<(), Errno> {
+        let result = state.reap_unlinked(id);
+        if result == Err(Errno::ENOSPC) && state.tx.as_ref().is_some_and(|tx| !tx.is_empty()) {
+            self.commit(state)?;
+            return state.reap_unlinked(id);
+        }
+        result
     }
 
     /// Commits whatever is staged and returns once it is durable.
@@ -594,7 +625,7 @@ impl Writer {
         // not reached the server yet.
         let unlinked: Vec<_> = state.unlinked.iter().copied().collect();
         let cleanup = unlinked.into_iter().try_for_each(|id| {
-            state.reap_unlinked(id).map_err(|err| {
+            self.reap_with_retry(state, id).map_err(|err| {
                 format!("cannot reclaim unlinked inode {} at unmount: {err:?}", id.0)
             })
         });
@@ -735,6 +766,49 @@ impl State {
         Ok(())
     }
 
+    fn remove(
+        &mut self,
+        parent: InodeId,
+        name: &OsStr,
+        directory: bool,
+    ) -> Result<Result<(InodeId, bool), ops::Error>, Errno> {
+        self.begin()?;
+        let tx = self.tx.as_mut().ok_or(Errno::EIO)?;
+        let name_bytes = name.as_bytes();
+        let result = if directory {
+            ops::rmdir(
+                &self.session,
+                tx,
+                &mut self.staged,
+                parent,
+                name_bytes,
+                now(),
+            )
+            .map(|id| (id, false))
+        } else if has_open_entry(tx, &self.handles, parent, name)? {
+            ops::unlink_open(
+                &self.session,
+                tx,
+                &mut self.staged,
+                parent,
+                name_bytes,
+                now(),
+            )
+            .map(|unlinked| (unlinked.inode, unlinked.retained))
+        } else {
+            ops::unlink(
+                &self.session,
+                tx,
+                &mut self.staged,
+                parent,
+                name_bytes,
+                now(),
+            )
+            .map(|id| (id, false))
+        };
+        Ok(result)
+    }
+
     fn reap_unlinked(&mut self, id: InodeId) -> Result<(), Errno> {
         self.begin()?;
         let tx = self.tx.as_mut().ok_or(Errno::EIO)?;
@@ -811,7 +885,8 @@ fn refused_for_room(err: &ops::Error) -> bool {
     use russet_write::alloc::Error as Alloc;
     matches!(
         err,
-        ops::Error::Allocation(Alloc::FreeSpaceFloor { .. } | Alloc::MainQueueLimit { .. })
+        ops::Error::DeleteTooLarge
+            | ops::Error::Allocation(Alloc::FreeSpaceFloor { .. } | Alloc::MainQueueLimit { .. })
     )
 }
 

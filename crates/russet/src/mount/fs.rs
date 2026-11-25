@@ -490,7 +490,7 @@ impl Filesystem for RussetFs {
 
     /// Unanswered on a read-only mount, so the kernel stops sending opens and releases
     /// and keeps file pages across opens. A read-write mount tracks open handles
-    /// on files it created so unlinked files can survive while open.
+    /// so unlinked files can survive while open.
     fn open(&self, _req: &Request, ino: INodeNo, flags: OpenFlags, _: bool, reply: ReplyOpen) {
         self.count();
         let Some(writer) = &self.writer else {

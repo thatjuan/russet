@@ -32,6 +32,7 @@ pub(crate) fn valid_cib_count(head: &SpacemanHead) -> bool {
         && u64::from(main.cib_count.get()) == main.chunk_count.get().div_ceil(per_cib)
 }
 
+#[derive(Clone)]
 pub(super) struct SpaceLayout {
     pub bitmap_xid: usize,
     pub slot: usize,
@@ -161,6 +162,7 @@ impl SpaceLayout {
     }
 }
 
+#[derive(Clone)]
 struct Chunk {
     bitmap: Option<AlignedBuf>,
     start: u64,
@@ -230,12 +232,14 @@ impl Chunk {
     }
 }
 
+#[derive(Clone)]
 struct Cib {
     address: u64,
     bytes: AlignedBuf,
     chunks: Vec<Chunk>,
 }
 
+#[derive(Clone)]
 pub(super) struct Main {
     pub free: Runs,
     pub committed: Bitmap,
