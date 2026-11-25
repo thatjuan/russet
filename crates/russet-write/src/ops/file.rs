@@ -1,5 +1,6 @@
 //! Write-through file data staged above the committed catalog. Data blocks are
-//! allocated during write; the transaction encodes their records at preparation.
+//! allocated during write and their records are staged together. Preparation carries
+//! forward the hashes of all live, newly streamed blocks.
 
 use std::collections::BTreeMap;
 use std::ops::Range;
@@ -15,13 +16,14 @@ use russet_core::{InodeId, WritableDevice};
 use sha2::{Digest, Sha256};
 use zerocopy::{FromBytes, IntoBytes};
 
+use crate::alloc::Extent;
 use crate::commit::Session;
 use crate::txn::{self, Txn};
 
 use super::{Error, data_fields, inode_fields};
 
 const TYPE_PHYSICAL_EXTENT: u8 = 2;
-const TYPE_DSTREAM_ID: u8 = 6;
+pub(super) const TYPE_DSTREAM_ID: u8 = 6;
 const PHYSICAL_EXTENT_NEW: u64 = 1 << 60;
 const INODE_IS_SPARSE: u64 = 0x0200;
 
@@ -35,13 +37,8 @@ pub struct StagedData {
     pub modified_at_ns: u64,
 }
 
-/// Writes to a regular file created by this mount, including one in `created`.
-/// Serialise with the owning session and transaction. Blocks allocated by this
-/// transaction can be overwritten in place. A write touching committed file data
-/// returns EPERM until copy-on-write support lands in #69.
-///
-/// Keep `created` for `Session::commit`. The transaction supplies its final
-/// data hashes automatically, so the commit's explicit range slice can be empty.
+/// Writes to a regular file created by this mount. Committed blocks are copied
+/// before modification, while blocks reserved by this transaction can be reused.
 pub fn write<D: WritableDevice + 'static>(
     session: &mut Session<D>,
     tx: &mut Txn,
@@ -51,70 +48,93 @@ pub fn write<D: WritableDevice + 'static>(
     bytes: &[u8],
     now: u64,
 ) -> Result<usize, Error> {
-    if session.is_read_only() {
-        return Err(crate::commit::Error::ReadOnly.into());
-    }
-    if tx.xid() != session.committed().superblock().next_xid.get() {
-        return Err(crate::commit::Error::Invalid("stale write transaction").into());
-    }
-    let new = created.iter_mut().find(|entry| entry.inode.id == inode);
-    if new.is_none() && !session.was_created(inode) {
-        return Err(Error::NotPermitted);
-    }
+    super::require_created(session, tx, created, inode)?;
     let end = offset
         .checked_add(bytes.len() as u64)
         .ok_or(Error::FileTooLarge)?;
-    let bs = u64::from(session.committed().block_size());
-    if end
+    let bs = tx.block_size();
+    check_size(end, bs)?;
+    let mut file = take_file(tx, inode, bs)?;
+    let result = if bytes.is_empty() {
+        Ok(())
+    } else {
+        file.write(session, tx, inode, offset..end, bytes, now)
+    };
+    save_file(
+        tx,
+        created,
+        inode,
+        file,
+        result.is_ok() && !bytes.is_empty(),
+    )?;
+    result.map(|()| bytes.len())
+}
+
+/// Resizes a session-created regular file. Growth creates a hole. A cut inside
+/// a data block writes a new, zero-padded copy before retiring the old block.
+pub fn truncate<D: WritableDevice + 'static>(
+    session: &mut Session<D>,
+    tx: &mut Txn,
+    created: &mut [Created],
+    inode: InodeId,
+    size: u64,
+    now: u64,
+) -> Result<(), Error> {
+    super::require_created(session, tx, created, inode)?;
+    let bs = tx.block_size();
+    check_size(size, bs)?;
+    let mut file = take_file(tx, inode, bs)?;
+    let changed = size != file.size;
+    let result = if changed {
+        file.resize(session, tx, inode, size, now)
+    } else {
+        Ok(())
+    };
+    save_file(tx, created, inode, file, result.is_ok() && changed)?;
+    result
+}
+
+fn check_size(size: u64, bs: u64) -> Result<(), Error> {
+    if size
         .checked_next_multiple_of(bs)
         .is_none_or(|len| len > FILE_EXTENT_LEN_MASK)
     {
         return Err(Error::FileTooLarge);
     }
-    let time = i64::try_from(now).map_err(|_| Error::Overflow)?;
-    let previous = tx.files.remove(&inode);
-    let dirty = previous.is_some();
-    let mut file = match previous {
-        Some(file) => file,
-        None => FileData::load(tx, inode, bs)?,
-    };
-    if bytes.is_empty() {
-        if dirty {
-            tx.files.insert(inode, file);
-        }
-        return Ok(0);
-    }
-    let result = file.write(session, tx, offset..end, bytes, now, bs);
-    if result.is_ok()
-        && let Some(new) = new
-    {
-        let data = file.metadata(bs);
-        new.inode.size = data.size;
-        new.inode.allocated = data.allocated;
-        new.inode.sparse_bytes = data.sparse_bytes;
-        new.inode.mtime_ns = time;
-        new.inode.ctime_ns = time;
-    }
-    if dirty || result.is_ok() {
-        tx.files.insert(inode, file);
-    }
-    result.map(|()| bytes.len())
+    Ok(())
 }
 
-/// Moves the times of `inode`'s pending data, for a `setattr` after its writes:
-/// `mtime` when one is given, and the change time to `ctime`. Nothing when the
-/// transaction holds no writes to it.
-pub(crate) fn set_times(tx: &mut Txn, inode: InodeId, mtime: Option<u64>, ctime: u64) {
-    if let Some(file) = tx.files.get_mut(&inode) {
-        if let Some(mtime) = mtime {
-            file.modified = mtime;
-        }
-        file.changed = ctime;
+fn take_file(tx: &mut Txn, inode: InodeId, bs: u64) -> Result<FileData, Error> {
+    match tx.files.remove(&inode) {
+        Some(file) => Ok(file),
+        None => FileData::load(tx, inode, bs),
     }
 }
 
-/// Returns the staged size, allocation and write time when this transaction
-/// holds writes to `inode`. Otherwise the caller uses its regular inode view.
+fn save_file(
+    tx: &mut Txn,
+    created: &mut [Created],
+    id: InodeId,
+    file: FileData,
+    changed: bool,
+) -> Result<(), Error> {
+    if changed && let Some(entry) = created.iter_mut().find(|entry| entry.inode.id == id) {
+        let raw = inode_record(tx, id)?;
+        entry.inode = russet_core::catalog::decode_inode(id, &raw, 0)?;
+    }
+    if file.dirty {
+        tx.files.insert(id, file);
+    }
+    Ok(())
+}
+
+pub(crate) fn set_mtime(tx: &mut Txn, id: InodeId, mtime: u64) {
+    if let Some(file) = tx.files.get_mut(&id) {
+        file.modified = mtime;
+    }
+}
+
+/// Returns the staged size, allocation and write time of a file with pending data.
 pub fn staged_data(tx: &Txn, inode: InodeId) -> Option<StagedData> {
     tx.files
         .get(&inode)
@@ -199,14 +219,11 @@ impl Run {
 pub(crate) struct FileData {
     /// Data runs only. Logical holes are derived from the gaps.
     runs: Vec<Run>,
-    original: BTreeMap<u64, FileExtentVal>,
     size: u64,
     bytes_written: u64,
     bytes_read: u64,
-    generation: u32,
     modified: u64,
-    /// The change time, which a `setattr` after the last write moves past `modified`.
-    changed: u64,
+    dirty: bool,
     has_stream: bool,
     // Full-block hashes also cover the zero padding if EOF moves to a later block.
     hashes: BTreeMap<u64, [u8; 32]>,
@@ -233,15 +250,13 @@ impl FileData {
             .transpose()?;
         let mut file = Self {
             runs: Vec::new(),
-            original: BTreeMap::new(),
             hashes: BTreeMap::new(),
             eof_hash: None,
             size: ds.map_or(0, |d| d.size.get()),
             bytes_written: ds.map_or(0, |d| d.total_bytes_written.get()),
             bytes_read: ds.map_or(0, |d| d.total_bytes_read.get()),
-            generation: ino.write_generation_counter.get(),
             modified: ino.mod_time.get(),
-            changed: ino.change_time.get(),
+            dirty: false,
             has_stream: ds.is_some(),
         };
         let mut at = 0;
@@ -281,7 +296,6 @@ impl FileData {
                 }
                 at = start.saturating_add(len);
                 let start = div(start, bs);
-                file.original.insert(start, val);
                 if phys != 0 {
                     file.runs.push(Run {
                         start,
@@ -299,26 +313,7 @@ impl FileData {
     }
 
     fn spans(&self, start: u64, end: u64) -> Vec<Run> {
-        let mut spans = Vec::new();
-        let first = self.runs.partition_point(|run| run.end() <= start);
-        let mut at = start;
-        for run in self
-            .runs
-            .iter()
-            .skip(first)
-            .take_while(|run| run.start < end)
-        {
-            let next = run.start.max(at);
-            if at < next {
-                spans.push(Run::hole(at, next));
-            }
-            at = run.end().min(end);
-            spans.push(run.slice(next, at));
-        }
-        if at < end {
-            spans.push(Run::hole(at, end));
-        }
-        spans
+        spans(&self.runs, start, end)
     }
 
     fn metadata(&self, bs: u64) -> StagedData {
@@ -344,23 +339,19 @@ impl FileData {
         &mut self,
         session: &mut Session<D>,
         tx: &mut Txn,
+        id: InodeId,
         span: Range<u64>,
         bytes: &[u8],
         now: u64,
-        bs: u64,
     ) -> Result<(), Error> {
+        let bs = tx.block_size();
         let first = div(span.start, bs);
         let end = span.end.div_ceil(bs);
-        let spans = self.spans(first, end);
-        if spans.iter().any(|run| run.phys != 0 && !run.pending) {
-            return Err(Error::NotPermitted);
-        }
         let size = self.size.max(span.end);
         let bytes_written = self
             .bytes_written
             .checked_add(bytes.len() as u64)
             .ok_or(Error::Overflow)?;
-        let generation = self.generation.checked_add(1).ok_or(Error::Overflow)?;
         let base = first.saturating_mul(bs);
         let mut aligned = AlignedBuf::zeroed(bytes_for(end.saturating_sub(first), bs)?);
         let last = end.saturating_sub(1);
@@ -369,188 +360,345 @@ impl FileData {
             if start >= span.start && start.saturating_add(bs) <= span.end {
                 continue;
             }
-            let Some(run) = spans
-                .iter()
-                .find(|r| r.phys != 0 && (r.start..r.end()).contains(&block))
-            else {
-                continue;
-            };
-            let at = run.phys.saturating_add(block.saturating_sub(run.start));
-            let old = session
-                .committed()
-                .blocks()
-                .read(at, bs as usize, "pending file block")?;
+            if let Some(old) = self.read_block(session, block, bs)? {
+                let at = bytes_for(block.saturating_sub(first), bs)?;
+                aligned
+                    .get_mut(at..at.saturating_add(bs as usize))
+                    .ok_or(Error::Overflow)?
+                    .copy_from_slice(&old);
+            }
+        }
+        aligned
+            .get_mut(
+                span.start.saturating_sub(base) as usize..span.end.saturating_sub(base) as usize,
+            )
+            .ok_or(Error::Overflow)?
+            .copy_from_slice(bytes);
+        self.replace_blocks(
+            session,
+            tx,
+            id,
+            first..end,
+            &aligned,
+            size,
+            bytes_written,
+            now,
+        )
+    }
+
+    fn resize<D: WritableDevice + 'static>(
+        &mut self,
+        session: &mut Session<D>,
+        tx: &mut Txn,
+        id: InodeId,
+        size: u64,
+        now: u64,
+    ) -> Result<(), Error> {
+        let bs = tx.block_size();
+        let last = div(size, bs);
+        let tail = size.checked_rem(bs).ok_or(Error::Overflow)?;
+        let mut bytes = None;
+        if size < self.size
+            && tail != 0
+            && let Some(mut block) = self.read_block(session, last, bs)?
+        {
+            block
+                .get_mut(tail as usize..)
+                .ok_or(Error::Overflow)?
+                .fill(0);
+            bytes = Some(block);
+        }
+        let start = if bytes.is_some() {
+            last
+        } else {
+            size.div_ceil(bs)
+        };
+        let end = start.max(self.size.div_ceil(bs));
+        self.replace_blocks(
+            session,
+            tx,
+            id,
+            start..end,
+            bytes.as_deref().unwrap_or_default(),
+            size,
+            self.bytes_written,
+            now,
+        )
+    }
+
+    fn read_block<D: WritableDevice + 'static>(
+        &self,
+        session: &Session<D>,
+        block: u64,
+        bs: u64,
+    ) -> Result<Option<AlignedBuf>, Error> {
+        let at = self.runs.partition_point(|run| run.end() <= block);
+        let Some(run) = self.runs.get(at).filter(|r| r.start <= block) else {
+            return Ok(None);
+        };
+        let phys = run.phys.saturating_add(block.saturating_sub(run.start));
+        let old = session
+            .committed()
+            .blocks()
+            .read(phys, bs as usize, "session file block")?;
+        if run.pending {
             let digest: [u8; 32] = Sha256::digest(&*old).into();
             if self.hashes.get(&block) != Some(&digest) {
                 return Err(Error::Corrupt("staged file block failed its previous hash"));
             }
-            aligned
-                .get_mut(
-                    (start.saturating_sub(base) as usize)
-                        ..(start.saturating_add(bs).saturating_sub(base) as usize),
-                )
-                .ok_or(Error::Overflow)?
-                .copy_from_slice(&old);
         }
-        aligned
-            .get_mut(
-                (span.start.saturating_sub(base) as usize)
-                    ..(span.end.saturating_sub(base) as usize),
-            )
-            .ok_or(Error::Overflow)?
-            .copy_from_slice(bytes);
+        Ok(Some(old))
+    }
 
-        let needs: Vec<_> = spans
+    /// Changes the runs covering `cut`. `bytes` supplies the leading blocks
+    /// of that range; any remaining blocks in the range are discarded.
+    #[allow(clippy::too_many_arguments)]
+    fn replace_blocks<D: WritableDevice + 'static>(
+        &mut self,
+        session: &mut Session<D>,
+        tx: &mut Txn,
+        id: InodeId,
+        cut: Range<u64>,
+        bytes: &[u8],
+        size: u64,
+        bytes_written: u64,
+        now: u64,
+    ) -> Result<(), Error> {
+        let bs = tx.block_size();
+        let end = cut.start.saturating_add(div(bytes.len() as u64, bs));
+        let write = self.spans(cut.start, end);
+        let needs: Vec<_> = write
             .iter()
-            .filter(|r| r.phys == 0)
+            .filter(|r| !r.pending)
             .map(|r| r.blocks)
             .collect();
         let hint = self
             .runs
             .iter()
             .rev()
-            .find(|r| r.start <= first)
+            .find(|r| r.start <= cut.start)
             .map(|r| r.phys.saturating_add(r.blocks));
-        let mut allocated = if needs.is_empty() {
+        let tail = size.checked_rem(bs).ok_or(Error::Overflow)?;
+        let last = div(size, bs);
+        let eof_hash = if tail == 0 {
+            None
+        } else if (cut.start..end).contains(&last) {
+            let at = bytes_for(last.saturating_sub(cut.start), bs)?;
+            let data = bytes
+                .get(at..at.saturating_add(tail as usize))
+                .ok_or(Error::Overflow)?;
+            Some(Sha256::digest(data).into())
+        } else if size == self.size {
+            self.eof_hash
+        } else if self.hashes.contains_key(&last) && !cut.contains(&last) {
+            let block = self
+                .read_block(session, last, bs)?
+                .ok_or(Error::Corrupt("hashed block is missing"))?;
+            let prefix = block.get(..tail as usize).ok_or(Error::Overflow)?;
+            Some(Sha256::digest(prefix).into())
+        } else {
+            None
+        };
+        let reservations = if needs.is_empty() {
             Vec::new()
         } else {
             tx.reserve_write(&needs, hint, self.staged_runs())?
-        }
-        .into_iter();
-        let mut added = Vec::new();
-        for run in spans {
-            if run.phys != 0 {
-                write_run(session, tx, &aligned, first, run, bs)?;
+        };
+
+        let mut runs = Vec::with_capacity(self.runs.len());
+        for run in self.runs.iter().copied() {
+            if cut.is_empty() || run.end() <= cut.start || run.start >= cut.end {
+                runs.push(run);
                 continue;
             }
-            let mut at = run.start;
-            let extents = allocated
-                .next()
-                .ok_or(Error::Corrupt("missing reserved file blocks"))?;
-            for extent in extents {
-                let run = Run {
-                    start: at,
-                    phys: extent.start,
-                    blocks: extent.blocks,
-                    pending: true,
-                };
-                write_run(session, tx, &aligned, first, run, bs)?;
-                added.push(run);
-                at = run.end();
+            if run.start < cut.start {
+                runs.push(run.slice(run.start, cut.start));
+            }
+            if run.end() > cut.end {
+                runs.push(run.slice(cut.end, run.end()));
             }
         }
-        if !added.is_empty() {
-            self.runs.extend(added);
-            self.runs.sort_unstable_by_key(|run| run.start);
-            let mut merged: Vec<Run> = Vec::with_capacity(self.runs.len());
-            for run in self.runs.drain(..) {
-                if let Some(last) = merged.last_mut()
-                    && last.pending
+        let mut writes = Vec::new();
+        let mut allocated = reservations.iter();
+        let result = tx.edit(|tx| {
+            for run in write {
+                if run.pending {
+                    writes.push(run);
+                } else {
+                    let mut at = run.start;
+                    for extent in allocated
+                        .next()
+                        .ok_or(Error::Corrupt("missing file reservation"))?
+                    {
+                        let added = Run {
+                            start: at,
+                            phys: extent.start,
+                            blocks: extent.blocks,
+                            pending: true,
+                        };
+                        writes.push(added);
+                        at = added.end();
+                    }
+                }
+            }
+            runs.extend(writes.iter().copied());
+            runs.sort_unstable_by_key(|run| run.start);
+            let mut merged: Vec<Run> = Vec::with_capacity(runs.len());
+            for run in runs {
+                if let Some(left) = merged.last_mut()
+                    && left.pending
                     && run.pending
-                    && last.end() == run.start
-                    && last.phys.saturating_add(last.blocks) == run.phys
+                    && left.end() == run.start
+                    && left.phys.saturating_add(left.blocks) == run.phys
                 {
-                    last.blocks = last.blocks.saturating_add(run.blocks);
+                    left.blocks = left.blocks.saturating_add(run.blocks);
                 } else {
                     merged.push(run);
                 }
             }
-            self.runs = merged;
-        }
-        for (block, bytes) in (first..end).zip(aligned.chunks_exact(bs as usize)) {
+            self.stage(tx, id, &merged, size, bytes_written, now)?;
+
+            let (mut release, mut retire) = (Vec::new(), Vec::new());
+            for run in self
+                .spans(cut.start, cut.end)
+                .into_iter()
+                .filter(|r| r.phys != 0)
+            {
+                let from = if run.pending {
+                    end.max(run.start)
+                } else {
+                    run.start
+                };
+                if from < run.end() {
+                    let old = run.slice(from, run.end());
+                    let extent = Extent {
+                        start: old.phys,
+                        blocks: old.blocks,
+                    };
+                    if old.pending {
+                        release.push(extent);
+                    } else {
+                        retire.push(extent);
+                    }
+                }
+            }
+            for run in writes {
+                write_run(session, tx, bytes, cut.start, run, bs)?;
+            }
+            tx.update_file_extents(&release, &retire)?;
+            Ok(merged)
+        });
+        let merged = match result {
+            Ok(merged) => merged,
+            Err(err) => {
+                let unused: Vec<_> = reservations.into_iter().flatten().collect();
+                tx.update_file_extents(&unused, &[])?;
+                return Err(err);
+            }
+        };
+        // A cut can drop a large sparse range. Remove only hashes that exist.
+        let mut after = self.hashes.split_off(&cut.start);
+        self.hashes.append(&mut after.split_off(&cut.end));
+        for (block, bytes) in (cut.start..end).zip(bytes.chunks_exact(bs as usize)) {
             self.hashes.insert(block, Sha256::digest(bytes).into());
         }
-        let last = div(size, bs);
-        let len = size.checked_rem(bs).unwrap_or_default();
-        if len == 0 {
-            self.eof_hash = None;
-        } else if (first..end).contains(&last) {
-            let start = last.saturating_sub(first).saturating_mul(bs);
-            let bytes = aligned
-                .get(start as usize..start.saturating_add(len) as usize)
-                .ok_or(Error::Overflow)?;
-            self.eof_hash = Some(Sha256::digest(bytes).into());
-        }
+        self.runs = merged;
         self.size = size;
         self.bytes_written = bytes_written;
-        self.generation = generation;
         self.modified = now;
-        self.changed = now;
+        self.has_stream |= size != 0;
+        self.dirty = true;
+        self.eof_hash = eof_hash;
         Ok(())
     }
 
-    pub(crate) fn stage(
-        self,
+    fn stage(
+        &self,
         tx: &mut Txn,
+        id: InodeId,
+        runs: &[Run],
+        size: u64,
+        bytes_written: u64,
+        now: u64,
+    ) -> Result<(), Error> {
+        let bs = tx.block_size();
+        let raw = inode_record(tx, id)?;
+        let (mut ino, fields) =
+            InodeVal::read_from_prefix(&raw).map_err(|_| Error::Corrupt("file inode"))?;
+        ino.mod_time = now.into();
+        ino.change_time = now.into();
+        ino.write_generation_counter = ino
+            .write_generation_counter
+            .get()
+            .checked_add(1)
+            .ok_or(Error::Overflow)?
+            .into();
+        let allocated = size.div_ceil(bs).saturating_mul(bs);
+        let physical = runs
+            .iter()
+            .map(|run| run.blocks)
+            .sum::<u64>()
+            .saturating_mul(bs);
+        let sparse = allocated.saturating_sub(physical);
+        let previous = ino.internal_flags.get() & !INODE_IS_SPARSE;
+        ino.internal_flags = (previous | if sparse != 0 { INODE_IS_SPARSE } else { 0 }).into();
+        let stream = Dstream {
+            size: size.into(),
+            alloced_size: allocated.into(),
+            default_crypto_id: 0.into(),
+            total_bytes_written: bytes_written.into(),
+            total_bytes_read: self.bytes_read.into(),
+        };
+        let mut value = ino.as_bytes().to_vec();
+        value.extend(data_fields(
+            fields,
+            (self.has_stream || size != 0).then_some(&stream),
+            sparse,
+        )?);
+        tx.catalog_mut()
+            .replace(&key_header(id.0, TYPE_INODE), Some(value))?;
+        let stream_key = key_header(id.0, TYPE_DSTREAM_ID);
+        if !self.has_stream && size != 0 {
+            tx.catalog_mut()
+                .insert(&stream_key, Some(1u32.to_le_bytes().to_vec()))?;
+        }
+
+        let extents = |runs: &[Run], size: u64| {
+            spans(runs, 0, size.div_ceil(bs))
+                .into_iter()
+                .map(|run| {
+                    (
+                        file_key(id, run.start, bs),
+                        FileExtentVal {
+                            len_and_flags: run.blocks.saturating_mul(bs).into(),
+                            phys_block_num: run.phys.into(),
+                            crypto_id: 0.into(),
+                        }
+                        .as_bytes()
+                        .to_vec(),
+                    )
+                })
+                .collect::<BTreeMap<_, _>>()
+        };
+        reconcile(
+            tx.catalog_mut(),
+            extents(&self.runs, self.size),
+            extents(runs, size),
+        )?;
+        reconcile(
+            tx.extentref_mut(),
+            phys_records(id, &self.runs),
+            phys_records(id, runs),
+        )?;
+        Ok(())
+    }
+
+    pub(crate) fn written_ranges(
+        self,
         id: InodeId,
         bs: u64,
         hashes: &mut Vec<WrittenRange>,
     ) -> Result<(), txn::Error> {
-        let metadata = self.metadata(bs);
-        let raw = inode_record(tx, id)?;
-        let (mut ino, fields) =
-            InodeVal::read_from_prefix(&raw).map_err(|_| txn::Error::Corrupt("file inode"))?;
-        ino.mod_time = self.modified.into();
-        ino.change_time = self.changed.into();
-        ino.write_generation_counter = self.generation.into();
-        let previous = ino.internal_flags.get() & !INODE_IS_SPARSE;
-        ino.internal_flags = (previous
-            | if metadata.sparse_bytes != 0 {
-                INODE_IS_SPARSE
-            } else {
-                0
-            })
-        .into();
-        let stream = Dstream {
-            size: self.size.into(),
-            alloced_size: metadata.allocated.into(),
-            default_crypto_id: 0.into(),
-            total_bytes_written: self.bytes_written.into(),
-            total_bytes_read: self.bytes_read.into(),
-        };
-        let mut value = ino.as_bytes().to_vec();
-        value.extend(data_fields(fields, &stream, metadata.sparse_bytes)?);
-        tx.catalog_mut()
-            .replace(&key_header(id.0, TYPE_INODE), Some(value))?;
-        if !self.has_stream {
-            tx.catalog_mut().insert(
-                &key_header(id.0, TYPE_DSTREAM_ID),
-                Some(1u32.to_le_bytes().to_vec()),
-            )?;
-        }
-        let spans = self.spans(0, self.size.div_ceil(bs));
-        let records = spans
-            .iter()
-            .map(|run| {
-                (
-                    run.start,
-                    FileExtentVal {
-                        len_and_flags: run.blocks.saturating_mul(bs).into(),
-                        phys_block_num: run.phys.into(),
-                        crypto_id: 0.into(),
-                    },
-                )
-            })
-            .collect::<BTreeMap<_, _>>();
-        for &start in self.original.keys().filter(|id| !records.contains_key(id)) {
-            tx.catalog_mut().remove(&file_key(id, start, bs))?;
-        }
-        for (&start, val) in &records {
-            let key = file_key(id, start, bs);
-            let value = val.as_bytes();
-            match self.original.get(&start) {
-                Some(old) if old.as_bytes() == value => {}
-                Some(_) => tx.catalog_mut().replace(&key, Some(value.to_vec()))?,
-                None => tx.catalog_mut().insert(&key, Some(value.to_vec()))?,
-            }
-        }
-        for run in spans.into_iter().filter(|run| run.pending) {
-            let mut value = (PHYSICAL_EXTENT_NEW | run.blocks).to_le_bytes().to_vec();
-            value.extend_from_slice(&id.0.to_le_bytes());
-            value.extend_from_slice(&1u32.to_le_bytes());
-            tx.extentref_mut()
-                .insert(&key_header(run.phys, TYPE_PHYSICAL_EXTENT), Some(value))?;
-        }
         for (block, digest) in self.hashes {
             let offset = block.saturating_mul(bs);
             let len = self.size.saturating_sub(offset).min(bs);
@@ -569,6 +717,106 @@ impl FileData {
         }
         Ok(())
     }
+}
+
+pub(super) struct FileRemoval {
+    release: Vec<Extent>,
+    retire: Vec<Extent>,
+    records: BTreeMap<Vec<u8>, Vec<u8>>,
+}
+
+impl FileRemoval {
+    pub(super) fn apply(self, tx: &mut Txn, id: InodeId) -> Result<(), Error> {
+        reconcile(tx.extentref_mut(), self.records, BTreeMap::new())?;
+        tx.update_file_extents(&self.release, &self.retire)?;
+        tx.files.remove(&id);
+        Ok(())
+    }
+}
+
+pub(super) fn remove_data(tx: &Txn, id: InodeId) -> Result<FileRemoval, Error> {
+    let loaded;
+    let file = if let Some(file) = tx.files.get(&id) {
+        file
+    } else {
+        loaded = FileData::load(tx, id, tx.block_size())?;
+        &loaded
+    };
+    let (mut release, mut retire) = (Vec::new(), Vec::new());
+    for run in &file.runs {
+        let extent = Extent {
+            start: run.phys,
+            blocks: run.blocks,
+        };
+        if run.pending {
+            release.push(extent);
+        } else {
+            retire.push(extent);
+        }
+    }
+    Ok(FileRemoval {
+        release,
+        retire,
+        records: phys_records(id, &file.runs),
+    })
+}
+
+fn spans(runs: &[Run], start: u64, end: u64) -> Vec<Run> {
+    if start >= end {
+        return Vec::new();
+    }
+    let mut spans = Vec::new();
+    let first = runs.partition_point(|run| run.end() <= start);
+    let mut at = start;
+    for run in runs.iter().skip(first).take_while(|run| run.start < end) {
+        let next = run.start.max(at);
+        if at < next {
+            spans.push(Run::hole(at, next));
+        }
+        at = run.end().min(end);
+        spans.push(run.slice(next, at));
+    }
+    if at < end {
+        spans.push(Run::hole(at, end));
+    }
+    spans
+}
+
+fn reconcile(
+    tree: &mut crate::btree::MutTree,
+    old: BTreeMap<Vec<u8>, Vec<u8>>,
+    new: BTreeMap<Vec<u8>, Vec<u8>>,
+) -> Result<(), Error> {
+    for (key, value) in &new {
+        match old.get(key) {
+            Some(previous) if previous == value => {}
+            Some(previous) => {
+                if tree.get(key)?.and_then(|r| r.value).as_ref() != Some(previous) {
+                    return Err(Error::Corrupt("extent record differs from its file run"));
+                }
+                tree.replace(key, Some(value.clone()))?;
+            }
+            None => tree.insert(key, Some(value.clone()))?,
+        }
+    }
+    for (key, value) in old.iter().filter(|(key, _)| !new.contains_key(*key)) {
+        if tree.get(key)?.and_then(|r| r.value).as_ref() != Some(value) {
+            return Err(Error::Corrupt("extent record differs from its file run"));
+        }
+        tree.remove(key)?;
+    }
+    Ok(())
+}
+
+fn phys_records(id: InodeId, runs: &[Run]) -> BTreeMap<Vec<u8>, Vec<u8>> {
+    runs.iter()
+        .map(|run| {
+            let mut value = (PHYSICAL_EXTENT_NEW | run.blocks).to_le_bytes().to_vec();
+            value.extend_from_slice(&id.0.to_le_bytes());
+            value.extend_from_slice(&1u32.to_le_bytes());
+            (key_header(run.phys, TYPE_PHYSICAL_EXTENT).to_vec(), value)
+        })
+        .collect()
 }
 
 fn inode_record(tx: &Txn, id: InodeId) -> Result<Vec<u8>, txn::Error> {

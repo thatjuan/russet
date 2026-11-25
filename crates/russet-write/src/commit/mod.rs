@@ -312,7 +312,7 @@ impl<D: WritableDevice + 'static> Session<D> {
             Candidate::open(&prepared.container_superblock, &self.current).map_err(Error::Check)?;
         let mut ranges = std::mem::take(&mut prepared.written_ranges);
         ranges.extend_from_slice(written_ranges);
-        let report = check::delta(
+        let report = check::delta_for_session(
             &candidate,
             &self.current,
             &Expectation {
@@ -320,6 +320,7 @@ impl<D: WritableDevice + 'static> Session<D> {
                 created,
                 written_ranges: &ranges,
             },
+            self.created.ids(),
         );
         if !report.is_clean() {
             return Err(Error::Check(report));

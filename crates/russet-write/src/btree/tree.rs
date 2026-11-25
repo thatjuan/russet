@@ -52,6 +52,15 @@ pub struct MutTree {
     storage: Storage,
     info: BtreeInfo,
     lengths: LengthCounts,
+    undo: Option<Undo>,
+}
+
+struct Undo {
+    changed: BTreeMap<NodeId, Option<TreeNode>>,
+    removed: Vec<u64>,
+    next_id: u64,
+    info: BtreeInfo,
+    lengths: LengthCounts,
 }
 
 impl MutTree {
@@ -93,6 +102,7 @@ impl MutTree {
             root: NodeId::Existing(root),
             next_id: 0,
             cmp: Box::new(cmp),
+            undo: None,
             builder,
             object,
             storage,
@@ -327,6 +337,38 @@ impl MutTree {
         self.edit(key, Edit::Remove)
     }
 
+    /// Saves just the paths an operation edits, so a later failed edit can undo
+    /// earlier successful ones in the same operation.
+    pub(crate) fn begin_edits(&mut self) {
+        debug_assert!(self.undo.is_none());
+        self.undo = Some(Undo {
+            changed: BTreeMap::new(),
+            removed: Vec::new(),
+            next_id: self.next_id,
+            info: self.info,
+            lengths: self.lengths.clone(),
+        });
+    }
+
+    pub(crate) fn finish_edits(&mut self, keep: bool) {
+        if let Some(undo) = self.undo.take()
+            && !keep
+        {
+            for (id, node) in undo.changed {
+                match node {
+                    Some(node) => self.changed.insert(id, node),
+                    None => self.changed.remove(&id),
+                };
+            }
+            for oid in undo.removed {
+                self.removed.remove(&oid);
+            }
+            self.next_id = undo.next_id;
+            self.info = undo.info;
+            self.lengths = undo.lengths;
+        }
+    }
+
     /// Nodes to place at commit, in children-before-parents order. Physical trees
     /// include the full path above each changed node to let the caller rewrite pointers.
     pub fn changed_nodes(&self) -> impl Iterator<Item = ChangedNode<'_>> {
@@ -454,12 +496,23 @@ impl MutTree {
             plan.changed.insert(self.root, root);
         }
         if let Some(id) = plan.removed {
-            self.changed.remove(&id);
-            if let NodeId::Existing(oid) = id {
-                self.removed.insert(oid);
+            let previous = self.changed.remove(&id);
+            if let Some(undo) = &mut self.undo {
+                undo.changed.entry(id).or_insert(previous);
+            }
+            if let NodeId::Existing(oid) = id
+                && self.removed.insert(oid)
+                && let Some(undo) = &mut self.undo
+            {
+                undo.removed.push(oid);
             }
         }
-        self.changed.extend(plan.changed);
+        for (id, node) in plan.changed {
+            let previous = self.changed.insert(id, node);
+            if let Some(undo) = &mut self.undo {
+                undo.changed.entry(id).or_insert(previous);
+            }
+        }
         self.next_id = plan.next_id;
         self.info = info;
         self.lengths = lengths;

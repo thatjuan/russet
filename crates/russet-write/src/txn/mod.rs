@@ -143,6 +143,15 @@ pub struct Txn {
     block_size: u64,
 }
 
+fn subtract(range: Range<u64>, cut: &Range<u64>) -> impl Iterator<Item = Range<u64>> {
+    [
+        range.start..range.end.min(cut.start),
+        range.start.max(cut.end)..range.end,
+    ]
+    .into_iter()
+    .filter(|r| !r.is_empty())
+}
+
 impl Txn {
     /// Opens the stage A transaction views on a single plain volume. Call after
     /// admission to a writable mount and while holding the container's writer lock.
@@ -288,12 +297,30 @@ impl Txn {
         &mut self.counters
     }
 
+    /// Groups the tree and counter changes belonging to one catalog operation.
+    pub(crate) fn edit<R, E>(
+        &mut self,
+        operation: impl FnOnce(&mut Self) -> Result<R, E>,
+    ) -> Result<R, E> {
+        self.catalog.begin_edits();
+        self.extentref.begin_edits();
+        let counters = self.counters;
+        let result = operation(self);
+        self.catalog.finish_edits(result.is_ok());
+        self.extentref.finish_edits(result.is_ok());
+        if result.is_err() {
+            self.counters = counters;
+        }
+        result
+    }
+
     pub fn is_empty(&self) -> bool {
         self.catalog.changed_nodes().next().is_none()
             && self.extentref.changed_nodes().next().is_none()
             && self.counters == self.original_counters
             && self.data_extents.is_empty()
             && self.data_retired.is_empty()
+            && self.files.is_empty()
     }
 
     /// Reserves blocks for file data. The caller writes their contents and stages
@@ -350,18 +377,44 @@ impl Txn {
 
     /// Queues committed file data whose references the caller has removed.
     pub fn retire_data(&mut self, extent: Extent) -> Result<(), Error> {
-        let range = extent
-            .range()
-            .filter(|r| r.end <= self.allocator.committed_bitmap().len())
-            .ok_or(Error::Overflow)?;
-        if range
-            .into_iter()
-            .any(|block| !self.allocator.committed_bitmap().get(block))
-        {
-            return Err(Error::Corrupt("retiring data that was never committed"));
+        self.update_file_extents(&[], &[extent])
+    }
+
+    pub(crate) fn update_file_extents(
+        &mut self,
+        release: &[Extent],
+        retire: &[Extent],
+    ) -> Result<(), Error> {
+        for &extent in retire {
+            let range = extent
+                .range()
+                .filter(|r| r.end <= self.allocator.committed_bitmap().len())
+                .ok_or(Error::Overflow)?;
+            if range
+                .into_iter()
+                .any(|block| !self.allocator.committed_bitmap().get(block))
+            {
+                return Err(Error::Corrupt("retiring data that was never committed"));
+            }
         }
-        self.allocator.free_later(extent)?;
-        self.data_retired.push(extent);
+        self.allocator.update_file_extents(release, retire)?;
+        for cut in release.iter().filter_map(|e| e.range()) {
+            self.data_extents = self
+                .data_extents
+                .iter()
+                .filter_map(|e| e.range())
+                .flat_map(|range| subtract(range, &cut))
+                .map(|r| Extent {
+                    start: r.start,
+                    blocks: r.end.saturating_sub(r.start),
+                })
+                .collect();
+            self.streamed = std::mem::take(&mut self.streamed)
+                .into_iter()
+                .flat_map(|range| subtract(range, &cut))
+                .collect();
+        }
+        self.data_retired.extend_from_slice(retire);
         Ok(())
     }
 
@@ -384,7 +437,7 @@ impl Txn {
         let mut written_ranges = Vec::new();
         let block_size = self.block_size;
         for (inode, file) in std::mem::take(&mut self.files) {
-            file.stage(&mut self, inode, block_size, &mut written_ranges)?;
+            file.written_ranges(inode, block_size, &mut written_ranges)?;
         }
         let xid = self.xid();
         let ids = self.stage_catalog_mappings(xid)?;

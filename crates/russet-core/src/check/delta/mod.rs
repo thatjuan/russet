@@ -4,7 +4,7 @@ mod allocation;
 mod checkpoint;
 pub(super) mod metadata;
 
-use std::sync::Arc;
+use std::{collections::BTreeSet, sync::Arc};
 
 use sha2::{Digest, Sha256};
 
@@ -109,6 +109,11 @@ pub struct Expectation<'a> {
     pub written_ranges: &'a [WrittenRange],
 }
 
+pub(in crate::check) struct SessionExpectation<'a> {
+    pub operations: &'a Expectation<'a>,
+    pub previously_created: &'a BTreeSet<u64>,
+}
+
 /// Checks the changed metadata, allocations and staged operations. The committed
 /// checkpoint is the baseline for counts in untouched subtrees. A nonempty report
 /// means the new superblock must not be published.
@@ -117,8 +122,26 @@ pub fn delta(
     committed: &Container,
     expectation: &Expectation<'_>,
 ) -> Report {
+    delta_for_session(candidate, committed, expectation, &BTreeSet::new())
+}
+
+/// Also permits catalog mutations to objects created by earlier commits of this mount.
+pub fn delta_for_session(
+    candidate: &Candidate,
+    committed: &Container,
+    expectation: &Expectation<'_>,
+    previously_created: &BTreeSet<u64>,
+) -> Report {
     let mut findings = Findings::default();
-    check(candidate, committed, expectation, &mut findings);
+    check(
+        candidate,
+        committed,
+        SessionExpectation {
+            operations: expectation,
+            previously_created,
+        },
+        &mut findings,
+    );
     Report {
         findings: findings.0,
         notes: Vec::new(),
@@ -128,7 +151,7 @@ pub fn delta(
 fn check(
     candidate: &Candidate,
     committed: &Container,
-    expectation: &Expectation<'_>,
+    session: SessionExpectation<'_>,
     findings: &mut Findings,
 ) {
     let new = &candidate.container;
@@ -146,8 +169,8 @@ fn check(
         );
         return;
     }
-    let writes = merge(expectation.written_blocks.iter().copied());
-    for &(start, len) in expectation.written_blocks {
+    let writes = merge(session.operations.written_blocks.iter().copied());
+    for &(start, len) in session.operations.written_blocks {
         if len == 0
             || start
                 .checked_add(len)
@@ -172,7 +195,7 @@ fn check(
         );
         return;
     };
-    if let Err(err) = metadata::check(committed, new, &allocation, expectation, findings) {
+    if let Err(err) = metadata::check(committed, new, &allocation, &session, findings) {
         findings.add(
             Invariant::Objects,
             None,

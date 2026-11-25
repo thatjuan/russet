@@ -396,6 +396,7 @@ struct DrecRec {
 struct XattrRec {
     oid: u64,
     name: Vec<u8>,
+    flags: u16,
     stream: Option<XattrDstream>,
 }
 
@@ -578,7 +579,12 @@ impl Catalog {
                     }
                     None
                 };
-                self.xattrs.push(XattrRec { oid, name, stream });
+                self.xattrs.push(XattrRec {
+                    oid,
+                    name,
+                    flags,
+                    stream,
+                });
             }
             TYPE_FILE_EXTENT => {
                 let (Some(logical), Ok((ext, _))) =
