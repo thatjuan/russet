@@ -15,7 +15,8 @@ use crate::device::{Op, RecordingDevice};
 
 use super::*;
 
-const NOW: u64 = 1_800_000_000_000_000_000;
+// After plain-ci was created and before the clocks on the acceptance hosts.
+const NOW: u64 = 1_795_500_000_000_000_000;
 const NAME: &[u8] = b"russet-commit";
 const BS: u64 = 4096;
 
