@@ -178,6 +178,10 @@ Built before the writer, and run against macOS's own images first: every check m
 
 A crash state must open as exactly the state before or after a commit, pass the full checker, and hold everything whose `fsync` had returned. On a damaged image no block allocated in the original may change.
 
+`russet-write` has a `crash` feature for the test runner. It generates ordered prefixes, subsets immediately before flushes and after `fsync` returns, and torn writes at 512-byte boundaries. Each small interval gets every subset up to ten writes. Larger intervals get 200 deterministic subsets, including the empty and full sets. Each subset has one seeded persistence order. Each worker replays onto its own memory device, opens the result with the reader, runs `check::full`, and compares the visible tree and file and attribute content hashes with the models. Each verdict also checks the contents promised by the return markers at that point. The acceptance experiment records the test log and runs both fault controls. See [the results](format/acceptance.md#crash-states-on-spider).
+
+The writer supplies an adapter that executes `russet-model` operations and returns their results. Feed all device writes and flushes through `RecordingDevice` beneath the guard and call `mark_synced` at each successful `fsync` or `fsyncdir` return, with the operation's zero-based index in that workload. Run one candidate commit at a time. Supply the starting image and its model alongside the operations included in that commit. When exercising a sequence of commits, capture those inputs at each boundary. Use raw stored owner and group IDs and known hashes for the starting content. Encrypted test volumes also need their volume key.
+
 ## Experiments first
 
 Each is a script and a byte comparison, run in a macOS VM through the harness, with its findings written to `docs/format/`.

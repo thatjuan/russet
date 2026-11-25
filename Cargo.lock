@@ -1051,8 +1051,11 @@ dependencies = [
 name = "russet-accept"
 version = "0.1.0"
 dependencies = [
+ "flate2",
  "russet-core",
+ "russet-model",
  "russet-write",
+ "serde_json",
  "zerocopy",
 ]
 

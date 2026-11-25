@@ -16,6 +16,12 @@ russet-core = { version = "0.1.0", path = "../../../crates/russet-core" }
 russet-write = { version = "0.1.0", path = "../../../crates/russet-write" }
 zerocopy = "0.8"
 
+[dev-dependencies]
+flate2 = "1"
+russet-model = { path = "../../../crates/russet-model" }
+russet-write = { path = "../../../crates/russet-write", features = ["crash"] }
+serde_json = "1"
+
 # An experiment, not a parser the mount relies on: the binaries' lint set.
 [lints.rust]
 unsafe_code = "forbid"

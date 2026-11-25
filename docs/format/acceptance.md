@@ -75,6 +75,27 @@ With these three kept, every variant above except `empty` passes before and afte
 
 WRITE-DESIGN.md's step A stands otherwise; these points go to #56 with the rest of the experiments' changes.
 
+## Crash states on spider
+
+`accept <image> base <write-log>` records the `base` transaction on a copy of `plain-ci`, with an `fsync` return marker after the superblock flush and before the block-0 write. The workload creates `russet-accept` with mode `0644`, then syncs it. The fixture's manifest supplies the expected tree and contents. The test reads raw owner and group IDs from the original fixture where macOS displayed the mounting user's IDs for owner or group 99.
+
+| Recorded log | States | Before | After | Failures |
+|---|---:|---:|---:|---:|
+| Original | 416 | 395 | 21 | 0 |
+| Superblock moved before the first flush | 414 | 341 | 22 | 51 |
+| Superblock flush removed, `fsync` return kept | 425 | 394 | 25 | 6 |
+
+The first reordered-write failure opened a checkpoint with a corrupt B-tree node checksum. All six failures without the superblock flush opened the old tree after `fsync` had returned, with `russet-accept` missing.
+
+On spider's Ryzen 9 9955HX, the release-mode runner judged 10,400 states from repeated sweeps of the original `plain-ci` log in 31.91 seconds, or 326 states per second. Every state was materialized and checked, including the full file and attribute hashes.
+
+Run both sweeps on spider from the repository root.
+
+```sh
+cargo test --release -p russet-accept acceptance_crashes -- --ignored --nocapture
+cargo test --release -p russet-accept crash_judging_rate -- --ignored --nocapture
+```
+
 ## macOS 26, and the harness on the way
 
 The macOS 26 pass has not run. VMPal on main-mac stopped finishing VM operations. After a forced stop of `russet-macos27` at 02:03 UTC, that VM stayed in "starting", and VMPal then gave up on reverting `russet-macos26` after 10 minutes, twice. Juan asked that VMPal not be restarted, so the pass waits for it.
