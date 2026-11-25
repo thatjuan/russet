@@ -1,7 +1,7 @@
 //! Walking a B-tree node by node. Every node is read and verified, its header checked
-//! against the identifier that led to it, and its keys checked to be in order and within
-//! the bounds its parent's keys set. The tree info's key and node counts are checked
-//! once the walk ends.
+//! against the identifier that led to it, and its keys checked to be in order, the first
+//! equal to its parent's key for it and the last below the next. Only the root may be
+//! empty. The tree info's key and node counts are checked once the walk ends.
 
 use std::cmp::Ordering;
 use std::collections::HashSet;
@@ -282,10 +282,19 @@ impl Tree<'_> {
         }
     }
 
-    /// Keys strictly increase within the node, the first is not below the parent's key
-    /// for it, and the last is below the parent's next key.
+    /// Keys strictly increase within the node, the first equals the parent's key for it,
+    /// and the last is below the parent's next key. Only a root may hold no entries:
+    /// `fsck_apfs` rejects an empty node below it.
     fn check_keys(&self, node: &Node, pending: &Pending, addr: u64, findings: &mut Findings) {
         let cmp = self.cmp;
+        if node.is_empty() && !node.is_root() {
+            findings.add(
+                Invariant::Trees,
+                Some(addr),
+                Some(pending.oid),
+                format!("{}: a node below the root with no entries", self.what),
+            );
+        }
         let mut previous: Option<&[u8]> = None;
         for i in 0..node.len() {
             let Some(key) = node.key(i) else {
@@ -305,12 +314,14 @@ impl Tree<'_> {
                     ),
                 );
             }
-            if i == 0 && !pending.low.is_empty() && cmp(key, &pending.low) == Ordering::Less {
+            // `fsck_apfs` wants an index entry's key equal to its child's first key, not
+            // only at or below it ("minkey is less than index 0 (should be equal)").
+            if i == 0 && !pending.low.is_empty() && cmp(key, &pending.low) != Ordering::Equal {
                 findings.add(
                     Invariant::Trees,
                     Some(addr),
                     None,
-                    format!("{}: first key below its parent's key", self.what),
+                    format!("{}: first key differs from its parent's key", self.what),
                 );
             }
             if let Some(high) = &pending.high
