@@ -9,6 +9,7 @@ use std::collections::{BTreeMap, HashSet};
 use crate::btree::{FixedSizes, KeyCmp, MAX_DEPTH, Node, read_root};
 use crate::device::Blocks;
 use crate::ondisk::object::{OBJ_STORAGE_MASK, TYPE_BTREE, TYPE_BTREE_NODE, TYPE_MASK};
+use crate::ondisk::spaceman::TYPE_SPACEMAN_FREE_QUEUE;
 
 use super::{Findings, Invariant};
 
@@ -563,11 +564,14 @@ impl Tree<'_> {
         sizes: Option<FixedSizes>,
         findings: &mut Findings,
     ) {
-        if let Some(want) = sizes.and_then(|s| fixed_toc(s, node))
-            && node.toc_len() != want
+        let ghosts = self.subtype == TYPE_SPACEMAN_FREE_QUEUE;
+        if let Some(capacity) = sizes.and_then(|s| fixed_toc(s, node))
+            && !table_ok(node.toc_len(), node.len(), capacity, ghosts)
         {
+            let want = if ghosts { "at least " } else { "" };
             let msg = format!(
-                "{}: table of contents of {} bytes, where a fixed-size node at level {} has {want}",
+                "{}: table of contents of {} bytes, where a fixed-size node at level {} has \
+                 {want}{capacity}",
                 self.what,
                 node.toc_len(),
                 node.level()
@@ -679,10 +683,26 @@ impl Tree<'_> {
     }
 }
 
-/// The table of contents macOS gives every node of a fixed-size tree: room for as many
+/// Whether a fixed-size node's table of contents of `toc` bytes, holding `entries`, is
+/// one macOS writes for a table of `capacity`. An object map's tables are exactly the
+/// capacity. A free queue's leaves hold ghosts, entries without values, and macOS grows
+/// their tables past the capacity in steps of eight entries as they fill (608 to 704
+/// bytes seen after macOS 27 and 26 wrote round-trip images, which `fsck_apfs` passed),
+/// so there a table is at least the capacity, whole steps of eight, and room for its
+/// entries.
+fn table_ok(toc: usize, entries: usize, capacity: usize, ghosts: bool) -> bool {
+    const STEP: usize = 8 * 4;
+    if !ghosts {
+        return toc == capacity;
+    }
+    toc >= capacity && toc.is_multiple_of(STEP) && entries.saturating_mul(4) <= toc
+}
+
+/// The table of contents macOS gives a node of a fixed-size tree: room for as many
 /// entries as the node could hold, in steps of eight, an index entry's value being its
 /// child's 8-byte identifier. Every fixed-size node of the fixtures has it, and
 /// `fsck_apfs` rejects an object-map index root without it ("invalid btn_table_space").
+/// A free queue's leaves may grow past it (`table_ok`).
 fn fixed_toc(sizes: FixedSizes, node: &Node) -> Option<usize> {
     const NODE_HEADER: usize = 56;
     const FOOTER: usize = 40;
@@ -696,4 +716,23 @@ fn fixed_toc(sizes: FixedSizes, node: &Node) -> Option<usize> {
     };
     let entries = space.checked_div(sizes.key.checked_add(val)?.checked_add(ENTRY)?)?;
     entries.checked_next_multiple_of(8)?.checked_mul(ENTRY)
+}
+
+#[cfg(test)]
+mod table_tests {
+    use super::table_ok;
+
+    #[test]
+    fn free_queue_tables_may_grow_past_their_capacity_as_macos_grows_them() {
+        // An object map: exactly the capacity.
+        assert!(table_ok(448, 100, 448, false));
+        assert!(!table_ok(480, 100, 448, false));
+        // A main free queue's leaf as macOS 27 and 26 left them: 576 to 704 bytes.
+        for toc in [576, 608, 640, 672, 704] {
+            assert!(table_ok(toc, toc / 4, 576, true), "{toc}");
+        }
+        assert!(!table_ok(544, 100, 576, true));
+        assert!(!table_ok(620, 100, 576, true));
+        assert!(!table_ok(608, 153, 576, true));
+    }
 }
