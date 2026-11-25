@@ -251,17 +251,13 @@ impl<'a> Chain<'a> {
         for op in mac_ops.iter().skip(directed.len()) {
             let _ = after.apply(op);
         }
-        // The path must still name the same node under the same spelling, since macOS's
-        // manifest is looked up by it, and that node must hold the same content.
+        // The node must still be there, under whatever name, with the same content.
         let promised = rewritten.as_ref().and_then(|p| {
-            let sha = |m: &Model| m.entries().into_iter().find(|e| &e.path == p)?.sha256;
+            let sha = |m: &Model, p: &str| m.entries().into_iter().find(|e| e.path == p)?.sha256;
             let node = free.resolve(p).ok()?;
-            let kept = after
-                .paths()
-                .into_iter()
-                .any(|(q, id)| &q == p && id == node);
-            let content = sha(&free)?;
-            (kept && sha(&after).as_ref() == Some(&content)).then_some(content)
+            let (now, _) = after.paths().into_iter().find(|(_, id)| *id == node)?;
+            let content = sha(&free, p)?;
+            (sha(&after, &now).as_ref() == Some(&content)).then_some(content)
         });
         let ops_file = self.dir.join(format!("{name}.ops.jsonl"));
         let lines: String = mac_ops.iter().map(|op| op.to_line() + "\n").collect();
@@ -321,20 +317,31 @@ impl<'a> Chain<'a> {
             self.crypto_users = Some(same);
         }
         // macOS's append and rewrite: both must succeed, and the file must then hold what
-        // the model says, when nothing later changed it.
+        // the model says, when nothing later changed it. macOS's walks find it by inode,
+        // since its name can change in ways the model does not follow: macOS gives a
+        // directory renamed to its own other spelling that spelling, where Linux keeps
+        // the old one.
         if let Some(path) = rewritten {
             let results = read("ops-results.txt")?;
             let answers: Vec<&str> = results.lines().take(directed.len()).collect();
             if answers.iter().any(|a| *a != "ok") {
                 failures.push(format!("macOS append or rewrite of {path}: {answers:?}"));
             }
-            let second: Value =
-                serde_json::from_str(&read("manifest2.json")?).map_err(|e| e.to_string())?;
-            let found = second["entries"]
-                .as_array()
-                .and_then(|e| e.iter().find(|e| e["path"] == path.as_str()))
-                .and_then(|e| e["sha256"].as_str())
-                .map(str::to_owned);
+            let walk = |file: &str| -> Result<Value, String> {
+                serde_json::from_str(&read(file)?).map_err(|e| e.to_string())
+            };
+            let (first, second) = (walk("manifest1.json")?, walk("manifest2.json")?);
+            let entry = |m: &Value, key: &str, want: &Value| {
+                m["entries"]
+                    .as_array()
+                    .and_then(|e| e.iter().find(|e| &e[key] == want))
+                    .cloned()
+            };
+            let inode =
+                entry(&first, "path", &Value::from(path.as_str())).map(|e| e["inode"].clone());
+            let found = inode
+                .and_then(|i| entry(&second, "inode", &i))
+                .and_then(|e| e["sha256"].as_str().map(str::to_owned));
             if let Some(want) = &promised
                 && found.as_ref() != Some(want)
             {
