@@ -329,6 +329,27 @@ for mode in read-only read-write; do
     fi
 done
 
+echo "== a burst of small files commits for room instead of failing"
+# Each file with staged data raises the room a write reserves for the transaction's
+# metadata, so within one transaction a few hundred files of data come to more than
+# plain-ci has above its floor. The mount must commit and go on, as it did not when the
+# gate's copy-tree run (#72) wrote 10,000 files with cp -r and got ENOSPC.
+fresh
+mount_rw
+python3 - "$mnt" <<'PY' || fail "a write in the burst failed"
+import os, sys
+os.mkdir(os.path.join(sys.argv[1], "burst"))
+block = os.urandom(4096)
+for i in range(400):
+    with open(os.path.join(sys.argv[1], "burst", f"f{i:03}"), "wb") as f:
+        f.write(block)
+PY
+unmount_rw || fail "russet unmount after the burst"
+check_image "the burst"
+"$russet" mount "$img" "$mnt" 2>/dev/null
+[[ $(find "$mnt/burst" -type f -size 4k | wc -l) -eq 400 ]] || fail "the burst's files did not all survive"
+fusermount3 -u "$mnt"
+
 echo "== a file whose fsync returned survives SIGKILL of the server and its keeper"
 fresh
 mount_rw
