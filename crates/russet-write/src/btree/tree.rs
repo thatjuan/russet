@@ -580,8 +580,10 @@ impl MutTree {
             Vec::new()
         } else {
             let left_toc = if root { 0 } else { node.toc_len };
+            let (points, left_toc) = self.split_points(&node, left_toc)?;
+            node.toc_len = left_toc;
             let mut right = Vec::new();
-            for at in self.split_points(&node, left_toc)?.into_iter().rev() {
+            for at in points.into_iter().rev() {
                 let piece = TreeNode {
                     level: node.level,
                     toc_len: 0,
@@ -674,14 +676,31 @@ impl MutTree {
         }
     }
 
-    /// Where to split a node that no longer fits: in two if a split exists where both
-    /// halves fit, otherwise in three. Three are needed when a record near the largest
-    /// a node holds, such as an embedded attribute of 3,804 bytes, joins a full node:
-    /// then no split in two leaves room for it on either side.
-    fn split_points(&self, node: &TreeNode, left_toc: usize) -> Result<Vec<usize>, Error> {
-        if let Ok(at) = self.split_point(node, left_toc) {
-            return Ok(vec![at]);
+    /// Where to split a node that no longer fits, and the table its left piece keeps.
+    /// In two if a split exists where both halves fit, otherwise in three. Three are
+    /// needed when a record near the largest a node holds, such as an embedded
+    /// attribute of 3,804 bytes, joins a full node: then no split in two leaves room
+    /// for it on either side. The left piece keeps the node's table where it can, and
+    /// otherwise takes the smallest, as every new piece does.
+    fn split_points(&self, node: &TreeNode, left_toc: usize) -> Result<(Vec<usize>, usize), Error> {
+        // The node's own table first, then the smallest; once if they are the same.
+        let tables = [Some(left_toc), (left_toc != 0).then_some(0)];
+        let tables = tables.iter().flatten();
+        for &toc in tables.clone() {
+            if let Ok(at) = self.split_point(node, toc) {
+                return Ok((vec![at], toc));
+            }
         }
+        for &toc in tables {
+            if let Ok(points) = self.split_three(node, toc) {
+                return Ok((points, toc));
+            }
+        }
+        Err(Error::NodeFull)
+    }
+
+    /// The split in three whose largest piece is smallest.
+    fn split_three(&self, node: &TreeNode, left_toc: usize) -> Result<Vec<usize>, Error> {
         // before[k]: the packed bytes of the first k entries.
         let mut before = vec![0usize];
         for e in &node.entries {

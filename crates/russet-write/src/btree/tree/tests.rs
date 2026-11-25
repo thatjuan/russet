@@ -570,6 +570,35 @@ fn size_errors_leave_the_tree_unchanged() {
     disk.check(&tree, Kind::Catalog, &BTreeMap::new());
 }
 
+/// A record near the largest a node holds, first in a crowded leaf read from disk: the
+/// leaf's own table leaves no room for it beside the record, so the left piece takes
+/// the smallest table, as a new piece does. The operation fuzzer found it replacing an
+/// attribute with one of 3,804 bytes.
+#[test]
+fn a_large_first_record_lets_its_leaf_take_a_smaller_table() {
+    let disk = Image::new();
+    let kind = Kind::Catalog;
+    let mut tree = disk.empty(kind);
+    let mut expected = BTreeMap::new();
+    let mut keys: Vec<_> = (0..200).map(|i| kind.key(i * 64)).collect();
+    for key in &keys {
+        tree.insert(key, Some(vec![7; 40])).unwrap();
+        expected.insert(key.clone(), Some(vec![7; 40]));
+    }
+    // The tables a commit gives these nodes, as a later transaction reads them back.
+    for node in tree.changed.values_mut() {
+        // Eight entries at a time, of 8 bytes each in a tree of variable-size records.
+        node.toc_len = node.entries.len().next_multiple_of(8) * 8;
+    }
+    keys.sort_by(|a, b| kind.cmp(a, b));
+    let first = tree.node(tree.root()).unwrap().entries[0].child().unwrap();
+    assert!(tree.node(first).unwrap().toc_len >= 256);
+    let large = vec![9; 3807];
+    tree.replace(&keys[0], Some(large.clone())).unwrap();
+    expected.insert(keys[0].clone(), Some(large));
+    disk.check(&tree, kind, &expected);
+}
+
 #[test]
 fn every_plain_ci_catalog_leaf_rebuilds_with_the_same_records() {
     let mut image = Vec::new();
