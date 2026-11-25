@@ -32,13 +32,18 @@ harness_lock "$@"
 	exit 1
 }
 run=/Volumes/ExtendedStorage/development/russet-harness/acceptance-$(date -u +%Y%m%dT%H%M%S)-$$
+rm -rf "$out"
+mkdir -p "$out"
 "${to_host[@]}" mkdir -p "$run"
-trap '"${to_host[@]}" rm -rf "$run"' EXIT
+# Whatever happens, bring back what the host wrote, then delete the run folder.
+finish() {
+	"${to_host[@]}" "[ -d $run/out ] && tar -C $run/out -czf - ." | tar -C "$out" -xmzf - 2>/dev/null || true
+	"${to_host[@]}" rm -rf "$run"
+}
+trap finish EXIT
 on_host() { "${to_host[@]}" "RUN=$run bash $run/guest.sh $(printf '%q ' "$@")"; }
 push() { tar -C "$(dirname "$1")" -cSf - "$(basename "$1")" | "${to_host[@]}" "tar -C $run -xf -"; }
 
-rm -rf "$out"
-mkdir -p "$out"
 push "$here/guest.sh"
 for v in "${variants[@]}"; do
 	echo "$name: $v"
@@ -59,5 +64,6 @@ on_host "$run/events.img" events events
 echo "$name: events-control"
 push "$out/events-control.img"
 on_host "$run/events-control.img" events-control events
-"${to_host[@]}" "tar -C $run/out -czf - ." | tar -C "$out" -xmzf -
+finish
+trap - EXIT
 python3 "$here/analyze.py" "$work" "$name" "$here/results/$name"

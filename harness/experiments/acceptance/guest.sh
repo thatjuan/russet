@@ -46,7 +46,8 @@ vol=${container}s1
 mount_rw() { diskutil mount nobrowse -mountOptions noowners -mountPoint "$mnt" "$vol"; }
 
 if [[ $mode == prep ]]; then
-	mount_rw >/dev/null && echo before >"$mnt/mac-before" && diskutil unmount "$mnt" >/dev/null
+	{ mount_rw || { sleep 5; mount_rw; }; } >"$out/prep.txt" 2>&1 &&
+		echo before >"$mnt/mac-before" && diskutil unmount "$mnt" >>"$out/prep.txt" 2>&1
 	exit $?
 fi
 
