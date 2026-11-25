@@ -141,6 +141,16 @@ impl<D: WritableDevice + 'static> Session<D> {
         self.created.contains(inode)
     }
 
+    /// Creates the rollback file now rather than at the first write, for a caller that
+    /// cannot create files later, such as a mount that confines itself once mounted.
+    /// It saves the fixed areas and writes nothing to the image.
+    pub fn start_rollback(&mut self) -> Result<(), Error> {
+        self.require_writable()?;
+        let result = self.start_journal();
+        self.latch(&result);
+        result
+    }
+
     pub fn begin(&self) -> Result<Txn, Error> {
         self.require_writable()?;
         Txn::begin(&self.current).map_err(Into::into)

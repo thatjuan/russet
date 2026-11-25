@@ -25,6 +25,8 @@ use zerocopy::{FromBytes, IntoBytes};
 use crate::eligibility::{may_create_in, may_modify, name_ok};
 use crate::txn::Txn;
 
+mod attr;
+pub use attr::{AttrChange, setattr};
 pub(crate) mod file;
 pub use file::{StagedData, read_staged, staged_data, write};
 

@@ -209,7 +209,7 @@ impl<'a> DrecKey<'a> {
 }
 
 /// Decodes a directory-entry value under the name from its key.
-pub(crate) fn decode_drec(name: &[u8], val: &[u8], at: u64) -> Result<DirEntry> {
+pub fn decode_drec(name: &[u8], val: &[u8], at: u64) -> Result<DirEntry> {
     let (drec, _) = DrecVal::ref_from_prefix(val).map_err(|_| corrupt("directory entry", at))?;
     let kind = FileKind::from_dt(drec.flags.get() & DREC_TYPE_MASK)
         .ok_or(corrupt("directory entry type", at))?;
@@ -221,7 +221,7 @@ pub(crate) fn decode_drec(name: &[u8], val: &[u8], at: u64) -> Result<DirEntry> 
 }
 
 /// Decodes an inode record's value, with the extended fields it carries.
-pub(crate) fn decode_inode(id: InodeId, val: &[u8], at: u64) -> Result<Inode> {
+pub fn decode_inode(id: InodeId, val: &[u8], at: u64) -> Result<Inode> {
     let (ino, rest) = InodeVal::ref_from_prefix(val).map_err(|_| corrupt("inode record", at))?;
     let mode = ino.mode.get();
     let kind = FileKind::from_dt((mode & S_IFMT) >> 12).ok_or(corrupt("inode mode", at))?;

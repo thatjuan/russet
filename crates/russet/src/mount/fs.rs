@@ -1,8 +1,15 @@
 //! The FUSE file system: answers kernel requests from an open `Volume`.
 //!
-//! The volume never changes, so every answer is cached by the kernel for as long as it
-//! allows, and the server keeps no table of nodes: FUSE node 1 is the root (inode 2 on
-//! disk), and every other node number is the inode identifier.
+//! The server keeps no table of nodes: FUSE node 1 is the root (inode 2 on disk), and
+//! every other node number is the inode identifier. On a read-only mount the volume
+//! never changes, so every answer is cached by the kernel for as long as it allows.
+//!
+//! A read-write mount has a `Writer`. Creations, `setattr` of mode and times on what
+//! the mount created, `fsync` and `statfs` go to it, and so do reads of the inodes its
+//! open transaction has touched. The kernel updates its own caches for the operations
+//! it sends, so attributes and positive entries keep their lifetimes; negative entries
+//! get none, since a name can come to exist under another spelling. Every other change
+//! is refused with `EPERM`, or `EROFS` once the mount has fallen back to read-only.
 
 use std::cell::RefCell;
 use std::collections::HashSet;
@@ -15,14 +22,17 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use fuser::{
     BsdFileFlags, CopyFileRangeFlags, Errno, FileAttr, FileHandle, FileType, Filesystem,
-    Generation, INodeNo, InitFlags, KernelConfig, LockOwner, OpenFlags, Owner, RenameFlags,
-    ReplyAttr, ReplyCreate, ReplyData, ReplyDirectory, ReplyDirectoryPlus, ReplyEmpty, ReplyEntry,
-    ReplyOpen, ReplyStatfs, ReplyStatx, ReplyWrite, ReplyXattr, Request, StatxAttr,
+    FopenFlags, Generation, INodeNo, InitFlags, KernelConfig, LockOwner, OpenFlags, Owner,
+    RenameFlags, ReplyAttr, ReplyCreate, ReplyData, ReplyDirectory, ReplyDirectoryPlus, ReplyEmpty,
+    ReplyEntry, ReplyOpen, ReplyStatfs, ReplyStatx, ReplyWrite, ReplyXattr, Request, StatxAttr,
     StatxAttributes, StatxMask, TimeOrNow, WriteFlags,
 };
 use log::{debug, warn};
 use russet_core::device::AlignedBuf;
 use russet_core::{DirCursor, Error, FileKind, Inode, InodeId, Volume};
+use russet_write::ops::AttrChange;
+
+use super::writer::{Kind, Writer};
 
 /// The longest lifetime the kernel accepts for entries and attributes. It converts the
 /// seconds to a signed time and clamps large values, so this is the largest safe value.
@@ -33,7 +43,8 @@ const MAX_BACKGROUND: u16 = 64;
 const CONGESTION_THRESHOLD: u16 = 48;
 /// The capabilities asked for at init, each with the name it is logged under.
 /// `FUSE_READDIRPLUS_AUTO` is left out: with it the kernel lists most of a large
-/// directory with plain readdir and then looks up each name.
+/// directory with plain readdir and then looks up each name. Neither the writeback
+/// cache nor `FUSE_ATOMIC_O_TRUNC` is asked for, on any mount.
 const CAPABILITIES: [(&str, InitFlags); 6] = [
     ("async reads", InitFlags::FUSE_ASYNC_READ),
     (
@@ -52,6 +63,8 @@ const ROOT_INODE: u64 = 2;
 const DOT_ENTRIES: u64 = 2;
 /// At most this many lines a second about corrupt or unreadable objects.
 const LOG_LINES_PER_SECOND: u32 = 10;
+/// The file handle of a file opened for writing; reads use 0.
+const WRITE_HANDLE: FileHandle = FileHandle(1);
 /// The attribute name of the sandbox probe in `getxattr`.
 #[cfg(debug_assertions)]
 const SANDBOX_PROBE: &str = "russet.debug.open-etc-passwd";
@@ -63,7 +76,9 @@ thread_local! {
 
 /// The file system served over FUSE.
 pub struct RussetFs {
+    /// The volume of a read-only mount; a read-write mount reads the writer's.
     volume: Arc<Volume>,
+    writer: Option<Arc<Writer>>,
     /// The owner every inode is reported with; `None` reports the stored owner.
     owner: Option<(u32, u32)>,
     block_size: u32,
@@ -80,9 +95,15 @@ pub static READS: AtomicU64 = AtomicU64::new(0);
 pub static READ_BYTES: AtomicU64 = AtomicU64::new(0);
 
 impl RussetFs {
-    pub fn new(volume: Arc<Volume>, owner: Option<(u32, u32)>, block_size: u32) -> Self {
+    pub fn new(
+        volume: Arc<Volume>,
+        writer: Option<Arc<Writer>>,
+        owner: Option<(u32, u32)>,
+        block_size: u32,
+    ) -> Self {
         Self {
             volume,
+            writer,
             owner,
             block_size,
             log: RateLimitedLog::default(),
@@ -91,6 +112,14 @@ impl RussetFs {
 
     fn count(&self) {
         REQUESTS.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// The committed volume.
+    fn volume(&self) -> Arc<Volume> {
+        match &self.writer {
+            Some(writer) => writer.reader(),
+            None => Arc::clone(&self.volume),
+        }
     }
 
     /// Logs `err` within the rate limit and returns the errno for it.
@@ -104,11 +133,53 @@ impl RussetFs {
         Errno::EIO
     }
 
+    /// The errno for a change this mount does not make: `EPERM` while it writes,
+    /// `EROFS` on a read-only mount or one that has fallen back to read-only.
+    fn refused(&self) -> Errno {
+        match &self.writer {
+            Some(writer) if writer.failure().is_none() => Errno::EPERM,
+            _ => Errno::EROFS,
+        }
+    }
+
+    /// The lifetime of a negative entry.
+    fn negative_ttl(&self) -> Duration {
+        if self.writer.is_some() {
+            Duration::ZERO
+        } else {
+            FOREVER
+        }
+    }
+
+    /// Inode `id`, from the open transaction when it has touched it.
+    fn inode(&self, id: InodeId) -> Result<Inode, Errno> {
+        if let Some(found) = self.writer.as_ref().and_then(|w| w.staged_inode(id)) {
+            return found;
+        }
+        self.volume().inode(id).map_err(|e| self.errno(&e))
+    }
+
+    /// Whether `id` exists only in the open transaction, not yet on the device.
+    fn unborn(&self, id: InodeId) -> bool {
+        self.writer
+            .as_ref()
+            .and_then(|w| w.staged_inode(id))
+            .is_some_and(|staged| staged.is_ok() && self.volume().inode(id).is_err())
+    }
+
+    /// The target of symlink `id`, from the open transaction when it has touched it.
+    fn link(&self, id: InodeId) -> Result<Vec<u8>, Errno> {
+        if let Some(found) = self.writer.as_ref().and_then(|w| w.staged_link(id)) {
+            return found;
+        }
+        self.volume().read_link(id).map_err(|e| self.errno(&e))
+    }
+
     /// The attributes of `inode` as the kernel sees them.
-    fn attr(&self, inode: &Inode) -> Result<FileAttr, Error> {
+    fn attr(&self, inode: &Inode) -> Result<FileAttr, Errno> {
         // A symlink's size is its target's length; the target is an attribute.
         let size = match inode.kind {
-            FileKind::Symlink => self.volume.read_link(inode.id)?.len() as u64,
+            FileKind::Symlink => self.link(inode.id)?.len() as u64,
             _ => inode.size,
         };
         let (uid, gid) = self.owner.unwrap_or((inode.uid, inode.gid));
@@ -136,16 +207,16 @@ impl RussetFs {
         })
     }
 
-    fn inode_attr(&self, id: InodeId) -> Result<FileAttr, Error> {
-        self.attr(&self.volume.inode(id)?)
+    fn inode_attr(&self, id: InodeId) -> Result<FileAttr, Errno> {
+        self.attr(&self.inode(id)?)
     }
 
     /// The directory that holds `dir`; the root is its own parent.
-    fn parent(&self, dir: InodeId) -> Result<InodeId, Error> {
-        if dir == self.volume.root() {
+    fn parent(&self, dir: InodeId) -> Result<InodeId, Errno> {
+        if dir.0 == ROOT_INODE {
             return Ok(dir);
         }
-        Ok(self.volume.inode(dir)?.parent)
+        Ok(self.inode(dir)?.parent)
     }
 
     /// The cursor to resume a listing at, from a request offset (0, 1 and 2 are the
@@ -156,6 +227,67 @@ impl RussetFs {
             .filter(|&c| c > 0)
             .map(DirCursor)
     }
+
+    /// Lists `dir` after listing offset `offset`, calling `f` with each entry and its
+    /// offset until it returns false: from the open transaction when it has touched
+    /// `dir`, otherwise from the volume.
+    fn list(
+        &self,
+        dir: InodeId,
+        offset: u64,
+        f: &mut dyn FnMut(&russet_core::DirEntry, u64) -> bool,
+    ) -> Result<(), Errno> {
+        let after = Self::cursor(offset);
+        let at = |cursor: DirCursor| cursor.0.saturating_add(DOT_ENTRIES);
+        if let Some(staged) = self
+            .writer
+            .as_ref()
+            .and_then(|w| w.staged_listing(dir, after))
+        {
+            for (entry, cursor) in staged? {
+                if !f(&entry, at(cursor)) {
+                    break;
+                }
+            }
+            return Ok(());
+        }
+        self.volume()
+            .read_dir(dir, after, &mut |entry, cursor| f(entry, at(cursor)))
+            .map_err(|e| self.errno(&e))
+    }
+
+    /// The entry of a new inode, or the error, for `mkdir`, `symlink` and `create`.
+    fn make(&self, parent: INodeNo, name: &OsStr, kind: Kind<'_>) -> Result<FileAttr, Errno> {
+        let writer = self.writer.as_ref().ok_or(Errno::EROFS)?;
+        let inode = writer.create(inode_id(parent), name, kind)?;
+        self.attr(&inode)
+    }
+
+    /// Answers a change that only a read-write mount makes.
+    fn sync(&self, reply: ReplyEmpty) {
+        match &self.writer {
+            Some(writer) => match writer.sync() {
+                Ok(()) => reply.ok(),
+                Err(errno) => reply.error(errno),
+            },
+            None => reply.ok(),
+        }
+    }
+}
+
+/// A time a `setattr` asks for, in nanoseconds since 1970.
+fn set_time(t: TimeOrNow) -> u64 {
+    let at = match t {
+        TimeOrNow::SpecificTime(t) => t,
+        TimeOrNow::Now => SystemTime::now(),
+    };
+    let since = at.duration_since(UNIX_EPOCH).unwrap_or_default();
+    u64::try_from(since.as_nanos()).unwrap_or(u64::MAX)
+}
+
+/// Whether an open asks to write.
+fn for_writing(flags: OpenFlags) -> bool {
+    flags.0 & libc::O_ACCMODE != libc::O_RDONLY
 }
 
 /// The on-disk inode a FUSE node stands for.
@@ -272,24 +404,44 @@ impl Filesystem for RussetFs {
         Ok(())
     }
 
+    /// The last commit and block 0, on a read-write mount.
+    fn destroy(&mut self) {
+        if let Some(writer) = &self.writer
+            && let Err(err) = writer.close()
+        {
+            warn!("the last commit failed: {err}");
+        }
+    }
+
     fn lookup(&self, _req: &Request, parent: INodeNo, name: &OsStr, reply: ReplyEntry) {
         self.count();
-        let found = self
-            .volume
-            .lookup(inode_id(parent), name.as_bytes())
-            .and_then(|entry| match entry {
-                Some(entry) if valid_child(entry.id) => self.inode_attr(entry.id).map(Some),
-                Some(entry) => Err(Error::Corrupt {
-                    what: "directory entry naming the root",
-                    block: entry.id.0,
-                }),
-                None => Ok(None),
-            });
+        let dir = inode_id(parent);
+        let found = match self
+            .writer
+            .as_ref()
+            .and_then(|w| w.staged_lookup(dir, name))
+        {
+            Some(staged) => staged.map(|found| found.map(|(entry, inode)| (entry.id, Some(inode)))),
+            None => self
+                .volume()
+                .lookup(dir, name.as_bytes())
+                .map(|found| found.map(|entry| (entry.id, None)))
+                .map_err(|e| self.errno(&e)),
+        };
+        let found = found.and_then(|entry| match entry {
+            Some((id, _)) if !valid_child(id) => Err(self.errno(&Error::Corrupt {
+                what: "directory entry naming the root",
+                block: id.0,
+            })),
+            Some((_, Some(inode))) => self.attr(&inode).map(Some),
+            Some((id, None)) => self.inode_attr(id).map(Some),
+            None => Ok(None),
+        });
         match found {
             Ok(Some(attr)) => reply.entry(&FOREVER, &attr, Generation(0)),
-            // Cached like any entry, so the kernel does not ask again.
-            Ok(None) => reply.entry(&FOREVER, &missing(), Generation(0)),
-            Err(err) => reply.error(self.errno(&err)),
+            // Cached like any entry on a read-only mount, so the kernel does not ask again.
+            Ok(None) => reply.entry(&self.negative_ttl(), &missing(), Generation(0)),
+            Err(errno) => reply.error(errno),
         }
     }
 
@@ -297,7 +449,7 @@ impl Filesystem for RussetFs {
         self.count();
         match self.inode_attr(inode_id(ino)) {
             Ok(attr) => reply.attr(&FOREVER, &attr),
-            Err(err) => reply.error(self.errno(&err)),
+            Err(errno) => reply.error(errno),
         }
     }
 
@@ -312,7 +464,6 @@ impl Filesystem for RussetFs {
     ) {
         self.count();
         let found = self
-            .volume
             .inode(inode_id(ino))
             .and_then(|inode| Ok((self.attr(&inode)?, inode.crtime_ns)));
         match found {
@@ -325,15 +476,56 @@ impl Filesystem for RussetFs {
                     attributes_mask: StatxAttributes::empty(),
                 },
             ),
-            Err(err) => reply.error(self.errno(&err)),
+            Err(errno) => reply.error(errno),
         }
     }
 
-    /// Unanswered, so the kernel stops sending opens and releases and keeps file pages
-    /// across opens.
-    fn open(&self, _req: &Request, _ino: INodeNo, _: OpenFlags, _: bool, reply: ReplyOpen) {
+    /// Unanswered on a read-only mount, so the kernel stops sending opens and releases
+    /// and keeps file pages across opens. A read-write mount tracks the handles open for
+    /// writing, which only what the mount created may have.
+    fn open(&self, _req: &Request, ino: INodeNo, flags: OpenFlags, _: bool, reply: ReplyOpen) {
         self.count();
-        reply.error(Errno::ENOSYS);
+        let Some(writer) = &self.writer else {
+            return reply.error(Errno::ENOSYS);
+        };
+        if !for_writing(flags) {
+            return reply.opened(FileHandle(0), FopenFlags::FOPEN_KEEP_CACHE);
+        }
+        match writer.open_for_write(inode_id(ino)) {
+            Ok(()) => reply.opened(WRITE_HANDLE, FopenFlags::empty()),
+            Err(errno) => reply.error(errno),
+        }
+    }
+
+    fn release(
+        &self,
+        _req: &Request,
+        ino: INodeNo,
+        fh: FileHandle,
+        _flags: OpenFlags,
+        _lock_owner: Option<LockOwner>,
+        _flush: bool,
+        reply: ReplyEmpty,
+    ) {
+        if let Some(writer) = &self.writer
+            && fh == WRITE_HANDLE
+        {
+            writer.release(inode_id(ino));
+        }
+        reply.ok();
+    }
+
+    /// Data reaches the device as each write arrives; the records wait for the commit.
+    fn flush(&self, _: &Request, _: INodeNo, _: FileHandle, _: LockOwner, reply: ReplyEmpty) {
+        reply.ok();
+    }
+
+    fn fsync(&self, _: &Request, _: INodeNo, _: FileHandle, _: bool, reply: ReplyEmpty) {
+        self.sync(reply);
+    }
+
+    fn fsyncdir(&self, _: &Request, _: INodeNo, _: FileHandle, _: bool, reply: ReplyEmpty) {
+        self.sync(reply);
     }
 
     /// Like `open`, for directories: listings stay cached across opens.
@@ -356,13 +548,29 @@ impl Filesystem for RussetFs {
         self.count();
         READS.fetch_add(1, Ordering::Relaxed);
         READ_BYTES.fetch_add(size.into(), Ordering::Relaxed);
+        let id = inode_id(ino);
+        let volume = self.volume();
         READ_BUF.with_borrow_mut(|buf| {
             let size = size as usize;
             if buf.len() < size {
                 *buf = AlignedBuf::zeroed(size);
             }
             let buf = &mut buf[..size];
-            match self.volume.read(inode_id(ino), offset, buf) {
+            // Data written since the last commit, then a file with none yet.
+            let staged = self
+                .writer
+                .as_ref()
+                .and_then(|w| w.read_staged(id, offset, buf));
+            if let Some(staged) = staged {
+                return match staged {
+                    Ok(n) => reply.data(&buf[..n]),
+                    Err(errno) => reply.error(errno),
+                };
+            }
+            if self.unborn(id) {
+                return reply.data(&[]);
+            }
+            match volume.read(id, offset, buf) {
                 Ok(n) => reply.data(&buf[..n]),
                 Err(err) => reply.error(self.errno(&err)),
             }
@@ -382,7 +590,7 @@ impl Filesystem for RussetFs {
         if offset < DOT_ENTRIES {
             let parent = match self.parent(dir) {
                 Ok(parent) => parent,
-                Err(err) => return reply.error(self.errno(&err)),
+                Err(errno) => return reply.error(errno),
             };
             let dots = [(1, ino, "."), (2, node(parent), "..")];
             for (at, node, name) in dots.into_iter().skip(offset as usize) {
@@ -392,20 +600,17 @@ impl Filesystem for RussetFs {
             }
         }
         let mut bad = None;
-        let listed = self
-            .volume
-            .read_dir(dir, Self::cursor(offset), &mut |entry, cursor| {
-                if !valid_child(entry.id) {
-                    bad = Some(entry.id);
-                    return false;
-                }
-                let at = cursor.0.saturating_add(DOT_ENTRIES);
-                let name = OsStr::from_bytes(&entry.name);
-                !reply.add(node(entry.id), at, file_type(entry.kind), name)
-            });
+        let listed = self.list(dir, offset, &mut |entry, at| {
+            if !valid_child(entry.id) {
+                bad = Some(entry.id);
+                return false;
+            }
+            let name = OsStr::from_bytes(&entry.name);
+            !reply.add(node(entry.id), at, file_type(entry.kind), name)
+        });
         match (listed, bad) {
             (Ok(()), None) => reply.ok(),
-            (Err(err), _) => reply.error(self.errno(&err)),
+            (Err(errno), _) => reply.error(errno),
             (_, Some(id)) => reply.error(self.errno(&Error::Corrupt {
                 what: "directory entry naming the root",
                 block: id.0,
@@ -432,7 +637,7 @@ impl Filesystem for RussetFs {
             });
             let dots = match dots {
                 Ok(dots) => dots,
-                Err(err) => return reply.error(self.errno(&err)),
+                Err(errno) => return reply.error(errno),
             };
             for (at, name, attr) in dots.into_iter().skip(offset as usize) {
                 if reply.add(
@@ -448,39 +653,36 @@ impl Filesystem for RussetFs {
             }
         }
         let mut failed = None;
-        let listed = self
-            .volume
-            .read_dir(dir, Self::cursor(offset), &mut |entry, cursor| {
-                let attr = if valid_child(entry.id) {
-                    self.inode_attr(entry.id)
-                } else {
-                    Err(Error::Corrupt {
-                        what: "directory entry naming the root",
-                        block: entry.id.0,
-                    })
-                };
-                let attr = match attr {
-                    Ok(attr) => attr,
-                    Err(err) => {
-                        failed = Some(err);
-                        return false;
-                    }
-                };
-                let at = cursor.0.saturating_add(DOT_ENTRIES);
-                let name = OsStr::from_bytes(&entry.name);
-                !reply.add(node(entry.id), at, name, &FOREVER, &attr, Generation(0))
-            });
+        let listed = self.list(dir, offset, &mut |entry, at| {
+            let attr = if valid_child(entry.id) {
+                self.inode_attr(entry.id)
+            } else {
+                Err(self.errno(&Error::Corrupt {
+                    what: "directory entry naming the root",
+                    block: entry.id.0,
+                }))
+            };
+            let attr = match attr {
+                Ok(attr) => attr,
+                Err(errno) => {
+                    failed = Some(errno);
+                    return false;
+                }
+            };
+            let name = OsStr::from_bytes(&entry.name);
+            !reply.add(node(entry.id), at, name, &FOREVER, &attr, Generation(0))
+        });
         match listed.err().or(failed) {
             None => reply.ok(),
-            Some(err) => reply.error(self.errno(&err)),
+            Some(errno) => reply.error(errno),
         }
     }
 
     fn readlink(&self, _req: &Request, ino: INodeNo, reply: ReplyData) {
         self.count();
-        match self.volume.read_link(inode_id(ino)) {
+        match self.link(inode_id(ino)) {
             Ok(target) => reply.data(&target),
-            Err(err) => reply.error(self.errno(&err)),
+            Err(errno) => reply.error(errno),
         }
     }
 
@@ -495,7 +697,11 @@ impl Filesystem for RussetFs {
                 Err(err) => reply.error(Errno::from_i32(err.raw_os_error().unwrap_or(libc::EIO))),
             };
         }
-        match self.volume.xattr(inode_id(ino), name.as_bytes()) {
+        // What the open transaction created has no attributes a caller can see.
+        if self.unborn(inode_id(ino)) {
+            return reply.error(Errno::ENODATA);
+        }
+        match self.volume().xattr(inode_id(ino), name.as_bytes()) {
             Ok(Some(value)) => reply_sized(reply, size, &value),
             Ok(None) => reply.error(Errno::ENODATA),
             Err(Error::Unsupported(russet_core::Unsupported::LargeAttribute(_))) => {
@@ -507,7 +713,10 @@ impl Filesystem for RussetFs {
 
     fn listxattr(&self, _req: &Request, ino: INodeNo, size: u32, reply: ReplyXattr) {
         XATTR_REQUESTS.fetch_add(1, Ordering::Relaxed);
-        match self.volume.xattr_names(inode_id(ino)) {
+        if self.unborn(inode_id(ino)) {
+            return reply_sized(reply, size, &[]);
+        }
+        match self.volume().xattr_names(inode_id(ino)) {
             Ok(names) => {
                 let list: Vec<u8> = names
                     .iter()
@@ -519,48 +728,168 @@ impl Filesystem for RussetFs {
         }
     }
 
-    /// The container's blocks and free blocks, and the volume's object count; nothing
-    /// is free to create on a read-only mount, so no inodes are free.
+    /// The container's blocks and free blocks, and the volume's object count. A
+    /// read-write mount counts its open transaction's allocations, and blocks queued
+    /// for freeing as free, as macOS does; a read-only one has no inodes free.
     fn statfs(&self, _req: &Request, _ino: INodeNo, reply: ReplyStatfs) {
         self.count();
-        match self.volume.statfs() {
-            Ok(fs) => reply.statfs(
-                fs.blocks,
-                fs.free_blocks,
-                fs.free_blocks,
-                fs.files,
-                0,
-                fs.block_size,
-                255,
-                fs.block_size,
-            ),
+        match self.volume().statfs() {
+            Ok(fs) => {
+                let free = self
+                    .writer
+                    .as_ref()
+                    .and_then(|w| w.free_blocks())
+                    .unwrap_or(fs.free_blocks);
+                let free_files = if self.writer.is_some() { free } else { 0 };
+                reply.statfs(
+                    fs.blocks,
+                    free,
+                    free,
+                    fs.files.saturating_add(free_files),
+                    free_files,
+                    fs.block_size,
+                    255,
+                    fs.block_size,
+                )
+            }
             Err(err) => reply.error(self.errno(&err)),
         }
     }
 
-    // Nothing writes: every request that would is refused as on a read-only mount.
-
+    /// Mode and times of what this mount created. Ownership stays 99 on disk, so an
+    /// owner change is accepted and changes nothing, as on macOS. A size change waits
+    /// for the data path; a file with no data may be truncated to nothing.
     fn setattr(
         &self,
         _: &Request,
-        _: INodeNo,
-        _: Option<u32>,
-        _: Option<u32>,
-        _: Option<u32>,
-        _: Option<u64>,
-        _: Option<TimeOrNow>,
-        _: Option<TimeOrNow>,
+        ino: INodeNo,
+        mode: Option<u32>,
+        uid: Option<u32>,
+        gid: Option<u32>,
+        size: Option<u64>,
+        atime: Option<TimeOrNow>,
+        mtime: Option<TimeOrNow>,
         _: Option<SystemTime>,
         _: Option<FileHandle>,
         _: Option<SystemTime>,
         _: Option<SystemTime>,
         _: Option<SystemTime>,
-        _: Option<BsdFileFlags>,
+        flags: Option<BsdFileFlags>,
         _: bool,
         reply: ReplyAttr,
     ) {
-        reply.error(Errno::EROFS);
+        let Some(writer) = &self.writer else {
+            return reply.error(Errno::EROFS);
+        };
+        let id = inode_id(ino);
+        debug!("setattr {id:?}: mode {mode:?} size {size:?} atime {atime:?} mtime {mtime:?}");
+        let result = (|| {
+            if let Some(failure) = writer.failure() {
+                debug!("setattr refused: {failure}");
+                return Err(Errno::EROFS);
+            }
+            if !writer.session_made(id) {
+                return Err(Errno::EPERM);
+            }
+            let mut current = self.inode(id)?;
+            if flags.is_some() {
+                return Err(Errno::EPERM);
+            }
+            // Growing a file leaves a hole up to a zero byte at its new end; shrinking
+            // one waits for issue 69.
+            match size {
+                Some(size) if size > current.size => {
+                    writer.write(id, size.saturating_sub(1), &[0])?;
+                    current = self.inode(id)?;
+                }
+                Some(size) if size < current.size => return Err(Errno::EPERM),
+                _ => {}
+            }
+            let _ = (uid, gid);
+            let change = AttrChange {
+                mode: mode.map(|m| (m & 0o7777) as u16),
+                atime: atime.map(set_time),
+                mtime: mtime.map(set_time),
+            };
+            let inode = if change == AttrChange::default() {
+                current
+            } else {
+                writer.setattr(id, change)?
+            };
+            self.attr(&inode)
+        })();
+        match result {
+            Ok(attr) => reply.attr(&FOREVER, &attr),
+            Err(errno) => reply.error(errno),
+        }
     }
+
+    fn mkdir(
+        &self,
+        _: &Request,
+        parent: INodeNo,
+        name: &OsStr,
+        mode: u32,
+        umask: u32,
+        _: Owner,
+        reply: ReplyEntry,
+    ) {
+        let mode = (mode & !umask & 0o7777) as u16;
+        match self.make(parent, name, Kind::Dir { mode }) {
+            Ok(attr) => reply.entry(&FOREVER, &attr, Generation(0)),
+            Err(errno) => reply.error(errno),
+        }
+    }
+
+    fn symlink(
+        &self,
+        _: &Request,
+        parent: INodeNo,
+        name: &OsStr,
+        target: &Path,
+        _: Owner,
+        reply: ReplyEntry,
+    ) {
+        let target = target.as_os_str().as_bytes();
+        match self.make(parent, name, Kind::Symlink { target }) {
+            Ok(attr) => reply.entry(&FOREVER, &attr, Generation(0)),
+            Err(errno) => reply.error(errno),
+        }
+    }
+
+    fn create(
+        &self,
+        _: &Request,
+        parent: INodeNo,
+        name: &OsStr,
+        mode: u32,
+        umask: u32,
+        _: i32,
+        _: bool,
+        _: Owner,
+        reply: ReplyCreate,
+    ) {
+        let mode = (mode & !umask & 0o7777) as u16;
+        let made = self
+            .make(parent, name, Kind::File { mode })
+            .and_then(|attr| {
+                let writer = self.writer.as_ref().ok_or(Errno::EROFS)?;
+                writer.open_for_write(InodeId(attr.ino.0))?;
+                Ok(attr)
+            });
+        match made {
+            Ok(attr) => reply.created(
+                &FOREVER,
+                &attr,
+                Generation(0),
+                WRITE_HANDLE,
+                FopenFlags::empty(),
+            ),
+            Err(errno) => reply.error(errno),
+        }
+    }
+
+    // Everything else that would change the volume is refused.
 
     fn mknod(
         &self,
@@ -573,32 +902,15 @@ impl Filesystem for RussetFs {
         _: Owner,
         reply: ReplyEntry,
     ) {
-        reply.error(Errno::EROFS);
-    }
-
-    fn mkdir(
-        &self,
-        _: &Request,
-        _: INodeNo,
-        _: &OsStr,
-        _: u32,
-        _: u32,
-        _: Owner,
-        reply: ReplyEntry,
-    ) {
-        reply.error(Errno::EROFS);
+        reply.error(self.refused());
     }
 
     fn unlink(&self, _: &Request, _: INodeNo, _: &OsStr, reply: ReplyEmpty) {
-        reply.error(Errno::EROFS);
+        reply.error(self.refused());
     }
 
     fn rmdir(&self, _: &Request, _: INodeNo, _: &OsStr, reply: ReplyEmpty) {
-        reply.error(Errno::EROFS);
-    }
-
-    fn symlink(&self, _: &Request, _: INodeNo, _: &OsStr, _: &Path, _: Owner, reply: ReplyEntry) {
-        reply.error(Errno::EROFS);
+        reply.error(self.refused());
     }
 
     fn rename(
@@ -612,41 +924,36 @@ impl Filesystem for RussetFs {
         _: Option<Owner>,
         reply: ReplyEmpty,
     ) {
-        reply.error(Errno::EROFS);
+        reply.error(self.refused());
     }
 
     fn link(&self, _: &Request, _: INodeNo, _: INodeNo, _: &OsStr, reply: ReplyEntry) {
-        reply.error(Errno::EROFS);
+        reply.error(self.refused());
     }
 
+    /// Data for a file this mount created, written through to the device.
     fn write(
         &self,
         _: &Request,
-        _: INodeNo,
+        ino: INodeNo,
         _: FileHandle,
-        _: u64,
-        _: &[u8],
+        offset: u64,
+        data: &[u8],
         _: WriteFlags,
         _: OpenFlags,
         _: Option<LockOwner>,
         reply: ReplyWrite,
     ) {
-        reply.error(Errno::EROFS);
-    }
-
-    fn create(
-        &self,
-        _: &Request,
-        _: INodeNo,
-        _: &OsStr,
-        _: u32,
-        _: u32,
-        _: i32,
-        _: bool,
-        _: Owner,
-        reply: ReplyCreate,
-    ) {
-        reply.error(Errno::EROFS);
+        let Some(writer) = &self.writer else {
+            return reply.error(Errno::EROFS);
+        };
+        let written = writer
+            .write(inode_id(ino), offset, data)
+            .and_then(|n| u32::try_from(n).map_err(|_| Errno::EIO));
+        match written {
+            Ok(n) => reply.written(n),
+            Err(errno) => reply.error(errno),
+        }
     }
 
     fn tmpfile(
@@ -660,7 +967,7 @@ impl Filesystem for RussetFs {
         _: Owner,
         reply: ReplyCreate,
     ) {
-        reply.error(Errno::EROFS);
+        reply.error(self.refused());
     }
 
     fn setxattr(
@@ -673,11 +980,11 @@ impl Filesystem for RussetFs {
         _: u32,
         reply: ReplyEmpty,
     ) {
-        reply.error(Errno::EROFS);
+        reply.error(self.refused());
     }
 
     fn removexattr(&self, _: &Request, _: INodeNo, _: &OsStr, reply: ReplyEmpty) {
-        reply.error(Errno::EROFS);
+        reply.error(self.refused());
     }
 
     fn fallocate(
@@ -690,7 +997,7 @@ impl Filesystem for RussetFs {
         _: i32,
         reply: ReplyEmpty,
     ) {
-        reply.error(Errno::EROFS);
+        reply.error(self.refused());
     }
 
     fn copy_file_range(
@@ -706,7 +1013,7 @@ impl Filesystem for RussetFs {
         _: CopyFileRangeFlags,
         reply: ReplyWrite,
     ) {
-        reply.error(Errno::EROFS);
+        reply.error(self.refused());
     }
 }
 

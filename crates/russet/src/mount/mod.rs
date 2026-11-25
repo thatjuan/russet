@@ -8,15 +8,19 @@
 //! forks once more, so that an unconfined keeper (`keeper.rs`) can unmount for it, and
 //! confines itself (`sandbox.rs`) between making the mount and serving the first request.
 
+mod control;
 mod fs;
 mod keeper;
 mod sandbox;
+mod writer;
 
 use std::fs::File;
 use std::io::{Read, Write};
+use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
+use std::sync::Mutex;
 use std::sync::atomic::Ordering;
 
 use clap::{Args, ValueEnum};
@@ -24,12 +28,18 @@ use fuser::{Config, MountOption, Session, SessionACL};
 use log::{debug, error, info, warn};
 use nix::sys::signal::{SigSet, Signal};
 use nix::unistd::ForkResult;
+use russet_core::device::ReadWrite as Writable;
 use russet_core::{CacheSizes, Container, Error, FileDevice, SnapshotSelector, Volume, VolumeInfo};
+use russet_write::commit::{Session as WriteSession, rollback_path};
+use russet_write::eligibility::Access;
 
 use crate::open::{
     Failure, Unlock, VolumeArgs, choose_snapshot, choose_volume, given_secret, volume_key,
 };
 use crate::secret::Secret;
+use writer::Writer;
+
+pub use control::unmount;
 
 /// Worker threads when `--threads` is not given: one per CPU, at most this many.
 const MAX_DEFAULT_THREADS: usize = 16;
@@ -158,6 +168,8 @@ struct Prepared {
     snapshot: Option<SnapshotSelector>,
     unlock: Unlock,
     mountpoint: PathBuf,
+    /// With `--read-write`: the device held for writing, or why it could not be.
+    hold: Option<Result<Arc<FileDevice<Writable>>, Access>>,
 }
 
 fn prepare(args: &MountArgs) -> Result<Prepared, Failure> {
@@ -170,6 +182,10 @@ fn prepare(args: &MountArgs) -> Result<Prepared, Failure> {
         message: format!("{}: {err}", args.device.display()),
     })?;
     let device = Arc::new(device);
+    // Held from here on, so that nothing else opens the image for writing.
+    let hold = args
+        .read_write
+        .map(|_| crate::writable::hold(&args.device).map(Arc::new));
     let container = Arc::new(Container::open(Arc::clone(&device) as _)?);
     let select = &args.select;
     let volume = choose_volume(&container, select.volume.as_deref())?;
@@ -192,6 +208,7 @@ fn prepare(args: &MountArgs) -> Result<Prepared, Failure> {
         snapshot,
         unlock,
         mountpoint,
+        hold,
     })
 }
 
@@ -221,7 +238,7 @@ fn serve(
     args: &MountArgs,
     prepared: Prepared,
     ready: Option<File>,
-    mut keeper: keeper::Keeper,
+    keeper: keeper::Keeper,
     signals: SigSet,
 ) -> Result<(), Failure> {
     let device = Arc::clone(&prepared.device);
@@ -236,7 +253,11 @@ fn serve(
             })?;
             Ok((mounted, null))
         });
-    let (session, volume) = match (result, ready) {
+    let Mounted {
+        session,
+        volume,
+        writer,
+    } = match (result, ready) {
         (Ok((mounted, null)), Some(mut ready)) => {
             ready.write_all(&[0])?;
             drop(ready);
@@ -253,6 +274,34 @@ fn serve(
         }
         (Err(failure), None) => return Err(failure),
     };
+    let (writer, listener) = writer.unzip();
+    let keeper = Arc::new(Mutex::new(keeper));
+    // The last commit and block 0, then the unmount, which ends the session.
+    let finish = {
+        let (writer, keeper) = (writer.clone(), Arc::clone(&keeper));
+        move || {
+            let committed = writer.as_ref().map_or(Ok(()), |w| w.close());
+            if let Ok(mut keeper) = keeper.lock() {
+                keeper.unmount();
+            }
+            committed
+        }
+    };
+    if let (Some(writer), Some(listener)) = (&writer, listener) {
+        let ticking = Arc::clone(writer);
+        std::thread::Builder::new()
+            .name("commits".into())
+            .spawn(move || {
+                loop {
+                    std::thread::sleep(writer::TICK);
+                    ticking.tick();
+                }
+            })?;
+        let finish = finish.clone();
+        std::thread::Builder::new()
+            .name("control".into())
+            .spawn(move || control::serve(listener, finish))?;
+    }
     let stats = Arc::clone(&volume);
     std::thread::Builder::new()
         .name("signals".into())
@@ -270,7 +319,9 @@ fn serve(
                     }
                     Ok(signal) => {
                         info!("{signal}: unmounting");
-                        keeper.unmount();
+                        if let Err(err) = finish() {
+                            warn!("the last commit failed: {err}");
+                        }
                         return;
                     }
                     Err(err) => {
@@ -282,6 +333,12 @@ fn serve(
         })?;
     session.run()?;
     debug!("caches at unmount: {}", volume.cache_stats());
+    if let Some(writer) = writer {
+        writer.close().map_err(|err| Failure {
+            code: 1,
+            message: format!("the last commit failed: {err}"),
+        })?;
+    }
     Ok(())
 }
 
@@ -338,12 +395,21 @@ fn threads(args: &MountArgs) -> usize {
     }
 }
 
-/// Mounts the volume; returns the session and the volume it serves.
+/// A mounted volume: the FUSE session, the volume it reads, and on a read-write mount
+/// the writer with its control socket.
+struct Mounted {
+    session: Session<fs::RussetFs>,
+    volume: Arc<Volume>,
+    writer: Option<(Arc<Writer>, UnixListener)>,
+}
+
+/// Mounts the volume, read-write when `--read-write` is given and the volume may be
+/// written.
 fn open_and_mount(
     args: &MountArgs,
     prepared: Prepared,
     decoders: usize,
-) -> Result<(Session<fs::RussetFs>, Arc<Volume>), Failure> {
+) -> Result<Mounted, Failure> {
     let Prepared {
         device: _,
         container,
@@ -351,22 +417,35 @@ fn open_and_mount(
         snapshot,
         unlock: secret,
         mountpoint,
+        hold,
     } = prepared;
     let key = volume_key(&container, &volume, secret, args.select.user)?;
-    if let Some(mode) = args.read_write {
-        read_write(args, mode, &container, &volume, key.as_ref())?;
-    }
+    let held = match (args.read_write, hold) {
+        (Some(mode), Some(hold)) => {
+            read_write(args, mode, &container, &volume, key.as_ref(), hold)?
+        }
+        _ => None,
+    };
     let from_key_file = args.select.secret.key_file.is_some();
     let block_size = container.block_size();
     let sizes = CacheSizes::from_mb(args.cache_mb);
-    let opened = Volume::open_sized(container, &volume, key, snapshot.as_ref(), sizes);
-    let volume = opened.map_err(|err| match err {
-        Error::Corrupt { .. } if from_key_file => Failure {
-            code: 4,
-            message: format!("the key file does not decrypt the volume ({err})"),
-        },
-        err => err.into(),
-    })?;
+    let writer = match held {
+        Some(device) => Some(Arc::new(start_writer(args, device, sizes)?)),
+        None => None,
+    };
+    let volume = match &writer {
+        Some(writer) => writer.reader(),
+        None => {
+            let opened = Volume::open_sized(container, &volume, key, snapshot.as_ref(), sizes);
+            Arc::new(opened.map_err(|err| match err {
+                Error::Corrupt { .. } if from_key_file => Failure {
+                    code: 4,
+                    message: format!("the key file does not decrypt the volume ({err})"),
+                },
+                err => err.into(),
+            })?)
+        }
+    };
     if let Some(notice) = volume.notice() {
         eprintln!("russet: notice: {notice}");
     }
@@ -380,7 +459,11 @@ fn open_and_mount(
     let threads = threads(args);
     let mut config = Config::default();
     config.mount_options = vec![
-        MountOption::RO,
+        if writer.is_some() {
+            MountOption::RW
+        } else {
+            MountOption::RO
+        },
         MountOption::NoSuid,
         MountOption::NoDev,
         MountOption::DefaultPermissions,
@@ -396,38 +479,74 @@ fn open_and_mount(
     // The workers share one descriptor: cloning it opens /dev/fuse again, which fuser
     // does as the session starts, after the process is confined.
     config.clone_fd = false;
-    let volume = Arc::new(volume);
-    let fs = fs::RussetFs::new(Arc::clone(&volume), owner, block_size);
+    // Bound before the mount and the confinement: a confined server cannot create it.
+    let listener = writer
+        .as_ref()
+        .map(|_| control::bind(&mountpoint))
+        .transpose()?;
+    let fs = fs::RussetFs::new(Arc::clone(&volume), writer.clone(), owner, block_size);
     let session = Session::new(fs, &mountpoint, &config).map_err(|err| Failure {
         code: 1,
         message: format!("cannot mount on {}: {err}", mountpoint.display()),
     })?;
+    if let Some(writer) = &writer {
+        writer.set_notifier(session.notifier());
+    }
     raise_read_ahead(&mountpoint, &source(args));
+    if writer.is_some() {
+        eprintln!(
+            "russet: mounted read-write. A plain umount of this mount does not wait for \
+             the last commit; `russet unmount {}` does",
+            mountpoint.display()
+        );
+    }
     info!(
         "mounted {} on {} with {threads} threads, {decoders} decoders and {} MiB of caches",
         args.device.display(),
         mountpoint.display(),
         args.cache_mb
     );
-    Ok((session, volume))
+    Ok(Mounted {
+        session,
+        volume,
+        writer: writer.zip(listener),
+    })
 }
 
-/// Decides whether the volume may be written, for `--read-write`. A refused volume is
-/// mounted read-only with every reason printed, or with `require` the mount fails.
-///
-/// There is no writer yet, so an eligible volume is mounted read-only too. The
-/// read-write mount (issue 68) takes the `Eligible` this returns, holds the device
-/// with `FileDevice::open_rw` and mounts `rw`.
+/// The writer of a read-write mount on the held `device`. Its rollback file is made
+/// now, while the server may still create files.
+fn start_writer(
+    args: &MountArgs,
+    device: Arc<FileDevice<Writable>>,
+    sizes: CacheSizes,
+) -> Result<Writer, Failure> {
+    let fail = |err: String| Failure {
+        code: 1,
+        message: format!("cannot open {} for writing: {err}", args.device.display()),
+    };
+    let mut session = WriteSession::with_rollback(device, rollback_path(&args.device))
+        .map_err(|e| fail(e.to_string()))?;
+    session.start_rollback().map_err(|e| fail(e.to_string()))?;
+    Writer::new(session, sizes).map_err(fail)
+}
+
+/// Decides whether the volume may be written, for `--read-write`, and returns the held
+/// device when it may. A refused volume is mounted read-only with every reason
+/// printed, or with `require` the mount fails with exit code 6.
 fn read_write(
     args: &MountArgs,
     mode: ReadWrite,
     container: &Container,
     volume: &VolumeInfo,
     key: Option<&russet_core::VolumeKey>,
-) -> Result<(), Failure> {
-    let reasons = match crate::writable::judge(&args.device, container, volume, key) {
-        Ok(_eligible) => vec!["this version of russet cannot write yet".to_owned()],
-        Err(refusals) => refusals.iter().map(ToString::to_string).collect(),
+    hold: Result<Arc<FileDevice<Writable>>, Access>,
+) -> Result<Option<Arc<FileDevice<Writable>>>, Failure> {
+    let access = hold.as_ref().err().cloned().unwrap_or(Access::Exclusive);
+    let judged = crate::writable::judge_held(&args.device, container, volume, key, access);
+    let reasons: Vec<String> = match (judged, hold) {
+        (Ok(_eligible), Ok(device)) => return Ok(Some(device)),
+        (Ok(_), Err(_)) => vec!["the device could not be held for writing".to_owned()],
+        (Err(refusals), _) => refusals.iter().map(ToString::to_string).collect(),
     };
     if mode == ReadWrite::Require {
         return Err(Failure {
@@ -446,7 +565,7 @@ fn read_write(
     for reason in reasons {
         eprintln!("russet:   {reason}");
     }
-    Ok(())
+    Ok(None)
 }
 
 /// Sets the read-ahead window of the mount's backing-device info, which the kernel

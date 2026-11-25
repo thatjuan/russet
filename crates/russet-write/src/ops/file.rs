@@ -101,6 +101,18 @@ pub fn write<D: WritableDevice + 'static>(
     result.map(|()| bytes.len())
 }
 
+/// Moves the times of `inode`'s pending data, for a `setattr` after its writes:
+/// `mtime` when one is given, and the change time to `ctime`. Nothing when the
+/// transaction holds no writes to it.
+pub(crate) fn set_times(tx: &mut Txn, inode: InodeId, mtime: Option<u64>, ctime: u64) {
+    if let Some(file) = tx.files.get_mut(&inode) {
+        if let Some(mtime) = mtime {
+            file.modified = mtime;
+        }
+        file.changed = ctime;
+    }
+}
+
 /// Returns the staged size, allocation and write time when this transaction
 /// holds writes to `inode`. Otherwise the caller uses its regular inode view.
 pub fn staged_data(tx: &Txn, inode: InodeId) -> Option<StagedData> {
@@ -193,6 +205,8 @@ pub(crate) struct FileData {
     bytes_read: u64,
     generation: u32,
     modified: u64,
+    /// The change time, which a `setattr` after the last write moves past `modified`.
+    changed: u64,
     has_stream: bool,
     // Full-block hashes also cover the zero padding if EOF moves to a later block.
     hashes: BTreeMap<u64, [u8; 32]>,
@@ -227,6 +241,7 @@ impl FileData {
             bytes_read: ds.map_or(0, |d| d.total_bytes_read.get()),
             generation: ino.write_generation_counter.get(),
             modified: ino.mod_time.get(),
+            changed: ino.change_time.get(),
             has_stream: ds.is_some(),
         };
         let mut at = 0;
@@ -460,6 +475,7 @@ impl FileData {
         self.bytes_written = bytes_written;
         self.generation = generation;
         self.modified = now;
+        self.changed = now;
         Ok(())
     }
 
@@ -475,7 +491,7 @@ impl FileData {
         let (mut ino, fields) =
             InodeVal::read_from_prefix(&raw).map_err(|_| txn::Error::Corrupt("file inode"))?;
         ino.mod_time = self.modified.into();
-        ino.change_time = self.modified.into();
+        ino.change_time = self.changed.into();
         ino.write_generation_counter = self.generation.into();
         let previous = ino.internal_flags.get() & !INODE_IS_SPARSE;
         ino.internal_flags = (previous

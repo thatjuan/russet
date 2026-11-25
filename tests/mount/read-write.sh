@@ -1,0 +1,253 @@
+#!/usr/bin/env bash
+# Read-write mounts of copies of plain-ci: what `russet mount --read-write` creates,
+# refuses and commits. Linux only, run on spider as an unprivileged user:
+#
+#   cargo xtask spider -- tests/mount/read-write.sh
+#
+# Covers: creations in new and existing directories, visible at once and with no stale
+# negative entry, also under another case; data written through and read back before
+# and after the commit, and a file grown by truncate; refusals of changes to what
+# existed before the mount, of shrinking and of rsync's rename (EPERM, until issue 69);
+# a copy of a tree of empty files with cp -r; `russet unmount`
+# waiting for the server; a file whose fsync returned surviving SIGKILL of the server
+# and its keeper; SIGTERM committing and leaving block 0 current; and two writers with
+# eight readers in parallel (READ_WRITE_STRESS seconds, default 60). After each mount,
+# `russet check` must find nothing and `russet info` show the volume writable, which
+# needs a clean unmount. RUSSET=<binary> tests that binary instead of a debug build.
+set -euo pipefail
+
+root=$(cd "$(dirname "$0")/../.." && pwd)
+if [[ -n ${RUSSET:-} ]]; then
+    russet=$(realpath "$RUSSET")
+else
+    cargo build -q -p russet --manifest-path "$root/Cargo.toml"
+    russet="$root/target/debug/russet"
+fi
+stress=${READ_WRITE_STRESS:-60}
+work=$(mktemp -d "${TMPDIR:-/tmp}/russet-rw.XXXXXX")
+mnt="$work/mnt"
+img="$work/plain-ci.img"
+mkdir "$mnt"
+failures=0
+
+cleanup() {
+    if mountpoint -q "$mnt"; then fusermount3 -u -z "$mnt" 2>/dev/null || true; fi
+    pkill -f "russet mount $work/" 2>/dev/null || true
+    rm -rf "$work"
+}
+trap cleanup EXIT
+
+fail() {
+    echo "FAIL: $*"
+    failures=$((failures + 1))
+}
+
+fresh() {
+    gunzip -c "$root/fixtures/out/plain-ci.img.gz" | cp --sparse=always /dev/stdin "$img"
+    rm -f "$img.russet-rollback"
+}
+
+mount_rw() {
+    "$russet" mount "$img" "$mnt" --read-write=require 2>"$work/mount.err" || {
+        cat "$work/mount.err"
+        fail "the read-write mount failed"
+        return 1
+    }
+}
+
+server_pid() {
+    pgrep -n -f "russet mount $img " || true
+}
+
+wait_gone() {
+    local i
+    for ((i = 0; i < $2 * 10; i++)); do
+        [[ -d /proc/$1 ]] || return 0
+        sleep 0.1
+    done
+    return 1
+}
+
+# The image after a session: no checker finding, and block 0 current.
+check_image() {
+    local what=$1
+    "$russet" check "$img" >"$work/check.txt" || {
+        tail -5 "$work/check.txt"
+        fail "$what: russet check"
+    }
+    "$russet" info "$img" | grep -q '  writable: yes' || {
+        "$russet" info "$img"
+        fail "$what: not writable afterwards (an unclean unmount?)"
+    }
+}
+
+# errno_of <python expression on path p>: the errno name an operation fails with, or ok.
+errno_of() {
+    python3 - "$1" "$2" <<'PY'
+import errno, os, sys
+p = sys.argv[2]
+try:
+    exec(sys.argv[1])
+    print("ok")
+except OSError as e:
+    print(errno.errorcode[e.errno])
+PY
+}
+
+echo "== creations are visible at once and commit at russet unmount"
+fresh
+mount_rw
+pid=$(server_pid)
+grep -q "russet unmount $mnt" "$work/mount.err" || fail "the mount did not say how to unmount"
+[[ $(stat -c %F "$mnt/new" 2>&1) == *"No such file"* ]] || fail "new exists before it is made"
+mkdir "$mnt/new"
+touch "$mnt/new/file" "$mnt/files/also-new"
+ln -s file "$mnt/new/link"
+mkdir -p "$mnt/new/a/b/c"
+[[ -d $mnt/new/a/b/c ]] || fail "a nested directory is not visible"
+[[ $(readlink "$mnt/new/link") == file ]] || fail "the symlink reads $(readlink "$mnt/new/link")"
+[[ -f $mnt/NEW/FILE ]] || fail "the new file is not found under another case"
+[[ $(ls "$mnt/new" | tr '\n' ' ') == "a file link " ]] || fail "the listing is $(ls "$mnt/new")"
+chmod 600 "$mnt/new/file"
+touch -d 2001-02-03T04:05:06Z "$mnt/new/file"
+[[ $(stat -c '%a %Y' "$mnt/new/file") == "600 981173106" ]] || fail "chmod and touch -d gave $(stat -c '%a %Y' "$mnt/new/file")"
+echo "== changes to what existed before the mount are refused"
+for op in "os.open(p, os.O_WRONLY)" "os.chmod(p, 0o600)" "os.utime(p)" "os.unlink(p)" \
+    "os.rename(p, p + '.x')" "os.link(p, p + '.l')" "os.setxattr(p, 'user.x', b'1')"; do
+    got=$(errno_of "$op" "$mnt/files/size-1")
+    [[ $got == EPERM ]] || fail "$op on a pre-existing file gave $got"
+done
+got=$(errno_of "os.mknod(p)" "$mnt/new/fifo")
+[[ $got == EPERM ]] || fail "mknod gave $got"
+echo "== data is written through and readable before the commit"
+head -c 300000 /dev/urandom >"$work/data"
+cp "$work/data" "$mnt/new/data"
+cmp -s "$work/data" "$mnt/new/data" || fail "the data read back before the commit differs"
+[[ $(stat -c %s "$mnt/new/data") == 300000 ]] || fail "the size before the commit is $(stat -c %s "$mnt/new/data")"
+truncate -s 1000000 "$mnt/new/data"
+[[ $(stat -c %s "$mnt/new/data") == 1000000 ]] || fail "growing gave $(stat -c %s "$mnt/new/data")"
+got=$(errno_of "os.truncate(p, 10)" "$mnt/new/data")
+[[ $got == EPERM ]] || fail "shrinking gave $got (it waits for issue 69)"
+mkdir "$mnt/rsync"
+echo hello >"$work/hello"
+rsync -a "$work/hello" "$mnt/rsync/" 2>"$work/rsync.err" && fail "rsync -a succeeded before rename exists"
+grep -q "Operation not permitted" "$work/rsync.err" || { cat "$work/rsync.err"; fail "rsync did not stop at EPERM"; }
+got=$(errno_of "os.mkdir(p)" "$mnt/new/FILE")
+[[ $got == EEXIST ]] || fail "mkdir of a case alias gave $got"
+time "$russet" unmount "$mnt" || fail "russet unmount"
+wait_gone "$pid" 5 || fail "the server is still running after russet unmount"
+mountpoint -q "$mnt" && fail "still mounted after russet unmount"
+check_image "the first session"
+[[ ! -e $work/plain-ci.img.russet-rollback ]] && fail "no rollback file"
+"$russet" mount "$img" "$mnt" 2>"$work/ro.err" || { cat "$work/ro.err"; fail "the read-only remount failed"; }
+[[ -L $mnt/new/link && -d $mnt/new/a/b/c && -f $mnt/files/also-new ]] || fail "the creations did not survive a remount"
+[[ $(stat -c '%a %Y' "$mnt/new/file") == "600 981173106" ]] || fail "the attributes did not survive"
+cmp -s <(cat "$work/data"; head -c 700000 /dev/zero) "$mnt/new/data" || fail "the data did not survive a remount"
+fusermount3 -u "$mnt"
+wait_gone "$(pgrep -n -f "russet mount $img " || echo 0)" 10 || true
+
+echo "== cp -r of a tree of empty files"
+src=$work/src
+mkdir -p "$src"
+for d in $(seq 0 49); do
+    mkdir -p "$src/d$d/sub"
+    for f in $(seq 0 99); do : >"$src/d$d/sub/f$f"; done
+done
+ln -s ../d0 "$src/d1/up"
+fresh
+mount_rw
+pid=$(server_pid)
+cp -r "$src" "$mnt/copy" || fail "cp -r"
+"$russet" unmount "$mnt" || fail "russet unmount after cp -r"
+"$russet" mount "$img" "$mnt" 2>"$work/ro.err" || { cat "$work/ro.err"; fail "the read-only remount failed"; }
+diff <(cd "$src" && find . -printf '%y %p\n' | sort) <(cd "$mnt/copy" && find . -printf '%y %p\n' | sort) >"$work/diff.txt" ||
+    { head "$work/diff.txt"; fail "the copy differs from its source"; }
+fusermount3 -u "$mnt"
+sleep 0.5
+check_image "cp -r"
+
+echo "== a file whose fsync returned survives SIGKILL of the server and its keeper"
+fresh
+mount_rw
+pid=$(server_pid)
+keeper=$(ps -o ppid= -p "$pid" | tr -d ' ')
+python3 - "$mnt" <<'PY'
+import os, sys
+fd = os.open(os.path.join(sys.argv[1], "synced"), os.O_WRONLY | os.O_CREAT, 0o644)
+os.fsync(fd)
+PY
+touch "$mnt/unsynced"
+kill -KILL "$pid" "$keeper"
+wait_gone "$pid" 10 || fail "the server survived SIGKILL"
+fusermount3 -u -z "$mnt" 2>/dev/null || true
+"$russet" mount "$img" "$mnt" 2>"$work/ro.err" || { cat "$work/ro.err"; fail "the read-only remount failed"; }
+[[ -f $mnt/synced ]] || fail "the fsynced file is gone"
+fusermount3 -u "$mnt"
+sleep 0.5
+"$russet" check "$img" | tail -1 | grep -q '^0 findings' || fail "russet check after SIGKILL"
+"$russet" info "$img" | grep -q 'not cleanly unmounted' || fail "block 0 was current after SIGKILL"
+
+echo "== SIGTERM commits, unmounts and leaves block 0 current"
+fresh
+mount_rw
+pid=$(server_pid)
+mkdir "$mnt/before-term"
+kill -TERM "$pid"
+wait_gone "$pid" 10 || fail "the server outlived SIGTERM"
+sleep 0.5
+mountpoint -q "$mnt" && fail "still mounted after SIGTERM"
+check_image "SIGTERM"
+"$russet" mount "$img" "$mnt" 2>"$work/ro.err" || { cat "$work/ro.err"; fail "the read-only remount failed"; }
+[[ -d $mnt/before-term ]] || fail "the directory made before SIGTERM is gone"
+fusermount3 -u "$mnt"
+sleep 0.5
+
+echo "== two writers and eight readers for $stress seconds"
+# On a 100 MiB image the writers can reach the main free queue's bound within the
+# minute; the mount then goes read-only, and the image must still be clean.
+fresh
+mount_rw
+pid=$(server_pid)
+end=$((SECONDS + stress))
+jobs=()
+for w in 1 2; do
+    (
+        mkdir "$mnt/w$w"
+        n=0
+        while ((SECONDS < end)); do
+            mkdir "$mnt/w$w/d$n" 2>"$work/writer$w.err" && : >"$mnt/w$w/d$n/f" && ln -s f "$mnt/w$w/d$n/l" || break
+            ((n % 500 == 0)) && python3 -c "import os,sys; fd=os.open(sys.argv[1], os.O_RDONLY); os.fsync(fd)" "$mnt/w$w" 2>/dev/null
+            n=$((n + 1))
+        done
+        echo "$n" >"$work/writer$w"
+    ) &
+    jobs+=($!)
+done
+for r in $(seq 8); do
+    (
+        while ((SECONDS < end)); do
+            find "$mnt" -maxdepth 3 >/dev/null 2>"$work/reader$r.err"
+            # find exits 1 for an entry that vanished as it walked; more is a failure.
+            (($? <= 1)) || { tail -3 "$work/reader$r.err"; exit 1; }
+            stat "$mnt"/w1/d* >/dev/null 2>&1 || true
+            cat "$mnt/files/size-4097" >/dev/null || exit 1
+        done
+    ) &
+    jobs+=($!)
+done
+for job in "${jobs[@]}"; do wait "$job" || fail "a reader failed"; done
+echo "the writers made $(($(cat "$work/writer1") + $(cat "$work/writer2"))) directories"
+if "$russet" unmount "$mnt" 2>"$work/unmount.err"; then
+    check_image "the stress run"
+else
+    grep -q "main free queue would have" "$work/unmount.err" || { cat "$work/unmount.err"; fail "russet unmount after the stress run"; }
+    echo "the writers reached the main free queue's bound"
+    "$russet" check "$img" | tail -1 | grep -q '^0 findings' || fail "russet check after the bound"
+    "$russet" info "$img" | grep -q 'not cleanly unmounted' && fail "block 0 is behind after the bound"
+fi
+
+if [[ $failures -gt 0 ]]; then
+    echo "$failures failures"
+    exit 1
+fi
+echo "all read-write mount tests passed"
