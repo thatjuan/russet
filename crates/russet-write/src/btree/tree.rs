@@ -223,10 +223,6 @@ impl MutTree {
         self.storage
     }
 
-    pub(crate) fn dirty_count(&self) -> u64 {
-        self.changed.len() as u64
-    }
-
     pub(crate) fn height(&self) -> u64 {
         let root = self.root;
         let level = self.changed.get(&root).map(|node| node.level).or_else(|| {

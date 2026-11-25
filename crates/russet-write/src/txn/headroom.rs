@@ -1,28 +1,22 @@
 //! How much room the next commit has before the main free queue's bound or the
-//! free-space floor refuses it (issue 127).
+//! free-space floor refuses it (issues 127 and 141).
 //!
-//! `Txn::prepare` retires the old copy of every metadata object it rewrites to the main
-//! free queue and allocates a new block for each. Before it runs, the catalog changes
-//! that staged file data will make, and the object-map paths every changed catalog node
-//! will rewrite, are not yet known, so `Txn::headroom` bounds them from above: every
-//! staged record may split its leaf up to the root, every changed catalog node may
-//! rewrite a whole object-map path, and no retired block coalesces with another. How
-//! many entries the queue still takes is found once per transaction by rehearsing the
-//! append on a copy of the committed queue. The bound is never below what `prepare`
-//! does; a test checks it.
+//! File operations edit the catalog and the extent-reference tree as they stage data.
+//! `Txn::prepare` places the changed nodes, updates their object mappings and retires
+//! the old blocks. The mount's commit trigger and a write's reservation both use this
+//! projection of the metadata still to allocate, plus a margin for the next change.
 
+use crate::alloc::{self, Extent};
 use crate::btree::MutTree;
 
-use super::{Error, Txn};
+use super::{Error, MAX_WRITE_BYTES, Txn};
 
 /// One more operation, at most: a symlink's inode, entry, target attribute and parent,
-/// or a write's extent records and inode, in the catalog; a write's physical extents
-/// in the extent-reference tree.
+/// or a creation's records in the catalog.
 const ANOTHER_CATALOG_RECORDS: u64 = 6;
-const ANOTHER_EXTENT_RECORDS: u64 = 4;
-/// Catalog records a staged file adds at prepare beyond one per pending run: its inode
-/// and its data-stream identifier.
-const FILE_RECORDS: u64 = 2;
+/// How many allocation pieces the trigger budgets for in one write. A more fragmented
+/// request can still use the mount's commit-and-retry path.
+const ANOTHER_WRITE_PIECES: u64 = 4;
 /// The most bytes a record takes in a node, key, value and table entry: a catalog
 /// record with a 255-byte name and its inode's fields; a physical extent; an
 /// object-map mapping.
@@ -46,7 +40,7 @@ pub struct Headroom {
     pub retired_after_another: u64,
     /// Blocks a commit now allocates for metadata, at most.
     pub allocated: u64,
-    /// The same after one more operation.
+    /// Blocks another operation and the ensuing commit may take, including write data.
     pub allocated_after_another: u64,
     /// Free blocks above the floor.
     pub above_floor: u64,
@@ -189,12 +183,51 @@ fn changed(tree: &MutTree) -> Cost {
     cost
 }
 
+/// The metadata one more operation may add to a commit. `pieces` is the number of
+/// extents the allocator hands to a write before adjacent ranges are merged.
+fn operation_cost(catalog: &MutTree, extentref: &MutTree, omap: &MutTree, pieces: u64) -> Cost {
+    // Each new piece can replace an old run and merge with a pending neighbor on
+    // either side. At the edges of the write, allow for the old run fragments or a
+    // new sparse gap, and count the inode and data-stream identifier in the catalog.
+    let runs = pieces.saturating_mul(4).saturating_add(2);
+    let catalog = records(
+        catalog,
+        Kind::Virtual,
+        ANOTHER_CATALOG_RECORDS.max(runs.saturating_add(2)),
+        CATALOG_RECORD,
+        Spread::Scattered,
+    );
+    let extents = records(
+        extentref,
+        Kind::Physical,
+        runs,
+        EXTENT_RECORD,
+        Spread::Scattered,
+    );
+    catalog.add(extents).add(records(
+        omap,
+        Kind::Physical,
+        catalog.allocated.saturating_add(catalog.retired),
+        OMAP_RECORD,
+        Spread::Scattered,
+    ))
+}
+
 impl Txn {
     /// The room the next commit has. It stages nothing, and it reads only the committed
     /// main free queue, which is small; it is meant to be asked after every operation.
     pub fn headroom(&self) -> Result<Headroom, Error> {
-        let now = self.cost();
-        let another = now.add(self.cost_of_another());
+        let now = self.commit_cost();
+        let another = now.add(operation_cost(
+            &self.catalog,
+            &self.extentref,
+            &self.volume_omap.tree,
+            ANOTHER_WRITE_PIECES,
+        ));
+        // An unaligned request can touch one more block than its length alone needs.
+        let write_blocks = u64::from(MAX_WRITE_BYTES)
+            .saturating_add(self.block_size().saturating_sub(1))
+            .div_ceil(self.block_size());
         let (queue_limit, queue_nodes) = self.allocator.main_queue_shape();
         Ok(Headroom {
             queue_limit,
@@ -203,38 +236,17 @@ impl Txn {
             retired: now.retired,
             retired_after_another: another.retired,
             allocated: now.allocated,
-            allocated_after_another: another.allocated,
+            allocated_after_another: another.allocated.saturating_add(write_blocks),
             above_floor: self.allocator.above_floor(),
         })
     }
 
     /// What a commit now costs in metadata. Data already retired is in the allocator's
     /// pending retirements, which the queue projection starts from.
-    fn cost(&self) -> Cost {
-        // The records staged file data adds at prepare: each file's catalog records lie
-        // together, its physical extents anywhere.
-        let (mut file_catalog, mut file_extents) = (Batch::default(), Batch::default());
-        for file in self.files.values() {
-            let runs = file.staged_runs();
-            let records = runs.saturating_add(FILE_RECORDS);
-            file_catalog = file_catalog.and(Batch::new(
-                &self.catalog,
-                records,
-                CATALOG_RECORD,
-                Spread::Adjacent,
-            ));
-            file_extents = file_extents.and(Batch::new(
-                &self.extentref,
-                runs,
-                EXTENT_RECORD,
-                Spread::Scattered,
-            ));
-        }
-        let catalog = changed(&self.catalog).add(cost(&self.catalog, Kind::Virtual, file_catalog));
-        let extents =
-            changed(&self.extentref).add(cost(&self.extentref, Kind::Physical, file_extents));
+    fn commit_cost(&self) -> Cost {
+        let catalog = changed(&self.catalog);
         catalog
-            .add(extents)
+            .add(changed(&self.extentref))
             .add(self.mappings(catalog))
             .add(Cost {
                 // The two object-map objects and the volume superblock.
@@ -256,35 +268,32 @@ impl Txn {
     /// nodes take consecutive identifiers.
     fn mappings(&self, catalog: Cost) -> Cost {
         let tree = &self.volume_omap.tree;
-        let new = catalog.allocated.saturating_sub(catalog.retired);
+        let removed = self.catalog.removed_nodes().count() as u64;
+        let new = catalog
+            .allocated
+            .saturating_sub(catalog.retired.saturating_sub(removed));
         let batch = Batch::new(tree, catalog.retired, OMAP_RECORD, Spread::Scattered)
             .and(Batch::new(tree, new, OMAP_RECORD, Spread::Adjacent));
         changed(tree).add(cost(tree, Kind::Physical, batch))
     }
 
-    /// What one more operation may add to a commit.
-    fn cost_of_another(&self) -> Cost {
-        let catalog = records(
-            &self.catalog,
-            Kind::Virtual,
-            ANOTHER_CATALOG_RECORDS,
-            CATALOG_RECORD,
-            Spread::Scattered,
-        );
-        let extents = records(
-            &self.extentref,
-            Kind::Physical,
-            ANOTHER_EXTENT_RECORDS,
-            EXTENT_RECORD,
-            Spread::Scattered,
-        );
-        catalog.add(extents).add(records(
-            &self.volume_omap.tree,
-            Kind::Physical,
-            catalog.allocated,
-            OMAP_RECORD,
-            Spread::Scattered,
-        ))
+    pub(crate) fn reserve_write(
+        &mut self,
+        needs: &[u64],
+        hint: Option<u64>,
+    ) -> Result<Vec<Vec<Extent>>, alloc::Error> {
+        let now = self.commit_cost();
+        let extents = self.allocator.alloc_scattered(needs, hint, |pieces| {
+            now.add(operation_cost(
+                &self.catalog,
+                &self.extentref,
+                &self.volume_omap.tree,
+                pieces as u64,
+            ))
+            .allocated
+        })?;
+        self.data_extents.extend(extents.iter().flatten().copied());
+        Ok(extents)
     }
 }
 

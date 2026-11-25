@@ -144,6 +144,7 @@ Before the first write of a mount, block 0, both checkpoint rings, the internal 
 - When a caller waits in `fsync` or `fsyncdir`: the next commit includes its file, and all waiters share it.
 - Five seconds after the first uncommitted change, and one second after writing goes idle (starting values).
 - When staged metadata passes a size bound.
+- When the next operation and its commit may reach the main free queue's bound or the free-space floor. The trigger and the write allocator both project the metadata from the changed trees and allow for the next operation. The trigger budgets data for an unaligned 1 MiB write with up to four allocation pieces. A write refused for room can still commit staged changes and retry once.
 - At unmount, at `FUSE_DESTROY`, and on `SIGTERM`, before the server exits.
 
 A file that is still open for writing and has not been synced is left out of a timed commit, so that a program which writes a file and patches its header before closing never meets a committed block of its own. Its data is already on the device; its records wait.

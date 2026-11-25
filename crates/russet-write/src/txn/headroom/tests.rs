@@ -7,6 +7,8 @@ use crate::commit::Session;
 use crate::device::DryRunDevice;
 use crate::ops;
 
+use super::MAX_WRITE_BYTES;
+
 const NOW: u64 = 1_795_600_000_000_000_000;
 const ROOT: InodeId = InodeId(2);
 
@@ -131,6 +133,30 @@ fn the_projection_is_never_below_what_prepare_does() {
 }
 
 #[test]
+fn another_write_and_its_reservation_agree_at_the_floor() {
+    let session = Session::dry_run(MemDevice::new(image("plain-ci"))).unwrap();
+    let initial = session.begin_with_floor(0).unwrap();
+    let room = initial.headroom().unwrap();
+    let floor = room.above_floor - room.allocated_after_another;
+    // A maximum-sized unaligned write, allocated in four pieces.
+    let blocks = u64::from(MAX_WRITE_BYTES) / initial.block_size();
+    let needs = [blocks / 4, blocks / 4, blocks / 4, blocks / 4 + 1];
+    for (floor, fits) in [(floor, true), (floor + 1, false)] {
+        let mut tx = session.begin_with_floor(floor).unwrap();
+        assert_eq!(tx.headroom().unwrap().fits_another(), fits);
+        let result = tx.reserve_write(&needs, None);
+        if fits {
+            assert_eq!(result.unwrap().iter().flatten().count(), needs.len());
+        } else {
+            assert!(matches!(
+                result,
+                Err(crate::alloc::Error::FreeSpaceFloor { .. })
+            ));
+        }
+    }
+}
+
+#[test]
 fn committing_when_another_operation_would_not_fit_never_meets_a_refused_commit() {
     // plain-cs is 40 MiB: a main-queue limit of 3, and a floor of 0 to test the queue.
     let mut session = Session::dry_run(MemDevice::new(image("plain-cs"))).unwrap();
@@ -144,7 +170,9 @@ fn committing_when_another_operation_would_not_fit_never_meets_a_refused_commit(
             break 'mount tx.headroom().unwrap().queue_limit;
         }
         let mut staged = Vec::new();
-        loop {
+        // The live mount also commits periodically, even with room left. Cap the
+        // number of operations so this test builds up the queue across commits.
+        for _ in 0..1000 {
             operation(&mut session, &mut tx, &mut staged, &mut dirs, &mut rng, n);
             n += 1;
             if !tx.headroom().unwrap().fits_another() {

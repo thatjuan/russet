@@ -28,6 +28,7 @@ use log::{debug, warn};
 use russet_core::device::AlignedBuf;
 use russet_core::{DirCursor, Error, FileKind, Inode, InodeId, Volume};
 use russet_write::ops::{AttrChange, XattrChange};
+use russet_write::txn::MAX_WRITE_BYTES;
 
 use super::writer::{Kind, Writer};
 
@@ -387,7 +388,11 @@ impl Filesystem for RussetFs {
             config.set_max_readahead(MAX_REQUEST),
             MAX_REQUEST,
         );
-        negotiated("max_write", config.set_max_write(MAX_REQUEST), MAX_REQUEST);
+        negotiated(
+            "max_write",
+            config.set_max_write(MAX_WRITE_BYTES),
+            MAX_WRITE_BYTES,
+        );
         let background = config.set_max_background(MAX_BACKGROUND);
         negotiated(
             "max_background",

@@ -331,10 +331,6 @@ impl FileData {
         }
     }
 
-    pub(crate) fn staged_runs(&self) -> u64 {
-        self.runs.iter().filter(|run| run.pending).count() as u64
-    }
-
     fn write<D: WritableDevice + 'static>(
         &mut self,
         session: &mut Session<D>,
@@ -502,7 +498,7 @@ impl FileData {
         let reservations = if needs.is_empty() {
             Vec::new()
         } else {
-            tx.reserve_write(&needs, hint, self.staged_runs())?
+            tx.reserve_write(&needs, hint)?
         };
 
         let mut runs = Vec::with_capacity(self.runs.len());
