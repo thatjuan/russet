@@ -55,6 +55,7 @@ pub struct Node {
     bytes: AlignedBuf,
     flags: u16,
     level: u16,
+    toc_len: usize,
     entries: Vec<Entry>,
     info: Option<BtreeInfo>,
 }
@@ -174,11 +175,13 @@ impl Node {
             }
             entries.push(Entry { key, val });
         }
+        let toc_len = toc.len();
         Ok(Node {
             addr,
             bytes,
             flags,
             level,
+            toc_len,
             entries,
             info,
         })
@@ -192,6 +195,10 @@ impl Node {
     }
     pub fn flags(&self) -> u16 {
         self.flags
+    }
+    /// The committed table-of-contents capacity in bytes.
+    pub fn toc_len(&self) -> usize {
+        self.toc_len
     }
     pub fn is_leaf(&self) -> bool {
         self.flags & NODE_LEAF != 0

@@ -30,6 +30,7 @@ pub struct NodeBuilder {
     pub(super) fixed: Option<FixedSizes>,
     pub(super) flags: u32,
     max_key_len: usize,
+    toc_floor: usize,
 }
 
 impl NodeBuilder {
@@ -55,7 +56,13 @@ impl NodeBuilder {
             fixed,
             flags,
             max_key_len,
+            toc_floor: 0,
         })
+    }
+
+    pub(super) fn retaining_toc(mut self, bytes: usize) -> Self {
+        self.toc_floor = bytes;
+        self
     }
 
     /// Packs records in their supplied order. `root` is the footer to append to a
@@ -208,6 +215,14 @@ impl NodeBuilder {
     }
 
     fn toc_len(&self, count: usize) -> Result<usize, Error> {
+        // A copied node keeps the existing table while the entries fit. In
+        // particular, fsck_apfs rejects a fixed object-map root shrunk to 32 bytes.
+        if count
+            .checked_mul(self.toc_entry_size())
+            .is_some_and(|len| len <= self.toc_floor)
+        {
+            return Ok(self.toc_floor);
+        }
         count
             .checked_next_multiple_of(TOC_INCREMENT)
             .and_then(|n| n.checked_mul(self.toc_entry_size()))

@@ -71,3 +71,7 @@ The design's order is confirmed: everything but the superblock, then a flush, th
 4. A mount writes nothing until its first change, as macOS does.
 5. Only three of the four checkpoints in the descriptor ring are usable, because the internal pool is reused at F+2. For the same reason, block 0 and the two rings are not enough for `russet rollback`: the third commit of a mount overwrites the chunk-info block and bitmap that the pre-mount checkpoint names. The saved copy must also hold the internal pool and its bitmap ring, which are fixed areas like the rings.
 6. The checkpoint map is always one block; the writer never needs a second and should refuse a container whose newest checkpoint has more than one map block until one has been seen.
+
+## Table capacity on a copied object-map root
+
+The first russet create on `plain-ci` kept one record in the container's object-map root but reduced its table of contents from 448 bytes to 32. macOS 27.2.1's `fsck_apfs -n -W` rejected the new checkpoint with `invalid btn_table_space (0, 32)`. Copying a node keeps its existing table capacity while its records fit. The acceptance experiment used that rule and inherited the capacity when splitting a fixed-size node.

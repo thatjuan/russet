@@ -137,7 +137,7 @@ macOS writes in the same order, with the same two flushes, on macOS 27 and 26. I
 
 A failed write or flush is fatal: the server stops writing and the mount becomes read-only. An abandoned transaction leaves blocks written in free space; nothing references them.
 
-Before the first commit of a mount, block 0, both checkpoint rings, the internal pool and its bitmap ring are saved to a file beside the image (or under `/var/lib/russet` for a device). `russet rollback` restores them, which returns the container to its state before the mount exactly, as long as macOS has not written to it since. The pool and its ring are needed because the pool is reused from F+2: the third commit of a mount overwrites the chunk-info block that the pre-mount checkpoint names. For the same reason only three of the four checkpoints in the descriptor ring are ever usable. No block the pre-mount checkpoint references is ever released during the session.
+Before the first write of a mount, block 0, both checkpoint rings, the internal pool and its bitmap ring are saved to `<image>.russet-rollback` (or under `/var/lib/russet` for a device). The file also saves the original bytes of each ordinary block before the mount first writes it, so `russet rollback <image>` restores the image byte for byte, including free space. Rollback checks the container UUID, the latest checkpoint and its writer record against the saved session. The pool and its ring are needed because the pool is reused from F+2. The third commit of a mount overwrites the chunk-info block that the pre-mount checkpoint names, so only three of the four checkpoints in the descriptor ring are ever usable. No block the pre-mount checkpoint references is released during the session.
 
 ### When a commit happens
 

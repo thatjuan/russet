@@ -120,6 +120,15 @@ impl<D: WritableDevice> GuardDevice<D> {
         *committed = Committed { bitmap, allowed };
     }
 
+    /// Opens the fixed-area destinations for a prepared write while keeping the
+    /// committed allocation in force.
+    pub(crate) fn allow(&self, allowed: Vec<Range<u64>>) {
+        self.committed
+            .write()
+            .unwrap_or_else(PoisonError::into_inner)
+            .allowed = allowed;
+    }
+
     /// Opens block 0 to writes, for the superblock written at clean unmount.
     pub fn declare_unmount(&self) {
         self.unmounting.store(true, Ordering::Release);

@@ -27,6 +27,11 @@ pub struct Candidate {
 }
 
 impl Candidate {
+    /// Takes the verified reader state after the caller makes this checkpoint durable.
+    pub fn into_container(self) -> Arc<Container> {
+        self.container
+    }
+
     /// Opens after the first flush. The whole superblock is supplied without its
     /// checksum; descriptor mappings and their objects must already verify on disk.
     pub fn open(superblock: &[u8], committed: &Container) -> std::result::Result<Self, Report> {
