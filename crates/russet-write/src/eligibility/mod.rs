@@ -17,8 +17,8 @@ use russet_core::ondisk::snapshot::{SFQ_MAIN, SpacemanHead};
 use russet_core::ondisk::spaceman::{TYPE_REAPER, ZONES_LEN, ZONES_OFFSET};
 use russet_core::ondisk::superblock::{INCOMPAT_FUSION, INCOMPAT_VERSION2, XP_NONCONTIGUOUS};
 use russet_core::ondisk::volume::{
-    FS_ONEKEY, FS_UNENCRYPTED, INCOMPAT_CASE_INSENSITIVE, INCOMPAT_NORMALIZATION_INSENSITIVE,
-    INCOMPAT_SEALED_VOLUME,
+    FS_ONEKEY, FS_UNENCRYPTED, INCOMPAT_CASE_INSENSITIVE, INCOMPAT_ENC_ROLLED,
+    INCOMPAT_NORMALIZATION_INSENSITIVE, INCOMPAT_SEALED_VOLUME,
 };
 use russet_core::ondisk::{ApfsSuperblock, BtreeInfo, NxSuperblock, OmapPhys, c_string, parse};
 use russet_core::{Container, EncryptionState, VolumeInfo, VolumeKey};
@@ -150,7 +150,7 @@ pub enum Refusal {
     Snapshots(u64),
     #[error("a revert to a snapshot is pending; mount the volume on a Mac to finish it")]
     RevertPending,
-    #[error("the volume is encrypted, which this version does not write")]
+    #[error("the volume is encrypted with more than one key, which this version does not write")]
     Encrypted,
     #[error("the volume is locked; unlock it to write to it")]
     Locked,
@@ -244,7 +244,7 @@ pub fn eligible(
     };
     checks(block_zero(container));
     checks(reaper(container));
-    checks(space_manager(container));
+    checks(space_manager(container, key));
     checks(container.volume_superblock_at(volume.index).and_then(|sb| {
         let mut found = volume_refusals(&sb, &volume.encryption, key.is_some());
         found.extend(volume_maps(container, volume, &sb)?);
@@ -437,7 +437,10 @@ fn reaper(container: &Container) -> Result<Vec<Refusal>, russet_core::Error> {
 }
 
 /// The space manager's shape, the main free queue's room and the free space.
-fn space_manager(container: &Container) -> Result<Vec<Refusal>, russet_core::Error> {
+fn space_manager(
+    container: &Container,
+    key: Option<&VolumeKey>,
+) -> Result<Vec<Refusal>, russet_core::Error> {
     let (addr, sm) = container.space_manager_object()?;
     let head = parse::<SpacemanHead>(&sm, "space manager", addr)?;
     let [main, tier2] = &head.devices;
@@ -503,7 +506,12 @@ fn space_manager(container: &Container) -> Result<Vec<Refusal>, russet_core::Err
     // the space the change needs above the floor. A volume the writer cannot open is
     // refused for its own reasons elsewhere.
     if refusals.is_empty()
-        && let Ok(room) = crate::txn::Txn::begin(container).and_then(|tx| tx.headroom())
+        && let Ok(room) = crate::txn::Txn::begin_keyed(
+            container,
+            None,
+            key.map(|key| std::sync::Arc::new(VolumeKey::from_bytes(*key.bytes()))),
+        )
+        .and_then(|tx| tx.headroom())
         && !room.fits_another()
     {
         if room.queue_is_full() {
@@ -581,8 +589,13 @@ fn volume_refusals(
         refusals.push(Refusal::EncryptionTransition);
     }
     if encrypted {
-        // Step B writes one-key volumes; until then every encrypted volume is refused.
-        refusals.push(Refusal::Encrypted);
+        // Step B writes one-key software encryption, unlocked. The other kinds are
+        // refused by their state above; this catches any without FS_ONEKEY.
+        if sb.fs_flags.get() & FS_ONEKEY == 0
+            && matches!(encryption, EncryptionState::Software { .. })
+        {
+            refusals.push(Refusal::Encrypted);
+        }
         if !unlocked {
             refusals.push(Refusal::Locked);
         }
@@ -603,10 +616,16 @@ fn volume_refusals(
         0,
         &[],
     ));
+    // A volume encrypted after it was filled keeps APFS_INCOMPAT_ENC_ROLLED once the
+    // roll is done (`enc-rolled`); a roll in progress is refused as a transition.
+    let rolled = if encrypted { INCOMPAT_ENC_ROLLED } else { 0 };
     refusals.extend(features(
         "apfs_incompatible_features",
         incompat,
-        INCOMPAT_CASE_INSENSITIVE | INCOMPAT_NORMALIZATION_INSENSITIVE | INCOMPAT_SEALED_VOLUME,
+        INCOMPAT_CASE_INSENSITIVE
+            | INCOMPAT_NORMALIZATION_INSENSITIVE
+            | INCOMPAT_SEALED_VOLUME
+            | rolled,
         &[
             (0x02, "APFS_INCOMPAT_DATALESS_SNAPS"),
             (0x04, "APFS_INCOMPAT_ENC_ROLLED"),

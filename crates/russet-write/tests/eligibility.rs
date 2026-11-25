@@ -169,7 +169,7 @@ fn multi_is_refused_for_its_three_volumes() {
         assert_eq!(refused[0], Refusal::MultipleVolumes(3), "{}", v.name);
         let rest = &refused[1..];
         if v.encrypted {
-            assert_eq!(rest, [Refusal::Encrypted, Refusal::Locked], "{}", v.name);
+            assert_eq!(rest, [Refusal::Locked], "{}", v.name);
         } else {
             assert_eq!(rest, [], "{}", v.name);
         }
@@ -181,23 +181,27 @@ fn multi_is_refused_for_its_three_volumes() {
     );
 }
 
+/// Step B: a one-key volume is refused only while locked. The 40 MiB fixtures are below
+/// the floor either way; `enc-rolled` also keeps APFS_INCOMPAT_ENC_ROLLED from its roll.
 #[test]
-fn enc_new_is_refused_as_encrypted_and_locked_or_encrypted_once_unlocked() {
-    let image = image("enc-new");
-    let space = low_space(&image);
-    assert_refused(
-        &image,
-        &[space.clone(), Refusal::Encrypted, Refusal::Locked],
-    );
-    let c = container(&image);
-    let v = common::first_volume(&c);
-    let sb = c.volume_superblock_at(0).unwrap();
-    let key = russet_core::unlock(&c, &sb, b"test-passphrase-1", None).unwrap();
-    let refused = eligible(&c, &v, Some(&key), &IMAGE).unwrap_err();
-    assert_eq!(refused, [space, Refusal::Encrypted]);
+fn enc_new_and_enc_rolled_are_refused_only_while_locked() {
+    for (name, passphrase) in [
+        ("enc-new", "test-passphrase-1"),
+        ("enc-rolled", "test-passphrase-2"),
+    ] {
+        let image = image(name);
+        let space = low_space(&image);
+        assert_refused(&image, &[space.clone(), Refusal::Locked]);
+        let c = container(&image);
+        let v = common::first_volume(&c);
+        let sb = c.volume_superblock_at(0).unwrap();
+        let key = russet_core::unlock(&c, &sb, passphrase.as_bytes(), None).unwrap();
+        let refused = eligible(&c, &v, Some(&key), &IMAGE).unwrap_err();
+        assert_eq!(refused, [space], "{name}");
+    }
     assert_eq!(
         Refusal::Encrypted.to_string(),
-        "the volume is encrypted, which this version does not write"
+        "the volume is encrypted with more than one key, which this version does not write"
     );
     assert_eq!(
         Refusal::Locked.to_string(),
