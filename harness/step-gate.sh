@@ -6,7 +6,10 @@
 #   RUSSET_COMMIT=<commit> harness/step-gate.sh
 #
 # 1. 1,000 macOS round trips on each release in parallel (roundtrip run, russet's
-#    writer): macOS 27 on host:main-mac and macOS 26 in russet-macos26.
+#    writer): macOS 27 in russet-macos27 and macOS 26 in russet-macos26. Both VMs walk
+#    as root, so every mode and path is covered. RUSSET_GATE_27=host:main-mac runs
+#    macOS 27 on the Mac itself instead, where the walk runs as the user and the Linux
+#    operations keep directories searchable and stay out of .fseventsd.
 # 2. Meanwhile, 1,000,000 fuzzed step A sequences (opfuzz run), with fewer threads so
 #    that the round trips' Linux side keeps its pace.
 # 3. Then every crash state of every one- and two-operation workload on gpt and plain-cs
@@ -26,6 +29,7 @@ mkdir -p "$out"
 PATH=$PATH:$HOME/.cargo/bin
 (cd "$root" && cargo build -q --release -p russet -p russet-roundtrip -p russet-opfuzz) || exit 1
 bin=$root/target/release
+target27=${RUSSET_GATE_27:-russet-macos27}
 
 stamp() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 part() {
@@ -40,10 +44,10 @@ part() {
 }
 
 seed=$(date +%s)
-echo "$(stamp) step A gate at $commit, round-trip seed $seed" | tee "$out/gate.log"
+echo "$(stamp) step A gate at $commit, round-trip seed $seed, macOS 27 on $target27" | tee "$out/gate.log"
 cd "$root" || exit 1
 part roundtrip "$bin/roundtrip" run --rounds "${RUSSET_GATE_ROUNDS:-1000}" \
-	--release 27 --release 26 --target 27=host:main-mac --seed "$seed" &
+	--release 27 --release 26 --target "27=$target27" --seed "$seed" &
 roundtrip=$!
 part opfuzz "$bin/opfuzz" run --sequences "${RUSSET_GATE_SEQUENCES:-1000000}" --seed 0 \
 	--threads "${RUSSET_GATE_FUZZ_THREADS:-24}" --out "$out/opfuzz"
@@ -52,7 +56,7 @@ for fixture in gpt plain-cs; do
 	part "crash-$fixture" "$bin/opfuzz" crash --fixture "$fixture" --out "$out/crash-$fixture" || status=1
 done
 wait $roundtrip || status=1
-part crash-macos "$here/crash-macos.sh" || status=1
+part crash-macos "$here/crash-macos.sh" "$target27" russet-macos26 || status=1
 cp "$root/target/roundtrip/$seed/results.jsonl" "$out/roundtrip-results.jsonl" 2>/dev/null
 echo "$(stamp) gate done: exit $status" | tee -a "$out/gate.log"
 exit $status
