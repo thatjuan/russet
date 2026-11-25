@@ -23,7 +23,7 @@ use super::trees::{Storage, Tree};
 use super::{Findings, Invariant, Owner, Ref, merge};
 
 /// One free-queue entry: blocks freed in transaction `xid`.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct QueueEntry {
     pub xid: u64,
     pub start: u64,
@@ -37,6 +37,17 @@ pub(crate) struct Space {
     pub main_queue: Vec<QueueEntry>,
     /// Whether any allocation-zone record is set, which the checker does not read.
     pub zones_set: bool,
+    pub(super) chunks: Vec<ChunkInfo>,
+    pub(super) free_count: u64,
+    pub(super) pool: Pool,
+}
+
+pub(super) struct Pool {
+    pub live: BTreeSet<u64>,
+    pub queue: Vec<QueueEntry>,
+    pub bitmap: u64,
+    pub next_bitmap: u64,
+    pub free: u64,
 }
 
 fn fixed(what: &'static str) -> Owner {
@@ -52,6 +63,15 @@ pub(crate) fn read(
     container: &Container,
     findings: &mut Findings,
     refs: &mut Vec<Ref>,
+) -> Option<Space> {
+    read_space(container, findings, refs, true)
+}
+
+pub(super) fn read_space(
+    container: &Container,
+    findings: &mut Findings,
+    refs: &mut Vec<Ref>,
+    read_bitmaps: bool,
 ) -> Option<Space> {
     let sb = container.superblock();
     let area = |base: u64, blocks: u32| (base, u64::from(blocks & !XP_NONCONTIGUOUS));
@@ -132,7 +152,14 @@ pub(crate) fn read(
     });
 
     let mut pool_used = BTreeSet::new();
-    let allocated = chunks(container, head, &buf, findings, &mut pool_used);
+    let (chunks, allocated) = chunks(
+        container,
+        head,
+        &buf,
+        findings,
+        &mut pool_used,
+        read_bitmaps,
+    );
 
     // The internal pool's bitmap: the slot in use, named by a u16 in the space manager.
     let slot = buf
@@ -143,6 +170,26 @@ pub(crate) fn read(
     // block; on containers above about 1.3 TiB it is more than one block
     // (docs/format/space-manager-scale.md).
     let bm_size = u64::from(head.ip_bm_size_in_blocks.get());
+    if (!read_bitmaps && bm_size != 1)
+        || ip_blocks
+            > bm_size
+                .saturating_mul(u64::from(container.block_size()))
+                .saturating_mul(8)
+        || ip_base
+            .checked_add(ip_blocks)
+            .is_none_or(|end| end > container.block_count())
+        || ip_bm_base
+            .checked_add(ip_bm_blocks)
+            .is_none_or(|end| end > container.block_count())
+    {
+        findings.add(
+            Invariant::Counts,
+            Some(sm_addr),
+            None,
+            "invalid pool or pool bitmap geometry".into(),
+        );
+        return None;
+    }
     let mut pool_bits = BTreeSet::new();
     match slot.filter(|&s| s.saturating_add(bm_size) <= ip_bm_blocks && bm_size != 0) {
         Some(slot) => {
@@ -154,7 +201,7 @@ pub(crate) fn read(
                 "internal-pool bitmap",
             ) {
                 Ok(bm) => pool_bits.extend(
-                    (0..ip_blocks)
+                    (0..ip_blocks.min((bm.len() as u64).saturating_mul(8)))
                         .filter(|&i| bit(&bm, i))
                         .map(|i| ip_base.saturating_add(i)),
                 ),
@@ -208,7 +255,9 @@ pub(crate) fn read(
     }
     let queued: BTreeSet<u64> = pool_queue
         .iter()
-        .flat_map(|e| e.start..e.start.saturating_add(e.len))
+        .flat_map(|e| {
+            e.start.max(pool_range.start)..e.start.saturating_add(e.len).min(pool_range.end)
+        })
         .collect();
     for &block in pool_used.intersection(&queued) {
         findings.add(
@@ -262,6 +311,15 @@ pub(crate) fn read(
         allocated,
         main_queue,
         zones_set,
+        chunks,
+        free_count: head.devices.first()?.free_count.get(),
+        pool: Pool {
+            live: pool_used,
+            queue: pool_queue,
+            bitmap: ip_bm_base.saturating_add(slot.unwrap_or_default()),
+            next_bitmap: ip_bm_base.saturating_add(u64::from(tail.ip_bm_free_head.get())),
+            free: ip_blocks.saturating_sub(pool_bits.len() as u64),
+        },
     })
 }
 
@@ -273,7 +331,8 @@ fn chunks(
     buf: &[u8],
     findings: &mut Findings,
     pool_used: &mut BTreeSet<u64>,
-) -> Vec<(u64, u64)> {
+    read_bitmaps: bool,
+) -> (Vec<ChunkInfo>, Vec<(u64, u64)>) {
     let [dev, _] = &head.devices;
     let total = container.block_count();
     let per_chunk = u64::from(head.blocks_per_chunk.get());
@@ -301,12 +360,13 @@ fn chunks(
     // Chunk-info block addresses: listed in the space manager, or in address blocks it lists.
     let listed = |count: u32| -> Vec<u64> {
         let at = dev.addr_offset.get() as usize;
-        (0..count as usize)
-            .filter_map(|i| {
-                buf.get(at.saturating_add(i.saturating_mul(8))..)?
-                    .first_chunk::<8>()
-                    .map(|b| u64::from_le_bytes(*b))
-            })
+        buf.get(at..)
+            .unwrap_or_default()
+            .as_chunks::<8>()
+            .0
+            .iter()
+            .take(count as usize)
+            .map(|b| u64::from_le_bytes(*b))
             .collect()
     };
     let mut cibs = Vec::new();
@@ -354,6 +414,7 @@ fn chunks(
     }
 
     let mut allocated = Vec::new();
+    let mut chunk_infos = Vec::new();
     let (mut chunk_index, mut free_total) = (0u64, 0u64);
     for (i, cib) in cibs.into_iter().enumerate() {
         pool_used.insert(cib);
@@ -392,6 +453,9 @@ fn chunks(
             continue;
         };
         for info in infos {
+            if !read_bitmaps {
+                chunk_infos.push(*info);
+            }
             let start = chunk_index.saturating_mul(per_chunk);
             let len = per_chunk.min(total.saturating_sub(start));
             let (blocks, free) = (
@@ -410,24 +474,30 @@ fn chunks(
                 0
             } else {
                 pool_used.insert(bitmap);
-                match container.blocks().read(
-                    bitmap,
-                    container.block_size() as usize,
-                    "chunk bitmap",
-                ) {
-                    Ok(bm) => runs(&bm, u64::from(blocks), info.addr.get(), &mut allocated),
-                    Err(err) => {
-                        findings.add(
-                            Invariant::Objects,
-                            Some(bitmap),
-                            None,
-                            format!("chunk bitmap: {err}"),
-                        );
-                        0
+                if read_bitmaps {
+                    match container.blocks().read(
+                        bitmap,
+                        container.block_size() as usize,
+                        "chunk bitmap",
+                    ) {
+                        Ok(bm) => runs(&bm, u64::from(blocks), info.addr.get(), &mut allocated),
+                        Err(err) => {
+                            findings.add(
+                                Invariant::Objects,
+                                Some(bitmap),
+                                None,
+                                format!("chunk bitmap: {err}"),
+                            );
+                            0
+                        }
                     }
+                } else {
+                    0
                 }
             };
-            if u64::from(free) != u64::from(blocks).saturating_sub(set) {
+            if (read_bitmaps || bitmap == 0)
+                && u64::from(free) != u64::from(blocks).saturating_sub(set)
+            {
                 let msg = format!(
                     "chunk {chunk_index} counts {free} free blocks, its bitmap leaves {}",
                     u64::from(blocks).saturating_sub(set)
@@ -452,7 +522,7 @@ fn chunks(
         );
         findings.add(Invariant::Counts, None, None, msg);
     }
-    merge(allocated)
+    (chunk_infos, merge(allocated))
 }
 
 /// Reads and verifies a physical object of `kind` at `addr`.
@@ -625,7 +695,7 @@ fn bit(bm: &[u8], i: u64) -> bool {
 
 /// Appends the set runs among the first `n` bits of `bm` to `out`, as block runs from
 /// `base`, and returns how many bits are set.
-fn runs(bm: &[u8], n: u64, base: u64, out: &mut Vec<(u64, u64)>) -> u64 {
+pub(super) fn runs(bm: &[u8], n: u64, base: u64, out: &mut Vec<(u64, u64)>) -> u64 {
     let mut set = 0u64;
     let mut run: Option<u64> = None;
     let mut i = 0u64;

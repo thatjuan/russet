@@ -3,6 +3,8 @@
 //! catalog's records are checked against each other (invariants 6, 7 and 9), and the
 //! blocks charged to the volume against its allocation count (invariant 3).
 
+pub(super) mod delta;
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use zerocopy::FromBytes;

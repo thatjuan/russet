@@ -86,7 +86,16 @@ impl Container {
         }
         let blocks = Blocks::new(dev, block_size);
         let (addr, sb, mappings) = newest_checkpoint(&blocks, &block0)?;
-        if sb.block_size.get() != block_size {
+        Self::from_checkpoint(blocks, addr, sb, mappings)
+    }
+
+    pub(crate) fn from_checkpoint(
+        blocks: Blocks,
+        addr: u64,
+        sb: Box<NxSuperblock>,
+        mappings: Vec<CheckpointMapping>,
+    ) -> Result<Self> {
+        if sb.block_size.get() != blocks.block_size() {
             return Err(corrupt("container block size", addr));
         }
 
@@ -380,7 +389,7 @@ fn newest_checkpoint(blocks: &Blocks, block0: &NxSuperblock) -> Result<Checkpoin
 /// A checkpoint is `xp_desc_len` descriptor blocks from `xp_desc_index`, wrapping at the
 /// end of the area: mapping blocks, the last flagged `MAP_LAST`, then the superblock.
 /// Returns the mappings when every mapping block is present and valid.
-fn checkpoint_mappings(
+pub(crate) fn checkpoint_mappings(
     blocks: &Blocks,
     block0: &NxSuperblock,
     sb: &NxSuperblock,

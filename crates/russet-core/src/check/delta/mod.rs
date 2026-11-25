@@ -1,0 +1,235 @@
+//! Pre-publication checks over a plain, single-volume transaction.
+
+mod allocation;
+mod checkpoint;
+pub(super) mod metadata;
+
+use std::sync::Arc;
+
+use sha2::{Digest, Sha256};
+
+use crate::catalog::{Inode, InodeId};
+use crate::container::Container;
+use crate::ondisk::{NxSuperblock, parse};
+use crate::{Result, Volume, corrupt};
+
+use self::allocation::Allocation;
+use self::checkpoint::Slots;
+use super::{Findings, Invariant, Report, merge};
+
+pub(super) type Runs = Vec<(u64, u64)>;
+
+/// A checkpoint whose superblock is still in memory. Both object maps and the
+/// catalog use fresh reader caches. Addresses are relative to the APFS container.
+pub struct Candidate {
+    container: Arc<Container>,
+    slots: Slots,
+}
+
+impl Candidate {
+    /// Opens after the first flush. The whole superblock is supplied without its
+    /// checksum; descriptor mappings and their objects must already verify on disk.
+    pub fn open(superblock: &[u8], committed: &Container) -> std::result::Result<Self, Report> {
+        Self::read(superblock, committed).map_err(|err| Report {
+            findings: vec![super::Finding {
+                invariant: Invariant::Objects,
+                block: None,
+                object: None,
+                message: err.to_string(),
+            }],
+            notes: Vec::new(),
+        })
+    }
+
+    fn read(superblock: &[u8], committed: &Container) -> Result<Self> {
+        if superblock.len() != committed.block_size() as usize {
+            return Err(corrupt("candidate superblock size", 0));
+        }
+        let sb = parse::<NxSuperblock>(superblock, "candidate superblock", 0)?;
+        checkpoint::geometry(sb, committed.superblock())?;
+        let slots = Slots::read(sb)?;
+        let previous = Slots::read(committed.superblock())?;
+        if !slots.data.is_disjoint(&previous.data)
+            || !slots.descriptors.is_disjoint(&previous.descriptors)
+        {
+            return Err(corrupt(
+                "candidate ring slots overlap the committed checkpoint",
+                slots.superblock,
+            ));
+        }
+        let old = committed.superblock();
+        if sb.xp_desc_index != old.xp_desc_next || sb.xp_data_index != old.xp_data_next {
+            return Err(corrupt(
+                "candidate did not start in the next ring slots",
+                slots.superblock,
+            ));
+        }
+        let blocks = committed.blocks().clone();
+        let mappings = checkpoint::mappings(&blocks, sb, &slots)?;
+        let container =
+            Container::from_checkpoint(blocks, slots.superblock, Box::new(sb.clone()), mappings)?;
+        Ok(Self {
+            container: Arc::new(container),
+            slots,
+        })
+    }
+}
+
+/// A staged create, with the inode as the normal catalog reader should return it.
+/// IDs, owner and group here are the values on disk.
+pub struct Created {
+    pub parent: InodeId,
+    pub name: Vec<u8>,
+    pub inode: Inode,
+}
+
+/// A logical range and the SHA-256 of its final contents.
+pub struct WrittenRange {
+    pub inode: InodeId,
+    pub offset: u64,
+    pub len: u64,
+    pub sha256: [u8; 32],
+}
+
+/// What the writer staged. Block runs are pairs of (physical start, block count).
+pub struct Expectation<'a> {
+    /// All actual pre-publication writes, including data, the pool, the map and
+    /// ephemeral objects. Excludes the in-memory superblock and block zero.
+    pub written_blocks: &'a [(u64, u64)],
+    pub created: &'a [Created],
+    pub written_ranges: &'a [WrittenRange],
+}
+
+/// Checks the changed metadata, allocations and staged operations. The committed
+/// checkpoint is the baseline for counts in untouched subtrees. A nonempty report
+/// means the new superblock must not be published.
+pub fn delta(
+    candidate: &Candidate,
+    committed: &Container,
+    expectation: &Expectation<'_>,
+) -> Report {
+    let mut findings = Findings::default();
+    check(candidate, committed, expectation, &mut findings);
+    Report {
+        findings: findings.0,
+        notes: Vec::new(),
+    }
+}
+
+fn check(
+    candidate: &Candidate,
+    committed: &Container,
+    expectation: &Expectation<'_>,
+    findings: &mut Findings,
+) {
+    let new = &candidate.container;
+    if let Err(err) =
+        checkpoint::geometry(new.superblock(), committed.superblock()).and_then(|()| {
+            Slots::read(committed.superblock())
+                .and_then(|slots| checkpoint::verify_committed(committed, &slots))
+        })
+    {
+        findings.add(
+            Invariant::Objects,
+            None,
+            None,
+            format!("committed checkpoint: {err}"),
+        );
+        return;
+    }
+    let writes = merge(expectation.written_blocks.iter().copied());
+    for &(start, len) in expectation.written_blocks {
+        if len == 0
+            || start
+                .checked_add(len)
+                .is_none_or(|end| end > new.block_count())
+        {
+            findings.add(
+                Invariant::Allocation,
+                Some(start),
+                None,
+                "written range lies outside the container or is empty".into(),
+            );
+            return;
+        }
+    }
+    let Some(allocation) = Allocation::read(committed, new, &candidate.slots, &writes, findings)
+    else {
+        findings.add(
+            Invariant::Objects,
+            None,
+            None,
+            "cannot read both space managers".into(),
+        );
+        return;
+    };
+    if let Err(err) = metadata::check(committed, new, &allocation, expectation, findings) {
+        findings.add(
+            Invariant::Objects,
+            None,
+            None,
+            format!("candidate metadata: {err}"),
+        );
+    }
+}
+
+fn count(runs: &[(u64, u64)]) -> u64 {
+    runs.iter().map(|r| r.1).fold(0, u64::saturating_add)
+}
+
+fn operations(volume: &Volume, expected: &Expectation<'_>, findings: &mut Findings) {
+    for entry in expected.created {
+        let name = String::from_utf8_lossy(&entry.name);
+        let found = volume.lookup(entry.parent, &entry.name).and_then(|drec| {
+            let drec = drec
+                .filter(|d| d.name == entry.name && d.id == entry.inode.id)
+                .ok_or(crate::Error::NotFound)?;
+            volume.inode(drec.id)
+        });
+        if !found.is_ok_and(|inode| inode == entry.inode) {
+            findings.add(
+                Invariant::Names,
+                None,
+                Some(entry.inode.id.0),
+                format!("staged create {name:?}: directory entry or inode fields differ"),
+            );
+        }
+    }
+    let mut buf = vec![0; 64 * 1024];
+    for range in expected.written_ranges {
+        let matches =
+            digest_range(volume, range, &mut buf).is_ok_and(|digest| digest == range.sha256);
+        if !matches {
+            findings.add(
+                Invariant::Streams,
+                None,
+                Some(range.inode.0),
+                format!(
+                    "staged data at offset {} length {} differs on readback",
+                    range.offset, range.len
+                ),
+            );
+        }
+    }
+}
+
+fn digest_range(volume: &Volume, range: &WrittenRange, buf: &mut [u8]) -> Result<[u8; 32]> {
+    let end = range
+        .offset
+        .checked_add(range.len)
+        .ok_or(corrupt("staged range", range.inode.0))?;
+    let mut at = range.offset;
+    let mut hash = Sha256::new();
+    while at < end {
+        let len = end.saturating_sub(at).min(buf.len() as u64) as usize;
+        let bytes = buf
+            .get_mut(..len)
+            .ok_or(corrupt("staged range", range.inode.0))?;
+        if volume.read(range.inode, at, bytes)? != bytes.len() {
+            return Err(corrupt("short staged data read", range.inode.0));
+        }
+        hash.update(bytes);
+        at = at.saturating_add(len as u64);
+    }
+    Ok(hash.finalize().into())
+}
