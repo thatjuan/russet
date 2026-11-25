@@ -13,7 +13,8 @@
 #
 # With "events", it also records what fseventsd and Spotlight make of the volume: the
 # .fseventsd listing before and after, fseventsd's log lines, and an mdfind for our file
-# after turning indexing on for the volume. Runs as the harness account (passwordless sudo).
+# after turning indexing on for the volume. Finder is not asked: the harness has no GUI
+# session, and its AppleEvent only times out. Runs as the harness account (passwordless sudo).
 set -uo pipefail
 [[ $# -ge 2 ]] || { echo "usage: guest.sh <image> <name> [events]" >&2; exit 2; }
 image=$1 name=$2 events=${3:-}
@@ -55,8 +56,9 @@ if [[ -n $events ]]; then
 		echo "--- mdutil"; sudo mdutil -i on "$mnt" 2>&1; sleep 20
 		echo "--- mdfind russet-accept"; mdfind -onlyin "$mnt" -name russet-accept 2>&1
 		echo "--- mdfind mac-new"; mdfind -onlyin "$mnt" -name mac-new 2>&1
-		echo "--- Finder"; osascript -e "tell application \"Finder\" to get name of every item of (POSIX file \"$mnt\" as alias)" 2>&1
 		echo "--- .fseventsd after"; sudo ls -la "$mnt/.fseventsd"
+		# Indexing left on keeps the volume busy, and the VM's shutdown waits for it.
+		sudo mdutil -i off "$mnt" >/dev/null 2>&1
 	} >"$out/events.txt" 2>&1
 fi
 diskutil unmount "$mnt" >>"$out/write.txt" 2>&1 || diskutil unmount force "$mnt" >>"$out/write.txt" 2>&1

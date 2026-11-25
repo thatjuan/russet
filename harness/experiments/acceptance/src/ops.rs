@@ -11,7 +11,8 @@ use crate::tx::Tx;
 
 /// Owner and group of every new inode, as the design fixes them.
 const OWNER: u32 = 99;
-/// `INODE_NO_RSRC_FORK`, which `fsck_apfs` wants on a file without a resource fork.
+/// `INODE_NO_RSRC_FORK`, which `fsck_apfs` wants on every inode without a resource fork,
+/// directories included.
 const NO_RSRC_FORK: u64 = 0x8000;
 const NAME_FIELD: u8 = 4;
 /// `XF_DO_NOT_COPY`, which macOS sets on the name field.
@@ -45,7 +46,7 @@ fn inode_val(tx: &Tx, parent: u64, id: u64, name: &str, dir: bool) -> Vec<u8> {
         mod_time: tx.now.into(),
         change_time: tx.now.into(),
         access_time: tx.now.into(),
-        internal_flags: (if dir { 0 } else { NO_RSRC_FORK }).into(),
+        internal_flags: NO_RSRC_FORK.into(),
         nchildren_or_nlink: (if dir { 0 } else { 1 }).into(),
         default_protection_class: 0.into(),
         write_generation_counter: 0.into(),

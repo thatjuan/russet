@@ -346,6 +346,17 @@ impl Tx {
                 u64::MAX
             })?;
         }
+        // Catalog nodes taken out of the tree lose their mapping; their blocks were freed.
+        for oid in self.catalog.deleted.clone() {
+            let mut key = oid.to_le_bytes().to_vec();
+            key.extend_from_slice(&u64::MAX.to_le_bytes());
+            match self.vol_omap.get_le(&key) {
+                Some((k, _)) if le64(&k, 0) == oid => {
+                    self.vol_omap.remove(&k)?;
+                }
+                _ => return Err("a removed catalog node has no mapping".into()),
+            }
+        }
         // The volume's object map, its path copied, and its omap_phys.
         let (w, vroot) = self.vol_omap.commit(
             xid,

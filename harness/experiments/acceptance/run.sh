@@ -19,7 +19,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../../.." && pwd)
 vmsh=$root/harness/vm.sh
 work=$root/target/experiments/acceptance
-variants=(base noblock0 nostamp many split single empty)
+variants=(base noblock0 nostamp many split single empty emptied)
 
 (cd "$root" && cargo build -q -p russet-accept -p russet -p russet-probe)
 bin=$root/target/debug

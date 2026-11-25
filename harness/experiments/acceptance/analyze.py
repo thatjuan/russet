@@ -17,7 +17,7 @@ import time
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "../../.."))
 BIN = os.path.join(ROOT, "target/debug")
-VARIANTS = ["base", "noblock0", "nostamp", "many", "split", "single", "empty", "events", "events-control"]
+VARIANTS = ["base", "noblock0", "nostamp", "many", "split", "single", "empty", "emptied", "events", "events-control"]
 
 
 def read(p, default=""):

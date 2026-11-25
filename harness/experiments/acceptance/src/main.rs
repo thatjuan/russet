@@ -17,6 +17,8 @@
 //!   single    split, then a second commit removing all but one of the files whose inodes
 //!             are in the last leaf, leaving it one record
 //!   empty     split, then a second commit removing all of them, leaving it empty
+//!   emptied   as empty, but the emptied leaf is taken out of the tree: its entry removed
+//!             from its parent, its mapping removed and its block freed
 //!
 //! It prints each commit's xid and the blocks it wrote.
 
@@ -150,7 +152,7 @@ fn run(path: &str, variant: &str) -> Result<()> {
             }
             Ok(())
         }
-        "split" | "single" | "empty" => {
+        "split" | "single" | "empty" | "emptied" => {
             let mut files: Vec<(String, u64)> = Vec::new();
             let mut dir = 0;
             commit(path, &mut img, &full, |tx| {
@@ -182,6 +184,7 @@ fn run(path: &str, variant: &str) -> Result<()> {
                 return Ok(());
             }
             commit(path, &mut img, &full, |tx| {
+                tx.catalog.drop_empty = variant == "emptied";
                 let (leaf, inodes, n) = ops::last_leaf_inodes(tx);
                 if inodes.len() != n {
                     return Err(format!("the last leaf holds {n} records, not only inodes"));
@@ -194,8 +197,15 @@ fn run(path: &str, variant: &str) -> Result<()> {
                 {
                     ops::remove_file(tx, dir, name, id)?;
                 }
-                let n = tx.catalog.node(leaf).entries.len();
-                println!("{variant}: the last leaf, node {leaf}, now holds {n} records");
+                match tx.catalog.nodes.get(&leaf) {
+                    Some(n) => println!(
+                        "{variant}: the last leaf, node {leaf}, now holds {} records",
+                        n.entries.len()
+                    ),
+                    None => {
+                        println!("{variant}: the last leaf, node {leaf}, was taken out of the tree")
+                    }
+                }
                 Ok(())
             })
         }
@@ -206,7 +216,7 @@ fn run(path: &str, variant: &str) -> Result<()> {
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let [path, variant] = args.as_slice() else {
-        eprintln!("usage: accept <image> base|noblock0|nostamp|many|split|single|empty");
+        eprintln!("usage: accept <image> base|noblock0|nostamp|many|split|single|empty|emptied");
         return ExitCode::FAILURE;
     };
     match run(path, variant) {

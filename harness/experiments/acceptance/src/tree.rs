@@ -27,6 +27,11 @@ pub struct Tree {
     /// The block each loaded node was read from.
     pub paddr: HashMap<u64, u64>,
     pub dirty: BTreeSet<u64>,
+    /// Nodes taken out of the tree: their blocks are freed at commit, and a virtual tree's
+    /// mappings removed.
+    pub deleted: Vec<u64>,
+    /// Whether `remove` takes a leaf it empties out of the tree (otherwise it is left empty).
+    pub drop_empty: bool,
     cmp: Cmp,
     bs: usize,
     /// Identifiers for new nodes of a physical tree, until they get a block.
@@ -59,6 +64,8 @@ impl Tree {
             nodes: HashMap::new(),
             paddr: HashMap::new(),
             dirty: BTreeSet::new(),
+            deleted: Vec::new(),
+            drop_empty: false,
             cmp,
             bs,
             temp: u64::MAX,
@@ -224,6 +231,21 @@ impl Tree {
             i.key_count -= 1;
         }
         self.fix_separators(&path);
+        if self.drop_empty && path.len() > 1 && self.nodes[&leaf].entries.is_empty() {
+            let (pid, pi) = path[path.len() - 2];
+            let p = self.nodes.get_mut(&pid).ok_or("parent")?;
+            if p.entries.len() < 2 {
+                return Err("the parent would be left empty too".into());
+            }
+            p.entries.remove(pi);
+            self.dirty.insert(pid);
+            self.dirty.remove(&leaf);
+            self.nodes.remove(&leaf);
+            self.deleted.push(leaf);
+            if let Some(i) = self.root_mut().info.as_mut() {
+                i.node_count -= 1;
+            }
+        }
         Ok(v)
     }
 
@@ -354,6 +376,11 @@ impl Tree {
         let mut out = Vec::new();
         match self.storage {
             Storage::Virtual => {
+                for &id in &self.deleted {
+                    if let Some(&old) = self.paddr.get(&id) {
+                        free(old);
+                    }
+                }
                 for &id in &self.dirty {
                     let at = alloc();
                     if let Some(&old) = self.paddr.get(&id) {
