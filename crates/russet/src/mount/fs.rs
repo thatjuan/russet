@@ -4,12 +4,9 @@
 //! every other node number is the inode identifier. On a read-only mount the volume
 //! never changes, so every answer is cached by the kernel for as long as it allows.
 //!
-//! A read-write mount has a `Writer`. Creations, `setattr` of mode and times on what
-//! the mount created, `fsync` and `statfs` go to it, and so do reads of the inodes its
-//! open transaction has touched. The kernel updates its own caches for the operations
-//! it sends, so attributes and positive entries keep their lifetimes; negative entries
-//! get none, since a name can come to exist under another spelling. Every other change
-//! is refused with `EPERM`, or `EROFS` once the mount has fallen back to read-only.
+//! A read-write mount routes changes and reads of staged inodes through its
+//! `Writer`. The kernel revalidates directory entries because different spellings
+//! can refer to the same entry on a case-insensitive volume.
 
 use std::cell::RefCell;
 use std::collections::HashSet;
@@ -30,7 +27,7 @@ use fuser::{
 use log::{debug, warn};
 use russet_core::device::AlignedBuf;
 use russet_core::{DirCursor, Error, FileKind, Inode, InodeId, Volume};
-use russet_write::ops::AttrChange;
+use russet_write::ops::{AttrChange, XattrChange};
 
 use super::writer::{Kind, Writer};
 
@@ -142,8 +139,8 @@ impl RussetFs {
         }
     }
 
-    /// The lifetime of a negative entry.
-    fn negative_ttl(&self) -> Duration {
+    /// The lifetime of a directory entry or an inode attribute.
+    fn ttl(&self) -> Duration {
         if self.writer.is_some() {
             Duration::ZERO
         } else {
@@ -355,8 +352,14 @@ fn missing() -> FileAttr {
     }
 }
 
-/// Answers an attribute request with the size-probe convention: size 0 asks for the
-/// length, and a buffer too small for `value` is `ERANGE`.
+fn reply_empty(reply: ReplyEmpty, result: Result<(), Errno>) {
+    match result {
+        Ok(()) => reply.ok(),
+        Err(errno) => reply.error(errno),
+    }
+}
+
+/// Size 0 asks for the length, and a buffer too small for `value` is `ERANGE`.
 fn reply_sized(reply: ReplyXattr, size: u32, value: &[u8]) {
     match u32::try_from(value.len()) {
         Ok(len) if size == 0 => reply.size(len),
@@ -438,9 +441,9 @@ impl Filesystem for RussetFs {
             None => Ok(None),
         });
         match found {
-            Ok(Some(attr)) => reply.entry(&FOREVER, &attr, Generation(0)),
+            Ok(Some(attr)) => reply.entry(&self.ttl(), &attr, Generation(0)),
             // Cached like any entry on a read-only mount, so the kernel does not ask again.
-            Ok(None) => reply.entry(&self.negative_ttl(), &missing(), Generation(0)),
+            Ok(None) => reply.entry(&self.ttl(), &missing(), Generation(0)),
             Err(errno) => reply.error(errno),
         }
     }
@@ -448,7 +451,7 @@ impl Filesystem for RussetFs {
     fn getattr(&self, _req: &Request, ino: INodeNo, _fh: Option<FileHandle>, reply: ReplyAttr) {
         self.count();
         match self.inode_attr(inode_id(ino)) {
-            Ok(attr) => reply.attr(&FOREVER, &attr),
+            Ok(attr) => reply.attr(&self.ttl(), &attr),
             Err(errno) => reply.error(errno),
         }
     }
@@ -468,7 +471,7 @@ impl Filesystem for RussetFs {
             .and_then(|inode| Ok((self.attr(&inode)?, inode.crtime_ns)));
         match found {
             Ok((attr, crtime)) => reply.statx(
-                &FOREVER,
+                &self.ttl(),
                 &StatxAttr {
                     attr,
                     btime: Some(time(crtime)),
@@ -549,7 +552,6 @@ impl Filesystem for RussetFs {
         READS.fetch_add(1, Ordering::Relaxed);
         READ_BYTES.fetch_add(size.into(), Ordering::Relaxed);
         let id = inode_id(ino);
-        let volume = self.volume();
         READ_BUF.with_borrow_mut(|buf| {
             let size = size as usize;
             if buf.len() < size {
@@ -570,7 +572,7 @@ impl Filesystem for RussetFs {
             if self.unborn(id) {
                 return reply.data(&[]);
             }
-            match volume.read(id, offset, buf) {
+            match self.volume().read(id, offset, buf) {
                 Ok(n) => reply.data(&buf[..n]),
                 Err(err) => reply.error(self.errno(&err)),
             }
@@ -644,7 +646,7 @@ impl Filesystem for RussetFs {
                     node(InodeId(attr.ino.0)),
                     at,
                     name,
-                    &FOREVER,
+                    &self.ttl(),
                     &attr,
                     Generation(0),
                 ) {
@@ -670,7 +672,7 @@ impl Filesystem for RussetFs {
                 }
             };
             let name = OsStr::from_bytes(&entry.name);
-            !reply.add(node(entry.id), at, name, &FOREVER, &attr, Generation(0))
+            !reply.add(node(entry.id), at, name, &self.ttl(), &attr, Generation(0))
         });
         match listed.err().or(failed) {
             None => reply.ok(),
@@ -697,11 +699,15 @@ impl Filesystem for RussetFs {
                 Err(err) => reply.error(Errno::from_i32(err.raw_os_error().unwrap_or(libc::EIO))),
             };
         }
-        // What the open transaction created has no attributes a caller can see.
-        if self.unborn(inode_id(ino)) {
-            return reply.error(Errno::ENODATA);
+        let id = inode_id(ino);
+        if let Some(staged) = self.writer.as_ref().and_then(|w| w.staged_xattr(id, name)) {
+            return match staged {
+                Ok(Some(value)) => reply_sized(reply, size, &value),
+                Ok(None) => reply.error(Errno::ENODATA),
+                Err(err) => reply.error(err),
+            };
         }
-        match self.volume().xattr(inode_id(ino), name.as_bytes()) {
+        match self.volume().xattr(id, name.as_bytes()) {
             Ok(Some(value)) => reply_sized(reply, size, &value),
             Ok(None) => reply.error(Errno::ENODATA),
             Err(Error::Unsupported(russet_core::Unsupported::LargeAttribute(_))) => {
@@ -713,10 +719,15 @@ impl Filesystem for RussetFs {
 
     fn listxattr(&self, _req: &Request, ino: INodeNo, size: u32, reply: ReplyXattr) {
         XATTR_REQUESTS.fetch_add(1, Ordering::Relaxed);
-        if self.unborn(inode_id(ino)) {
-            return reply_sized(reply, size, &[]);
-        }
-        match self.volume().xattr_names(inode_id(ino)) {
+        let id = inode_id(ino);
+        let names = match self.writer.as_ref().and_then(|w| w.staged_xattr_names(id)) {
+            Some(staged) => staged,
+            None => self
+                .volume()
+                .xattr_names(id)
+                .map_err(|err| self.errno(&err)),
+        };
+        match names {
             Ok(names) => {
                 let list: Vec<u8> = names
                     .iter()
@@ -724,7 +735,7 @@ impl Filesystem for RussetFs {
                     .collect();
                 reply_sized(reply, size, &list);
             }
-            Err(err) => reply.error(self.errno(&err)),
+            Err(err) => reply.error(err),
         }
     }
 
@@ -783,43 +794,20 @@ impl Filesystem for RussetFs {
         };
         let id = inode_id(ino);
         debug!("setattr {id:?}: mode {mode:?} size {size:?} atime {atime:?} mtime {mtime:?}");
-        let result = (|| {
-            if let Some(failure) = writer.failure() {
-                debug!("setattr refused: {failure}");
-                return Err(Errno::EROFS);
-            }
-            if !writer.session_made(id) {
-                return Err(Errno::EPERM);
-            }
-            let mut current = self.inode(id)?;
-            if flags.is_some() {
-                return Err(Errno::EPERM);
-            }
-            // Growing a file leaves a hole up to a zero byte at its new end; shrinking
-            // one waits for issue 69.
-            match size {
-                Some(size) if size > current.size => {
-                    writer.write(id, size.saturating_sub(1), &[0])?;
-                    current = self.inode(id)?;
-                }
-                Some(size) if size < current.size => return Err(Errno::EPERM),
-                _ => {}
-            }
-            let _ = (uid, gid);
-            let change = AttrChange {
-                mode: mode.map(|m| (m & 0o7777) as u16),
-                atime: atime.map(set_time),
-                mtime: mtime.map(set_time),
-            };
-            let inode = if change == AttrChange::default() {
-                current
-            } else {
-                writer.setattr(id, change)?
-            };
-            self.attr(&inode)
-        })();
+        if flags.is_some() {
+            return reply.error(self.refused());
+        }
+        let _ = (uid, gid);
+        let change = AttrChange {
+            mode: mode.map(|m| (m & 0o7777) as u16),
+            atime: atime.map(set_time),
+            mtime: mtime.map(set_time),
+        };
+        let result = writer
+            .setattr(id, size, change)
+            .and_then(|inode| self.attr(&inode));
         match result {
-            Ok(attr) => reply.attr(&FOREVER, &attr),
+            Ok(attr) => reply.attr(&self.ttl(), &attr),
             Err(errno) => reply.error(errno),
         }
     }
@@ -836,7 +824,7 @@ impl Filesystem for RussetFs {
     ) {
         let mode = (mode & !umask & 0o7777) as u16;
         match self.make(parent, name, Kind::Dir { mode }) {
-            Ok(attr) => reply.entry(&FOREVER, &attr, Generation(0)),
+            Ok(attr) => reply.entry(&self.ttl(), &attr, Generation(0)),
             Err(errno) => reply.error(errno),
         }
     }
@@ -852,7 +840,7 @@ impl Filesystem for RussetFs {
     ) {
         let target = target.as_os_str().as_bytes();
         match self.make(parent, name, Kind::Symlink { target }) {
-            Ok(attr) => reply.entry(&FOREVER, &attr, Generation(0)),
+            Ok(attr) => reply.entry(&self.ttl(), &attr, Generation(0)),
             Err(errno) => reply.error(errno),
         }
     }
@@ -879,7 +867,7 @@ impl Filesystem for RussetFs {
             });
         match made {
             Ok(attr) => reply.created(
-                &FOREVER,
+                &self.ttl(),
                 &attr,
                 Generation(0),
                 WRITE_HANDLE,
@@ -905,26 +893,49 @@ impl Filesystem for RussetFs {
         reply.error(self.refused());
     }
 
-    fn unlink(&self, _: &Request, _: INodeNo, _: &OsStr, reply: ReplyEmpty) {
-        reply.error(self.refused());
+    fn unlink(&self, _: &Request, parent: INodeNo, name: &OsStr, reply: ReplyEmpty) {
+        let result = self
+            .writer
+            .as_ref()
+            .ok_or(Errno::EROFS)
+            .and_then(|writer| writer.remove(inode_id(parent), name, false));
+        reply_empty(reply, result);
     }
 
-    fn rmdir(&self, _: &Request, _: INodeNo, _: &OsStr, reply: ReplyEmpty) {
-        reply.error(self.refused());
+    fn rmdir(&self, _: &Request, parent: INodeNo, name: &OsStr, reply: ReplyEmpty) {
+        let result = self
+            .writer
+            .as_ref()
+            .ok_or(Errno::EROFS)
+            .and_then(|writer| writer.remove(inode_id(parent), name, true));
+        reply_empty(reply, result);
     }
 
     fn rename(
         &self,
         _: &Request,
-        _: INodeNo,
-        _: &OsStr,
-        _: INodeNo,
-        _: &OsStr,
-        _: RenameFlags,
+        parent: INodeNo,
+        name: &OsStr,
+        new_parent: INodeNo,
+        new_name: &OsStr,
+        flags: RenameFlags,
         _: Option<Owner>,
         reply: ReplyEmpty,
     ) {
-        reply.error(self.refused());
+        let no_replace = flags.contains(RenameFlags::RENAME_NOREPLACE);
+        if !(flags - RenameFlags::RENAME_NOREPLACE).is_empty() {
+            return reply.error(self.refused());
+        }
+        let result = self.writer.as_ref().ok_or(Errno::EROFS).and_then(|writer| {
+            writer.rename(
+                inode_id(parent),
+                name,
+                inode_id(new_parent),
+                new_name,
+                no_replace,
+            )
+        });
+        reply_empty(reply, result);
     }
 
     fn link(&self, _: &Request, _: INodeNo, _: INodeNo, _: &OsStr, reply: ReplyEntry) {
@@ -973,18 +984,35 @@ impl Filesystem for RussetFs {
     fn setxattr(
         &self,
         _: &Request,
-        _: INodeNo,
-        _: &OsStr,
-        _: &[u8],
-        _: i32,
-        _: u32,
+        ino: INodeNo,
+        name: &OsStr,
+        value: &[u8],
+        flags: i32,
+        position: u32,
         reply: ReplyEmpty,
     ) {
-        reply.error(self.refused());
+        let Some(writer) = &self.writer else {
+            return reply.error(Errno::EROFS);
+        };
+        if position != 0 {
+            return reply.error(Errno::EINVAL);
+        }
+        let change = match flags {
+            0 => XattrChange::Set(value),
+            libc::XATTR_CREATE => XattrChange::Create(value),
+            libc::XATTR_REPLACE => XattrChange::Replace(value),
+            _ => return reply.error(Errno::EINVAL),
+        };
+        reply_empty(reply, writer.change_xattr(inode_id(ino), name, change));
     }
 
-    fn removexattr(&self, _: &Request, _: INodeNo, _: &OsStr, reply: ReplyEmpty) {
-        reply.error(self.refused());
+    fn removexattr(&self, _: &Request, ino: INodeNo, name: &OsStr, reply: ReplyEmpty) {
+        let result = self
+            .writer
+            .as_ref()
+            .ok_or(Errno::EROFS)
+            .and_then(|writer| writer.change_xattr(inode_id(ino), name, XattrChange::Remove));
+        reply_empty(reply, result);
     }
 
     fn fallocate(
