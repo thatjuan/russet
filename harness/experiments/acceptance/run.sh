@@ -53,8 +53,7 @@ for vm in "$@"; do
 		echo "$vm: events"
 		cp "$work/plain-ci.img" "$out/events-src.img"
 		src=$("$vmsh" push "$vm" "$out/events-src.img") &&
-			"$vmsh" run "$vm" bash -c 'c=$(~/harness/attach.sh "$1") && m=$(~/harness/mount.sh -w "${c}s1") &&
-				echo before | sudo tee "$m/mac-before" >/dev/null && diskutil unmount "$m" >/dev/null && ~/harness/detach.sh "$1"' _ "$src" &&
+			"$vmsh" run "$vm" bash "$g" "$src" events-src prep &&
 			"$vmsh" pull "$vm" "$src" "$out/pulled" &&
 			cp "$out/pulled/events-src.img" "$out/pulled-src.img" &&
 			mv "$out/pulled/events-src.img" "$out/events.img" &&

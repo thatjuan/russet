@@ -1,6 +1,7 @@
 #!/bin/bash
-# guest.sh <image> <name> [events]: the guest's half of the acceptance experiment, for one
-# variant image. Writes into ~/out/<name>/:
+# guest.sh <image> <name> [events|prep]: the macOS half of the acceptance experiment, for
+# one variant image, in a VM or on a Mac host. Writes into $RUN/out/<name>/, where RUN is
+# the run folder (default the home folder):
 #
 #   fsck1.txt, fsck1.status   fsck_apfs -n -W -l before macOS writes
 #   mount.txt                 the read-write mount, and the listing of / and /split
@@ -12,29 +13,53 @@
 #   after.img                 the image afterwards
 #
 # With "events", it also records what fseventsd and Spotlight make of the volume: the
-# .fseventsd listing before and after, fseventsd's log lines, and an mdfind for our file
-# after turning indexing on for the volume. Finder is not asked: the harness has no GUI
-# session, and its AppleEvent only times out. Runs as the harness account (passwordless sudo).
+# .fseventsd listing before and after, fseventsd's log lines, and, where sudo works, an
+# mdfind for our file after turning indexing on for this volume. With "prep", it only
+# mounts the image read-write, writes one file and unmounts, which gives the image a
+# .fseventsd log.
+#
+# It attaches only its own image, with -noautofsck, and detaches it on exit, also after a
+# failure. The read-write mount ignores stored owners, so no step needs root; sudo is used
+# only for Spotlight, and only where it needs no password (the VMs; not a host Mac).
 set -uo pipefail
-[[ $# -ge 2 ]] || { echo "usage: guest.sh <image> <name> [events]" >&2; exit 2; }
-image=$1 name=$2 events=${3:-}
-h=$HOME/harness
-out=$HOME/out/$name
-mkdir -p "$out"
-mnt=$HOME/mnt/$name
+[[ $# -ge 2 ]] || { echo "usage: guest.sh <image> <name> [events|prep]" >&2; exit 2; }
+image=$1 name=$2 mode=${3:-}
+run=${RUN:-$HOME}
+here=$(cd "$(dirname "$0")" && pwd)
+out=$run/out/$name
+mnt=$run/mnt/$name
+mkdir -p "$out" "$mnt"
+root_ok=no
+sudo -n true 2>/dev/null && root_ok=yes
 
-container=$("$h/attach.sh" "$image") || { echo "attach failed" >"$out/fsck1.txt"; exit 1; }
+listing=$(hdiutil attach -nobrowse -noautofsck -nomount -imagekey diskimage-class=CRawDiskImage "$image" 2> >(grep -v 'is deprecated' >&2))
+disk=$(awk 'NR == 1 { print $1 }' <<<"$listing")
+container=$(awk '/EF57347C-/ { print $1 }' <<<"$listing")
+container=${container#/dev/}
+cleanup() {
+	diskutil unmount "$mnt" >/dev/null 2>&1 || diskutil unmount force "$mnt" >/dev/null 2>&1
+	[[ -n $disk ]] && { hdiutil detach "$disk" -quiet 2>/dev/null || hdiutil detach "$disk" -force -quiet 2>/dev/null; }
+}
+trap cleanup EXIT
+[[ -n $container ]] || { echo "no APFS container in: $listing" >"$out/fsck1.txt"; exit 1; }
 vol=${container}s1
-"$h/fsck.sh" "$container" >"$out/fsck1.txt" 2>&1
+mount_rw() { diskutil mount nobrowse -mountOptions noowners -mountPoint "$mnt" "$vol"; }
+
+if [[ $mode == prep ]]; then
+	mount_rw >/dev/null && echo before >"$mnt/mac-before" && diskutil unmount "$mnt" >/dev/null
+	exit $?
+fi
+
+fsck_apfs -n -W -l "/dev/$container" >"$out/fsck1.txt" 2>&1
 echo $? >"$out/fsck1.status"
 start=$(date '+%Y-%m-%d %H:%M:%S')
 {
-	mnt=$("$h/mount.sh" -w "$vol" "$mnt") && echo "mounted at $mnt"
-	echo "--- /"; sudo ls -la "$mnt"
-	[[ -d $mnt/split ]] && { echo "--- /split"; sudo ls "$mnt/split" | wc -l; }
-	[[ -n $events ]] && { echo "--- .fseventsd before"; sudo ls -la "$mnt/.fseventsd"; }
+	mount_rw && echo "mounted at $mnt"
+	echo "--- /"; ls -la "$mnt"
+	[[ -d $mnt/split ]] && { echo "--- /split"; ls "$mnt/split" | wc -l; }
+	[[ $mode == events ]] && { echo "--- .fseventsd before"; ls -la "$mnt/.fseventsd"; }
 } >"$out/mount.txt" 2>&1
-sudo python3 - "$mnt" >"$out/write.txt" 2>&1 <<'PY'
+python3 - "$mnt" >"$out/write.txt" 2>&1 <<'PY'
 import fcntl, os, sys
 mnt = sys.argv[1]
 def sync(fd):
@@ -51,21 +76,26 @@ for i in range(40):
     os.write(fd, b"%d\n" % i); sync(fd); os.close(fd)
 print("40 synced files")
 PY
-if [[ -n $events ]]; then
+if [[ $mode == events ]]; then
 	{
-		echo "--- mdutil"; sudo mdutil -i on "$mnt" 2>&1; sleep 20
-		echo "--- mdfind russet-accept"; mdfind -onlyin "$mnt" -name russet-accept 2>&1
-		echo "--- mdfind mac-new"; mdfind -onlyin "$mnt" -name mac-new 2>&1
-		echo "--- .fseventsd after"; sudo ls -la "$mnt/.fseventsd"
-		# Indexing left on keeps the volume busy, and the VM's shutdown waits for it.
-		sudo mdutil -i off "$mnt" >/dev/null 2>&1
+		if [[ $root_ok == yes ]]; then
+			echo "--- mdutil"; sudo mdutil -i on "$mnt" 2>&1; sleep 20
+			echo "--- mdfind russet-accept"; mdfind -onlyin "$mnt" -name russet-accept 2>&1 | grep -v UserQueryParser
+			echo "--- mdfind mac-new"; mdfind -onlyin "$mnt" -name mac-new 2>&1 | grep -v UserQueryParser
+			# Indexing left on keeps the volume busy, and a VM's shutdown waits for it.
+			sudo mdutil -i off "$mnt" >/dev/null 2>&1
+		else
+			echo "--- Spotlight not tested: turning indexing on needs root"
+		fi
+		echo "--- .fseventsd after"; ls -la "$mnt/.fseventsd"
 	} >"$out/events.txt" 2>&1
 fi
 diskutil unmount "$mnt" >>"$out/write.txt" 2>&1 || diskutil unmount force "$mnt" >>"$out/write.txt" 2>&1
-if [[ -n $events ]]; then
+if [[ $mode == events ]]; then
 	log show --start "$start" --predicate 'process == "fseventsd" OR (process == "kernel" AND eventMessage CONTAINS[c] "apfs")' --style compact >"$out/log.txt" 2>&1
 fi
-"$h/fsck.sh" "$container" >"$out/fsck2.txt" 2>&1
+fsck_apfs -n -W -l "/dev/$container" >"$out/fsck2.txt" 2>&1
 echo $? >"$out/fsck2.status"
-"$h/detach.sh" "$image"
+cleanup
+trap - EXIT
 cp -c "$image" "$out/after.img"
