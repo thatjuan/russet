@@ -1160,6 +1160,7 @@ dependencies = [
  "flate2",
  "russet-core",
  "russet-model",
+ "russet-opfuzz",
  "serde_json",
 ]
 
