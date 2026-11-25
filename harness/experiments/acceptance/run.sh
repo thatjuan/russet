@@ -23,7 +23,7 @@ variants=(base noblock0 nostamp many split single empty)
 
 (cd "$root" && cargo build -q -p russet-accept -p russet -p russet-probe)
 bin=$root/target/debug
-rm -rf "$work"
+rm -rf "$work/variants"
 mkdir -p "$work/variants" "$here/results"
 gzip -dc "$root/fixtures/out/plain-ci.img.gz" >"$work/plain-ci.img"
 for v in "${variants[@]}"; do
@@ -39,6 +39,7 @@ harness_lock "$@"
 
 for vm in "$@"; do
 	out=$work/$vm
+	rm -rf "$out"
 	mkdir -p "$out"
 	"$vmsh" revert "$vm"
 	ok=yes
