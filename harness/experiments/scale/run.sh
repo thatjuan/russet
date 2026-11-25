@@ -8,6 +8,8 @@
 # (sparse, compressed) into target/experiments/scale/, shuts the VM down, and has
 # analyze.py write results/scale.json and .txt beside this script.
 set -euo pipefail
+# A shell started by ssh may not have rustup's cargo on its PATH.
+PATH=$PATH:$HOME/.cargo/bin
 
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../../.." && pwd)

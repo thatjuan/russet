@@ -9,6 +9,8 @@
 # target/experiments/free-queues/<vm>/<run>/. Then analyze.py summarizes each run into
 # results/<vm>-<run>.json and .txt beside this script.
 set -euo pipefail
+# A shell started by ssh may not have rustup's cargo on its PATH.
+PATH=$PATH:$HOME/.cargo/bin
 
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../../.." && pwd)
