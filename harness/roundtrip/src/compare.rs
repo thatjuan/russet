@@ -7,7 +7,7 @@ use serde_json::Value;
 
 /// Paths macOS creates on its own on a volume it mounts read-write: the file-system
 /// event log, written "depending on timing" (fixtures/README.md).
-fn allowed_path(path: &str) -> bool {
+pub fn allowed_path(path: &str) -> bool {
     path == ".fseventsd" || path.starts_with(".fseventsd/")
 }
 
