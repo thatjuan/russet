@@ -246,18 +246,29 @@ impl NodeBuilder {
         let needed = count
             .checked_mul(self.toc_entry_size())
             .ok_or(Error::NodeFull)?;
+        let grown = || {
+            count
+                .checked_next_multiple_of(TOC_INCREMENT)
+                .and_then(|n| n.checked_mul(self.toc_entry_size()))
+                .ok_or(Error::NodeFull)
+        };
         if let Some(fixed) = self.fixed_toc(level, root) {
-            // Ghost records don't use value space, but their table entries
-            // still have to fit in the fixed-size table.
-            return (needed <= fixed).then_some(fixed).ok_or(Error::NodeFull);
+            if needed <= fixed {
+                return Ok(fixed);
+            }
+            // Ghosts take no value space, so a free-queue leaf can hold more
+            // entries than its fixed table. macOS then grows the table in steps of
+            // eight entries and `fsck_apfs` accepts it; other fixed trees cannot.
+            return if self.ghosts() && level == 0 {
+                grown()
+            } else {
+                Err(Error::NodeFull)
+            };
         }
         if needed <= self.toc_floor {
             return Ok(self.toc_floor);
         }
-        count
-            .checked_next_multiple_of(TOC_INCREMENT)
-            .and_then(|n| n.checked_mul(self.toc_entry_size()))
-            .ok_or(Error::NodeFull)
+        grown()
     }
 
     pub(super) fn used(
