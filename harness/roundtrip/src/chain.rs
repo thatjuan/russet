@@ -11,7 +11,7 @@ use std::time::Instant;
 use russet_core::{Container, FileDevice, check};
 use russet_model::content::splitmix64;
 use russet_model::ops::generate_from;
-use russet_model::{Model, Step};
+use russet_model::{Model, Op, Step};
 use serde_json::{Value, json};
 
 use crate::compare::{allowed_path, differences};
@@ -138,7 +138,10 @@ impl<'a> Chain<'a> {
         macos: &mut Value,
     ) -> Result<(), String> {
         // 1. On Linux: the writer's operations, the checker, the expected manifest.
-        let ops = generate_from(&self.model, linux_seed, self.cfg.linux_ops);
+        let mut ops = generate_from(&self.model, linux_seed, self.cfg.linux_ops);
+        if vm.is_host() {
+            ops.iter_mut().for_each(keep_searchable);
+        }
         for (op, result) in writer.apply(&self.image, &ops)? {
             let modelled = self.model.apply(&op);
             if modelled != result {
@@ -336,9 +339,56 @@ pub fn unpack(gz: &Path, out: &Path) -> Result<(), String> {
     file.set_len(len).map_err(|e| e.to_string())
 }
 
+/// On a host target macOS's walk runs as the user, who cannot look inside a directory
+/// left without u+rx (`apply-ops.py` skips such a chmod for the same reason). There the
+/// Linux operations keep those bits in every mode they give, so a directory keeps them.
+fn keep_searchable(op: &mut Op) {
+    if let Op::Mkdir { mode, .. } | Op::Chmod { mode, .. } = op {
+        *mode |= 0o500;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The gate (#72) met a directory chmodded to 0600 by russet, which the walk on
+    /// main-mac could list but not look inside.
+    #[test]
+    fn a_host_keeps_directories_searchable_and_leaves_other_ops_alone() {
+        let mut ops = [
+            Op::Mkdir {
+                path: "d".into(),
+                mode: 0o600,
+            },
+            Op::Chmod {
+                path: "d".into(),
+                mode: 0o000,
+            },
+            Op::Create {
+                path: "f".into(),
+                mode: 0o600,
+            },
+        ];
+        ops.iter_mut().for_each(keep_searchable);
+        assert_eq!(
+            ops,
+            [
+                Op::Mkdir {
+                    path: "d".into(),
+                    mode: 0o700
+                },
+                Op::Chmod {
+                    path: "d".into(),
+                    mode: 0o500
+                },
+                Op::Create {
+                    path: "f".into(),
+                    mode: 0o600
+                },
+            ]
+        );
+    }
 
     fn template(name: &str) -> (Model, Value) {
         let path = Path::new(env!("CARGO_MANIFEST_DIR"))

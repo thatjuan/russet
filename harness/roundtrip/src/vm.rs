@@ -19,6 +19,12 @@ impl Vm {
         }
     }
 
+    /// Whether this is a Mac used as it is, such as `host:main-mac`, where the guest
+    /// scripts run as the user rather than as root.
+    pub fn is_host(&self) -> bool {
+        self.name.starts_with("host:")
+    }
+
     /// Runs `vm.sh <verb> <vm> <args...>` and returns its standard output.
     fn sh(&self, verb: &str, args: &[&str]) -> Result<String, String> {
         let out = Command::new(&self.script)
