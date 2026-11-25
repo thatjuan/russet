@@ -201,14 +201,26 @@ impl Writer {
 
     /// Writes `data` at `offset` of file `id`, which this mount created. The data goes
     /// to the device now; its records wait for the commit.
+    ///
+    /// A write reserves, beside its data, room for what the open transaction's metadata
+    /// may cost at the commit, which grows with the transaction. When that refuses the
+    /// write at the floor or the main free queue's bound, the transaction is committed
+    /// and the write tried once more in a new one; only then is the refusal `ENOSPC`.
     pub fn write(&self, id: InodeId, offset: u64, data: &[u8]) -> Result<usize, Errno> {
         let mut state = self.lock();
         let state = &mut *state;
-        state.begin()?;
-        let tx = state.tx.as_mut().ok_or(Errno::EIO)?;
-        let session = &mut state.session;
-        let written = ops::write(session, tx, &mut state.staged, id, offset, data, now())
-            .map_err(op_errno)?;
+        let written = match state.write(id, offset, data)? {
+            Err(err)
+                if refused_for_room(&err) && state.tx.as_ref().is_some_and(|tx| !tx.is_empty()) =>
+            {
+                log::debug!("committing for a write refused for room: {err}");
+                self.commit(state)?;
+                self.measure_room(state);
+                state.write(id, offset, data)?
+            }
+            other => other,
+        }
+        .map_err(op_errno)?;
         state.touched.insert(id.0);
         self.changed(state)?;
         Ok(written)
@@ -657,6 +669,27 @@ impl State {
         Ok(())
     }
 
+    /// Stages a write in the open transaction, beginning one if none is. The outer
+    /// error is the mount's; the inner one is the write's.
+    fn write(
+        &mut self,
+        id: InodeId,
+        offset: u64,
+        data: &[u8],
+    ) -> Result<Result<usize, ops::Error>, Errno> {
+        self.begin()?;
+        let tx = self.tx.as_mut().ok_or(Errno::EIO)?;
+        Ok(ops::write(
+            &mut self.session,
+            tx,
+            &mut self.staged,
+            id,
+            offset,
+            data,
+            now(),
+        ))
+    }
+
     /// Begins a transaction if none is open.
     fn begin(&mut self) -> Result<(), Errno> {
         self.writable()?;
@@ -695,6 +728,16 @@ fn has_room(tx: Option<&Txn>) -> bool {
             false
         }
     })
+}
+
+/// Whether an operation was refused by the free-space floor or the main free queue's
+/// bound, which a commit of the open transaction may lift.
+fn refused_for_room(err: &ops::Error) -> bool {
+    use russet_write::alloc::Error as Alloc;
+    matches!(
+        err,
+        ops::Error::Allocation(Alloc::FreeSpaceFloor { .. } | Alloc::MainQueueLimit { .. })
+    )
 }
 
 /// Makes the mount read-only, with `why` logged and kept for `failure`.
