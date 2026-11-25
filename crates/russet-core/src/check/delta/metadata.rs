@@ -15,7 +15,7 @@ use crate::ondisk::{ApfsSuperblock, ObjHeader, parse};
 use crate::{Container, Result, Volume, corrupt, omap};
 
 use super::allocation::Allocation;
-use super::{Expectation, Findings, Invariant, Runs, count, merge, operations};
+use super::{Findings, Invariant, Runs, SessionExpectation, count, merge, operations};
 use crate::check::trees::{DeltaWalk, Storage, Tree};
 use crate::check::{intersect, omap_object};
 
@@ -41,7 +41,7 @@ pub(super) fn check(
     old: &Container,
     new: &Arc<Container>,
     allocation: &Allocation,
-    expected: &Expectation<'_>,
+    session: &SessionExpectation<'_>,
     findings: &mut Findings,
 ) -> Result<()> {
     let mut check = Check {
@@ -184,7 +184,7 @@ pub(super) fn check(
         &extents,
         &volume,
         &old_sb,
-        expected,
+        session,
         new.block_size(),
         check.findings,
     )?;
@@ -225,7 +225,7 @@ pub(super) fn check(
         );
     }
     check.reconcile();
-    operations(&volume, expected, check.findings);
+    operations(&volume, session.operations, check.findings);
     Ok(())
 }
 

@@ -1,8 +1,7 @@
 //! `setattr` of mode and times on an inode, as macOS changes them
 //! (`docs/format/census/chmod.md`, `utimens.md`): the fields asked for and the change
 //! time, without moving the write generation counter, and with the creation time
-//! following a modification time set before it. On a file with data written in the same
-//! transaction, the times set here win over the write's when the data is staged.
+//! following a modification time set before it.
 
 use russet_core::catalog::key_header;
 use russet_core::check::Created;
@@ -54,17 +53,11 @@ pub fn setattr(
         }
     }
     raw.change_time = now.into();
-    let mut inode = russet_core::catalog::decode_inode(id, &value, 0)
+    let inode = russet_core::catalog::decode_inode(id, &value, 0)
         .map_err(|_| Error::Corrupt("inode record"))?;
     tx.catalog_mut().replace(&key, Some(value))?;
-    // Data written in this transaction keeps its size and allocation, and the times
-    // set here, when the transaction stages it.
-    super::file::set_times(tx, id, change.mtime, now);
-    if let Some(data) = super::staged_data(tx, id) {
-        inode.size = data.size;
-        inode.allocated = data.allocated;
-        inode.sparse_bytes = data.sparse_bytes;
-        inode.mtime_ns = i64::try_from(data.modified_at_ns).map_err(|_| Error::Overflow)?;
+    if let Some(mtime) = change.mtime {
+        super::file::set_mtime(tx, id, mtime);
     }
     if let Some(created) = staged.iter_mut().find(|c| c.inode.id == id) {
         created.inode = inode.clone();

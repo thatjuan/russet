@@ -19,16 +19,20 @@ use russet_core::ondisk::catalog::{
     INO_EXT_TYPE_SPARSE_BYTES, INODE_NO_RSRC_FORK, InodeVal, S_IFMT, SYMLINK_EA_NAME, TYPE_DIR_REC,
     TYPE_INODE, TYPE_XATTR, XATTR_DATA_EMBEDDED, XField, XattrVal, XfBlob,
 };
-use russet_core::{FileKind, Inode, InodeId};
+use russet_core::{FileKind, Inode, InodeId, WritableDevice};
 use zerocopy::{FromBytes, IntoBytes};
 
 use crate::eligibility::{may_create_in, may_modify, name_ok};
 use crate::txn::Txn;
 
 mod attr;
+mod names;
+pub use names::{Rename, lookup_entry, rename, rmdir, unlink};
+mod xattr;
 pub use attr::{AttrChange, setattr};
+pub use xattr::{XattrChange, change_xattr, xattr, xattr_names};
 pub(crate) mod file;
-pub use file::{StagedData, read_staged, staged_data, write};
+pub use file::{StagedData, read_staged, staged_data, truncate, write};
 
 /// The owner and group of every new inode: what macOS stores on a volume whose
 /// ownership is ignored, and shows as the user looking at it.
@@ -57,12 +61,18 @@ pub enum Error {
     TooLong,
     #[error("the name is empty, `.` or `..`, or holds '/' or NUL, or the target holds NUL")]
     Invalid,
-    #[error("the directory may not be changed by this version")]
+    #[error("the object may not be changed by this version")]
     NotPermitted,
     #[error("the parent is not a directory")]
     NotDirectory,
-    #[error("the parent or the symlink target does not exist")]
+    #[error("the object does not exist")]
     NotFound,
+    #[error("the directory is not empty")]
+    NotEmpty,
+    #[error("the attribute does not exist")]
+    NoAttribute,
+    #[error("the attribute value cannot fit inline")]
+    AttributeTooLarge,
     #[error(transparent)]
     Tree(#[from] crate::btree::Error),
     #[error("corrupt catalog: {0}")]
@@ -91,9 +101,12 @@ impl Error {
             Error::Unrepresentable => libc::EILSEQ,
             Error::TooLong => libc::ENAMETOOLONG,
             Error::Invalid => libc::EINVAL,
-            Error::NotPermitted => libc::EPERM,
+            Error::NotPermitted | Error::Tree(crate::btree::Error::EmptyParent) => libc::EPERM,
             Error::NotDirectory => libc::ENOTDIR,
             Error::NotFound => libc::ENOENT,
+            Error::NotEmpty => libc::ENOTEMPTY,
+            Error::NoAttribute => libc::ENODATA,
+            Error::AttributeTooLarge => libc::E2BIG,
             Error::NotFile => libc::EISDIR,
             Error::FileTooLarge => libc::EFBIG,
             Error::Allocation(
@@ -105,6 +118,26 @@ impl Error {
             _ => libc::EIO,
         }
     }
+}
+
+/// The inode must belong to this mount, whether the transaction has committed
+/// its creation or still holds it in the read-back list.
+fn require_created<D: WritableDevice + 'static>(
+    session: &crate::commit::Session<D>,
+    tx: &Txn,
+    staged: &[Created],
+    id: InodeId,
+) -> Result<(), Error> {
+    if session.is_read_only() {
+        return Err(crate::commit::Error::ReadOnly.into());
+    }
+    if tx.xid() != session.committed().superblock().next_xid.get() {
+        return Err(crate::commit::Error::Invalid("stale catalog transaction").into());
+    }
+    if !session.was_created(id) && !staged.iter().any(|c| c.inode.id == id) {
+        return Err(Error::NotPermitted);
+    }
+    Ok(())
 }
 
 /// The inodes a mount has created, by identifier. The operations of #69 change only
@@ -120,6 +153,10 @@ impl SessionCreated {
 
     pub fn contains(&self, id: InodeId) -> bool {
         self.0.contains(&id.0)
+    }
+
+    pub(crate) fn ids(&self) -> &BTreeSet<u64> {
+        &self.0
     }
 }
 
@@ -198,7 +235,7 @@ fn stage(
         return Err(Error::NotPermitted);
     }
     let entry_key = drec_key(rule, parent.0, name)?;
-    if exists(tx, rule, parent.0, name, &entry_key)? {
+    if find_entry(tx, parent, name)?.is_some() {
         return Err(Error::Exists);
     }
 
@@ -332,32 +369,30 @@ fn drec_key(rule: NameRule, dir: u64, name: &[u8]) -> Result<Vec<u8>, Error> {
     Ok(key)
 }
 
-/// Whether `dir` has an entry the volume treats as `name`. On a hashed volume every
-/// entry with the same hash is compared by canonical form, which finds `Café` in NFC
-/// and NFD alike and, on a case-insensitive volume, `README` beside `readme`.
-fn exists(tx: &Txn, rule: NameRule, dir: u64, name: &[u8], key: &[u8]) -> Result<bool, Error> {
+/// Finds the actual on-disk key for a name, including case and normalization aliases.
+fn find_entry(tx: &Txn, dir: InodeId, name: &[u8]) -> Result<Option<crate::btree::Record>, Error> {
+    let rule = tx.name_rule();
     if !rule.hashed() {
-        return Ok(tx.catalog().get(key)?.is_some());
+        return Ok(tx.catalog().get(&drec_key(rule, dir.0, name)?)?);
     }
-    let canonical = rule.canonical(name);
-    let word = key
-        .get(8..12)
-        .and_then(|w| w.first_chunk::<4>())
-        .map(|w| u32::from_le_bytes(*w))
-        .ok_or(Error::Corrupt("directory-entry key"))?;
-    let hash_bits = word >> 10;
-    let mut from = key_header(dir, TYPE_DIR_REC).to_vec();
+    let Some(canonical) = rule.canonical(name) else {
+        return Ok(None);
+    };
+    let hash_bits = hash(&canonical);
+    let mut from = key_header(dir.0, TYPE_DIR_REC).to_vec();
     from.extend_from_slice(&(hash_bits << 10).to_le_bytes());
-    let mut found = false;
+    let mut found = None;
     let mut bad = false;
     tx.catalog().scan(&from, |record| {
-        if !matches!(split_key(&record.key), Some((id, TYPE_DIR_REC, _)) if id == dir) {
+        if !matches!(split_key(&record.key), Some((id, TYPE_DIR_REC, _)) if id == dir.0) {
             return false;
         }
         match DrecKey::parse(&record.key, rule, 0) {
             Ok(Some(entry)) if entry.field >> 10 == hash_bits => {
-                found = rule.canonical(entry.name) == canonical;
-                !found
+                if rule.canonical(entry.name).as_ref() == Some(&canonical) {
+                    found = Some(record.clone());
+                }
+                found.is_none()
             }
             Ok(Some(_)) => false,
             _ => {
@@ -419,9 +454,11 @@ fn inode_fields(bytes: &[u8]) -> Result<Vec<(XField, &[u8])>, crate::txn::Error>
 }
 
 /// Keep unrelated inode fields and insert the stream and optional sparse-byte count.
-fn data_fields(old: &[u8], stream: &Dstream, sparse: u64) -> Result<Vec<u8>, crate::txn::Error> {
-    use crate::txn::Error::Overflow;
-
+fn data_fields(
+    old: &[u8],
+    stream: Option<&Dstream>,
+    sparse: u64,
+) -> Result<Vec<u8>, crate::txn::Error> {
     let mut fields = inode_fields(old)?;
     fields.retain(|(field, _)| {
         !matches!(
@@ -430,19 +467,29 @@ fn data_fields(old: &[u8], stream: &Dstream, sparse: u64) -> Result<Vec<u8>, cra
         )
     });
     let sparse_bytes = sparse.to_le_bytes();
-    let field = |kind, flags, value: &[u8]| XField {
-        x_type: kind,
-        x_flags: flags,
-        x_size: (value.len() as u16).into(),
-    };
-    let value = stream.as_bytes();
-    fields.push((field(INO_EXT_TYPE_DSTREAM, 0x20, value), value));
-    if sparse != 0 {
-        fields.push((
-            field(INO_EXT_TYPE_SPARSE_BYTES, 0x28, &sparse_bytes),
-            &sparse_bytes,
-        ));
+    if let Some(stream) = stream {
+        push_field(&mut fields, INO_EXT_TYPE_DSTREAM, 0x20, stream.as_bytes());
     }
+    if sparse != 0 {
+        push_field(&mut fields, INO_EXT_TYPE_SPARSE_BYTES, 0x28, &sparse_bytes);
+    }
+    encode_fields(fields)
+}
+
+fn push_field<'a>(fields: &mut Vec<(XField, &'a [u8])>, kind: u8, flags: u8, value: &'a [u8]) {
+    fields.push((
+        XField {
+            x_type: kind,
+            x_flags: flags,
+            x_size: (value.len() as u16).into(),
+        },
+        value,
+    ));
+}
+
+fn encode_fields(mut fields: Vec<(XField, &[u8])>) -> Result<Vec<u8>, crate::txn::Error> {
+    use crate::txn::Error::Overflow;
+
     fields.sort_unstable_by_key(|(field, _)| field.x_type);
     let used = fields
         .iter()
@@ -468,20 +515,10 @@ fn data_fields(old: &[u8], stream: &Dstream, sparse: u64) -> Result<Vec<u8>, cra
 /// The `com.apple.fs.symlink` record of symlink `id`: embedded and owned by the file
 /// system, the target and a NUL.
 fn symlink_record(id: u64, target: &[u8]) -> Result<(Vec<u8>, Vec<u8>), Error> {
-    let name_len =
-        u16::try_from(SYMLINK_EA_NAME.len().saturating_add(1)).map_err(|_| Error::Overflow)?;
-    let mut key = key_header(id, TYPE_XATTR).to_vec();
-    key.extend_from_slice(&name_len.to_le_bytes());
-    key.extend_from_slice(SYMLINK_EA_NAME);
-    key.push(0);
-    let data_len = target.len().checked_add(1).ok_or(Error::Overflow)?;
-    let head = XattrVal {
-        flags: (XATTR_DATA_EMBEDDED | XATTR_FILE_SYSTEM_OWNED).into(),
-        xdata_len: u16::try_from(data_len).map_err(|_| Error::TooLong)?.into(),
-    };
-    let mut value = head.as_bytes().to_vec();
-    value.extend_from_slice(target);
-    value.push(0);
+    let key = xattr::key(InodeId(id), SYMLINK_EA_NAME)?;
+    let mut data = target.to_vec();
+    data.push(0);
+    let value = xattr::embedded(&data, XATTR_FILE_SYSTEM_OWNED)?;
     Ok((key, value))
 }
 

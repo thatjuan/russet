@@ -6,8 +6,8 @@
 #
 # Covers: creations in new and existing directories, visible at once and with no stale
 # negative entry, also under another case; data written through and read back before
-# and after the commit, and a file grown by truncate; refusals of changes to what
-# existed before the mount, of shrinking and of rsync's rename (EPERM, until issue 69);
+# and after the commit; rewrites, truncation, rename, removal and embedded attributes;
+# refusals of changes to what existed before the mount, including after remount;
 # a copy of a tree of empty files with cp -r; `russet unmount`
 # waiting for the server; a file whose fsync returned surviving SIGKILL of the server
 # and its keeper; SIGTERM committing and leaving block 0 current; and two writers with
@@ -113,7 +113,8 @@ touch -d 2001-02-03T04:05:06Z "$mnt/new/file"
 [[ $(stat -c '%a %Y' "$mnt/new/file") == "600 981173106" ]] || fail "chmod and touch -d gave $(stat -c '%a %Y' "$mnt/new/file")"
 echo "== changes to what existed before the mount are refused"
 for op in "os.open(p, os.O_WRONLY)" "os.chmod(p, 0o600)" "os.utime(p)" "os.unlink(p)" \
-    "os.rename(p, p + '.x')" "os.link(p, p + '.l')" "os.setxattr(p, 'user.x', b'1')"; do
+    "os.rename(p, p + '.x')" "os.link(p, p + '.l')" "os.truncate(p, 0)" \
+    "os.setxattr(p, 'user.x', b'1')" "os.removexattr(p, 'user.x')"; do
     got=$(errno_of "$op" "$mnt/files/size-1")
     [[ $got == EPERM ]] || fail "$op on a pre-existing file gave $got"
 done
@@ -124,14 +125,60 @@ head -c 300000 /dev/urandom >"$work/data"
 cp "$work/data" "$mnt/new/data"
 cmp -s "$work/data" "$mnt/new/data" || fail "the data read back before the commit differs"
 [[ $(stat -c %s "$mnt/new/data") == 300000 ]] || fail "the size before the commit is $(stat -c %s "$mnt/new/data")"
+python3 -c 'import os, sys; fd = os.open(sys.argv[1], os.O_RDONLY); os.fsync(fd)' "$mnt/new/data"
+echo "== rewrite committed data and shrink and regrow within a block"
+printf 'header' | dd of="$mnt/new/data" conv=notrunc status=none
+printf 'header' | dd of="$work/data" conv=notrunc status=none
+cmp -s "$work/data" "$mnt/new/data" || fail "the rewrite lost untouched data"
+truncate -s 4101 "$mnt/new/data"
+truncate -s 4101 "$work/data"
 truncate -s 1000000 "$mnt/new/data"
-[[ $(stat -c %s "$mnt/new/data") == 1000000 ]] || fail "growing gave $(stat -c %s "$mnt/new/data")"
-got=$(errno_of "os.truncate(p, 10)" "$mnt/new/data")
-[[ $got == EPERM ]] || fail "shrinking gave $got (it waits for issue 69)"
+truncate -s 1000000 "$work/data"
+cmp -s "$work/data" "$mnt/new/data" || fail "regrowth exposed bytes from before the shrink"
+echo "== rename, remove and change embedded attributes"
 mkdir "$mnt/rsync"
 echo hello >"$work/hello"
-rsync -a "$work/hello" "$mnt/rsync/" 2>"$work/rsync.err" && fail "rsync -a succeeded before rename exists"
-grep -q "Operation not permitted" "$work/rsync.err" || { cat "$work/rsync.err"; fail "rsync did not stop at EPERM"; }
+rsync -a "$work/hello" "$mnt/rsync/" || fail "rsync rename"
+python3 - "$mnt" <<'PY'
+import errno, os, sys
+from pathlib import Path
+
+root = Path(sys.argv[1])
+source = root / "rsync/hello"
+target = root / "new/saved"
+target.write_bytes(b"replace me")
+before = source.stat().st_ino
+os.setxattr(source, "user.keep", b"new value")
+os.setxattr(source, "user.remove", b"old value")
+os.removexattr(source, "user.remove")
+os.rename(source, target)
+assert target.stat().st_ino == before and target.read_bytes() == b"hello\n"
+assert not source.exists() and os.listxattr(target) == ["user.keep"]
+assert os.getxattr(target, "user.keep") == b"new value"
+try:
+    os.rename(target, root / "files/size-1")
+except OSError as e:
+    assert e.errno == errno.EPERM, e
+else:
+    raise AssertionError("renamed over a pre-existing file")
+assert target.exists()
+with target.open("rb") as f:
+    os.fsync(f.fileno())
+os.setxattr(target, "user.temporary", b"committed")
+with target.open("rb") as f:
+    os.fsync(f.fileno())
+os.removexattr(target, "user.temporary")
+discard = root / "new/discard"
+discard.write_bytes(b"pending")
+discard.unlink()
+committed = root / "new/remove-committed"
+with committed.open("wb") as f:
+    f.write(b"old data")
+    os.fsync(f.fileno())
+committed.unlink()
+os.rmdir(root / "rsync")
+assert not discard.exists() and not committed.exists() and not (root / "rsync").exists()
+PY
 got=$(errno_of "os.mkdir(p)" "$mnt/new/FILE")
 [[ $got == EEXIST ]] || fail "mkdir of a case alias gave $got"
 time "$russet" unmount "$mnt" || fail "russet unmount"
@@ -139,12 +186,17 @@ wait_gone "$pid" 5 || fail "the server is still running after russet unmount"
 mountpoint -q "$mnt" && fail "still mounted after russet unmount"
 check_image "the first session"
 [[ ! -e $work/plain-ci.img.russet-rollback ]] && fail "no rollback file"
-"$russet" mount "$img" "$mnt" 2>"$work/ro.err" || { cat "$work/ro.err"; fail "the read-only remount failed"; }
+mount_rw
 [[ -L $mnt/new/link && -d $mnt/new/a/b/c && -f $mnt/files/also-new ]] || fail "the creations did not survive a remount"
 [[ $(stat -c '%a %Y' "$mnt/new/file") == "600 981173106" ]] || fail "the attributes did not survive"
-cmp -s <(cat "$work/data"; head -c 700000 /dev/zero) "$mnt/new/data" || fail "the data did not survive a remount"
-fusermount3 -u "$mnt"
-wait_gone "$(pgrep -n -f "russet mount $img " || echo 0)" 10 || true
+cmp -s "$work/data" "$mnt/new/data" || fail "the data did not survive a remount"
+cmp -s "$work/hello" "$mnt/new/saved" || fail "the renamed file did not survive"
+for op in "os.rename(p, p + '.x')" "os.unlink(p)" "os.truncate(p, 1)" \
+    "os.open(p, os.O_WRONLY)" "os.removexattr(p, 'user.keep')"; do
+    got=$(errno_of "$op" "$mnt/new/saved")
+    [[ $got == EPERM ]] || fail "$op on a file from a previous mount gave $got"
+done
+"$russet" unmount "$mnt" || fail "russet unmount after remount"
 
 echo "== cp -r of a tree of empty files"
 src=$work/src

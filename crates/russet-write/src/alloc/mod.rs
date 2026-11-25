@@ -344,6 +344,13 @@ impl Allocator {
     /// Queues a run under this transaction's xid. Neighbouring runs freed by the same
     /// transaction coalesce, and their allocation bits stay set.
     pub fn free_later(&mut self, extent: Extent) -> Result<(), Error> {
+        let range = self.retirable(extent)?;
+        self.retired.insert(range)?;
+        self.pending_checked = false;
+        Ok(())
+    }
+
+    fn retirable(&self, extent: Extent) -> Result<Range<u64>, Error> {
         let range = extent
             .range()
             .filter(|r| r.end <= self.main.committed.len())
@@ -356,8 +363,44 @@ impl Allocator {
                 "free extent includes a fixed, queued or clear block",
             ));
         }
-        self.retired.insert(range)?;
-        self.pending_checked = false;
+        Ok(range)
+    }
+
+    /// Drops unpublished reservations and queues retired committed data together.
+    pub(crate) fn update_file_extents(
+        &mut self,
+        release: &[Extent],
+        retire: &[Extent],
+    ) -> Result<(), Error> {
+        let retired = if retire.is_empty() {
+            None
+        } else {
+            let mut candidate = self.retired.clone();
+            for &extent in retire {
+                candidate.insert(self.retirable(extent)?)?;
+            }
+            Some(candidate)
+        };
+        if !release.is_empty() {
+            let mut taken = self.taken.clone();
+            let mut free = self.main.free.clone();
+            let mut count = self.free_count;
+            for &extent in release {
+                let range = extent
+                    .range()
+                    .ok_or(Error::Corrupt("empty data reservation to release"))?;
+                taken.remove(range.clone())?;
+                free.insert(range)?;
+                count = add(count, extent.blocks)?;
+            }
+            self.taken = taken;
+            self.main.free = free;
+            self.free_count = count;
+        }
+        if let Some(retired) = retired {
+            self.retired = retired;
+            self.pending_checked = false;
+        }
         Ok(())
     }
 

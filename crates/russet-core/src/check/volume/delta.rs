@@ -5,12 +5,12 @@
 use crate::catalog::{InodeId, named_key, plain_key};
 use crate::data::Mapping;
 use crate::ondisk::ApfsSuperblock;
-use crate::ondisk::catalog::SYMLINK_EA_NAME;
+use crate::ondisk::catalog::{DECMPFS_EA_NAME, SYMLINK_EA_NAME};
 use crate::{Result, Volume};
 
 use super::*;
 use crate::check::delta::metadata::Records;
-use crate::check::delta::{Expectation, Runs};
+use crate::check::delta::{Expectation, Runs, SessionExpectation};
 use crate::check::{merge, subtract};
 
 pub(in crate::check) fn check(
@@ -18,15 +18,32 @@ pub(in crate::check) fn check(
     extents: &Records<'_>,
     volume: &Volume,
     committed: &ApfsSuperblock,
-    expected: &Expectation<'_>,
+    session: &SessionExpectation<'_>,
     block_size: u32,
     findings: &mut Findings,
 ) -> Result<(Runs, Runs)> {
     let rule = volume.name_rule();
     let old = records(&catalog.old, rule, findings);
     let mut new = records(&catalog.new, rule, findings);
+    let expected = session.operations;
+    let previously_created = session.previously_created;
     names(&old, &new, volume, expected, findings)?;
-    symlinks(&old, &new, volume, expected, findings)?;
+    attributes(&old, &new, volume, expected, previously_created, findings)?;
+    for id in old
+        .drecs
+        .iter()
+        .map(|d| d.file_id)
+        .chain(old.extents.keys().copied())
+    {
+        if !previously_created.contains(&id) {
+            findings.add(
+                Invariant::Streams,
+                None,
+                Some(id),
+                "a directory entry or extent of a pre-existing inode changed".into(),
+            );
+        }
+    }
     let sb = volume.superblock();
     for ((before, old_records), (after, new_records)) in counters(committed, &old)
         .into_iter()
@@ -164,7 +181,7 @@ type Raw = (Vec<u8>, Vec<u8>);
 fn records(changed: &[&Raw], rule: NameRule, findings: &mut Findings) -> Catalog {
     let mut catalog = Catalog::default();
     for (key, value) in changed.iter().copied() {
-        // The create-only writer changes these records. Refuse a new record family
+        // The step A writer changes these records. Refuse a new record family
         // until its cross-record delta checks are implemented.
         if !matches!(
             split_key(key),
@@ -318,25 +335,34 @@ fn names(
     Ok(())
 }
 
-/// The only attribute a create-only transaction writes is a new symlink's target:
-/// `com.apple.fs.symlink`, embedded and owned by the file system (flags 6), holding the
-/// staged target and a NUL (`docs/format/census/symlink.md`). No committed attribute
-/// may change.
-fn symlinks(
+/// Changes may affect embedded attributes on inodes made by this mount. A symlink's
+/// system-owned target must match the staged creation and only goes away with its inode.
+fn attributes(
     old: &Catalog,
     new: &Catalog,
     volume: &Volume,
     expected: &Expectation<'_>,
+    previously_created: &BTreeSet<u64>,
     findings: &mut Findings,
 ) -> Result<()> {
     let bad =
         |f: &mut Findings, id, msg: &str| f.add(Invariant::Streams, None, Some(id), msg.into());
     for x in &old.xattrs {
-        bad(
-            findings,
-            x.oid,
-            "a committed attribute changed or was removed",
-        );
+        let allowed = if x.name == SYMLINK_EA_NAME {
+            volume
+                .catalog()
+                .get(&plain_key(x.oid, TYPE_INODE))?
+                .is_none()
+        } else {
+            user_attribute(x)
+        };
+        if !previously_created.contains(&x.oid) || !allowed {
+            bad(
+                findings,
+                x.oid,
+                "a protected attribute changed or was removed",
+            );
+        }
     }
     let targets: BTreeMap<u64, &[u8]> = expected
         .created
@@ -345,11 +371,16 @@ fn symlinks(
         .collect();
     for x in &new.xattrs {
         let created = new.inodes.contains_key(&x.oid) && !old.inodes.contains_key(&x.oid);
-        if !created || x.name != SYMLINK_EA_NAME || !targets.contains_key(&x.oid) {
+        let allowed = if x.name == SYMLINK_EA_NAME {
+            created && targets.contains_key(&x.oid)
+        } else {
+            (created || previously_created.contains(&x.oid)) && user_attribute(x)
+        };
+        if !allowed {
             bad(
                 findings,
                 x.oid,
-                "attribute other than a staged symlink's target",
+                "attribute must be an embedded value on a session-created inode or a staged symlink target",
             );
         }
     }
@@ -385,6 +416,10 @@ fn symlinks(
         }
     }
     Ok(())
+}
+
+fn user_attribute(x: &XattrRec) -> bool {
+    x.flags == XATTR_DATA_EMBEDDED && x.name != DECMPFS_EA_NAME && x.name != RESOURCE_FORK_EA_NAME
 }
 
 /// `XATTR_FILE_SYSTEM_OWNED`: an attribute the file system maintains, such as a

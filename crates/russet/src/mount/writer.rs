@@ -23,15 +23,11 @@ use log::{info, warn};
 use russet_core::catalog::{DrecKey, decode_drec, decode_inode, key_header, split_key};
 use russet_core::check::Created;
 use russet_core::device::ReadWrite;
-use russet_core::names::hash;
-use russet_core::ondisk::catalog::{
-    SYMLINK_EA_NAME, TYPE_DIR_REC, TYPE_INODE, TYPE_XATTR, XATTR_DATA_EMBEDDED, XattrVal,
-};
+use russet_core::ondisk::catalog::{SYMLINK_EA_NAME, TYPE_DIR_REC, TYPE_INODE};
 use russet_core::{CacheSizes, DirCursor, DirEntry, FileDevice, Inode, InodeId, Volume};
 use russet_write::commit::Session;
-use russet_write::ops::{self, AttrChange, SessionCreated};
+use russet_write::ops::{self, AttrChange, SessionCreated, XattrChange};
 use russet_write::txn::Txn;
-use zerocopy::FromBytes;
 
 /// The root's FUSE node and its inode on disk.
 const ROOT_NODE: u64 = 1;
@@ -68,6 +64,8 @@ struct State {
     staged: Vec<Created>,
     /// Inodes the open transaction has touched: answered from it, not the volume.
     touched: HashSet<u64>,
+    /// Names that must be forgotten if the transaction fails to commit.
+    names: HashSet<(InodeId, Vec<u8>)>,
     created: SessionCreated,
     first_change: Option<Instant>,
     last_change: Option<Instant>,
@@ -87,6 +85,7 @@ impl Writer {
                 tx: None,
                 staged: Vec::new(),
                 touched: HashSet::new(),
+                names: HashSet::new(),
                 created: SessionCreated::default(),
                 first_change: None,
                 last_change: None,
@@ -137,13 +136,15 @@ impl Writer {
             .tx
             .as_ref()
             .filter(|_| state.touched.contains(&dir.0))?;
-        Some(match lookup(tx, dir, name.as_bytes()) {
-            Ok(Some(entry)) => inode(tx, entry.id)
-                .and_then(|i| i.ok_or(Errno::EIO))
-                .map(|i| Some((entry, i))),
-            Ok(None) => Ok(None),
-            Err(err) => Err(err),
-        })
+        Some(
+            match ops::lookup_entry(tx, dir, name.as_bytes()).map_err(op_errno) {
+                Ok(Some(entry)) => inode(tx, entry.id)
+                    .and_then(|i| i.ok_or(Errno::EIO))
+                    .map(|i| Some((entry, i))),
+                Ok(None) => Ok(None),
+                Err(err) => Err(err),
+            },
+        )
     }
 
     /// The inode `id`, when the open transaction has touched it, with the size and
@@ -154,18 +155,7 @@ impl Writer {
             .tx
             .as_ref()
             .filter(|_| state.touched.contains(&id.0))?;
-        Some(inode(tx, id).and_then(|i| {
-            let mut inode = i.ok_or(Errno::ENOENT)?;
-            if let Some(data) = ops::staged_data(tx, id) {
-                let time = i64::try_from(data.modified_at_ns).unwrap_or(i64::MAX);
-                inode.size = data.size;
-                inode.allocated = data.allocated;
-                inode.sparse_bytes = data.sparse_bytes;
-                inode.mtime_ns = time;
-                inode.ctime_ns = time;
-            }
-            Ok(inode)
-        }))
+        Some(inode(tx, id).and_then(|i| i.ok_or(Errno::ENOENT)))
     }
 
     /// Reads data written to `id` since the last commit; `None` when there is none and
@@ -179,7 +169,7 @@ impl Writer {
         let state = self.lock();
         let tx = state.tx.as_ref()?;
         ops::read_staged(&state.session, tx, id, offset, buf)
-            .map_err(|e| Errno::from_i32(e.errno()))
+            .map_err(op_errno)
             .transpose()
     }
 
@@ -192,7 +182,7 @@ impl Writer {
         let tx = state.tx.as_mut().ok_or(Errno::EIO)?;
         let session = &mut state.session;
         let written = ops::write(session, tx, &mut state.staged, id, offset, data, now())
-            .map_err(|e| Errno::from_i32(e.errno()))?;
+            .map_err(op_errno)?;
         state.touched.insert(id.0);
         self.changed(state)?;
         Ok(written)
@@ -205,7 +195,17 @@ impl Writer {
             .tx
             .as_ref()
             .filter(|_| state.touched.contains(&id.0))?;
-        Some(read_link(tx, id))
+        Some(
+            ops::xattr(tx, id, SYMLINK_EA_NAME)
+                .map_err(op_errno)
+                .and_then(|target| {
+                    let mut target = target.ok_or(Errno::EINVAL)?;
+                    if target.last() == Some(&0) {
+                        target.pop();
+                    }
+                    Ok(target)
+                }),
+        )
     }
 
     /// Up to `MAX_LISTED` entries of `dir` after `after`, from the transaction's catalog,
@@ -239,8 +239,9 @@ impl Writer {
             Kind::Dir { mode } => ops::mkdir(tx, staged, parent, name, mode, now),
             Kind::Symlink { target } => ops::symlink(tx, staged, parent, name, target, now),
         };
-        let id = made.map_err(|e| Errno::from_i32(e.errno()))?;
+        let id = made.map_err(op_errno)?;
         state.touched.extend([parent.0, id.0]);
+        state.names.insert((parent, name.to_vec()));
         let inode = state
             .staged
             .iter()
@@ -251,25 +252,138 @@ impl Writer {
         Ok(inode)
     }
 
-    /// Changes mode and times of an inode this mount created; `EPERM` for any other.
-    pub fn setattr(&self, id: InodeId, change: AttrChange) -> Result<Inode, Errno> {
+    /// Changes the size, mode and times of a file made by this mount.
+    pub fn setattr(
+        &self,
+        id: InodeId,
+        size: Option<u64>,
+        change: AttrChange,
+    ) -> Result<Inode, Errno> {
         let mut state = self.lock();
         let state = &mut *state;
+        state.writable()?;
         if !state.session_made(id) {
             return Err(Errno::EPERM);
         }
         state.begin()?;
         let tx = state.tx.as_mut().ok_or(Errno::EIO)?;
-        let inode = ops::setattr(tx, &mut state.staged, id, change, now())
-            .map_err(|e| Errno::from_i32(e.errno()))?;
+        let now = now();
+        if let Some(size) = size {
+            ops::truncate(&mut state.session, tx, &mut state.staged, id, size, now)
+                .map_err(op_errno)?;
+        }
+        let inode = if change == AttrChange::default() {
+            inode(tx, id)?.ok_or(Errno::ENOENT)?
+        } else {
+            ops::setattr(tx, &mut state.staged, id, change, now).map_err(op_errno)?
+        };
         state.touched.insert(id.0);
         self.changed(state)?;
         Ok(inode)
     }
 
-    /// Whether `id` was created by this mount, committed or staged.
-    pub fn session_made(&self, id: InodeId) -> bool {
-        self.lock().session_made(id)
+    pub fn rename(
+        &self,
+        old_parent: InodeId,
+        old_name: &OsStr,
+        new_parent: InodeId,
+        new_name: &OsStr,
+        no_replace: bool,
+    ) -> Result<(), Errno> {
+        let mut state = self.lock();
+        let state = &mut *state;
+        state.begin()?;
+        let tx = state.tx.as_mut().ok_or(Errno::EIO)?;
+        let moved = ops::rename(
+            &state.session,
+            tx,
+            &mut state.staged,
+            (old_parent, old_name.as_bytes()),
+            (new_parent, new_name.as_bytes()),
+            no_replace,
+            now(),
+        )
+        .map_err(op_errno)?;
+        if let Some(moved) = moved {
+            state
+                .touched
+                .extend([old_parent.0, new_parent.0, moved.inode.0]);
+            state.touched.extend(moved.replaced.map(|id| id.0));
+            state.names.extend([
+                (old_parent, old_name.as_bytes().to_vec()),
+                (new_parent, new_name.as_bytes().to_vec()),
+            ]);
+            self.changed(state)?;
+        }
+        Ok(())
+    }
+
+    pub fn remove(&self, parent: InodeId, name: &OsStr, directory: bool) -> Result<(), Errno> {
+        let mut state = self.lock();
+        let state = &mut *state;
+        state.begin()?;
+        let tx = state.tx.as_mut().ok_or(Errno::EIO)?;
+        let remove = if directory { ops::rmdir } else { ops::unlink };
+        let id = remove(
+            &state.session,
+            tx,
+            &mut state.staged,
+            parent,
+            name.as_bytes(),
+            now(),
+        )
+        .map_err(op_errno)?;
+        state.touched.extend([parent.0, id.0]);
+        state.names.insert((parent, name.as_bytes().to_vec()));
+        self.changed(state)
+    }
+
+    pub fn change_xattr(
+        &self,
+        id: InodeId,
+        name: &OsStr,
+        change: XattrChange<'_>,
+    ) -> Result<(), Errno> {
+        let mut state = self.lock();
+        let state = &mut *state;
+        state.begin()?;
+        let tx = state.tx.as_mut().ok_or(Errno::EIO)?;
+        ops::change_xattr(
+            &state.session,
+            tx,
+            &mut state.staged,
+            id,
+            name.as_bytes(),
+            change,
+            now(),
+        )
+        .map_err(op_errno)?;
+        state.touched.insert(id.0);
+        self.changed(state)
+    }
+
+    /// Extended attributes can use the transaction catalog for session inodes:
+    /// those files have only embedded attributes, even across commits.
+    pub fn staged_xattr(
+        &self,
+        id: InodeId,
+        name: &OsStr,
+    ) -> Option<Result<Option<Vec<u8>>, Errno>> {
+        let state = self.lock();
+        let tx = state
+            .tx
+            .as_ref()
+            .filter(|_| state.touched.contains(&id.0) && state.session_made(id))?;
+        Some(ops::xattr(tx, id, name.as_bytes()).map_err(op_errno))
+    }
+
+    pub fn staged_xattr_names(&self, id: InodeId) -> Option<Result<Vec<Vec<u8>>, Errno>> {
+        let state = self.lock();
+        let tx = state
+            .tx
+            .as_ref()
+            .filter(|_| state.touched.contains(&id.0) && state.session_made(id))?;
+        Some(ops::xattr_names(tx, id).map_err(op_errno))
     }
 
     /// Records a handle opened for writing; `EPERM` on anything this mount did not create.
@@ -372,6 +486,8 @@ impl Writer {
         state.first_change = None;
         state.last_change = None;
         if tx.is_empty() {
+            state.touched.clear();
+            state.names.clear();
             return Ok(());
         }
         let now = now();
@@ -380,6 +496,7 @@ impl Writer {
             .prepare(tx, now)
             .and_then(|prepared| state.session.commit(prepared, &state.staged, &[]));
         let staged = std::mem::take(&mut state.staged);
+        let names = std::mem::take(&mut state.names);
         match result {
             Ok(report) => {
                 state.created.extend(&staged);
@@ -398,9 +515,8 @@ impl Writer {
             Err(err) => {
                 // What was staged is gone: the kernel must forget the names it was told
                 // of and the attributes it cached for the touched inodes.
-                let names = staged.iter().map(|c| (c.parent, c.name.clone())).collect();
                 let touched = std::mem::take(&mut state.touched).into_iter().collect();
-                self.forget(names, touched);
+                self.forget(names.into_iter().collect(), touched);
                 fail(state, commit_failure(&err));
                 Err(Errno::EIO)
             }
@@ -513,62 +629,9 @@ fn now() -> u64 {
     u64::try_from(since.as_nanos()).unwrap_or(u64::MAX)
 }
 
-/// The entry `name` in `dir` in the transaction's catalog, compared as the volume
-/// compares names.
-fn lookup(tx: &Txn, dir: InodeId, name: &[u8]) -> Result<Option<DirEntry>, Errno> {
-    let rule = tx.name_rule();
-    let len = u16::try_from(name.len().saturating_add(1)).map_err(|_| Errno::ENAMETOOLONG)?;
-    let mut from = key_header(dir.0, TYPE_DIR_REC).to_vec();
-    let wanted = if rule.hashed() {
-        let Some(canonical) = rule.canonical(name) else {
-            return Ok(None);
-        };
-        from.extend_from_slice(&(hash(&canonical) << 10).to_le_bytes());
-        Some((hash(&canonical), canonical))
-    } else {
-        from.extend_from_slice(&len.to_le_bytes());
-        from.extend_from_slice(name);
-        from.push(0);
-        None
-    };
-    let mut found = None;
-    let mut bad = false;
-    tx.catalog()
-        .scan(&from, |record| {
-            if !matches!(split_key(&record.key), Some((id, TYPE_DIR_REC, _)) if id == dir.0) {
-                return false;
-            }
-            let Ok(Some(key)) = DrecKey::parse(&record.key, rule, 0) else {
-                bad = true;
-                return false;
-            };
-            let matched = match &wanted {
-                Some((h, canonical)) => {
-                    if key.field >> 10 != *h {
-                        return false;
-                    }
-                    rule.canonical(key.name).as_ref() == Some(canonical)
-                }
-                None => {
-                    if key.name != name {
-                        return false;
-                    }
-                    true
-                }
-            };
-            if matched {
-                found = record
-                    .value
-                    .as_deref()
-                    .map(|v| decode_drec(key.name, v, 0).map_err(|_| Errno::EIO));
-            }
-            !matched
-        })
-        .map_err(|_| Errno::EIO)?;
-    if bad {
-        return Err(Errno::EIO);
-    }
-    found.transpose()
+fn op_errno(err: ops::Error) -> Errno {
+    log::debug!("catalog operation refused: {err}");
+    Errno::from_i32(err.errno())
 }
 
 /// The entries of `dir` after `after` in the transaction's catalog, with the cursors
@@ -647,27 +710,4 @@ fn inode(tx: &Txn, id: InodeId) -> Result<Option<Inode>, Errno> {
         .and_then(|r| r.value)
         .map(|v| decode_inode(id, &v, 0).map_err(|_| Errno::EIO))
         .transpose()
-}
-
-/// The target of symlink `id` from the transaction's catalog.
-fn read_link(tx: &Txn, id: InodeId) -> Result<Vec<u8>, Errno> {
-    let len = u16::try_from(SYMLINK_EA_NAME.len().saturating_add(1)).map_err(|_| Errno::EIO)?;
-    let mut key = key_header(id.0, TYPE_XATTR).to_vec();
-    key.extend_from_slice(&len.to_le_bytes());
-    key.extend_from_slice(SYMLINK_EA_NAME);
-    key.push(0);
-    let value = tx
-        .catalog()
-        .get(&key)
-        .map_err(|_| Errno::EIO)?
-        .and_then(|r| r.value)
-        .ok_or(Errno::EINVAL)?;
-    let (head, data) = XattrVal::ref_from_prefix(&value).map_err(|_| Errno::EIO)?;
-    if head.flags.get() & XATTR_DATA_EMBEDDED == 0 {
-        return Err(Errno::EIO);
-    }
-    let data = data
-        .get(..usize::from(head.xdata_len.get()))
-        .ok_or(Errno::EIO)?;
-    Ok(data.strip_suffix(&[0]).unwrap_or(data).to_vec())
 }
