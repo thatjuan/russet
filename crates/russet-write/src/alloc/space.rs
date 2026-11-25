@@ -1,4 +1,5 @@
 use std::collections::BTreeSet;
+use std::ops::Range;
 
 use russet_core::Container;
 use russet_core::btree::Node;
@@ -22,6 +23,14 @@ use super::pool::Pool;
 use super::queue::{OBJ_EPHEMERAL, Queue};
 use super::ranges::{Runs, count_set, get_bit, set_bit};
 use super::{AllocationCounts, Error, PoolWrite, add, stamp};
+
+pub(crate) fn valid_cib_count(head: &SpacemanHead) -> bool {
+    let [main, _] = &head.devices;
+    let per_cib = u64::from(head.chunks_per_cib.get());
+    per_cib != 0
+        && main.cib_count.get() != 0
+        && u64::from(main.cib_count.get()) == main.chunk_count.get().div_ceil(per_cib)
+}
 
 pub(super) struct SpaceLayout {
     pub bitmap_xid: usize,
@@ -47,7 +56,6 @@ impl SpaceLayout {
             || head.flags.get() != 1
             || tail.version.get() != 1
             || main.cab_count.get() != 0
-            || main.cib_count.get() != 1
             || head.ip_bm_size_in_blocks.get() != 1
             || zones.iter().any(|&b| b != 0)
             || tier2.block_count.get() != 0
@@ -64,8 +72,11 @@ impl SpaceLayout {
             || nx.efi_jumpstart.get() != 0
         {
             return Err(Error::Unsupported(
-                "expected one chunk-info block, a one-block pool bitmap, and no zones or secondary device",
+                "expected directly listed chunk-info blocks, a one-block pool bitmap, and no zones or secondary device",
             ));
+        }
+        if !valid_cib_count(head) {
+            return Err(Error::Corrupt("chunk-info block count"));
         }
         let oid = head.header.oid.get();
         if oid != nx.spaceman_oid.get()
@@ -86,6 +97,9 @@ impl SpaceLayout {
         let links_bytes = (head.ip_bm_block_count.get() as usize)
             .checked_mul(2)
             .ok_or(Error::Corrupt("pool ring links length"))?;
+        let cib_bytes = (main.cib_count.get() as usize)
+            .checked_mul(size_of::<u64>())
+            .ok_or(Error::Corrupt("chunk-info address array length"))?;
         let prefix = tail.struct_size.get() as usize;
         if prefix < zones_end {
             return Err(Error::Corrupt("space manager structure size"));
@@ -94,7 +108,7 @@ impl SpaceLayout {
             (layout.bitmap_xid, 8),
             (layout.slot, 2),
             (layout.links, links_bytes),
-            (layout.cib, 8),
+            (layout.cib, cib_bytes),
         ];
         arrays.sort_unstable();
         let mut end = prefix;
@@ -110,12 +124,19 @@ impl SpaceLayout {
         Ok(layout)
     }
 
+    fn cib_offset(&self, index: usize) -> Result<usize, Error> {
+        index
+            .checked_mul(size_of::<u64>())
+            .and_then(|offset| self.cib.checked_add(offset))
+            .ok_or(Error::Corrupt("chunk-info address offset"))
+    }
+
     pub fn update_space_manager(
         &self,
         bytes: &mut [u8],
         xid: u64,
         free: u64,
-        cib: u64,
+        moved_cibs: &[(usize, u64)],
         pool: &Queue,
         main: &Queue,
     ) -> Result<(), Error> {
@@ -133,35 +154,96 @@ impl SpaceLayout {
             fq.count = queue.blocks()?.into();
             fq.oldest_xid = queue.oldest().into();
         }
-        put(bytes, self.cib, &cib.to_le_bytes())
+        for &(index, address) in moved_cibs {
+            put(bytes, self.cib_offset(index)?, &address.to_le_bytes())?;
+        }
+        Ok(())
     }
 }
 
 struct Chunk {
-    info: ChunkInfo,
-    bitmap: AlignedBuf,
+    bitmap: Option<AlignedBuf>,
     start: u64,
     blocks: u64,
 }
 
 impl Chunk {
-    fn recount(&self) -> Result<u64, Error> {
-        self.blocks
-            .checked_sub(count_set(&self.bitmap, self.blocks)?)
-            .ok_or(Error::Corrupt("chunk bitmap count"))
+    fn load(
+        container: &Container,
+        info: &ChunkInfo,
+        start: u64,
+        blocks: u64,
+        pool: &Range<u64>,
+        live_pool: &mut BTreeSet<u64>,
+    ) -> Result<Self, Error> {
+        if info.addr.get() != start
+            || u64::from(info.block_count.get() & CI_COUNT_MASK) != blocks
+            || info.xid.get() > container.xid()
+        {
+            return Err(Error::Corrupt("chunk range or xid"));
+        }
+        let address = info.bitmap_addr.get();
+        let (bitmap, used) = if address == 0 {
+            (None, 0)
+        } else {
+            if !pool.contains(&address) || !live_pool.insert(address) {
+                return Err(Error::Corrupt("chunk bitmap outside the pool or shared"));
+            }
+            let bitmap = container.blocks().read(
+                address,
+                container.block_size() as usize,
+                "chunk bitmap",
+            )?;
+            let used = count_set(&bitmap, blocks)?;
+            (Some(bitmap), used)
+        };
+        if blocks.checked_sub(used) != Some(u64::from(info.free_count.get() & CI_COUNT_MASK)) {
+            return Err(Error::Corrupt("chunk free count disagrees with its bitmap"));
+        }
+        Ok(Self {
+            bitmap,
+            start,
+            blocks,
+        })
     }
+
+    fn collect_free(&self, free: &mut Runs, committed: &mut Bitmap) -> Result<(), Error> {
+        let end = add(self.start, self.blocks)?;
+        let Some(bitmap) = &self.bitmap else {
+            return free.insert(self.start..end);
+        };
+        let mut free_start = None;
+        for block in self.start..end {
+            if get_bit(bitmap, block.saturating_sub(self.start)) {
+                committed.set(block);
+                if let Some(begin) = free_start.take() {
+                    free.insert(begin..block)?;
+                }
+            } else {
+                free_start.get_or_insert(block);
+            }
+        }
+        if let Some(begin) = free_start {
+            free.insert(begin..end)?;
+        }
+        Ok(())
+    }
+}
+
+struct Cib {
+    address: u64,
+    bytes: AlignedBuf,
+    chunks: Vec<Chunk>,
 }
 
 pub(super) struct Main {
     pub free: Runs,
     pub committed: Bitmap,
-    cib_addr: u64,
-    cib: AlignedBuf,
-    chunks: Vec<Chunk>,
+    cibs: Vec<Cib>,
 }
 
 pub(super) struct SealedMain {
-    pub cib: u64,
+    pub moved_cibs: Vec<(usize, u64)>,
     pub bitmap: Bitmap,
     pub writes: Vec<PoolWrite>,
     pub retired: Runs,
@@ -176,14 +258,19 @@ impl Main {
     ) -> Result<(Self, BTreeSet<u64>), Error> {
         let [main, _] = &head.devices;
         let blocks = container.block_count();
-        let size = container.block_size() as usize;
         let per_chunk = u64::from(head.blocks_per_chunk.get());
+        let per_cib = u64::from(head.chunks_per_cib.get());
+        let cib_capacity = (container.block_size() as usize)
+            .saturating_sub(size_of::<ChunkInfoBlock>())
+            .checked_div(size_of::<ChunkInfo>())
+            .unwrap_or_default();
+        let chunk_count = main.chunk_count.get();
         if blocks == 0
             || per_chunk == 0
             || per_chunk > u64::from(container.block_size()).saturating_mul(8)
+            || per_cib > cib_capacity as u64
             || main.block_count.get() != blocks
-            || main.chunk_count.get() != blocks.div_ceil(per_chunk)
-            || main.chunk_count.get() > u64::from(head.chunks_per_cib.get())
+            || chunk_count != blocks.div_ceil(per_chunk)
         {
             return Err(Error::Corrupt("main-device or chunk geometry"));
         }
@@ -191,83 +278,53 @@ impl Main {
         if pool.end > blocks {
             return Err(Error::Corrupt("internal pool outside the container"));
         }
+
+        let cib_count = main.cib_count.get() as usize;
         let mut live_pool = BTreeSet::new();
-        let cib_addr = u64::from_le_bytes(field(sm, layout.cib)?);
-        if !pool.contains(&cib_addr) {
-            return Err(Error::Corrupt("chunk-info block outside the internal pool"));
-        }
-        live_pool.insert(cib_addr);
-        let cib = container
-            .blocks()
-            .read_object(cib_addr, "chunk-info block")?;
-        let (header, entries) = ChunkInfoBlock::ref_from_prefix(&cib)
-            .map_err(|_| Error::Corrupt("chunk-info block header"))?;
-        if header.header.kind() != TYPE_CHUNK_INFO_BLOCK
-            || header.header.type_and_flags.get() & OBJ_STORAGE_MASK != OBJ_PHYSICAL
-            || header.header.oid.get() != cib_addr
-            || header.header.xid.get() == 0
-            || header.header.xid.get() > container.xid()
-            || header.index.get() != 0
-            || u64::from(header.chunk_info_count.get()) != main.chunk_count.get()
-        {
-            return Err(Error::Corrupt("chunk-info block identity or count"));
-        }
-        let (infos, _) = <[ChunkInfo]>::ref_from_prefix_with_elems(
-            entries,
-            header.chunk_info_count.get() as usize,
-        )
-        .map_err(|_| Error::Corrupt("chunk-info block entries"))?;
+        let mut cibs = Vec::with_capacity(cib_count);
         let mut free = Runs::default();
         let mut committed = Bitmap::new(blocks);
-        let mut chunks = Vec::with_capacity(infos.len());
         let mut start = 0;
-        for info in infos {
-            let len = per_chunk.min(blocks.saturating_sub(start));
-            let end = add(start, len)?;
-            if info.addr.get() != start
-                || u64::from(info.block_count.get() & CI_COUNT_MASK) != len
-                || info.xid.get() > container.xid()
+        let mut remaining = chunk_count;
+        for index in 0..cib_count {
+            let address = u64::from_le_bytes(field(sm, layout.cib_offset(index)?)?);
+            if !pool.contains(&address) || !live_pool.insert(address) {
+                return Err(Error::Corrupt(
+                    "chunk-info block outside the pool or shared",
+                ));
+            }
+            let bytes = container
+                .blocks()
+                .read_object(address, "chunk-info block")?;
+            let (header, entries) = ChunkInfoBlock::ref_from_prefix(&bytes)
+                .map_err(|_| Error::Corrupt("chunk-info block header"))?;
+            let count = u64::from(header.chunk_info_count.get());
+            if header.header.kind() != TYPE_CHUNK_INFO_BLOCK
+                || header.header.type_and_flags.get() & OBJ_STORAGE_MASK != OBJ_PHYSICAL
+                || header.header.oid.get() != address
+                || header.header.xid.get() == 0
+                || header.header.xid.get() > container.xid()
+                || header.index.get() as usize != index
+                || count != remaining.min(per_cib)
             {
-                return Err(Error::Corrupt("chunk range or xid"));
+                return Err(Error::Corrupt("chunk-info block identity or count"));
             }
-            let at = info.bitmap_addr.get();
-            let bitmap = if at == 0 {
-                AlignedBuf::zeroed(size)
-            } else {
-                if !pool.contains(&at) || !live_pool.insert(at) {
-                    return Err(Error::Corrupt("chunk bitmap outside the pool or shared"));
-                }
-                container.blocks().read(at, size, "chunk bitmap")?
-            };
-            let chunk = Chunk {
-                info: *info,
-                bitmap,
-                start,
-                blocks: len,
-            };
-            if chunk.recount()? != u64::from(info.free_count.get() & CI_COUNT_MASK) {
-                return Err(Error::Corrupt("chunk free count disagrees with its bitmap"));
+            let (infos, _) = <[ChunkInfo]>::ref_from_prefix_with_elems(entries, count as usize)
+                .map_err(|_| Error::Corrupt("chunk-info block entries"))?;
+            let mut chunks = Vec::with_capacity(infos.len());
+            for info in infos {
+                let len = per_chunk.min(blocks.saturating_sub(start));
+                let chunk = Chunk::load(container, info, start, len, &pool, &mut live_pool)?;
+                chunk.collect_free(&mut free, &mut committed)?;
+                chunks.push(chunk);
+                start = add(start, len)?;
             }
-            if at == 0 {
-                free.insert(start..end)?;
-            } else {
-                let mut free_start = None;
-                for block in start..end {
-                    if get_bit(&chunk.bitmap, block.saturating_sub(start)) {
-                        committed.set(block);
-                        if let Some(begin) = free_start.take() {
-                            free.insert(begin..block)?;
-                        }
-                    } else {
-                        free_start.get_or_insert(block);
-                    }
-                }
-                if let Some(begin) = free_start {
-                    free.insert(begin..end)?;
-                }
-            }
-            chunks.push(chunk);
-            start = end;
+            remaining = remaining.saturating_sub(count);
+            cibs.push(Cib {
+                address,
+                bytes,
+                chunks,
+            });
         }
         if start != blocks || free.total()? != main.free_count.get() {
             return Err(Error::Corrupt(
@@ -278,9 +335,7 @@ impl Main {
             Self {
                 free,
                 committed,
-                cib_addr,
-                cib,
-                chunks,
+                cibs,
             },
             live_pool,
         ))
@@ -296,57 +351,86 @@ impl Main {
         let Self {
             free,
             mut committed,
-            mut cib_addr,
-            mut cib,
-            chunks,
+            cibs,
         } = self;
         let mut retired = Runs::default();
         let mut writes = Vec::new();
+        let mut moved_cibs = Vec::new();
         let mut total = 0;
-        let mut entries = cib
-            .get_mut(size_of::<ChunkInfoBlock>()..)
-            .ok_or(Error::Corrupt("chunk-info block entries"))?;
-        for mut chunk in chunks {
-            let (ci, rest) = ChunkInfo::mut_from_prefix(entries)
-                .map_err(|_| Error::Corrupt("chunk-info entry"))?;
-            entries = rest;
-            let mut added = 0;
-            for range in taken.intersections(chunk.start..add(chunk.start, chunk.blocks)?) {
-                added = add(added, range.end.saturating_sub(range.start))?;
-                for block in range {
-                    let index = block.saturating_sub(chunk.start);
-                    if committed.get(block) || get_bit(&chunk.bitmap, index) {
-                        return Err(Error::Corrupt("allocation overwrites a committed block"));
-                    }
-                    set_bit(&mut chunk.bitmap, index, true)?;
-                    committed.set(block);
+        for (
+            index,
+            Cib {
+                address,
+                mut bytes,
+                chunks,
+            },
+        ) in cibs.into_iter().enumerate()
+        {
+            let size = bytes.len();
+            let (header, entries) = ChunkInfoBlock::mut_from_prefix(&mut bytes)
+                .map_err(|_| Error::Corrupt("chunk-info block header"))?;
+            let (infos, _) = <[ChunkInfo]>::mut_from_prefix_with_elems(entries, chunks.len())
+                .map_err(|_| Error::Corrupt("chunk-info block entries"))?;
+            let before = writes.len();
+            for (chunk, info) in chunks.into_iter().zip(infos) {
+                let range = chunk.start..add(chunk.start, chunk.blocks)?;
+                let original = u64::from(info.free_count.get() & CI_COUNT_MASK);
+                if !taken.overlaps(&range) {
+                    total = add(total, original)?;
+                    continue;
                 }
-            }
-            let recounted = chunk.recount()?;
-            let original = u64::from(chunk.info.free_count.get() & CI_COUNT_MASK);
-            if original.checked_sub(added) != Some(recounted) {
-                return Err(Error::Corrupt(
-                    "changed chunk bitmap disagrees with the reserved blocks",
-                ));
-            }
-            total = add(total, recounted)?;
-            if added != 0 {
-                let bitmap_addr = pool.take(xid)?;
-                let old = chunk.info.bitmap_addr.get();
-                if old != 0 {
-                    retired.insert(old..add(old, 1)?)?;
+                let mut bitmap = chunk.bitmap.unwrap_or_else(|| AlignedBuf::zeroed(size));
+                let mut added = 0;
+                for run in taken.intersections(range) {
+                    added = add(added, run.end.saturating_sub(run.start))?;
+                    for block in run {
+                        let bit = block.saturating_sub(chunk.start);
+                        if committed.get(block) || get_bit(&bitmap, bit) {
+                            return Err(Error::Corrupt("allocation overwrites a committed block"));
+                        }
+                        set_bit(&mut bitmap, bit, true)?;
+                        committed.set(block);
+                    }
+                }
+                let used = count_set(&bitmap, chunk.blocks)?;
+                let recounted = chunk
+                    .blocks
+                    .checked_sub(used)
+                    .ok_or(Error::Corrupt("chunk bitmap count"))?;
+                if Some(recounted) != original.checked_sub(added) {
+                    return Err(Error::Corrupt(
+                        "changed chunk bitmap disagrees with the reserved blocks",
+                    ));
                 }
                 let count = u32::try_from(recounted)
                     .ok()
                     .filter(|n| *n <= CI_COUNT_MASK)
                     .ok_or(Error::Corrupt("chunk free count field overflow"))?;
-                ci.free_count = ((ci.free_count.get() & !CI_COUNT_MASK) | count).into();
-                ci.bitmap_addr = bitmap_addr.into();
-                ci.xid = xid.into();
+                total = add(total, u64::from(count))?;
+                let bitmap_address = pool.take(xid)?;
+                let old = info.bitmap_addr.get();
+                if old != 0 {
+                    retired.insert(old..add(old, 1)?)?;
+                }
+                info.free_count = ((info.free_count.get() & !CI_COUNT_MASK) | count).into();
+                info.bitmap_addr = bitmap_address.into();
+                info.xid = xid.into();
                 writes.push(PoolWrite {
-                    block: bitmap_addr,
-                    bytes: chunk.bitmap,
+                    block: bitmap_address,
+                    bytes: bitmap,
                 });
+            }
+            if writes.len() != before {
+                retired.insert(address..add(address, 1)?)?;
+                let address = pool.take(xid)?;
+                header.header.oid = address.into();
+                header.header.xid = xid.into();
+                stamp(&mut bytes)?;
+                writes.push(PoolWrite {
+                    block: address,
+                    bytes,
+                });
+                moved_cibs.push((index, address));
             }
         }
         if total != expected || free.total()? != expected {
@@ -354,21 +438,8 @@ impl Main {
                 "sealed bitmaps disagree with the transaction's free count",
             ));
         }
-        if !writes.is_empty() {
-            retired.insert(cib_addr..add(cib_addr, 1)?)?;
-            cib_addr = pool.take(xid)?;
-            let (header, _) = ChunkInfoBlock::mut_from_prefix(&mut cib)
-                .map_err(|_| Error::Corrupt("chunk-info block header"))?;
-            header.header.oid = cib_addr.into();
-            header.header.xid = xid.into();
-            stamp(&mut cib)?;
-            writes.push(PoolWrite {
-                block: cib_addr,
-                bytes: cib,
-            });
-        }
         Ok(SealedMain {
-            cib: cib_addr,
+            moved_cibs,
             bitmap: committed,
             writes,
             retired,

@@ -7,9 +7,11 @@ use russet_core::ondisk::OmapPhys;
 use russet_core::ondisk::checkpoint::{CheckpointMap, CheckpointMapping, MAP_LAST};
 use russet_core::ondisk::object::{OBJ_PHYSICAL, TYPE_CHECKPOINT_MAP};
 use russet_core::ondisk::snapshot::TYPE_SPACEMAN;
-use russet_core::ondisk::spaceman::{ChunkInfo, ChunkInfoBlock, TYPE_SPACEMAN_FREE_QUEUE};
+use russet_core::ondisk::spaceman::{
+    CI_COUNT_MASK, ChunkInfo, ChunkInfoBlock, TYPE_SPACEMAN_FREE_QUEUE,
+};
 use russet_core::ondisk::volume::FS_UNENCRYPTED;
-use russet_core::{MemDevice, VolumeKey, WritableDevice, check, unlock};
+use russet_core::{FileDevice, MemDevice, VolumeKey, WritableDevice, check, unlock};
 use serde_json::Value;
 use zerocopy::{FromBytes, IntoBytes};
 
@@ -108,18 +110,32 @@ fn a_full_internal_pool_cannot_reuse_an_entry_at_f_plus_one() {
     assert!(a.pool.queue.block_count < queue_count);
 }
 
-fn chunk_state(container: &Container) -> (u64, Vec<ChunkInfo>) {
+fn chunk_info_blocks(container: &Container) -> Vec<(u64, AlignedBuf)> {
     let (sm_at, bytes) = container.space_manager_object().unwrap();
     let sm = parse::<SpacemanHead>(&bytes, "test space manager", sm_at).unwrap();
-    let addr =
-        u64::from_le_bytes(space::field(&bytes, sm.devices[0].addr_offset.get() as usize).unwrap());
-    let cib = container.blocks().read_object(addr, "test CIB").unwrap();
-    let (head, entries) = ChunkInfoBlock::ref_from_prefix(&cib).unwrap();
-    let entries =
-        <[ChunkInfo]>::ref_from_prefix_with_elems(entries, head.chunk_info_count.get() as usize)
-            .unwrap()
-            .0;
-    (addr, entries.to_vec())
+    let [main, _] = &sm.devices;
+    let start = main.addr_offset.get() as usize;
+    (0..main.cib_count.get() as usize)
+        .map(|index| {
+            let at = start + index * size_of::<u64>();
+            let address = u64::from_le_bytes(space::field(&bytes, at).unwrap());
+            let cib = container.blocks().read_object(address, "test CIB").unwrap();
+            (address, cib)
+        })
+        .collect()
+}
+
+fn chunk_infos(cib: &[u8]) -> &[ChunkInfo] {
+    let (head, entries) = ChunkInfoBlock::ref_from_prefix(cib).unwrap();
+    <[ChunkInfo]>::ref_from_prefix_with_elems(entries, head.chunk_info_count.get() as usize)
+        .unwrap()
+        .0
+}
+
+fn chunk_state(container: &Container) -> (u64, Vec<ChunkInfo>) {
+    let [(address, bytes)]: [(u64, AlignedBuf); 1] =
+        chunk_info_blocks(container).try_into().unwrap();
+    (address, chunk_infos(&bytes).to_vec())
 }
 
 fn pool_ring(container: &Container) -> (u64, u16, u16, u16) {
@@ -185,8 +201,8 @@ fn move_omap(
 }
 
 /// A candidate image for the reader while the durable commit path is still pending.
-fn place_candidate(
-    device: &Arc<MemDevice>,
+fn place_candidate<D: WritableDevice + 'static>(
+    device: &Arc<D>,
     old: &Container,
     xid: u64,
     omap: u64,
@@ -516,4 +532,88 @@ fn sealing_without_new_main_blocks_keeps_the_cib_and_bitmaps() {
     let (_, current, _, tail) = pool_ring(&after);
     assert_eq!((current, tail), (head, old_slot));
     check_clean(&after, &[]);
+}
+
+#[test]
+#[ignore = "requires a disposable macOS-formatted sparse image at RUSSET_MULTI_CIB_IMAGE"]
+fn commits_rewrite_only_the_chunk_info_blocks_they_touch() {
+    let image = std::env::var_os("RUSSET_MULTI_CIB_IMAGE").unwrap();
+    let device = Arc::new(FileDevice::open_rw(image).unwrap());
+    let mut container = Container::open(device.clone()).unwrap();
+    check_clean(&container, &[]);
+    let blocks = chunk_info_blocks(&container);
+    assert!(blocks.len() > 1);
+    let boundary = chunk_infos(&blocks.last().unwrap().1)[0].addr.get();
+
+    // Move the container object map and its root first within one chunk, then
+    // across the last CIB boundary. The second move touches two chunk bitmaps.
+    for (hint, expected) in [(boundary + 2, 1), (boundary - 1, 2)] {
+        let old = chunk_info_blocks(&container);
+        let mut allocator = Allocator::load(&container).unwrap();
+        let xid = allocator.xid();
+        let (extent, objects) = move_omap(&container, &mut allocator, Some(hint));
+        assert_eq!(extent.start, hint);
+        let counts = allocator.committed_counts();
+        let sealed = allocator
+            .seal(counts, container.superblock().next_oid.get())
+            .unwrap();
+        // Exactly one CIB and one bitmap per affected chunk, plus the pool ring.
+        assert_eq!(sealed.pool_writes.len(), 2 * expected + 1);
+        container = place_candidate(&device, &container, xid, extent.start, &sealed, &objects);
+        let new = chunk_info_blocks(&container);
+        assert_eq!(old.len(), new.len());
+        let mut changed_cibs = 0;
+        let mut changed_bitmaps = 0;
+        let written = extent.range().unwrap();
+        for ((old_addr, old_bytes), (new_addr, new_bytes)) in old.iter().zip(&new) {
+            let mut changed = false;
+            for (old, new) in chunk_infos(old_bytes).iter().zip(chunk_infos(new_bytes)) {
+                let start = old.addr.get();
+                let end = start + u64::from(old.block_count.get() & CI_COUNT_MASK);
+                let added = end
+                    .min(written.end)
+                    .saturating_sub(start.max(written.start));
+                if added == 0 {
+                    assert_eq!(old.as_bytes(), new.as_bytes());
+                    continue;
+                }
+                changed = true;
+                changed_bitmaps += 1;
+                assert_ne!(old.bitmap_addr, new.bitmap_addr);
+                assert_eq!(new.xid.get(), xid);
+                assert_eq!(
+                    u64::from(
+                        (old.free_count.get() & CI_COUNT_MASK)
+                            - (new.free_count.get() & CI_COUNT_MASK)
+                    ),
+                    added,
+                );
+            }
+            if changed {
+                changed_cibs += 1;
+                assert_ne!(old_addr, new_addr);
+                let (header, _) = ChunkInfoBlock::ref_from_prefix(new_bytes).unwrap();
+                assert_eq!(header.header.xid.get(), xid);
+            } else {
+                assert_eq!(old_addr, new_addr);
+                assert_eq!(&**old_bytes, &**new_bytes);
+            }
+        }
+        assert_eq!((changed_cibs, changed_bitmaps), (expected, expected));
+        check_clean(&container, &[]);
+        eprintln!(
+            "xid {xid}: rewrote {changed_cibs} chunk-info blocks and {changed_bitmaps} bitmaps"
+        );
+    }
+
+    // Leave the candidate as a cleanly unmounted image for the macOS acceptance run.
+    let nx = container.superblock();
+    let slot = (nx.xp_desc_index.get() + nx.xp_desc_len.get() - 1) % nx.xp_desc_blocks.get();
+    let address = nx.xp_desc_base.get() + u64::from(slot);
+    let block = container
+        .blocks()
+        .read_object(address, "test block 0")
+        .unwrap();
+    device.write_at(0, &block).unwrap();
+    device.flush().unwrap();
 }

@@ -20,6 +20,7 @@ pub(super) struct Pool {
     blocks: u64,
     bitmap: AlignedBuf,
     live: BTreeSet<u64>,
+    next_clear: u64,
     pub queue: Queue,
     ring: Ring,
 }
@@ -51,6 +52,7 @@ impl Pool {
             blocks,
             bitmap,
             live,
+            next_clear: 0,
             queue,
             ring,
         };
@@ -85,14 +87,17 @@ impl Pool {
 
     pub fn take(&mut self, xid: u64) -> Result<u64, Error> {
         // Use a clear bit first. If none is left, release one eligible extent, oldest
-        // first. The live CIB and chunk bitmaps stay allocated until all takes finish.
+        // first. Every CIB and chunk bitmap stays live until all takes finish.
+        // Resume the scan where the last take stopped, including across CIBs.
         loop {
-            if let Some(index) = (0..self.blocks).find(|&i| !get_bit(&self.bitmap, i)) {
+            if let Some(index) = (self.next_clear..self.blocks).find(|&i| !get_bit(&self.bitmap, i))
+            {
                 let addr = add(self.base, index)?;
                 if !self.live.insert(addr) {
                     return Err(Error::Corrupt("taking a live internal-pool block"));
                 }
                 set_bit(&mut self.bitmap, index, true)?;
+                self.next_clear = add(index, 1)?;
                 return Ok(addr);
             }
             let extent = self.queue.release_oldest(xid)?;
@@ -111,6 +116,10 @@ impl Pool {
                 }
                 set_bit(&mut self.bitmap, index, false)?;
             }
+            // The released extent is now the only run of clear blocks.
+            self.next_clear = extent.start.checked_sub(self.base).ok_or(Error::Corrupt(
+                "released pool block outside the internal pool",
+            ))?;
         }
     }
 

@@ -57,7 +57,7 @@ Rule 1 is enforced twice: by the allocator, and by a guard on the device that kn
 - Last written by a tested release or by russet. The tested releases are macOS 27.2.1 (26B131) and macOS 26.6.2 (25G83). Russet checks the writer in `apfs_modified_by` or the formatter in `apfs_formatted_by` for a volume that has yet to be modified.
 - No feature bit, record kind or flag the writer does not implement, anywhere the writer looks.
 - A contiguous checkpoint area whose newest checkpoint has one map block ([commit.md](format/commit.md)).
-- A space manager of a tested shape ([space-manager-scale.md](format/space-manager-scale.md)): first, one chunk-info block, no address block, a one-block internal-pool bitmap, every allocation-zone record zero and no tier-2 device, which is every container up to 15.75 GiB; then, once tested, several chunk-info blocks listed directly in the space manager with a one-block pool bitmap, up to about 1.3 TiB. Address blocks and pool bitmaps of more than one block are refused.
+- The space manager lists its chunk-info blocks directly and uses a one-block internal-pool bitmap. Every allocation-zone record is zero, and there is no tier-2 device. This shape covers containers up to about 1.3 TiB and excludes address blocks. [Space-manager scale results](format/space-manager-scale.md).
 - A main free queue well inside its node limit, with room for the session's commits.
 - Free space above a floor that covers the largest commit and macOS's own reserve (starting value: 64 MiB or 2% of the container, whichever is larger). macOS refuses an allocation that would leave it less than about 1.5 MiB on a 40 MiB volume ([free-queues.md](format/free-queues.md)); the floor is far above that.
 - A device nobody else holds.

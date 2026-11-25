@@ -463,7 +463,7 @@ fn unimplemented_feature_bits_are_refused_by_name() {
 }
 
 #[test]
-fn space_manager_shapes_outside_step_a_are_refused() {
+fn unsupported_space_manager_shapes_are_refused() {
     let original = image("plain-ci");
     let sm = space_manager(&original);
     // spaceman_device_t of the main device at 48: cib count at 64, cab count at 68;
@@ -489,8 +489,7 @@ fn space_manager_shapes_outside_step_a_are_refused() {
     );
     assert_eq!(
         Refusal::SpaceManager(SpaceShape::ChunkInfoBlocks(2)).to_string(),
-        "the space manager has 2 chunk-info blocks, where the writer accepts one \
-         (containers up to 15.75 GiB)"
+        "the space manager has a chunk-info block count of 2 that disagrees with the chunk geometry"
     );
 }
 
