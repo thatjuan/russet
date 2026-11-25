@@ -247,12 +247,12 @@ The round-trip counts were confirmed on 2026-11-25; the others are starting valu
 
 | Gate | Passes when | Time on the hardware we have |
 |---|---|---|
-| Step (A, B, C, D each) | 1 million fuzzed operation sequences with no invariant failure or model mismatch; 1,000 clean macOS round trips on each of macOS 27 and 26; every crash state of all one- and two-operation workloads valid | Round trips: 3 to 4.5 hours, both VMs at once |
-| Stage 1 exit, after A and B | 100 million fuzzed sequences; 10,000 round trips per macOS release; 1,000 crash states accepted by macOS; images of 8 GiB and 1 TiB exercised | Round trips: 1.5 to 2 days |
+| Step (A, B, C, D each) | 1 million fuzzed operation sequences with no invariant failure or model mismatch; 1,000 clean macOS round trips on each of macOS 27 and 26; every crash state of all one- and two-operation workloads valid | Round trips: about 1 to 1.5 hours, the releases in parallel |
+| Stage 1 exit, after A and B | 100 million fuzzed sequences; 10,000 round trips per macOS release; 1,000 crash states accepted by macOS; images of 8 GiB and 1 TiB exercised | Round trips: about 9.5 to 14 hours |
 | Stage 2 entry | Unplug tests on three USB bridges and one hard disk; the `fuseblk` unmount shown to wait; the release of session-allocated blocks from F+2 built and through a step's round trips | |
 | Stage 2 exit | Eight weeks with no corruption defect; two macOS releases absorbed | |
 
-The times assume 12 to 16 s per round trip per VM, estimated from the harness's measured steps: push, check and pull of a small image 3 to 7 s, done twice, plus macOS's writes, and a revert of 30 to 40 s every 50 rounds. The two macOS VMs are the only ones the licence allows on main-mac, so round trips cannot be spread further. The crash runner judges about 326 states a second on spider ([acceptance.md](format/acceptance.md#crash-states-on-spider)), so the crash states of a gate take minutes. The fuzzer's rate is not measured yet. Both run on spider, in parallel with the VMs.
+The times come from the round-trip runner's measured rate (`harness/README.md`, "Measured rate", 2026-11-25): 1,060 round trips an hour on macOS 27 on `host:main-mac` (3.4 s each, 200 runs), and about 700 an hour in a VM, where a revert every 50 rounds adds to 4 to 5 s each (10 trial runs; a full run of 200 per release follows once both VMs run again). The releases run in parallel, so a gate takes as long as the slower one: the low figure is the host's, the high one the VM's. Apple's licence allows two macOS guests on main-mac, so round trips cannot be spread over more VMs. The crash runner judges about 326 states a second on spider ([acceptance.md](format/acceptance.md#crash-states-on-spider)), so the crash states of a gate take minutes. The fuzzer's rate is not measured yet. Both run on spider, in parallel with the VMs.
 
 A new macOS release is read-only until it has passed the step gate, and is then added to the tested list.
 
