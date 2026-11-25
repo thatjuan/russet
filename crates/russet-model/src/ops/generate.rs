@@ -437,7 +437,7 @@ impl Generator {
     }
 
     fn delete_target(&mut self, directory: bool) -> String {
-        if self.model.step() < Step::C {
+        if self.model.step() != Step::C {
             return self.target(|kind| matches!(kind, Kind::Dir(_)) == directory);
         }
         let known = if directory {
