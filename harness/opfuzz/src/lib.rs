@@ -16,7 +16,7 @@ use russet_model::{Model, NodeId, Op};
 use russet_write::{commit, crash::ExpectedTree};
 use serde::{Deserialize, Serialize};
 
-use image::{Base, Disk, Template, open, show, volume};
+use image::{Base, Disk, Template, main_queue, open, show, volume};
 use writer::Writer;
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, ValueEnum)]
@@ -56,6 +56,8 @@ pub struct Case {
     pub ops: Vec<Op>,
 }
 
+/// What sequences are made of. The operations of #69 join this list, and
+/// `Writer::stage`, when the writer has them.
 const OPERATIONS: [Operation; 7] = [
     Operation::Create,
     Operation::Mkdir,
@@ -156,7 +158,13 @@ impl Suite {
                 return Ok(Outcome::Refused);
             }
         }
-        result.map(|()| Outcome::Passed)
+        result.map(|bounded| {
+            if bounded {
+                Outcome::Bounded
+            } else {
+                Outcome::Passed
+            }
+        })
     }
 
     /// Drops contiguous chunks while the same failure still reproduces. Increase
@@ -192,6 +200,9 @@ impl Suite {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Outcome {
     Passed,
+    /// Passed, with the mount dropping to read-only at the main queue's bound.
+    Bounded,
+    /// A damaged image the writer refused, at admission or later.
     Refused,
 }
 
@@ -226,7 +237,7 @@ fn exercise(
     disk: &Arc<Disk>,
     case: &Case,
     damaged: bool,
-) -> Result<(), Failure> {
+) -> Result<bool, Failure> {
     let mut writer =
         Writer::new(disk.clone(), template.floor).map_err(|e| Failure::new("open", 0, show(e)))?;
     let mut reference = Reference::new(
@@ -241,11 +252,22 @@ fn exercise(
                 "write exceeds the harness request or offset limit",
             ));
         }
-        let action = match op {
+        let mut action = match op {
             Op::Commit | Op::Remount => Ok(()),
             _ => writer.apply(op, case.plant),
         };
         assert_guard(&writer, at)?;
+        notice_bound(&writer, &mut reference, disk, at, damaged)?;
+        let published = action.is_ok() && matches!(op, Op::Commit | Op::Fsync { .. } | Op::Remount);
+        let mut wrote = false;
+        if published {
+            wrote = publish(&mut writer, at)?;
+            notice_bound(&writer, &mut reference, disk, at, damaged)?;
+            // An fsync whose commit met the bound did not make its file durable.
+            if writer.bound().is_some() && matches!(op, Op::Fsync { .. }) {
+                action = Err(libc::EROFS);
+            }
+        }
         if !damaged {
             let expected = reference.apply(op);
             if action != expected {
@@ -256,12 +278,11 @@ fn exercise(
                 ));
             }
         }
-        if action.is_ok() && matches!(op, Op::Commit | Op::Fsync { .. } | Op::Remount) {
-            let wrote = publish(&mut writer, at)?;
+        if published && writer.bound().is_none() {
             reference.publish();
-            if wrote && !damaged {
-                verify(disk, &reference.model, at)?;
-            }
+        }
+        if wrote && !damaged {
+            verify(disk, &reference.model, at)?;
         }
         if matches!(op, Op::Remount) {
             writer
@@ -273,7 +294,9 @@ fn exercise(
         }
     }
     let at = case.ops.len();
-    if publish(&mut writer, at)? && !damaged {
+    let wrote = publish(&mut writer, at)?;
+    notice_bound(&writer, &mut reference, disk, at, damaged)?;
+    if wrote && !damaged {
         verify(disk, &reference.model, at)?;
     }
     writer
@@ -284,6 +307,41 @@ fn exercise(
     if !damaged {
         verify(disk, &reference.model, at)?;
     }
+    Ok(reference.bounded)
+}
+
+/// When the writer has just dropped the mount to read-only at the main queue's
+/// bound, confirms through the reader that the committed queue is that close to its
+/// limit, then drops the reference to its last published state.
+fn notice_bound(
+    writer: &Writer,
+    reference: &mut Reference,
+    disk: &Arc<Disk>,
+    at: usize,
+    damaged: bool,
+) -> Result<(), Failure> {
+    let Some(reason) = writer.bound() else {
+        return Ok(());
+    };
+    if reference.read_only {
+        return Ok(());
+    }
+    if !damaged {
+        let (nodes, limit) = main_queue(disk).map_err(|e| Failure::new("read", at, e))?;
+        // A queue within one node of its limit refuses further commits. One
+        // transaction of a sequence adds at most one node to the committed queue.
+        if limit == 0 || nodes + 2 < u64::from(limit) {
+            return Err(Failure::new(
+                "bound",
+                at,
+                format!(
+                    "the writer stopped at the main queue's bound with {nodes} of {limit} nodes committed\n{reason}"
+                ),
+            ));
+        }
+    }
+    reference.drop_to_read_only();
+    reference.bounded = true;
     Ok(())
 }
 
@@ -331,10 +389,19 @@ fn verify(disk: &Arc<Disk>, model: &Model, at: usize) -> Result<(), Failure> {
         .map_err(|e| Failure::new("model", at, e))
 }
 
+/// The model, and what it cannot express on its own: which blocks a session may
+/// overwrite and whether the mount has dropped to read-only.
+///
 /// Before #69 the writer permits overwriting pending blocks only. Track the
-/// published block coverage independently of the writer, including holes.
+/// published block coverage independently of the writer, including holes. Once #69
+/// lands, `published` and the `EPERM` rule go, and the model alone decides.
 struct Reference {
     model: Model,
+    /// The model as of the last published checkpoint, which a read-only drop restores.
+    committed: Model,
+    read_only: bool,
+    /// Whether the mount has dropped to read-only at least once.
+    bounded: bool,
     block_size: u64,
     pending: Vec<(NodeId, Range<u64>)>,
     published: BTreeMap<NodeId, Vec<Range<u64>>>,
@@ -343,7 +410,10 @@ struct Reference {
 impl Reference {
     fn new(model: Model, block_size: u64) -> Self {
         Self {
+            committed: model.clone(),
             model,
+            read_only: false,
+            bounded: false,
             block_size,
             pending: Vec::new(),
             published: BTreeMap::new(),
@@ -351,6 +421,16 @@ impl Reference {
     }
 
     fn apply(&mut self, op: &Op) -> Result<(), i32> {
+        if self.read_only {
+            return match op {
+                Op::Commit => Ok(()),
+                Op::Remount => {
+                    self.read_only = false;
+                    self.model.apply(op).map_err(|e| e.code())
+                }
+                _ => Err(libc::EROFS),
+            };
+        }
         let written = match op {
             Op::Write {
                 path, offset, len, ..
@@ -380,5 +460,13 @@ impl Reference {
         for (node, range) in self.pending.drain(..) {
             self.published.entry(node).or_default().push(range);
         }
+        self.committed.clone_from(&self.model);
+    }
+
+    /// The mount stopped at the main queue's bound: what was not published is lost.
+    fn drop_to_read_only(&mut self) {
+        self.model.clone_from(&self.committed);
+        self.pending.clear();
+        self.read_only = true;
     }
 }

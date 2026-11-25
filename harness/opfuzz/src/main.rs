@@ -67,6 +67,7 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
                 .num_threads(threads)
                 .build()?;
             let refused = AtomicU64::new(0);
+            let bounded = AtomicU64::new(0);
             let completed = AtomicU64::new(0);
             let start = Instant::now();
             let failure = pool.install(|| {
@@ -81,9 +82,11 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
                     case.plant = plant;
                     match suite.run(&case) {
                         Ok(outcome) => {
-                            if outcome == Outcome::Refused {
-                                refused.fetch_add(1, Ordering::Relaxed);
-                            }
+                            match outcome {
+                                Outcome::Refused => refused.fetch_add(1, Ordering::Relaxed),
+                                Outcome::Bounded => bounded.fetch_add(1, Ordering::Relaxed),
+                                Outcome::Passed => 0,
+                            };
                             completed.fetch_add(1, Ordering::Relaxed);
                             None
                         }
@@ -109,10 +112,11 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
             let elapsed = start.elapsed().as_secs_f64();
             let completed = completed.into_inner();
             let refused = refused.into_inner();
+            let bounded = bounded.into_inner();
             let rate = completed as f64 / elapsed;
             let per_core = rate / threads as f64;
             println!(
-                "{completed} sequences, {refused} refused, {elapsed:.2}s, {rate:.2} sequences/s with {threads} workers ({per_core:.2}/s per worker)",
+                "{completed} sequences, {refused} refused, {bounded} at the main queue's bound, {elapsed:.2}s, {rate:.2} sequences/s with {threads} workers ({per_core:.2}/s per worker)",
             );
         }
     }

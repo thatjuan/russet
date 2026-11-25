@@ -4,8 +4,10 @@ use std::io::{self, Read};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use flate2::read::GzDecoder;
+use russet_core::btree::{FixedSizes, Node};
 use russet_core::device::{ALIGN, AlignedBuf};
 use russet_core::gpt::{apfs_partition_range, container_device};
+use russet_core::ondisk::snapshot::SFQ_MAIN;
 use russet_core::{BlockDevice, Container, InodeId, MemDevice, Volume, WritableDevice};
 use russet_damage::{Fault, damage};
 use russet_model::content::splitmix64;
@@ -221,6 +223,34 @@ pub(crate) fn volume(container: Arc<Container>) -> Result<Volume, String> {
         return Err("expected a single volume".into());
     };
     Volume::open(container, info, None, None).map_err(show)
+}
+
+/// The committed main free queue's node count and node limit, read through the reader.
+pub(crate) fn main_queue(disk: &Arc<Disk>) -> Result<(u64, u16), String> {
+    let container = open(disk.clone())?;
+    let head = container.space_manager().map_err(show)?;
+    let queue = head.free_queues.get(SFQ_MAIN).ok_or("no main free queue")?;
+    let limit = queue.tree_node_limit.get();
+    let root = queue.tree_oid.get();
+    if root == 0 {
+        return Ok((0, limit));
+    }
+    // The queue's root is ephemeral, found through the checkpoint's mappings.
+    let addr = container
+        .checkpoint_mappings()
+        .iter()
+        .find(|m| m.oid.get() == root)
+        .map_or(root, |m| m.paddr.get());
+    let bytes = container
+        .blocks()
+        .read_object(addr, "main free queue root")
+        .map_err(show)?;
+    // A free-queue key is an xid and an address; a value, a block count.
+    let node = Node::decode(addr, bytes, Some(FixedSizes { key: 16, val: 8 })).map_err(show)?;
+    let info = node
+        .info()
+        .ok_or("main free queue root without tree info")?;
+    Ok((info.node_count.get(), limit))
 }
 
 pub(crate) fn show(err: impl std::fmt::Display) -> String {

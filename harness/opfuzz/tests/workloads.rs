@@ -76,3 +76,33 @@ fn every_known_damaged_template_refuses_write_admission() {
         );
     }
 }
+
+/// One create per commit fills plain-cs's main queue (limit 3) after about 110
+/// commits. The mount then drops to read-only and later operations fail with
+/// `EROFS`. A remount is writable until its first commit meets the bound again.
+#[test]
+fn the_main_queue_bound_drops_the_mount_to_read_only() {
+    let suite = Suite::default();
+    let create = |i: usize| Op::Create {
+        path: format!("q-{i:04}"),
+        mode: 0o644,
+    };
+    let mut ops: Vec<_> = (0..120).flat_map(|i| [create(i), Op::Commit]).collect();
+    ops.extend([
+        create(120),
+        Op::Remount,
+        create(121),
+        Op::Fsync {
+            path: "q-0000".into(),
+        },
+        create(122),
+    ]);
+    let case = Case {
+        fixture: Fixture::PlainCs,
+        seed: 0,
+        damage: None,
+        plant: false,
+        ops,
+    };
+    assert_eq!(suite.run(&case).unwrap(), Outcome::Bounded);
+}

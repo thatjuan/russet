@@ -6,19 +6,24 @@ use russet_core::{Container, InodeId};
 use russet_model::Op;
 use russet_model::content::data;
 use russet_write::commit::{self, Session};
-use russet_write::ops;
-use russet_write::txn::Txn;
+use russet_write::txn::{self, Txn};
+use russet_write::{alloc, ops};
 
 use crate::image::Disk;
 
 const ROOT: InodeId = InodeId(ROOT_DIR_INO_NUM);
 const NOW: u64 = 1_795_000_000_000_000_000;
 
+/// The writer's library interface driven the way a mount drives it, without FUSE.
 pub(crate) struct Writer {
     session: Session<Disk>,
     tx: Option<Txn>,
     created: Vec<Created>,
     floor: u64,
+    /// Set when the main free queue reaches its bound. The mount then drops to
+    /// read-only: the open transaction is discarded and every later operation of
+    /// this mount fails with `EROFS`.
+    bound: Option<String>,
 }
 
 impl Writer {
@@ -28,6 +33,7 @@ impl Writer {
             tx: None,
             created: Vec::new(),
             floor,
+            bound: None,
         })
     }
 
@@ -39,6 +45,17 @@ impl Writer {
         self.session.guard_refusals()
     }
 
+    /// Why this mount dropped to read-only, if it reached the main queue's bound.
+    pub fn bound(&self) -> Option<&str> {
+        self.bound.as_deref()
+    }
+
+    fn drop_to_read_only(&mut self, reason: String) {
+        self.bound = Some(reason);
+        self.tx = None;
+        self.created.clear();
+    }
+
     fn tx(&mut self) -> Result<&mut Txn, commit::Error> {
         if self.tx.is_none() {
             self.tx = Some(self.session.begin_with_floor(self.floor)?);
@@ -48,10 +65,32 @@ impl Writer {
             .ok_or(commit::Error::Invalid("missing current transaction"))
     }
 
+    /// Applies one operation and returns its errno, as the mount would reply.
     pub fn apply(&mut self, op: &Op, plant: bool) -> Result<(), i32> {
-        self.tx().map_err(|_| libc::EIO)?;
+        if self.bound.is_some() {
+            return Err(libc::EROFS);
+        }
+        let result = self.stage(op, plant);
+        if let Err(Refusal::Bound(reason)) = result {
+            self.drop_to_read_only(reason);
+            return Err(libc::EROFS);
+        }
+        result.map_err(|refusal| match refusal {
+            Refusal::Errno(errno) => errno,
+            Refusal::Bound(_) => libc::EROFS,
+        })
+    }
+
+    fn stage(&mut self, op: &Op, plant: bool) -> Result<(), Refusal> {
+        self.tx().map_err(|e| {
+            if commit_at_bound(&e) {
+                Refusal::Bound(e.to_string())
+            } else {
+                Refusal::Errno(libc::EIO)
+            }
+        })?;
         let tx = self.tx.as_mut().ok_or(libc::EIO)?;
-        let errno = |e: ops::Error| e.errno();
+        let errno = |e: ops::Error| Refusal::from(e);
         match op {
             Op::Create { path, mode } => {
                 let (dir, name) = split(tx, path)?;
@@ -82,9 +121,9 @@ impl Writer {
             } => {
                 let (id, kind) = resolve(tx, path)?;
                 match kind {
-                    DT_DIR => return Err(libc::EISDIR),
-                    DT_LNK => return Err(libc::ELOOP),
-                    DT_FIFO => return Err(libc::EINVAL),
+                    DT_DIR => return Err(libc::EISDIR.into()),
+                    DT_LNK => return Err(libc::ELOOP.into()),
+                    DT_FIFO => return Err(libc::EINVAL.into()),
                     _ => {}
                 }
                 let bytes = data(*seed, *len);
@@ -101,59 +140,126 @@ impl Writer {
                 if count == bytes.len() {
                     Ok(())
                 } else {
-                    Err(libc::EIO)
+                    Err(libc::EIO.into())
                 }
             }
             Op::Fsync { path } => {
                 let (_, kind) = resolve(tx, path)?;
                 if kind == DT_LNK {
-                    Err(libc::ELOOP)
+                    Err(libc::ELOOP.into())
                 } else {
                     Ok(())
                 }
             }
-            _ => Err(libc::EOPNOTSUPP),
+            // The operations of #69 (rename, unlink, rmdir, truncate, attributes and
+            // overwriting committed data) go here once the writer has them, and into
+            // `OPERATIONS` in lib.rs so that sequences generate them.
+            _ => Err(libc::EOPNOTSUPP.into()),
         }
     }
 
+    /// Commits the open transaction. `Ok(false)` when there was nothing to commit, or
+    /// when the main queue's bound turned the mount read-only instead.
     pub fn commit(&mut self) -> Result<bool, commit::Error> {
+        if self.bound.is_some() {
+            return Ok(false);
+        }
         let Some(tx) = self.tx.take().filter(|tx| !tx.is_empty()) else {
             return Ok(false);
         };
-        let prepared = self.session.prepare(tx, NOW)?;
-        self.session.commit(prepared, &self.created, &[])?;
-        self.created.clear();
-        Ok(true)
+        let result = self
+            .session
+            .prepare(tx, NOW)
+            .and_then(|prepared| self.session.commit(prepared, &self.created, &[]));
+        match result {
+            Ok(_) => {
+                self.created.clear();
+                Ok(true)
+            }
+            Err(e) if commit_at_bound(&e) => {
+                self.drop_to_read_only(e.to_string());
+                Ok(false)
+            }
+            Err(e) => Err(e),
+        }
     }
 
+    /// Unmounts. A session that latched read-only after a failed commit is dropped
+    /// without the clean-unmount write, as the mount does.
     pub fn close(&mut self) -> Result<(), commit::Error> {
+        if self.session.is_read_only() {
+            return Ok(());
+        }
         self.session.close_clean()
     }
 }
 
-fn split<'path>(tx: &Txn, path: &'path str) -> Result<(InodeId, &'path [u8]), i32> {
+/// Why the writer refused an operation: an errno for the reply, or the main queue's
+/// bound, which turns the mount read-only.
+enum Refusal {
+    Errno(i32),
+    Bound(String),
+}
+
+impl From<i32> for Refusal {
+    fn from(errno: i32) -> Self {
+        Self::Errno(errno)
+    }
+}
+
+impl From<ops::Error> for Refusal {
+    fn from(e: ops::Error) -> Self {
+        let bound = match &e {
+            ops::Error::Allocation(a) => queue_at_bound(a),
+            ops::Error::Transaction(t) => txn_at_bound(t),
+            ops::Error::Commit(c) => commit_at_bound(c),
+            _ => false,
+        };
+        if bound {
+            Self::Bound(e.to_string())
+        } else {
+            Self::Errno(e.errno())
+        }
+    }
+}
+
+fn queue_at_bound(e: &alloc::Error) -> bool {
+    matches!(e, alloc::Error::MainQueueLimit { .. })
+}
+
+fn txn_at_bound(e: &txn::Error) -> bool {
+    matches!(e, txn::Error::Allocation(a) if queue_at_bound(a))
+}
+
+fn commit_at_bound(e: &commit::Error) -> bool {
+    match e {
+        commit::Error::Allocation(a) => queue_at_bound(a),
+        commit::Error::Transaction(t) => txn_at_bound(t),
+        _ => false,
+    }
+}
+
+fn split<'path>(tx: &Txn, path: &'path str) -> Result<(InodeId, &'path [u8]), Refusal> {
     if path.is_empty() {
-        return Err(libc::ENOENT);
+        return Err(libc::ENOENT.into());
     }
     let Some((parent, name)) = path.rsplit_once('/') else {
         return Ok((ROOT, path.as_bytes()));
     };
     let (id, kind) = resolve(tx, parent)?;
     if kind != DT_DIR {
-        return Err(libc::ENOTDIR);
+        return Err(libc::ENOTDIR.into());
     }
     Ok((id, name.as_bytes()))
 }
 
-fn resolve(tx: &Txn, path: &str) -> Result<(InodeId, u16), i32> {
+fn resolve(tx: &Txn, path: &str) -> Result<(InodeId, u16), Refusal> {
     let (mut id, mut kind) = (ROOT, DT_DIR);
     for name in path.split('/') {
         if kind != DT_DIR {
-            return Err(libc::ENOTDIR);
+            return Err(libc::ENOTDIR.into());
         }
-        let entry = ops::lookup(tx, id, name.as_bytes())
-            .map_err(|e| e.errno())?
-            .ok_or(libc::ENOENT)?;
+        let entry = ops::lookup(tx, id, name.as_bytes())?.ok_or(Refusal::Errno(libc::ENOENT))?;
         id = InodeId(entry.file_id.get());
         kind = entry.flags.get() & DREC_TYPE_MASK;
     }
