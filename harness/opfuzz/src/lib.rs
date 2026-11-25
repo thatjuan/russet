@@ -25,16 +25,27 @@ pub enum Fixture {
     PlainCi,
     PlainCs,
     Gpt,
+    /// The one-key encrypted fixtures of step B, unlocked with their manifests'
+    /// passphrases.
+    EncNew,
+    EncRolled,
 }
 
 impl Fixture {
+    /// The plain fixtures, which the seeded runner cycles through by default (step A).
     pub const ALL: [Self; 3] = [Self::PlainCi, Self::PlainCs, Self::Gpt];
+    /// The encrypted fixtures (step B).
+    pub const ENCRYPTED: [Self; 2] = [Self::EncNew, Self::EncRolled];
+    /// How many fixtures there are, plain and encrypted.
+    const COUNT: usize = 5;
 
     pub fn name(self) -> &'static str {
         match self {
             Self::PlainCi => "plain-ci",
             Self::PlainCs => "plain-cs",
             Self::Gpt => "gpt",
+            Self::EncNew => "enc-new",
+            Self::EncRolled => "enc-rolled",
         }
     }
 }
@@ -89,7 +100,7 @@ const OPERATIONS: [Operation; 18] = [
 /// Fixtures are immutable and shared across workers. Only written pages are copied.
 #[derive(Default)]
 pub struct Suite {
-    templates: [OnceLock<Result<Template, String>>; Fixture::ALL.len()],
+    templates: [OnceLock<Result<Template, String>>; Fixture::COUNT],
     corpus: OnceLock<Result<BTreeMap<&'static str, Base>, String>>,
 }
 
@@ -305,7 +316,14 @@ fn exercise(
     case: &Case,
     damaged: bool,
 ) -> Result<bool, Failure> {
-    let mount = || Writer::mount(disk.clone(), template.floor, template.waive_floor);
+    let mount = || {
+        Writer::mount(
+            disk.clone(),
+            template.floor,
+            template.waive_floor,
+            template.key(),
+        )
+    };
     let mut writer = mount().map_err(|e| Failure::new("open", 0, e))?;
     let mut reference = Reference::new(template.model.clone());
     notice_read_only(&writer, &mut reference, disk, template.floor, 0, damaged)?;
@@ -341,7 +359,7 @@ fn exercise(
                 ));
             }
             if wrote {
-                verify(disk, &reference.model, at)?;
+                verify(disk, &reference.model, template, at)?;
             }
         }
         notice_read_only(&writer, &mut reference, disk, template.floor, at, damaged)?;
@@ -355,13 +373,13 @@ fn exercise(
     }
     let at = case.ops.len();
     if publish(&mut writer, at)? && !damaged {
-        verify(disk, &reference.model, at)?;
+        verify(disk, &reference.model, template, at)?;
     }
     writer.close().map_err(|e| Failure::new("close", at, e))?;
     assert_guard(&writer, at)?;
     drop(writer);
     if !damaged {
-        verify(disk, &reference.model, at)?;
+        verify(disk, &reference.model, template, at)?;
     }
     Ok(reference.bounded)
 }
@@ -434,13 +452,13 @@ fn assert_guard(writer: &Writer<Disk>, at: usize) -> Result<(), Failure> {
     Ok(())
 }
 
-fn verify(disk: &Arc<Disk>, model: &Model, at: usize) -> Result<(), Failure> {
+fn verify(disk: &Arc<Disk>, model: &Model, template: &Template, at: usize) -> Result<(), Failure> {
     let container = open(disk.clone()).map_err(|e| Failure::new("open", at, e))?;
-    let report = check::full(&container, &[]);
+    let report = check::full(&container, &template.keys());
     if !report.is_clean() || !report.notes.is_empty() {
         return Err(Failure::new("full-check", at, format!("{report:?}")));
     }
-    let volume = volume(container).map_err(|e| Failure::new("read", at, e))?;
+    let volume = volume(container, template.key()).map_err(|e| Failure::new("read", at, e))?;
     ExpectedTree::new(model)
         .check(&volume)
         .map_err(|e| Failure::new("model", at, e))
@@ -487,7 +505,7 @@ pub type Applied = Vec<(Op, Result<(), i32>)>;
 pub fn apply_to_image(image: &std::path::Path, ops: &[Op]) -> Result<Applied, String> {
     let device = Arc::new(russet_core::FileDevice::open_rw(image).map_err(show)?);
     let floor = russet_write::alloc::free_space_floor(&*open(device.clone())?);
-    let mount = || Writer::mount(device.clone(), floor, false);
+    let mount = || Writer::mount(device.clone(), floor, false, None);
     let mut writer = mount()?;
     let mut applied = Vec::new();
     for op in ops {
