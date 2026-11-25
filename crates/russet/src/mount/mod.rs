@@ -67,7 +67,25 @@ pub struct MountArgs {
     /// Keep the capabilities and skip the Landlock rules once mounted, for debugging.
     #[arg(long)]
     no_sandbox: bool,
+    /// Ask for a writable mount. A volume that may not be written is mounted read-only
+    /// and the reasons printed; with `=require` the command fails with exit code 6
+    /// instead.
+    #[arg(long, value_enum, value_name = "require", num_args = 0..=1,
+          require_equals = true, default_missing_value = "prefer", conflicts_with = "snapshot")]
+    read_write: Option<ReadWrite>,
 }
+
+/// What `--read-write` does when the volume may not be written.
+#[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
+enum ReadWrite {
+    /// Mount read-only and say why.
+    Prefer,
+    /// Fail with exit code 6.
+    Require,
+}
+
+/// The exit code of `--read-write=require` when the mount would be read-only.
+const NOT_WRITABLE: u8 = 6;
 
 #[derive(Clone, Copy, ValueEnum)]
 enum Owner {
@@ -335,6 +353,9 @@ fn open_and_mount(
         mountpoint,
     } = prepared;
     let key = volume_key(&container, &volume, secret, args.select.user)?;
+    if let Some(mode) = args.read_write {
+        read_write(args, mode, &container, &volume, key.as_ref())?;
+    }
     let from_key_file = args.select.secret.key_file.is_some();
     let block_size = container.block_size();
     let sizes = CacheSizes::from_mb(args.cache_mb);
@@ -389,6 +410,43 @@ fn open_and_mount(
         args.cache_mb
     );
     Ok((session, volume))
+}
+
+/// Decides whether the volume may be written, for `--read-write`. A refused volume is
+/// mounted read-only with every reason printed, or with `require` the mount fails.
+///
+/// There is no writer yet, so an eligible volume is mounted read-only too. The
+/// read-write mount (issue 68) takes the `Eligible` this returns, holds the device
+/// with `FileDevice::open_rw` and mounts `rw`.
+fn read_write(
+    args: &MountArgs,
+    mode: ReadWrite,
+    container: &Container,
+    volume: &VolumeInfo,
+    key: Option<&russet_core::VolumeKey>,
+) -> Result<(), Failure> {
+    let reasons = match crate::writable::judge(&args.device, container, volume, key) {
+        Ok(_eligible) => vec!["this version of russet cannot write yet".to_owned()],
+        Err(refusals) => refusals.iter().map(ToString::to_string).collect(),
+    };
+    if mode == ReadWrite::Require {
+        return Err(Failure {
+            code: NOT_WRITABLE,
+            message: format!(
+                "volume {:?} cannot be mounted read-write: {}",
+                volume.name,
+                reasons.join("; ")
+            ),
+        });
+    }
+    eprintln!(
+        "russet: mounting volume {:?} read-only, because:",
+        volume.name
+    );
+    for reason in reasons {
+        eprintln!("russet:   {reason}");
+    }
+    Ok(())
 }
 
 /// Sets the read-ahead window of the mount's backing-device info, which the kernel

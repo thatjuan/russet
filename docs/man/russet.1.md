@@ -23,7 +23,7 @@ russet reads Apple File System containers from a block device, a partition, a wh
 
 ## russet info
 
-Lists the container (UUID, block size, block count, size, transaction id) and each volume in it: index, name, UUID, role, case sensitivity, encryption, whether it is sealed, file count, snapshot count and the last software that modified it. Under each volume come its unlock records, its snapshots oldest first, and, for a volume that cannot be mounted, the reason. It needs no password.
+Lists the container (UUID, block size, block count, size, transaction id) and each volume in it: index, name, UUID, role, case sensitivity, encryption, whether it is sealed, file count, snapshot count and the last software that modified it. Under each volume come, for a volume that cannot be mounted, the reason; whether `mount --read-write` would write to it (`writable: yes`, or `writable: no` with every reason); its unlock records; and its snapshots oldest first. It needs no password, so an encrypted volume shows as locked.
 
 | Option | Meaning |
 |---|---|
@@ -33,7 +33,7 @@ Lists the container (UUID, block size, block count, size, transaction id) and ea
 
 Mounts one volume, or one snapshot of it, on `<MOUNTPOINT>`, an existing directory. Linux only.
 
-The mount is always `ro`, `nosuid`, `nodev` and `default_permissions`, with the file-system type `fuse.russet` and the device as its source. Everything that can fail with a usage, unlock or format error is checked before the mount is made, so a failure leaves nothing mounted. Without `--foreground` the command returns once the mount is ready and the server keeps running in the background until the volume is unmounted.
+The mount is `ro`, `nosuid`, `nodev` and `default_permissions`, with the file-system type `fuse.russet` and the device as its source. Everything that can fail with a usage, unlock or format error is checked before the mount is made, so a failure leaves nothing mounted. Without `--foreground` the command returns once the mount is ready and the server keeps running in the background until the volume is unmounted.
 
 With no secret option, an encrypted volume's password or personal recovery key is read from the terminal. Every unlock record of the volume is tried, unless `--user` names one.
 
@@ -51,6 +51,7 @@ With no secret option, an encrypted volume's password or personal recovery key i
 | `--cache-mb <N>` | MiB of cache for decoded metadata and per-file state, at least 16. Default: 320. |
 | `--foreground` | Stay attached to the terminal and log to standard error. |
 | `--no-sandbox` | Keep the capabilities and skip the Landlock rules after mounting. For debugging. |
+| `--read-write`, `--read-write=require` | Ask for a writable mount. Each test of the write design is applied first: one volume in the container, no role, snapshots, seal, volume group or encryption, a clean unmount, a writer russet has been tested against, a tested space-manager shape, room on the free queue, at least 64 MiB or 2% of the container free, and an image file nobody else holds. A volume that fails any of them is mounted read-only and every reason is printed. With `=require` the command fails with exit code 6 instead. This version has no writer yet, so every volume is mounted read-only. Not with `--snapshot`. |
 
 At most one of `--passphrase-fd`, `--passphrase-file` and `--key-file` may be given.
 
@@ -124,6 +125,7 @@ Checks every invariant of the container's metadata, as the writer does before a 
 | 3 | A volume russet cannot read: not APFS, a Fusion drive, per-file keys, encryption in progress, an unknown feature, and the other refusals `info` reports. |
 | 4 | A wrong or missing password, recovery key or key file. |
 | 5 | A volume whose keys are held by the Secure Enclave of the Mac that made it. |
+| 6 | `mount --read-write=require` on a volume that would be mounted read-only. |
 
 Errors go to standard error on one line, starting with `russet:`.
 
