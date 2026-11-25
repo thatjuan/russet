@@ -219,6 +219,9 @@ impl Image {
             if let Some(first) = first {
                 assert_eq!(node.key(0), Some(first.as_slice()));
             }
+            if let Some(want) = tree.builder.fixed_toc(node.level(), node.is_root()) {
+                assert_eq!(node.toc_len(), want, "table of node {at}");
+            }
             if node.is_root() {
                 let info = node.info().unwrap();
                 assert_eq!(info.key_count.get(), map.len() as u64);
@@ -270,6 +273,57 @@ impl Image {
         expected.sort_by(|a, b| kind.cmp(&a.0, &b.0));
         assert_eq!(actual, expected, "{kind:?}");
     }
+}
+
+#[test]
+fn a_queue_splits_when_ghosts_fill_its_fixed_table() {
+    let disk = Image::new();
+    let kind = Kind::Queue;
+    let mut tree = disk.empty(kind);
+    let mut expected = BTreeMap::new();
+    for i in 0..144 {
+        let key = kind.key(i);
+        tree.insert(&key, None).unwrap();
+        expected.insert(key, None);
+    }
+    assert_eq!(tree.info().node_count.get(), 1);
+    let key = kind.key(144);
+    tree.insert(&key, None).unwrap();
+    expected.insert(key, None);
+    assert_eq!(tree.info().node_count.get(), 3);
+    disk.check(&tree, kind, &expected);
+}
+
+/// A record near the largest a node holds, such as a 3,804-byte embedded attribute,
+/// landing inside a full leaf: no split in two leaves room for it on either side, so
+/// the leaf splits in three with the record alone in the middle.
+#[test]
+fn a_large_record_in_a_full_leaf_splits_it_in_three() {
+    let disk = Image::new();
+    let kind = Kind::Catalog;
+    let mut tree = disk.empty(kind);
+    let mut expected = BTreeMap::new();
+    // Short names (i a multiple of 64) and 100-byte values: 29 fill a root leaf.
+    let small: Vec<_> = (0..29).map(|i| kind.key(i * 64)).collect();
+    for key in &small {
+        tree.insert(key, Some(vec![7; 100])).unwrap();
+        expected.insert(key.clone(), Some(vec![7; 100]));
+    }
+    assert_eq!(tree.info().node_count.get(), 1);
+    let mut sorted = small.clone();
+    sorted.sort_by(|a, b| kind.cmp(a, b));
+    let middle = (1..)
+        .map(|i| kind.key(i * 64 + 1))
+        .find(|key| {
+            let at = sorted.partition_point(|k| kind.cmp(k, key) == Ordering::Less);
+            (10..20).contains(&at)
+        })
+        .unwrap();
+    let large = vec![9; 3807];
+    tree.insert(&middle, Some(large.clone())).unwrap();
+    expected.insert(middle, Some(large));
+    assert_eq!(tree.info().node_count.get(), 4);
+    disk.check(&tree, kind, &expected);
 }
 
 fn random_edits(kind: Kind) {
@@ -514,6 +568,35 @@ fn size_errors_leave_the_tree_unchanged() {
     ));
     assert_eq!(tree.changed_nodes().count(), 0);
     disk.check(&tree, Kind::Catalog, &BTreeMap::new());
+}
+
+/// A record near the largest a node holds, first in a crowded leaf read from disk: the
+/// leaf's own table leaves no room for it beside the record, so the left piece takes
+/// the smallest table, as a new piece does. The operation fuzzer found it replacing an
+/// attribute with one of 3,804 bytes.
+#[test]
+fn a_large_first_record_lets_its_leaf_take_a_smaller_table() {
+    let disk = Image::new();
+    let kind = Kind::Catalog;
+    let mut tree = disk.empty(kind);
+    let mut expected = BTreeMap::new();
+    let mut keys: Vec<_> = (0..200).map(|i| kind.key(i * 64)).collect();
+    for key in &keys {
+        tree.insert(key, Some(vec![7; 40])).unwrap();
+        expected.insert(key.clone(), Some(vec![7; 40]));
+    }
+    // The tables a commit gives these nodes, as a later transaction reads them back.
+    for node in tree.changed.values_mut() {
+        // Eight entries at a time, of 8 bytes each in a tree of variable-size records.
+        node.toc_len = node.entries.len().next_multiple_of(8) * 8;
+    }
+    keys.sort_by(|a, b| kind.cmp(a, b));
+    let first = tree.node(tree.root()).unwrap().entries[0].child().unwrap();
+    assert!(tree.node(first).unwrap().toc_len >= 256);
+    let large = vec![9; 3807];
+    tree.replace(&keys[0], Some(large.clone())).unwrap();
+    expected.insert(keys[0].clone(), Some(large));
+    disk.check(&tree, kind, &expected);
 }
 
 #[test]

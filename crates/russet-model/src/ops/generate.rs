@@ -21,11 +21,53 @@ pub fn generate(seed: u64, step: Step, length: usize) -> Vec<Op> {
 /// `length` operations starting from `model`, at the model's step: on a fixture's
 /// model, the pre-existing objects are targets too.
 pub fn generate_from(model: &Model, seed: u64, length: usize) -> Vec<Op> {
+    generate_from_subset(model, seed, length, &SHARED)
+}
+
+/// As `generate_from`, with weights for only the operations the caller supports.
+pub fn generate_from_subset(
+    model: &Model,
+    seed: u64,
+    length: usize,
+    operations: &[Operation],
+) -> Vec<Op> {
+    let d = model.step() >= Step::D;
+    let mut weights = [
+        14,
+        6,
+        4,
+        18,
+        5,
+        6,
+        3,
+        3,
+        3,
+        8,
+        6,
+        3,
+        u64::from(d) * 4,
+        6,
+        3,
+        1,
+        4,
+        3,
+    ];
+    for (op, weight) in PICKS.iter().zip(&mut weights) {
+        if !operations.contains(op) {
+            *weight = 0;
+        }
+    }
+    if weights.iter().all(|&weight| weight == 0) {
+        return Vec::new();
+    }
     let mut g = Generator {
         model: model.clone(),
         rng: Rng(seed),
         created: None,
         synced: None,
+        weights,
+        rename_after_create: operations.contains(&Operation::Rename),
+        write_after_sync: operations.contains(&Operation::Write),
     };
     (0..length)
         .map(|_| {
@@ -82,11 +124,14 @@ struct Generator {
     created: Option<String>,
     /// The file the last `fsync` was on, for a write right after.
     synced: Option<String>,
+    weights: [u64; PICKS.len()],
+    rename_after_create: bool,
+    write_after_sync: bool,
 }
 
 /// The kinds of operation, in the order of `weights`.
-#[derive(Clone, Copy)]
-enum Pick {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Operation {
     Create,
     Mkdir,
     Symlink,
@@ -103,9 +148,16 @@ enum Pick {
     Fsync,
     Commit,
     Remount,
+    Open,
+    Close,
 }
 
-const PICKS: [Pick; 16] = [
+use Operation as Pick;
+
+/// What `generate` and `generate_from` draw from: the operations every harness of the
+/// language applies, the macOS guest's included. Descriptors are left to callers that
+/// ask for them by `generate_from_subset`.
+const SHARED: [Pick; 16] = [
     Pick::Create,
     Pick::Mkdir,
     Pick::Symlink,
@@ -122,6 +174,27 @@ const PICKS: [Pick; 16] = [
     Pick::Fsync,
     Pick::Commit,
     Pick::Remount,
+];
+
+const PICKS: [Pick; 18] = [
+    Pick::Create,
+    Pick::Mkdir,
+    Pick::Symlink,
+    Pick::Write,
+    Pick::Truncate,
+    Pick::Setxattr,
+    Pick::Removexattr,
+    Pick::Chmod,
+    Pick::Utimens,
+    Pick::Rename,
+    Pick::Unlink,
+    Pick::Rmdir,
+    Pick::Link,
+    Pick::Fsync,
+    Pick::Commit,
+    Pick::Remount,
+    Pick::Open,
+    Pick::Close,
 ];
 
 /// Short names, likely to meet again.
@@ -148,6 +221,7 @@ impl Generator {
     fn next(&mut self) -> Op {
         // The boundaries the issue names, taken as soon as they arise.
         if let Some(path) = self.created.take()
+            && self.rename_after_create
             && self.rng.chance(30)
         {
             return Op::Rename {
@@ -156,31 +230,13 @@ impl Generator {
             };
         }
         if let Some(path) = self.synced.take()
+            && self.write_after_sync
             && self.rng.chance(50)
         {
             return self.write(path);
         }
-        let d = self.model.step() >= Step::D;
-        let weights: [u64; 16] = [
-            14,
-            6,
-            4,
-            18,
-            5,
-            6,
-            3,
-            3,
-            3,
-            8,
-            6,
-            3,
-            u64::from(d) * 4,
-            6,
-            3,
-            1,
-        ];
         match PICKS
-            .get(self.rng.weighted(&weights))
+            .get(self.rng.weighted(&self.weights))
             .copied()
             .unwrap_or(Pick::Commit)
         {
@@ -293,6 +349,18 @@ impl Generator {
             }
             Pick::Commit => Op::Commit,
             Pick::Remount => Op::Remount,
+            Pick::Open => Op::Open {
+                path: self.target(|k| matches!(k, Kind::File(_))),
+            },
+            Pick::Close => {
+                let open: Vec<_> = self.model.handles().collect();
+                let handle = match self.rng.pick(&open) {
+                    Some(&handle) if !self.rng.chance(5) => handle,
+                    // Now and then one that is not open.
+                    _ => u32::try_from(self.rng.below(8)).unwrap_or_default(),
+                };
+                Op::Close { handle }
+            }
         }
     }
 

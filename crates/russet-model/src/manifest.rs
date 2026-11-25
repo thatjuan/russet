@@ -118,16 +118,25 @@ impl Model {
     /// macOS formats now does.
     pub fn from_manifest(text: &str, step: Step) -> Result<Self, ManifestError> {
         let doc: Document = serde_json::from_str(text)?;
-        let rule = if doc.header.volume.case_sensitive {
+        Self::from_entries(doc.header, doc.entries, step)
+    }
+
+    /// Builds a model from manifest entries already decoded by the caller.
+    pub fn from_entries(
+        header: Header,
+        entries: Vec<ManifestEntry>,
+        step: Step,
+    ) -> Result<Self, ManifestError> {
+        let rule = if header.volume.case_sensitive {
             NameRule::NormalizationInsensitive
         } else {
             NameRule::CaseInsensitive
         };
         let mut model = Model::new(rule, step);
-        model.header = doc.header;
+        model.header = header;
         let mut dirs: HashMap<String, NodeId> = HashMap::from([(String::new(), ROOT)]);
         let mut inodes: HashMap<u64, NodeId> = HashMap::new();
-        for entry in doc.entries {
+        for entry in entries {
             let (parent, name) = match entry.path.rsplit_once('/') {
                 Some((parent, name)) => (parent, name),
                 None => ("", entry.path.as_str()),

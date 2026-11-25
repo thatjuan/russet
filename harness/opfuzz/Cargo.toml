@@ -1,0 +1,31 @@
+[package]
+name = "russet-opfuzz"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Test the APFS writer with operation sequences and an independent model"
+publish = false
+
+[[bin]]
+name = "opfuzz"
+path = "src/main.rs"
+
+[dependencies]
+clap.workspace = true
+flate2 = "1"
+libc = "0.2"
+rayon = "1.12"
+russet-core = { path = "../../crates/russet-core" }
+russet-damage = { path = "../damage" }
+russet-model = { path = "../../crates/russet-model" }
+russet-write = { path = "../../crates/russet-write", features = ["crash"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror.workspace = true
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }

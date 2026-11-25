@@ -95,9 +95,9 @@ impl NodeBuilder {
             self.check_record(record.key.len(), v, leaf)?;
             sum(total, self.payload(record.key.len(), v.unwrap_or(0))?)
         })?;
-        let used = self.used(records.len(), payload, is_root)?;
+        let used = self.used(records.len(), payload, level, is_root)?;
         let free = self.size.checked_sub(used).ok_or(Error::NodeFull)?;
-        let toc_len = self.toc_len(records.len())?;
+        let toc_len = self.toc_len(records.len(), level, is_root)?;
         let key_start = sum(size_of::<NodeHeader>(), toc_len)?;
         let val_end = self
             .size
@@ -242,20 +242,17 @@ impl NodeBuilder {
         }
     }
 
-    fn toc_len(&self, count: usize) -> Result<usize, Error> {
-        // A copied node keeps the existing table while the entries fit. In
-        // particular, fsck_apfs rejects a fixed object-map root shrunk to 32 bytes.
-        let fits = count
+    fn toc_len(&self, count: usize, level: u16, root: bool) -> Result<usize, Error> {
+        let needed = count
             .checked_mul(self.toc_entry_size())
-            .is_some_and(|len| len <= self.toc_floor);
-        if fits {
-            return Ok(self.toc_floor);
+            .ok_or(Error::NodeFull)?;
+        if let Some(fixed) = self.fixed_toc(level, root) {
+            // Ghost records don't use value space, but their table entries
+            // still have to fit in the fixed-size table.
+            return (needed <= fixed).then_some(fixed).ok_or(Error::NodeFull);
         }
-        // A fixed-size node's table is its capacity and never grows: with more entries
-        // than it holds, which ghosts without values allow, the node does not fit and
-        // splits, as macOS's free-queue leaves do at 144 entries.
-        if self.fixed.is_some() && self.toc_floor != 0 {
-            return Ok(self.size);
+        if needed <= self.toc_floor {
+            return Ok(self.toc_floor);
         }
         count
             .checked_next_multiple_of(TOC_INCREMENT)
@@ -263,13 +260,19 @@ impl NodeBuilder {
             .ok_or(Error::NodeFull)
     }
 
-    pub(super) fn used(&self, count: usize, payload: usize, root: bool) -> Result<usize, Error> {
+    pub(super) fn used(
+        &self,
+        count: usize,
+        payload: usize,
+        level: u16,
+        root: bool,
+    ) -> Result<usize, Error> {
         let header = if root {
             sum(size_of::<NodeHeader>(), size_of::<BtreeInfo>())?
         } else {
             size_of::<NodeHeader>()
         };
-        sum(sum(header, self.toc_len(count)?)?, payload)
+        sum(sum(header, self.toc_len(count, level, root)?)?, payload)
     }
 }
 
@@ -376,7 +379,7 @@ mod tests {
         let bytes = builder.build(object(), 0, Some(&footer), &entries).unwrap();
         assert_eq!(bytes[..8], [0; 8]);
         let header = russet_core::ondisk::parse::<NodeHeader>(&bytes, "test node", 7).unwrap();
-        assert_eq!(header.table_space.len.get(), 8 * 4);
+        assert_eq!(header.table_space.len.get(), 576);
         assert_eq!(
             (
                 header.val_free_list.off.get(),

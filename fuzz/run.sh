@@ -43,6 +43,7 @@ for target; do
         max_len=""
         ;;
     container_open | catalog_walk | unlock) max_len=-max_len=4194304 ;;
+    operation_sequence) max_len=-max_len=512 ;;
     *) max_len="" ;;
     esac
     # shellcheck disable=SC2046 # seeds lists directories without spaces

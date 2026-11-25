@@ -540,7 +540,7 @@ impl MutTree {
                 plan.removed = Some(id);
                 return Ok(Update {
                     first: None,
-                    right: None,
+                    right: Vec::new(),
                 });
             }
         } else {
@@ -561,56 +561,57 @@ impl MutTree {
                 node.entries.remove(i);
                 changed = true;
             }
-            if let Some(right) = child.right {
-                let next = i.checked_add(1).ok_or(Error::NodeFull)?;
+            changed |= !child.right.is_empty();
+            for (k, right) in child.right.into_iter().enumerate() {
+                let next = i
+                    .checked_add(1)
+                    .and_then(|n| n.checked_add(k))
+                    .ok_or(Error::NodeFull)?;
                 node.entries.insert(next, right);
-                changed = true;
             }
             if !changed {
                 return Ok(Update {
                     first: node.first(),
-                    right: None,
+                    right: Vec::new(),
                 });
             }
         }
         let right = if self.fits(&node, root)? {
-            None
+            Vec::new()
         } else {
-            let child_toc = if self.builder.fixed.is_some() {
-                node.toc_len
-            } else {
-                0
-            };
-            let left_toc = if root { child_toc } else { node.toc_len };
-            let split = self.split_point(&node, left_toc, child_toc)?;
-            let right = TreeNode {
-                level: node.level,
-                toc_len: child_toc,
-                entries: node.entries.split_off(split),
-            };
-            let right = plan.new_branch(right)?;
+            let left_toc = if root { 0 } else { node.toc_len };
+            let (points, left_toc) = self.split_points(&node, left_toc)?;
+            node.toc_len = left_toc;
+            let mut right = Vec::new();
+            for at in points.into_iter().rev() {
+                let piece = TreeNode {
+                    level: node.level,
+                    toc_len: 0,
+                    entries: node.entries.split_off(at),
+                };
+                right.push(plan.new_branch(piece)?);
+            }
+            right.reverse();
             if root {
                 let level = node
                     .level
                     .checked_add(1)
                     .filter(|&l| l < MAX_DEPTH)
                     .ok_or(Error::NodeFull)?;
-                // A fixed-size tree's new root gets the full table of its level.
-                let root_toc = self.builder.fixed_toc(level, true).unwrap_or(node.toc_len);
-                node.toc_len = child_toc;
-                let left = plan.new_branch(node)?;
+                let root_toc = node.toc_len;
+                node.toc_len = 0;
+                let mut entries = vec![plan.new_branch(node)?];
+                entries.append(&mut right);
                 node = TreeNode {
                     level,
                     toc_len: root_toc,
-                    entries: vec![left, right],
+                    entries,
                 };
                 if !self.fits(&node, true)? {
                     return Err(Error::NodeFull);
                 }
-                None
-            } else {
-                Some(right)
             }
+            right
         };
         let first = node.first();
         plan.changed.insert(id, node);
@@ -663,20 +664,83 @@ impl MutTree {
     }
 
     fn fits(&self, node: &TreeNode, root: bool) -> Result<bool, Error> {
-        Ok(self.builder.retaining_toc(node.toc_len).used(
+        match self.builder.retaining_toc(node.toc_len).used(
             node.entries.len(),
             self.payload(node)?,
+            node.level,
             root,
-        )? <= self.builder.size)
+        ) {
+            Ok(bytes) => Ok(bytes <= self.builder.size),
+            Err(Error::NodeFull) => Ok(false),
+            Err(err) => Err(err),
+        }
+    }
+
+    /// Where to split a node that no longer fits, and the table its left piece keeps.
+    /// In two if a split exists where both halves fit, otherwise in three. Three are
+    /// needed when a record near the largest a node holds, such as an embedded
+    /// attribute of 3,804 bytes, joins a full node: then no split in two leaves room
+    /// for it on either side. The left piece keeps the node's table where it can, and
+    /// otherwise takes the smallest, as every new piece does.
+    fn split_points(&self, node: &TreeNode, left_toc: usize) -> Result<(Vec<usize>, usize), Error> {
+        // The node's own table first, then the smallest; once if they are the same.
+        let tables = [Some(left_toc), (left_toc != 0).then_some(0)];
+        let tables = tables.iter().flatten();
+        for &toc in tables.clone() {
+            if let Ok(at) = self.split_point(node, toc) {
+                return Ok((vec![at], toc));
+            }
+        }
+        for &toc in tables {
+            if let Ok(points) = self.split_three(node, toc) {
+                return Ok((points, toc));
+            }
+        }
+        Err(Error::NodeFull)
+    }
+
+    /// The split in three whose largest piece is smallest.
+    fn split_three(&self, node: &TreeNode, left_toc: usize) -> Result<Vec<usize>, Error> {
+        // before[k]: the packed bytes of the first k entries.
+        let mut before = vec![0usize];
+        for e in &node.entries {
+            let bytes = self.builder.payload(e.key.len(), e.value_len())?;
+            let last = before.last().copied().unwrap_or_default();
+            before.push(last.checked_add(bytes).ok_or(Error::NodeFull)?);
+        }
+        let used = |range: std::ops::Range<usize>, toc: usize| {
+            let payload = before
+                .get(range.end)?
+                .checked_sub(*before.get(range.start)?)?;
+            let count = range.len();
+            let bytes = self
+                .builder
+                .retaining_toc(toc)
+                .used(count, payload, node.level, false)
+                .ok()?;
+            (bytes <= self.builder.size).then_some(bytes)
+        };
+        let n = node.entries.len();
+        let mut best: Option<(usize, usize, usize)> = None;
+        for i in 1..n {
+            let Some(left) = used(0..i, left_toc) else {
+                break;
+            };
+            for j in i.saturating_add(1)..n {
+                let (Some(mid), Some(right)) = (used(i..j, 0), used(j..n, 0)) else {
+                    continue;
+                };
+                let worst = left.max(mid).max(right);
+                if best.is_none_or(|(old, _, _)| worst < old) {
+                    best = Some((worst, i, j));
+                }
+            }
+        }
+        best.map(|(_, i, j)| vec![i, j]).ok_or(Error::NodeFull)
     }
 
     /// Chooses the closest split to half the packed bytes for which both halves fit.
-    fn split_point(
-        &self,
-        node: &TreeNode,
-        left_toc: usize,
-        right_toc: usize,
-    ) -> Result<usize, Error> {
+    fn split_point(&self, node: &TreeNode, left_toc: usize) -> Result<usize, Error> {
         let total = self.payload(node)?;
         let mut before = 0usize;
         let mut best = None;
@@ -686,14 +750,19 @@ impl MutTree {
                 .ok_or(Error::NodeFull)?;
             let right_count = node.entries.len().checked_sub(i).ok_or(Error::NodeFull)?;
             let right_payload = total.checked_sub(before).ok_or(Error::NodeFull)?;
-            let left = self
+            let Ok(left) = self
                 .builder
                 .retaining_toc(left_toc)
-                .used(i, before, false)?;
-            let right =
-                self.builder
-                    .retaining_toc(right_toc)
-                    .used(right_count, right_payload, false)?;
+                .used(i, before, node.level, false)
+            else {
+                continue;
+            };
+            let Ok(right) = self
+                .builder
+                .used(right_count, right_payload, node.level, false)
+            else {
+                continue;
+            };
             if left.max(right) <= self.builder.size {
                 let diff = left.abs_diff(right);
                 if best.is_none_or(|(old, _)| diff < old) {
@@ -853,7 +922,8 @@ impl Plan {
 
 struct Update {
     first: Option<Vec<u8>>,
-    right: Option<TreeEntry>,
+    /// New siblings to the right of the edited node, in key order.
+    right: Vec<TreeEntry>,
 }
 
 #[derive(Clone, Copy)]
