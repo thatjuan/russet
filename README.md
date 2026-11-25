@@ -133,6 +133,8 @@ Writing works on image files.
 
 Writes are committed at `fsync`, a few seconds after a change, and at unmount. Before its first commit, a mount saves the blocks it will overwrite to `<image>.russet-rollback`. `russet rollback <image>` puts the image back as it was before the mount, and refuses once macOS has written to it since. `russet check <image>` checks every invariant of the container's metadata, which the writer also checks before each commit.
 
+The first changed checkpoint records `russet (<version>)` in the APFS writer history. Russet preserves the existing FSEvents logs. An open file remains readable after its last name is unlinked. If an interrupted session leaves that file awaiting cleanup, mount the volume read-write on macOS to recover it.
+
 The full option reference is [docs/man/russet.1.md](docs/man/russet.1.md); `russet mount --help` gives a summary.
 
 ### Recovering a damaged block 0

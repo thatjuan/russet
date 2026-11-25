@@ -85,7 +85,9 @@ A volume encrypted in software with one key ("APFS (Encrypted)") is written once
 
 Writes go to the device as they arrive. The records that make them visible are committed at `fsync` or `fsyncdir`, which return once the commit is on the device; five seconds after the first uncommitted change; one second after writing goes idle; and at unmount. Before the first commit the server saves what it will overwrite to `<image>.russet-rollback`.
 
-Before the main free queue's bound or the free-space floor would refuse a commit, the mount commits what it has, and once not even one more change fits it becomes read-only with nothing lost: `fsync` still succeeds, every change answers `EROFS`, and a `write` that meets the floor first answers `ENOSPC`. Mounting the volume once on a Mac then releases the queued blocks, and writing can resume. A commit that fails otherwise also makes the mount read-only, and what was not yet committed is lost.
+Before the main free queue's bound or the free-space floor would refuse a commit, the mount commits what it has, and once not even one more change fits it becomes read-only with nothing lost: `fsync` still succeeds, every change answers `EROFS`, and a `write` that meets the floor first answers `ENOSPC`. A writable macOS session with enough transactions or allocation pressure can drain the queue. A commit that fails otherwise also makes the mount read-only, and what was not yet committed is lost.
+
+An open descriptor remains readable after the file loses its last name. The last close reclaims its data. If an interrupted session leaves a file awaiting cleanup in the APFS private directory, mount the volume read-write on macOS to recover it.
 
 Use `russet unmount` to wait for the last commit of a read-write image mount. A plain `umount` or `fusermount3 -u` of an image mount can return before the commit finishes. A lazy unmount (`umount -l`) also returns without waiting for the server, including on `fuseblk`.
 
