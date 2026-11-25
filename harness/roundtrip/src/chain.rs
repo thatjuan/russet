@@ -152,6 +152,10 @@ impl<'a> Chain<'a> {
             ops.retain(|op| !hidden_from_the_walk(op));
             ops.iter_mut().for_each(keep_searchable);
         }
+        let name = format!("{}-c{}-r{k}", self.plan.release, self.plan.chain);
+        // `<name>.linux-ops.jsonl`: each operation and what the writer answered, for
+        // replay and for the gate's account of what the rounds covered.
+        let mut applied = String::new();
         for (op, result) in writer.apply(&self.image, &ops)? {
             let modelled = self.model.apply(&op);
             if modelled != result {
@@ -159,7 +163,17 @@ impl<'a> Chain<'a> {
                     "linux {op}: the writer answered {result:?}, the model {modelled:?}"
                 ));
             }
+            let answer = match result {
+                Ok(()) => json!(null),
+                Err(e) => json!(format!("{e:?}")),
+            };
+            let mut line =
+                serde_json::from_str::<Value>(&op.to_line()).map_err(|e| e.to_string())?;
+            line["result"] = answer;
+            applied.push_str(&format!("{line}\n"));
         }
+        std::fs::write(self.dir.join(format!("{name}.linux-ops.jsonl")), applied)
+            .map_err(|e| e.to_string())?;
         failures.extend(checker(&self.image, "before macOS"));
         self.queue.0 = queued(&self.image);
         let mut expected: Value =
@@ -172,7 +186,6 @@ impl<'a> Chain<'a> {
         let mut free = self.model.clone();
         free.set_step(Step::D);
         let mac_ops = generate_from(&free, macos_seed, self.cfg.macos_ops);
-        let name = format!("{}-c{}-r{k}", self.plan.release, self.plan.chain);
         let ops_file = self.dir.join(format!("{name}.ops.jsonl"));
         let lines: String = mac_ops.iter().map(|op| op.to_line() + "\n").collect();
         std::fs::write(&ops_file, lines).map_err(|e| e.to_string())?;
