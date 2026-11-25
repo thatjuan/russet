@@ -294,6 +294,38 @@ fn a_queue_splits_when_ghosts_fill_its_fixed_table() {
     disk.check(&tree, kind, &expected);
 }
 
+/// A record near the largest a node holds, such as a 3,804-byte embedded attribute,
+/// landing inside a full leaf: no split in two leaves room for it on either side, so
+/// the leaf splits in three with the record alone in the middle.
+#[test]
+fn a_large_record_in_a_full_leaf_splits_it_in_three() {
+    let disk = Image::new();
+    let kind = Kind::Catalog;
+    let mut tree = disk.empty(kind);
+    let mut expected = BTreeMap::new();
+    // Short names (i a multiple of 64) and 100-byte values: 29 fill a root leaf.
+    let small: Vec<_> = (0..29).map(|i| kind.key(i * 64)).collect();
+    for key in &small {
+        tree.insert(key, Some(vec![7; 100])).unwrap();
+        expected.insert(key.clone(), Some(vec![7; 100]));
+    }
+    assert_eq!(tree.info().node_count.get(), 1);
+    let mut sorted = small.clone();
+    sorted.sort_by(|a, b| kind.cmp(a, b));
+    let middle = (1..)
+        .map(|i| kind.key(i * 64 + 1))
+        .find(|key| {
+            let at = sorted.partition_point(|k| kind.cmp(k, key) == Ordering::Less);
+            (10..20).contains(&at)
+        })
+        .unwrap();
+    let large = vec![9; 3807];
+    tree.insert(&middle, Some(large.clone())).unwrap();
+    expected.insert(middle, Some(large));
+    assert_eq!(tree.info().node_count.get(), 4);
+    disk.check(&tree, kind, &expected);
+}
+
 fn random_edits(kind: Kind) {
     let disk = Image::new();
     let mut tree = disk.empty(kind);
