@@ -1,0 +1,428 @@
+//! `roundtrip`: the macOS round trip of the verification note, section 2, in a loop.
+//!
+//!   roundtrip run [--rounds N] [--release 27|26]... [--step A] [--plant]
+//!   roundtrip replay <results.jsonl> <line>
+//!
+//! Each round trip copies the image the last one left (a template, first), applies a
+//! seeded sequence through the `Writer` (a no-op until russet writes), runs the full
+//! checker and writes the expected manifest from the model; then, in a VM, checks the
+//! image with `fsck_apfs`, compares macOS's manifest with the expected one, applies a
+//! seeded sequence of macOS operations, checks and walks again; and back on Linux has
+//! `russet verify` compare its reading with macOS's second manifest and runs the checker.
+//! Rounds run in chains of `--chain` on one image; each VM handles `--batch` round trips
+//! per boot and is reverted to "clean" between batches; the releases run in parallel.
+//! Every round trip is one line of `results.jsonl`, with what `replay` needs to run it
+//! again. See harness/README.md.
+
+mod chain;
+mod compare;
+mod vm;
+mod writer;
+
+use std::io::Write;
+use std::os::unix::process::CommandExt;
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitCode};
+use std::sync::Mutex;
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
+
+use clap::{Parser, Subcommand};
+use russet_model::Step;
+use russet_model::content::splitmix64;
+use serde_json::Value;
+
+use chain::{Chain, Config, Plan};
+use vm::Vm;
+use writer::NoopWriter;
+
+#[derive(Parser)]
+struct Cli {
+    #[command(subcommand)]
+    command: Cmd,
+}
+
+#[derive(Subcommand)]
+enum Cmd {
+    /// Run round trips and record each verdict.
+    Run {
+        /// Round trips per release.
+        #[arg(long, default_value_t = 200)]
+        rounds: u64,
+        /// macOS releases to run on, in parallel: 27, 26 or both (the default).
+        #[arg(long = "release", value_parser = ["27", "26"])]
+        releases: Vec<String>,
+        /// Where a release runs, as <release>=<target>, such as 27=host:main-mac; by
+        /// default the VM russet-macos<release>.
+        #[arg(long = "target", value_name = "RELEASE=TARGET")]
+        targets: Vec<String>,
+        /// The write-design step whose rules the Linux side follows.
+        #[arg(long, default_value = "A", value_parser = ["A", "B", "C", "D"])]
+        step: String,
+        /// Templates, taken in turn for each chain.
+        #[arg(long, value_delimiter = ',', default_value = "plain-ci,plain-cs,gpt")]
+        templates: Vec<String>,
+        /// Rounds per chain, on one image.
+        #[arg(long, default_value_t = 5)]
+        chain: u64,
+        /// Round trips per VM boot.
+        #[arg(long, default_value_t = 50)]
+        batch: u64,
+        /// Operations the Linux writer is given per round.
+        #[arg(long, default_value_t = 20)]
+        linux_ops: usize,
+        /// Operations macOS performs per round.
+        #[arg(long, default_value_t = 20)]
+        macos_ops: usize,
+        /// The run's seed; by default from the clock.
+        #[arg(long)]
+        seed: Option<u64>,
+        /// Plant a fault in one round of each release: the model told a file holds other
+        /// content. That round must fail.
+        #[arg(long)]
+        plant: bool,
+    },
+    /// Run one recorded round trip again, from its chain's first round.
+    Replay {
+        results: PathBuf,
+        /// The line of `results` to replay, from 1.
+        line: usize,
+    },
+}
+
+fn root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()
+        .unwrap_or_default()
+}
+
+/// Runs this process again under `harness/locked.sh` unless it holds the harness lock.
+fn hold_lock(root: &Path) {
+    if std::env::var_os("RUSSET_HARNESS_LOCKED").is_some() {
+        return;
+    }
+    let exe = std::env::current_exe().unwrap_or_default();
+    let err = Command::new(root.join("harness/locked.sh"))
+        .arg(exe)
+        .args(std::env::args_os().skip(1))
+        .exec();
+    eprintln!("roundtrip: cannot run harness/locked.sh: {err}");
+    std::process::exit(2);
+}
+
+fn step_of(name: &str) -> Step {
+    match name {
+        "B" => Step::B,
+        "C" => Step::C,
+        "D" => Step::D,
+        _ => Step::A,
+    }
+}
+
+fn config(root: &Path, step: Step, linux_ops: usize, macos_ops: usize) -> Result<Config, String> {
+    let russet = std::env::current_exe()
+        .map_err(|e| e.to_string())?
+        .with_file_name("russet");
+    if !russet.exists() {
+        return Err(format!(
+            "no {}: build it with `cargo build --release -p russet -p russet-roundtrip`",
+            russet.display()
+        ));
+    }
+    let git = |args: &[&str]| {
+        Command::new("git")
+            .args(args)
+            .current_dir(root)
+            .output()
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned())
+            .unwrap_or_default()
+    };
+    // A copy without .git, as on spider after `cargo xtask spider`, takes the commit from
+    // RUSSET_COMMIT.
+    let head = git(&["rev-parse", "--short", "HEAD"]);
+    let commit = if head.is_empty() {
+        std::env::var("RUSSET_COMMIT").unwrap_or_else(|_| "unknown".into())
+    } else if git(&["status", "--porcelain"]).is_empty() {
+        head
+    } else {
+        format!("{head}-dirty")
+    };
+    Ok(Config {
+        root: root.to_path_buf(),
+        step,
+        linux_ops,
+        macos_ops,
+        commit,
+        russet,
+    })
+}
+
+fn main() -> ExitCode {
+    let cli = Cli::parse();
+    let root = root();
+    hold_lock(&root);
+    let result = match cli.command {
+        Cmd::Run {
+            rounds,
+            releases,
+            targets,
+            step,
+            templates,
+            chain,
+            batch,
+            linux_ops,
+            macos_ops,
+            seed,
+            plant,
+        } => {
+            let releases = if releases.is_empty() {
+                vec!["27".into(), "26".into()]
+            } else {
+                releases
+            };
+            let seed = seed.unwrap_or_else(|| {
+                SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .map_or(1, |d| d.as_nanos() as u64)
+            });
+            config(&root, step_of(&step), linux_ops, macos_ops).and_then(|cfg| {
+                let targets = targets
+                    .iter()
+                    .filter_map(|t| t.split_once('='))
+                    .map(|(r, t)| (r.to_owned(), t.to_owned()))
+                    .collect();
+                let run = Run {
+                    cfg,
+                    seed,
+                    rounds,
+                    chain_len: chain.max(1),
+                    batch: batch.max(1),
+                    templates,
+                    plant,
+                    targets,
+                };
+                run.go(&releases)
+            })
+        }
+        Cmd::Replay { results, line } => replay(&root, &results, line),
+    };
+    match result {
+        Ok(true) => ExitCode::SUCCESS,
+        Ok(false) => ExitCode::FAILURE,
+        Err(e) => {
+            eprintln!("roundtrip: {e}");
+            ExitCode::from(2)
+        }
+    }
+}
+
+struct Run {
+    cfg: Config,
+    seed: u64,
+    rounds: u64,
+    chain_len: u64,
+    batch: u64,
+    templates: Vec<String>,
+    plant: bool,
+    /// Release to target, where one is not its VM.
+    targets: Vec<(String, String)>,
+}
+
+impl Run {
+    /// Runs every release in its own thread and reports whether every round passed.
+    fn go(&self, releases: &[String]) -> Result<bool, String> {
+        let dir = self
+            .cfg
+            .root
+            .join(format!("target/roundtrip/{}", self.seed));
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let results = dir.join("results.jsonl");
+        let file = Mutex::new(
+            std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(&results)
+                .map_err(|e| e.to_string())?,
+        );
+        eprintln!(
+            "roundtrip: seed {}, results in {}",
+            self.seed,
+            results.display()
+        );
+        let started = Instant::now();
+        let outcomes: Vec<Result<(u64, u64), String>> = std::thread::scope(|s| {
+            let handles: Vec<_> = releases
+                .iter()
+                .map(|release| s.spawn(|| self.release(release, &dir, &file)))
+                .collect();
+            handles
+                .into_iter()
+                .map(|h| {
+                    h.join()
+                        .unwrap_or_else(|_| Err("a release thread panicked".into()))
+                })
+                .collect()
+        });
+        let hours = started.elapsed().as_secs_f64() / 3600.0;
+        let mut all_passed = true;
+        let mut errors = Vec::new();
+        for (release, outcome) in releases.iter().zip(outcomes) {
+            let (done, failed) = match outcome {
+                Ok(counts) => counts,
+                Err(e) => {
+                    errors.push(format!("macOS {release}: {e}"));
+                    continue;
+                }
+            };
+            all_passed &= failed == 0;
+            eprintln!(
+                "roundtrip: macOS {release}: {done} round trips, {failed} failed, {:.0} an hour",
+                done as f64 / hours.max(1e-9)
+            );
+        }
+        if !errors.is_empty() {
+            return Err(errors.join("; "));
+        }
+        Ok(all_passed)
+    }
+
+    /// One release's round trips, in chains and batches. Returns how many ran and failed.
+    fn release(
+        &self,
+        release: &str,
+        dir: &Path,
+        results: &Mutex<std::fs::File>,
+    ) -> Result<(u64, u64), String> {
+        let target = self
+            .targets
+            .iter()
+            .find(|(r, _)| r == release)
+            .map(|(_, t)| t.as_str());
+        let vm = Vm::of_release(&self.cfg.root, release, target);
+        let release_seed = splitmix64(self.seed ^ release.parse::<u64>().unwrap_or(0));
+        let plant_at = self
+            .plant
+            .then(|| splitmix64(release_seed) % self.rounds.max(1));
+        let (mut done, mut failed, mut in_batch, mut chain_no) = (0u64, 0u64, 0u64, 0u64);
+        vm.revert()?;
+        while done < self.rounds {
+            let template = &self.templates[(chain_no as usize) % self.templates.len()];
+            let first = done;
+            // The planted round, if it falls in this chain, as a round number of the chain.
+            let plant = plant_at
+                .filter(|&p| p >= first && p < first + self.chain_len)
+                .map(|p| p - first + 1);
+            let plan = Plan {
+                release: release.into(),
+                template: template.clone(),
+                chain: chain_no,
+                seed: splitmix64(release_seed ^ chain_no),
+                plant,
+            };
+            let mut chain = Chain::start(
+                &self.cfg,
+                plan,
+                dir.join(format!("{release}-chain{chain_no}")),
+            )?;
+            let mut chain_failed = false;
+            for k in 1..=self.chain_len {
+                if done >= self.rounds {
+                    break;
+                }
+                if in_batch == self.batch {
+                    vm.revert()?;
+                    in_batch = 0;
+                }
+                let verdict = chain.round(k, &vm, &mut NoopWriter);
+                done += 1;
+                in_batch += 1;
+                let fail = verdict["verdict"] == "fail";
+                record(results, &verdict)?;
+                eprintln!(
+                    "roundtrip: {release} chain {chain_no} round {k} ({template}): {} in {}s",
+                    verdict["verdict"].as_str().unwrap_or(""),
+                    verdict["seconds"]
+                );
+                if fail {
+                    failed += 1;
+                    chain_failed = true;
+                    break;
+                }
+            }
+            if !chain_failed {
+                chain.clean();
+            }
+            chain_no += 1;
+        }
+        vm.stop()?;
+        Ok((done, failed))
+    }
+}
+
+fn record(results: &Mutex<std::fs::File>, verdict: &Value) -> Result<(), String> {
+    let mut file = results.lock().map_err(|_| "results file lock poisoned")?;
+    writeln!(file, "{verdict}").map_err(|e| e.to_string())
+}
+
+/// Runs the chain of line `line` of `results` again from its first round, with the same
+/// seeds, options and planted fault, up to that round. Returns whether it passed.
+fn replay(root: &Path, results: &Path, line: usize) -> Result<bool, String> {
+    let text =
+        std::fs::read_to_string(results).map_err(|e| format!("{}: {e}", results.display()))?;
+    let row: Value = text
+        .lines()
+        .nth(line.saturating_sub(1))
+        .ok_or_else(|| format!("{} has no line {line}", results.display()))
+        .and_then(|l| serde_json::from_str(l).map_err(|e| e.to_string()))?;
+    let num = |key: &str| {
+        row[key]
+            .as_u64()
+            .ok_or_else(|| format!("line {line} has no {key}"))
+    };
+    let text_of = |key: &str| {
+        row[key]
+            .as_str()
+            .map(str::to_owned)
+            .ok_or_else(|| format!("line {line} has no {key}"))
+    };
+    let cfg = config(
+        root,
+        step_of(&text_of("step")?),
+        num("linux_ops")? as usize,
+        num("macos_ops")? as usize,
+    )?;
+    let plan = Plan {
+        release: text_of("release")?,
+        template: text_of("template")?,
+        chain: num("chain")?,
+        seed: num("chain_seed")?,
+        plant: row["plant"].as_u64(),
+    };
+    let round = num("round")?;
+    let recorded = text_of("commit")?;
+    if recorded != cfg.commit {
+        eprintln!(
+            "roundtrip: recorded at russet {recorded}, replaying at {}",
+            cfg.commit
+        );
+    }
+    let vm = Vm::of_release(
+        root,
+        &plan.release,
+        row["vm"].as_str().filter(|v| v.starts_with("host:")),
+    );
+    let dir = root.join(format!("target/roundtrip/replay-{}-{}", plan.seed, round));
+    let mut chain = Chain::start(&cfg, plan, dir)?;
+    vm.revert()?;
+    let mut passed = true;
+    for k in 1..=round {
+        let verdict = chain.round(k, &vm, &mut NoopWriter);
+        println!("{verdict}");
+        if verdict["verdict"] == "fail" {
+            passed = false;
+            break;
+        }
+    }
+    vm.stop()?;
+    Ok(passed)
+}

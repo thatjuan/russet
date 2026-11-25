@@ -19,6 +19,29 @@ harness/roundtrip.sh fixtures/out/plain-ci.img.gz fixtures/out/plain-ci.manifest
 
 This runs one image through `russet-macos27` and then `russet-macos26`. For each, it reverts the VM to `clean`, pushes the image, attaches it without mounting, runs `fsck_apfs -n -W -l`, mounts the first volume read-only with owners on, writes a manifest with `fixtures/manifest.py`, detaches, pulls the manifest and fsck output into `target/harness/<vm>/`, shuts the VM down, and compares the manifest with the expected one. `compare.py` ignores what macOS adds by itself (the header's macOS version, and anything under `.fseventsd`) and lists every other difference. Name VMs after the manifest to use only those.
 
+### The round trip
+
+```sh
+cargo build --release -p russet -p russet-roundtrip
+target/release/roundtrip run [--rounds 200] [--release 27|26]... [--step A] [--plant]
+target/release/roundtrip replay target/roundtrip/<seed>/results.jsonl <line>
+```
+
+`roundtrip run` is the round trip of the verification note, section 2, in a loop, and the gate each write-design step passes through. It holds the harness lock for the whole run, taking it through `locked.sh` itself, and runs the releases it is given in parallel, one VM each (both by default). Each round trip goes:
+
+1. **On Linux.** Take the image the last round left, or a template from `fixtures/out/` (`plain-ci`, `plain-cs` and `gpt` in turn). Generate a seeded sequence of `russet_model` operations under the step's rules and hand it to the `Writer`. `NoopWriter` applies nothing until russet writes, so the model is unchanged. Run the full checker, and write the expected manifest from the model.
+2. **To the VM.** Push the image with `vm.sh push`, with a second seeded sequence for macOS, generated at step D, since macOS has no step's limits.
+3. **In the VM** (`guest/roundtrip-guest.sh`). Attach without mounting, run `fsck_apfs -n -W -l`, mount read-only with owners, and write a manifest as root. The harness compares it with the expected one.
+4. **Still in the VM.** Mount read-write and apply the macOS sequence with `guest/apply-ops.py`, which regenerates contents as `content::data` does and records each op's result. Unmount, run `fsck_apfs` again, and write a second manifest.
+5. **Back on Linux.** Pull the image. `russet verify` compares russet's reading with the second manifest, and the full checker runs again. The model is rebuilt from the second manifest, and the next round starts from there.
+
+A round passes when both runs of `fsck_apfs` pass, macOS's first manifest matches the model, `russet verify` finds no difference, and the checker finds nothing, before and after macOS.
+
+- **Allowed differences.** The only ones are listed, each with its reason, in `roundtrip/src/compare.rs`: `.fseventsd`; `com.apple.provenance`; an owner of 99, macOS's unknown owner, which the fixtures' files are stored with and macOS shows to each user as their own; and the header's image name and macOS version. A field the model leaves `null` matches anything.
+- **Chains and batches.** Rounds run in chains of `--chain` (5) on one image, and a VM is reverted to `clean` every `--batch` (50) round trips.
+- **Results.** Every round trip is one line of `target/roundtrip/<seed>/results.jsonl`: the release, the macOS build, the russet commit (from git, or `RUSSET_COMMIT` in a copy without `.git`), the template, the chain's seed, the round, both rounds' seeds, the step, the op counts, any planted fault, the verdict, every failure, and the image a failed round left. A failed round ends its chain and keeps its files; a chain that passes is deleted.
+- **Replay.** `roundtrip replay` runs the line's chain again from its first round with the same seeds and options, up to that round, and prints each verdict. `--plant` tells the model, in one seeded round per release, that a file holds other content; that round must fail, and its line must fail again on replay.
+
 ### The census
 
 ```sh
@@ -27,6 +50,29 @@ harness/census-pages.py [<op>...]
 ```
 
 `census.sh` performs each operation `guest/census-op.sh` lists on macOS (all of them when none is named), in `russet-macos27` and then `russet-macos26` (`RUSSET_CENSUS_VMS`), under the lock. For each, the guest makes a fresh 40 MiB raw image formatted by `newfs_apfs`, lays down a small baseline, and copies the image once the baseline is unmounted. It then mounts the image again, performs the operation, unmounts and copies it again, and checks both copies with `fsck_apfs -n`. Back on this host, `russet census` compares the two states. Results go to `target/harness/census/<vm>/<op>/`. `census-pages.py` turns them into [docs/format/census/](../docs/format/census/README.md), keeping each page's hand-written comparison with the write-path note. All 18 operations of the first run on both VMs took about 3 minutes on 2026-11-24: about 2 s per operation, judging by when the results arrived, and the rest booting and shutting down.
+
+#### Measured rate
+
+Each round trip took the no-op writer and 20 macOS operations through `plain-ci` (100 MiB), `plain-cs` and `gpt` (40 MiB), in chains of five, measured on 2026-11-25:
+
+| Where | Round trips | Failed | Mean per round trip | Round trips an hour | Step gate, 1,000 | Stage 1 exit, 10,000 |
+|---|---|---|---|---|---|---|
+| macOS 27.2.1 on `host:main-mac` | 200 | 0 | 3.4 s | 1,060 | 57 min | 9.5 h |
+| macOS 27.2.1 in `russet-macos27`, before it hung | 10 | 0 | 4 to 5 s after a 17 s first round | about 700, with a revert every 50 | about 1.5 h | about 14 h |
+
+The VM figure comes from the trial runs, since VMPal could not revert either VM afterwards; it needs a full run of 200 per release once they are back. With the releases in parallel, a step gate's 1,000 round trips on each takes about as long as the slower of the two.
+
+### main-mac as a host
+
+The target `host:main-mac` gives `vm.sh`'s verbs to main-mac itself, which runs macOS 27.2.1 (26B131) like `russet-macos27`. It exists for when that VM cannot be used: on 2026-11-24, VMPal could not shut it down or revert it. main-mac is Juan's development machine, so the target keeps to these rules:
+
+- **User only.** It runs as the user who logs in there, and never calls `sudo`, since `sudo` asks for a password there. `vm.sh run` sets `RUSSET_HOST=1`, and the guest scripts then skip `sudo`. The manifest walk skips directories it may not list, such as the `.fseventsd` a read-write mount leaves to root, which the comparisons allow.
+- **Files.** All files live in a run folder, `/Volumes/ExtendedStorage/development/russet-harness/run`. `start` and `revert` make it afresh, after checking that ExtendedStorage is mounted, and `stop` deletes it. `vm.sh run` sets `HOME` to that folder, so `images/`, `out/` and `harness/` are where the guest scripts expect them. Mount points are the exception: macOS refuses a user's mount on any directory of ExtendedStorage, which is itself mounted `noowners`, so they go in `~/.russet-harness-mnt`, which `start` makes and `stop` deletes.
+- **Disks.** Only images in the run folder are attached, with `hdiutil attach -nobrowse -nomount -noautofsck`. `stop` and `revert` detach only the images whose path is under the run folder, as `hdiutil info` lists them; no other disk, volume or mount is touched.
+- **No system-wide changes.** Nothing changes Spotlight, settings, Finder or other processes.
+- **SSH.** `vm.sh` reaches main-mac with the harness key, which must stay unrestricted for this target, since it runs commands other than the gate. Like the VMs, the target is used under the harness lock.
+
+For example, `harness/roundtrip.sh fixtures/out/plain-cs.img.gz fixtures/out/plain-cs.manifest.json host:main-mac`, or `roundtrip run --release 27 --target 27=host:main-mac`.
 
 ### One run at a time
 
@@ -45,7 +91,7 @@ The pieces, for experiments that need other steps:
 | Command | Does |
 |---|---|
 | `vm.sh start <vm>` | Start it in the background and wait for its SSH |
-| `vm.sh stop <vm>` | Shut it down |
+| `vm.sh stop <vm>` | Shut it down; if the guest has not shut down after vmpal's five minutes, turn it off, say so, and log it in `~/Library/Logs/russet-harness.log` on main-mac |
 | `vm.sh revert <vm>` | Shut it down, revert to `clean`, start it, and copy `guest/` to `~/harness/` in it |
 | `vm.sh push <vm> <image>` | Copy a file into `~/images/` in the guest, keeping its holes; prints the guest path |
 | `vm.sh pull <vm> <guest path> [<dir>]` | Copy a file or folder out of the guest, keeping holes |

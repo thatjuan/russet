@@ -9,7 +9,10 @@
 #   vm.sh pull <vm> <guest path> [<dir>]   copy a file or folder out of the guest into <dir> (default .)
 #   vm.sh run <vm> <command...>            run a command in the guest as russet, over SSH
 #
-# The VMs are russet-macos27 and russet-macos26. Lifecycle verbs go through mac.sh on main-mac;
+# The VMs are russet-macos27 and russet-macos26. The target host:main-mac runs the same verbs
+# on main-mac itself, as the user that logs in there and without root, in a run folder that
+# start and revert make afresh and stop deletes; see README.md, "main-mac as a host".
+# Lifecycle verbs go through mac.sh on main-mac;
 # everything else is SSH to the guest, with mac.sh as the ProxyCommand. Both authenticate with
 # the key ~/.ssh/russet-harness. Each call takes the harness lock (lock.sh) unless the
 # script that runs it holds it already; a run of several calls takes it once with locked.sh.
@@ -88,6 +91,56 @@ shift 2
 # shellcheck source-path=SCRIPTDIR source=lock.sh
 source "$here/lock.sh"
 harness_lock "$verb" "$vm"
+
+# main-mac as a host. Images and the run folder live on ExtendedStorage; mount points live
+# in the home folder, since macOS refuses a user's mount on a directory of ExtendedStorage
+# (it is itself mounted noowners). Only images attached from the run folder are detached.
+if [[ $vm == host:* ]]; then
+	[[ $vm == host:main-mac ]] || fail "unknown host target: $vm"
+	folder=/Volumes/ExtendedStorage/development/russet-harness/run
+	# Expanded on main-mac.
+	# shellcheck disable=SC2016
+	mnts='$HOME/.russet-harness-mnt'
+	on_host() { if on_mac; then bash -c "$1"; else "${to_mac[@]}" "$1"; fi; }
+	clear_run() {
+		# shellcheck disable=SC2016 # the script runs on main-mac
+		on_host "$(printf 'folder=%q; ' "$folder")"'
+			mount | grep -q " on /Volumes/ExtendedStorage " || { echo "vm.sh: ExtendedStorage is not mounted on main-mac" >&2; exit 1; }
+			hdiutil info -plist | /usr/bin/python3 -c "
+import plistlib, re, sys
+for image in plistlib.loads(sys.stdin.buffer.read()).get(\"images\", []):
+    if image.get(\"image-path\", \"\").startswith(sys.argv[1] + \"/\"):
+        print(next(e[\"dev-entry\"] for e in image[\"system-entities\"] if re.fullmatch(r\"/dev/disk[0-9]+\", e[\"dev-entry\"])))" "$folder" |
+				while read -r disk; do hdiutil detach "$disk" -quiet 2>/dev/null || hdiutil detach "$disk" -force -quiet; done
+			rm -rf "$folder" '"$mnts"
+	}
+	case $verb in
+	start | revert)
+		clear_run
+		on_host "mkdir -p $(printf %q "$folder")/images $(printf %q "$folder")/out $mnts"
+		tar -C "$here" -chf - guest | on_host "tar -C $(printf %q "$folder") -xf - && mv $(printf %q "$folder")/guest $(printf %q "$folder")/harness"
+		;;
+	stop) clear_run ;;
+	push)
+		[[ $# -eq 1 && -f $1 ]] || fail "usage: vm.sh push <target> <image>"
+		tar -C "$(dirname "$1")" "$(sparse_create)" - "$(basename "$1")" | on_host "tar -C $(printf %q "$folder")/images -xmSf -"
+		echo "images/$(basename "$1")"
+		;;
+	pull)
+		[[ $# -eq 1 || $# -eq 2 ]] || fail "usage: vm.sh pull <target> <path> [<dir>]"
+		dest=${2:-.}
+		mkdir -p "$dest"
+		on_host "tar -C $(printf %q "$folder")/$(printf %q "$(dirname "$1")") -cf - $(printf %q "$(basename "$1")")" | tar -C "$dest" -xmf -
+		;;
+	run)
+		[[ $# -ge 1 ]] || fail "usage: vm.sh run <target> <command...>"
+		# RUSSET_MNT_BASE first, so that its $HOME is the real one.
+		on_host "cd $(printf %q "$folder") && RUSSET_MNT_BASE=$mnts HOME=$(printf %q "$folder") RUSSET_HOST=1 $(quote "$@")"
+		;;
+	*) fail "unknown verb: $verb" ;;
+	esac
+	exit 0
+fi
 
 case $verb in
 start)

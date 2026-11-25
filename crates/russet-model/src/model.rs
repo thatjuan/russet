@@ -208,6 +208,12 @@ impl Model {
         self.step
     }
 
+    /// Moves the model to another step's rules, as for generating what macOS, which has
+    /// none of a step's limits, may do to the same state.
+    pub fn set_step(&mut self, step: Step) {
+        self.step = step;
+    }
+
     pub fn node(&self, id: NodeId) -> Option<&Node> {
         self.nodes.get(&id)
     }

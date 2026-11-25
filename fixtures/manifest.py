@@ -189,7 +189,13 @@ def walk(root):
     stack = [""]
     while stack:
         rel = stack.pop()
-        for name in os.listdir(os.path.join(root, rel)):
+        try:
+            names = os.listdir(os.path.join(root, rel))
+        except PermissionError:
+            # Recorded, not descended into: the .fseventsd a read-write mount leaves to
+            # root, when the walk runs as a user.
+            continue
+        for name in names:
             child = os.path.join(rel, name)
             yield child
             if stat.S_ISDIR(os.lstat(os.path.join(root, child)).st_mode):
