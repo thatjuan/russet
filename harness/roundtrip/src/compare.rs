@@ -19,6 +19,7 @@ const ALLOWED_XATTRS: &[&str] = &["com.apple.provenance"];
 /// mount without owners), and macOS shows such a file as owned by whoever looks: the
 /// templates' manifests, walked by their maker, say 501, and the guest's walk, as root,
 /// says 99. An owner of 99 therefore matches any expected owner, as in `russet verify`.
+/// The writer stores 99 on what it creates, so an expected 99 matches any owner too.
 const UNKNOWN_OWNER: u64 = 99;
 
 /// Header fields that describe where the manifest was written, not the volume.
@@ -59,7 +60,12 @@ pub fn differences(expected: &Value, actual: &Value) -> Vec<String> {
             let got = &a[field];
             let differs = match field.as_str() {
                 "xattrs" => xattrs_differ(value, got),
-                "uid" | "gid" if got.as_u64() == Some(UNKNOWN_OWNER) => false,
+                "uid" | "gid"
+                    if got.as_u64() == Some(UNKNOWN_OWNER)
+                        || value.as_u64() == Some(UNKNOWN_OWNER) =>
+                {
+                    false
+                }
                 _ => !value.is_null() && value != got,
             };
             if differs {

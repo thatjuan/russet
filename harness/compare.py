@@ -4,13 +4,20 @@
     compare.py EXPECTED.json ACTUAL.json
 
 Prints every difference and exits 1 if there is any. What macOS adds by itself is not a
-difference: the header's macOS version, and anything under .fseventsd.
+difference: the header's image name and macOS version, anything under .fseventsd, and a
+com.apple.provenance attribute the expected manifest lacks. As in
+harness/roundtrip/src/compare.rs, an expected field that is null (one a manifest written
+from russet_model does not predict) matches anything, and an owner or group of 99,
+macOS's unknown owner, on either side matches any other: macOS shows a file stored with
+99 as owned by whoever looks.
 """
 
 import json
 import sys
 
-IGNORED_HEADER = {"macos"}
+IGNORED_HEADER = {"image", "macos"}
+ALLOWED_XATTRS = ("com.apple.provenance",)
+UNKNOWN_OWNER = 99
 IGNORED_PREFIXES = (".fseventsd",)
 
 
@@ -37,8 +44,15 @@ def differences(expected, actual):
     for path in sorted(ee.keys() & ae.keys()):
         e, a = ee[path], ae[path]
         for field in sorted(e.keys() | a.keys()):
-            if e.get(field) != a.get(field):
-                yield f"{path}: {field} expected {e.get(field)!r}, got {a.get(field)!r}"
+            want, got = e.get(field), a.get(field)
+            if field == "xattrs" and isinstance(got, dict):
+                got = {k: v for k, v in got.items() if k in (want or {}) or k not in ALLOWED_XATTRS}
+            if field in e and want is None:
+                continue
+            if field in ("uid", "gid") and UNKNOWN_OWNER in (want, got):
+                continue
+            if want != got:
+                yield f"{path}: {field} expected {want!r}, got {got!r}"
 
 
 def main():
