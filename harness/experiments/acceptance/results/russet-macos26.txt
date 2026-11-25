@@ -1,0 +1,153 @@
+russet-macos26: acceptance variants of plain-ci
+
+== base: 1 commits, xids [5, 5]
+  russet check before: ['0 findings']
+  fsck before: status 0 ['** The volume /dev/rdisk12s1 with UUID DEC24A23-E668-4095-88F0-3C01438E6989 appears to be OK.', '** The container /dev/disk12 appears to be OK.']
+  mounted: True, russet-accept listed: True
+  macOS wrote: created mac-new; appended to russet-accept; deleted files/size-4097; 40 synced files; Volume PlainCI on disk12s1 unmounted
+  fsck after: status 0 ['** The volume /dev/rdisk12s1 with UUID DEC24A23-E668-4095-88F0-3C01438E6989 appears to be OK.', '** The container /dev/disk12 appears to be OK.']
+  russet check after: ['0 findings']
+  main queue before: {'xid': 5, 'count': 24, 'nodes': 1, 'limit': 6, 'ours': 12}
+  main queue after: {'xid': 49, 'count': 357, 'nodes': 1, 'ours_still_queued': 0}
+  read after: {'russet-accept': 'written by macOS\n', 'split entries': None, 'mac-new': True}
+
+== noblock0: 1 commits, xids [5, 5]
+  russet check before: ['0 findings']
+  fsck before: status 0 ['** The volume /dev/rdisk12s1 with UUID DEC24A23-E668-4095-88F0-3C01438E6989 appears to be OK.', '** The container /dev/disk12 appears to be OK.']
+  mounted: True, russet-accept listed: True
+  macOS wrote: created mac-new; appended to russet-accept; deleted files/size-4097; 40 synced files; Volume PlainCI on disk12s1 unmounted
+  fsck after: status 0 ['** The volume /dev/rdisk12s1 with UUID DEC24A23-E668-4095-88F0-3C01438E6989 appears to be OK.', '** The container /dev/disk12 appears to be OK.']
+  russet check after: ['0 findings']
+  main queue before: {'xid': 5, 'count': 24, 'nodes': 1, 'limit': 6, 'ours': 12}
+  main queue after: {'xid': 49, 'count': 357, 'nodes': 1, 'ours_still_queued': 0}
+  read after: {'russet-accept': 'written by macOS\n', 'split entries': None, 'mac-new': True}
+
+== nostamp: 1 commits, xids [5, 5]
+  russet check before: ['0 findings']
+  fsck before: status 0 ['** The volume /dev/rdisk12s1 with UUID DEC24A23-E668-4095-88F0-3C01438E6989 appears to be OK.', '** The container /dev/disk12 appears to be OK.']
+  mounted: True, russet-accept listed: True
+  macOS wrote: created mac-new; appended to russet-accept; deleted files/size-4097; 40 synced files; Volume PlainCI on disk12s1 unmounted
+  fsck after: status 0 ['** The volume /dev/rdisk12s1 with UUID DEC24A23-E668-4095-88F0-3C01438E6989 appears to be OK.', '** The container /dev/disk12 appears to be OK.']
+  russet check after: ['0 findings']
+  main queue before: {'xid': 5, 'count': 24, 'nodes': 1, 'limit': 6, 'ours': 12}
+  main queue after: {'xid': 49, 'count': 357, 'nodes': 1, 'ours_still_queued': 0}
+  read after: {'russet-accept': 'written by macOS\n', 'split entries': None, 'mac-new': True}
+
+== many: 200 commits, xids [5, 204]
+  russet check before: ['0 findings']
+  fsck before: status 0 ['** The volume /dev/rdisk12s1 with UUID DEC24A23-E668-4095-88F0-3C01438E6989 appears to be OK.', '** The container /dev/disk12 appears to be OK.']
+  mounted: True, russet-accept listed: False
+  macOS wrote: created mac-new; deleted files/size-4097; 40 synced files; Volume PlainCI on disk12s1 unmounted
+  fsck after: status 0 ['** The volume /dev/rdisk12s1 with UUID DEC24A23-E668-4095-88F0-3C01438E6989 appears to be OK.', '** The container /dev/disk12 appears to be OK.']
+  russet check after: ['0 findings']
+  main queue before: {'xid': 204, 'count': 2112, 'nodes': 4, 'limit': 6, 'ours': 2100}
+  main queue after: {'xid': 248, 'count': 434, 'nodes': 1, 'ours_still_queued': 0}
+  read after: {'russet-accept': None, 'split entries': None, 'mac-new': True}
+
+== split: 1 commits, xids [5, 5]
+  russet check before: ['0 findings']
+  fsck before: status 0 ['** The volume /dev/rdisk12s1 with UUID DEC24A23-E668-4095-88F0-3C01438E6989 appears to be OK.', '** The container /dev/disk12 appears to be OK.']
+  mounted: True, russet-accept listed: False, /split entries: 38
+  macOS wrote: created mac-new; deleted files/size-4097; 40 synced files; Volume PlainCI on disk12s1 unmounted
+  fsck after: status 0 ['** The volume /dev/rdisk12s1 with UUID DEC24A23-E668-4095-88F0-3C01438E6989 appears to be OK.', '** The container /dev/disk12 appears to be OK.']
+  russet check after: ['0 findings']
+  main queue before: {'xid': 5, 'count': 25, 'nodes': 1, 'limit': 6, 'ours': 13}
+  main queue after: {'xid': 48, 'count': 357, 'nodes': 1, 'ours_still_queued': 0}
+  read after: {'russet-accept': None, 'split entries': 38, 'mac-new': True}
+
+== single: 2 commits, xids [5, 6]
+  russet check before: ['0 findings']
+  fsck before: status 0 ['** The volume /dev/rdisk12s1 with UUID DEC24A23-E668-4095-88F0-3C01438E6989 appears to be OK.', '** The container /dev/disk12 appears to be OK.']
+  mounted: True, russet-accept listed: False, /split entries: 20
+  macOS wrote: created mac-new; deleted files/size-4097; 40 synced files; Volume PlainCI on disk12s1 unmounted
+  fsck after: status 0 ['** The volume /dev/rdisk12s1 with UUID DEC24A23-E668-4095-88F0-3C01438E6989 appears to be OK.', '** The container /dev/disk12 appears to be OK.']
+  russet check after: ['0 findings']
+  main queue before: {'xid': 6, 'count': 35, 'nodes': 1, 'limit': 6, 'ours': 23}
+  main queue after: {'xid': 50, 'count': 354, 'nodes': 1, 'ours_still_queued': 0}
+  read after: {'russet-accept': None, 'split entries': 20, 'mac-new': True}
+
+== empty: 2 commits, xids [5, 6]
+  russet check before: ['1 findings']
+  fsck before: status 8 ['** The volume /dev/rdisk12s1 with UUID DEC24A23-E668-4095-88F0-3C01438E6989 was found to be corrupt and cannot be repaired.', '** The container /dev/disk12 could not be verified completely.']
+    error: btn: oid (1349), xid (6), type (0x3), subtype (0xe), flags (0x2) level (0)
+    error: btn: invalid btn_nkeys (0), given btn_flags (0x2)
+    warning: aborting jobj validations for current fsck pass - trying to repair fsroot tree with invalid nodes
+    error: btn: oid (1028), xid (6), type (0x2), subtype (0xe), flags (0x1) level (2)
+    error: btn: invalid btn_btree.bt_node_count (expected 320, actual 321)
+    fsroot tree is invalid.
+  mounted: True, russet-accept listed: False, /split entries: 19
+  macOS wrote: created mac-new; deleted files/size-4097; 40 synced files; Volume PlainCI on disk12s1 unmounted
+  fsck after: status 0 ['** The volume /dev/rdisk12s1 with UUID DEC24A23-E668-4095-88F0-3C01438E6989 appears to be OK.', '** The container /dev/disk12 appears to be OK.']
+  russet check after: ['0 findings']
+  main queue before: {'xid': 6, 'count': 36, 'nodes': 1, 'limit': 6, 'ours': 24}
+  main queue after: {'xid': 50, 'count': 353, 'nodes': 1, 'ours_still_queued': 0}
+  read after: {'russet-accept': None, 'split entries': 19, 'mac-new': True}
+
+== emptied: 2 commits, xids [5, 6]
+  russet check before: ['0 findings']
+  fsck before: status 0 ['** The volume /dev/rdisk12s1 with UUID DEC24A23-E668-4095-88F0-3C01438E6989 appears to be OK.', '** The container /dev/disk12 appears to be OK.']
+  mounted: True, russet-accept listed: False, /split entries: 19
+  macOS wrote: created mac-new; deleted files/size-4097; 40 synced files; Volume PlainCI on disk12s1 unmounted
+  fsck after: status 0 ['** The volume /dev/rdisk12s1 with UUID DEC24A23-E668-4095-88F0-3C01438E6989 appears to be OK.', '** The container /dev/disk12 appears to be OK.']
+  russet check after: ['0 findings']
+  main queue before: {'xid': 6, 'count': 36, 'nodes': 1, 'limit': 6, 'ours': 24}
+  main queue after: {'xid': 50, 'count': 354, 'nodes': 1, 'ours_still_queued': 0}
+  read after: {'russet-accept': None, 'split entries': 19, 'mac-new': True}
+
+== events: 1 commits, xids [7, 7]
+  russet check before: ['0 findings']
+  fsck before: status 0 ['** The volume /dev/rdisk12s1 with UUID DEC24A23-E668-4095-88F0-3C01438E6989 appears to be OK.', '** The container /dev/disk12 appears to be OK.']
+  mounted: True, russet-accept listed: True
+  macOS wrote: created mac-new; appended to russet-accept; deleted files/size-4097; 40 synced files; Volume PlainCI on disk12s1 unmounted
+  fsck after: status 0 ['** The volume /dev/rdisk12s1 with UUID DEC24A23-E668-4095-88F0-3C01438E6989 appears to be OK.', '** The container /dev/disk12 appears to be OK.']
+  russet check after: ['0 findings']
+  main queue before: {'xid': 7, 'count': 41, 'nodes': 1, 'limit': 6, 'ours': 12}
+  main queue after: {'xid': 92, 'count': 267, 'nodes': 1, 'ours_still_queued': 0}
+  read after: {'russet-accept': 'written by macOS\n', 'split entries': None, 'mac-new': True}
+  events:
+    --- mdutil
+    /System/Volumes/Data/Users/russet/mnt/events:
+    	Indexing enabled. 
+    --- mdfind russet-accept
+    /Users/russet/mnt/events/russet-accept
+    --- mdfind mac-new
+    /Users/russet/mnt/events/mac-new
+    --- .fseventsd after
+    total 24
+    drwx------+  5 russet  staff   160 Nov 24 20:46 .
+    drwxr-xr-x  62 russet  staff  1984 Nov 24 20:46 ..
+    -rw-------   1 russet  staff    69 Nov 24 20:46 00000000002ebf1c
+    -rw-------   1 russet  staff    71 Nov 24 20:46 00000000002ebf1d
+    -rw-------   1 russet  staff    36 Nov 24 20:46 fseventsd-uuid
+  log lines:
+    2026-11-24 20:46:16.746 E  fseventsd[92:3df] [com.apple.fsevents:daemon] NO-UUID-UNKNOWN-DEVICE (di->dev  16777236) (dev 16777248) (flags 0x105) (num_devices 15)
+    2026-11-24 20:46:16.746 E  fseventsd[92:3df] [com.apple.fsevents:daemon] NO-UUID-UNKNOWN-DEVICE (di->dev  16777236) (dev 16777248) (flags 0x105) (num_devices 15)
+
+== events-control: 0 commits, xids None
+  russet check before: None
+  fsck before: status 0 ['** The volume /dev/rdisk12s1 with UUID DEC24A23-E668-4095-88F0-3C01438E6989 appears to be OK.', '** The container /dev/disk12 appears to be OK.']
+  mounted: True, russet-accept listed: False
+  macOS wrote: created mac-new; deleted files/size-4097; 40 synced files; Volume PlainCI on disk12s1 unmounted
+  fsck after: status 0 ['** The volume /dev/rdisk12s1 with UUID DEC24A23-E668-4095-88F0-3C01438E6989 appears to be OK.', '** The container /dev/disk12 appears to be OK.']
+  russet check after: ['0 findings']
+  main queue before: None
+  main queue after: None
+  read after: {'russet-accept': None, 'split entries': None, 'mac-new': True}
+  events:
+    --- mdutil
+    /System/Volumes/Data/Users/russet/mnt/events-control:
+    	Indexing enabled. 
+    --- mdfind russet-accept
+    --- mdfind mac-new
+    /Users/russet/mnt/events-control/mac-new
+    --- .fseventsd after
+    total 24
+    drwx------+  5 russet  staff   160 Nov 24 20:46 .
+    drwxr-xr-x  61 russet  staff  1952 Nov 24 20:46 ..
+    -rw-------   1 russet  staff    69 Nov 24 20:46 00000000002ebf1c
+    -rw-------   1 russet  staff    71 Nov 24 20:46 00000000002ebf1d
+    -rw-------   1 russet  staff    36 Nov 24 20:46 fseventsd-uuid
+  log lines:
+    2026-11-24 20:46:41.853 E  fseventsd[92:3df] [com.apple.fsevents:daemon] NO-UUID-UNKNOWN-DEVICE (di->dev  16777236) (dev 16777248) (flags 0x105) (num_devices 15)
+    2026-11-24 20:46:41.853 E  fseventsd[92:3df] [com.apple.fsevents:daemon] NO-UUID-UNKNOWN-DEVICE (di->dev  16777236) (dev 16777248) (flags 0x105) (num_devices 15)
+

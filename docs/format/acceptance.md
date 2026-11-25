@@ -1,11 +1,12 @@
 # Does macOS accept a create-only transaction written by us?
 
-Yes, on macOS 27.2.1 (26B131), once three rules this experiment found are kept. A commit built the way [WRITE-DESIGN.md](../WRITE-DESIGN.md) describes passes `fsck_apfs -n -W -l`, mounts, and lets macOS create, change and delete files on top of it. macOS keeps our files and releases every free-queue entry we left. That holds with our split point, with 200 commits that release nothing, with or without our `apfs_modified_by` stamp, and with block 0 left stale. The macOS 26.6.2 (25G83) pass has not run: VMPal on main-mac stopped completing reverts and starts before it could (see the end of this page), so issue 55 stays open for it.
+Yes, on macOS 27.2.1 (26B131) and on macOS 26.6.2 (25G83), once three rules this experiment found are kept. A commit built the way [WRITE-DESIGN.md](../WRITE-DESIGN.md) describes passes `fsck_apfs -n -W -l`, mounts, and lets macOS create, change and delete files on top of it. macOS keeps our files and releases every free-queue entry we left. That holds with our split point, with 200 commits that release nothing, with or without our `apfs_modified_by` stamp, and with block 0 left stale. Both releases gave the same results for every variant.
 
 The program and scripts are in [harness/experiments/acceptance/](../../harness/experiments/acceptance/), and the results in its `results/` folder:
 
 - `main-mac.txt` and `.json` hold the passing run on macOS 27.
 - `russet-macos27-first-run.txt` holds the first run in the macOS 27 VM, which found the rules below.
+- `russet-macos26.txt` and `.json` hold the run on macOS 26, in its VM.
 
 ## Method
 
@@ -45,6 +46,24 @@ On main-mac, as its user and without sudo (`host.sh`), 2026-11-25:
 
 In every variant, macOS's append reached our file: a read-only `russet mount` of the image macOS left reads `russet-accept` as "written by macOS". `russet check` reports no findings on any image macOS left, `empty` included: macOS mounted the volume with the empty leaf, wrote to it, and left a tree that both checkers accept. macOS's own commits after ours took the main queue from our xids to theirs. In each variant every block we had queued was released within the 43 or so commits macOS made, consistent with the 33-transaction rule.
 
+## Results on macOS 26
+
+In `russet-macos26`, under the harness lock (`run.sh russet-macos26`), 2026-11-25:
+
+| Variant | `fsck_apfs` before | Mounted, our files listed | `fsck_apfs` after macOS wrote | Our main-queue blocks after |
+|---|---|---|---|---|
+| `base` | OK | yes | OK | 12 queued, all released |
+| `noblock0` | OK | yes | OK | 12, all released |
+| `nostamp` | OK | yes | OK | 12, all released |
+| `many` | OK | yes | OK | 2,100, all released; the queue is one node again |
+| `split` | OK | yes, 38 files in `split` | OK | 13, all released |
+| `single` | OK | yes, 20 files | OK | 23, all released |
+| `empty` | **corrupt**, as on macOS 27 | yes, 19 files | OK | 24, all released |
+| `emptied` | OK | yes, 19 files | OK | 24, all released |
+| `events` | OK | yes | OK | 12, all released |
+
+The table is the same as macOS 27's, row for row. macOS's append reached `russet-accept` in every variant that has it, `russet check` reports no findings on any image macOS 26 left, and every block we queued was released. On `events`, Spotlight, with indexing turned on for the volume, found both `russet-accept` and the file macOS created. The volume's `.fseventsd` held macOS's two new log files, and fseventsd logged only the same `NO-UUID-UNKNOWN-DEVICE` lines as for `events-control`, with no gap or rescan.
+
 ## What `fsck_apfs` rejected, and the rules that follow
 
 The first run, in the macOS 27 VM, found two more defects that `russet check` had passed (issue 103):
@@ -62,7 +81,7 @@ With these three kept, every variant above except `empty` passes before and afte
 - **The identity stamp**: `russet (0.1.0)` in `apfs_modified_by[0]`, with the history shifted, is accepted. Leaving the field unchanged is accepted too, so `fsck_apfs` does not require a stamp; the design keeps it for identification.
 - **Empty leaves**: not accepted. The design's interim rule, never removing the last record of a leaf, is safe, and so is removing the emptied leaf.
 - **Block 0 at unmount**: a commit that leaves block 0 stale passes `fsck_apfs` and mounts (`noblock0`), so the design's choice to rewrite block 0 only at unmount is accepted. Mount takes the newest checkpoint.
-- **The event log**: no gap or rescan was logged. The VM run on macOS 27, before the VMs became unusable, mounted `events` without complaint. fseventsd's log showed only `NO-UUID-UNKNOWN-DEVICE` lines, the same as `events-control`, which has no commit of ours. Spotlight, with indexing turned on for the volume, found `russet-accept`. That run's raw output was removed by a later run's cleanup before it was committed; the summary here is from its analysis. On main-mac the volume got no `.fseventsd` and Spotlight was not tested, since turning indexing on needs root. Finder was not tested: the harness has no GUI session, and an AppleEvent to it only times out.
+- **The event log**: no gap or rescan was logged. The VM run on macOS 27, before the VMs became unusable, mounted `events` without complaint. fseventsd's log showed only `NO-UUID-UNKNOWN-DEVICE` lines, the same as `events-control`, which has no commit of ours. Spotlight, with indexing turned on for the volume, found `russet-accept`. That run's raw output was removed by a later run's cleanup before it was committed; the summary here is from its analysis. The macOS 26 run found the same, and its output is in `results/russet-macos26.txt`. On main-mac the volume got no `.fseventsd` and Spotlight was not tested, since turning indexing on needs root. Finder was not tested: the harness has no GUI session, and an AppleEvent to it only times out.
 - Also accepted without comment: our nodes' table-of-contents sizes (Apple's steps of eight entries), empty free lists, the two xid copies in the volume superblock's undocumented tail set to the new xid, `nx_counters[0]` raised by the objects written, ghost entries for one-block free-queue extents, and our choice of pool blocks and data-ring slots.
 
 ## Adjustments the writer must make
@@ -98,6 +117,6 @@ cargo test --release -p russet-accept crash_judging_rate -- --ignored --nocaptur
 
 ## macOS 26, and the harness on the way
 
-The macOS 26 pass has not run. VMPal on main-mac stopped finishing VM operations. After a forced stop of `russet-macos27` at 02:03 UTC, that VM stayed in "starting", and VMPal then gave up on reverting `russet-macos26` after 10 minutes, twice. Juan asked that VMPal not be restarted, so the pass waits for it.
+The macOS 26 pass waited for VMPal on main-mac, which stopped finishing VM operations. After a forced stop of `russet-macos27` at 02:03 UTC, that VM stayed in "starting", and VMPal then gave up on reverting `russet-macos26` after 10 minutes, twice. Once VMPal was restarted, `russet-macos26` booted, but its VMPal Tools no longer connected. The harness now starts and stops the VMs over SSH, without the Tools (pull request 112), and the pass then ran in the VM.
 
 The macOS 27 pass ran on main-mac itself instead. `host.sh` runs `guest.sh` there as the machine's user, without sudo, in a run folder under `/Volumes/ExtendedStorage/development/russet-harness/` that it deletes at the end. It attaches only its own images, with `-noautofsck`, and detaches them in a trap. diskarbitrationd on main-mac refuses a mount point inside ExtendedStorage (status `0xF8DA000A`), so `guest.sh` falls back to the volume's default place under `/Volumes`. During this experiment, the VM's shutdown hung twice after the `events` step. That step had turned Spotlight indexing on for a mounted image and sent Finder an AppleEvent, so `guest.sh` no longer asks Finder and turns indexing off before unmounting.
