@@ -223,6 +223,7 @@ impl Tree {
         if let Some(i) = self.root_mut().info.as_mut() {
             i.key_count -= 1;
         }
+        self.fix_separators(&path);
         Ok(v)
     }
 
@@ -233,8 +234,9 @@ impl Tree {
         }
     }
 
-    /// Keeps each index entry's key equal to its child's first key where an insert at
-    /// the front of a child lowered it.
+    /// Keeps each index entry's key equal to its child's first key, as `fsck_apfs`
+    /// requires ("minkey is less than index 0 (should be equal)"), after a change at the
+    /// front of a child. An empty child keeps its entry's key.
     fn fix_separators(&mut self, path: &[(u64, usize)]) {
         for w in (1..path.len()).rev() {
             let (cid, _) = path[w];
@@ -243,7 +245,7 @@ impl Tree {
                 continue;
             };
             let p = self.nodes.get_mut(&pid).expect("parent");
-            if (self.cmp)(&first, &p.entries[pi].0) == Ordering::Less {
+            if p.entries[pi].0 != first {
                 p.entries[pi].0 = first;
                 self.dirty.insert(pid);
             }

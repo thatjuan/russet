@@ -9,7 +9,7 @@
 # revert, push guest.sh, check and write every variant on macOS, and make the file-events
 # variant: plain-ci mounted read-write and written once on macOS, so that it has a
 # .fseventsd log, pulled back, given the base commit here, and checked on macOS with
-# guest.sh's "events" step. Pulls ~/out into target/experiments/acceptance/<vm>/ and shuts
+# guest.sh's "events" step, and the same image without our commit as a control. Pulls ~/out into target/experiments/acceptance/<vm>/ and shuts
 # the VM down. analyze.py then writes results/<vm>.txt and .json beside this script.
 set -euo pipefail
 # A shell started by ssh may not have rustup's cargo on its PATH.
@@ -56,11 +56,17 @@ for vm in "$@"; do
 			"$vmsh" run "$vm" bash -c 'c=$(~/harness/attach.sh "$1") && m=$(~/harness/mount.sh -w "${c}s1") &&
 				echo before | sudo tee "$m/mac-before" >/dev/null && diskutil unmount "$m" >/dev/null && ~/harness/detach.sh "$1"' _ "$src" &&
 			"$vmsh" pull "$vm" "$src" "$out/pulled" &&
+			cp "$out/pulled/events-src.img" "$out/pulled-src.img" &&
 			mv "$out/pulled/events-src.img" "$out/events.img" &&
 			"$bin/accept" "$out/events.img" base >"$out/events.accept.txt" &&
 			{ "$bin/russet" check "$out/events.img" >"$out/events.check.txt" || true; } &&
 			img=$("$vmsh" push "$vm" "$out/events.img") &&
 			"$vmsh" run "$vm" bash "$g" "$img" events events || ok=no
+		# The control: the same image as macOS left it, without our commit.
+		echo "$vm: events-control"
+		cp "$out/pulled-src.img" "$out/events-control.img" 2>/dev/null || true
+		[[ $ok == yes ]] && img=$("$vmsh" push "$vm" "$out/events-control.img") &&
+			"$vmsh" run "$vm" bash "$g" "$img" events-control events || ok=no
 	fi
 	[[ $ok == yes ]] && { "$vmsh" run "$vm" tar -C out -czf - . | tar -C "$out" -xmzf - || ok=no; }
 	"$vmsh" stop "$vm"

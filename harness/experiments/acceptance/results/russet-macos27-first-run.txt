@@ -1,0 +1,233 @@
+russet-macos27: acceptance variants of plain-ci
+
+== base: 1 commits, xids [5, 5]
+  russet check before: ['0 findings']
+  fsck before: status 8 ['** The volume /dev/rdisk6s1 with UUID DEC24A23-E668-4095-88F0-3C01438E6989 was found to be corrupt and cannot be repaired.', '** The container /dev/rdisk6 could not be verified completely.']
+    error: btn: oid (958), xid (5), type (0x40000003), subtype (0xb), flags (0x6) level (0)
+    error: btn: invalid key order: minkey is less than index 0 (should be equal)
+    Object map is invalid.
+  mounted: True, russet-accept listed: True
+  macOS wrote: created mac-new; appended to russet-accept; deleted files/size-4097; 40 synced files; Volume PlainCI on disk6s1 unmounted
+  fsck after: status 0 ['** The volume /dev/rdisk6s1 with UUID DEC24A23-E668-4095-88F0-3C01438E6989 appears to be OK.', '** The container /dev/rdisk6 appears to be OK.']
+  russet check after: ['0 findings']
+  main queue before: {'xid': 5, 'count': 24, 'nodes': 1, 'limit': 6, 'ours': 12}
+  main queue after: {'xid': 49, 'count': 357, 'nodes': 1, 'ours_still_queued': 0}
+  read after: {'russet-accept': 'written by macOS\n', 'split entries': None, 'mac-new': True}
+
+== noblock0: 1 commits, xids [5, 5]
+  russet check before: ['0 findings']
+  fsck before: status 8 ['** The volume /dev/rdisk6s1 with UUID DEC24A23-E668-4095-88F0-3C01438E6989 was found to be corrupt and cannot be repaired.', '** The container /dev/rdisk6 could not be verified completely.']
+    error: btn: oid (958), xid (5), type (0x40000003), subtype (0xb), flags (0x6) level (0)
+    error: btn: invalid key order: minkey is less than index 0 (should be equal)
+    Object map is invalid.
+  mounted: True, russet-accept listed: True
+  macOS wrote: created mac-new; appended to russet-accept; deleted files/size-4097; 40 synced files; Volume PlainCI on disk6s1 unmounted
+  fsck after: status 0 ['** The volume /dev/rdisk6s1 with UUID DEC24A23-E668-4095-88F0-3C01438E6989 appears to be OK.', '** The container /dev/rdisk6 appears to be OK.']
+  russet check after: ['0 findings']
+  main queue before: {'xid': 5, 'count': 24, 'nodes': 1, 'limit': 6, 'ours': 12}
+  main queue after: {'xid': 49, 'count': 357, 'nodes': 1, 'ours_still_queued': 0}
+  read after: {'russet-accept': 'written by macOS\n', 'split entries': None, 'mac-new': True}
+
+== nostamp: 1 commits, xids [5, 5]
+  russet check before: ['0 findings']
+  fsck before: status 8 ['** The volume /dev/rdisk6s1 with UUID DEC24A23-E668-4095-88F0-3C01438E6989 was found to be corrupt and cannot be repaired.', '** The container /dev/rdisk6 could not be verified completely.']
+    error: btn: oid (958), xid (5), type (0x40000003), subtype (0xb), flags (0x6) level (0)
+    error: btn: invalid key order: minkey is less than index 0 (should be equal)
+    Object map is invalid.
+  mounted: True, russet-accept listed: True
+  macOS wrote: created mac-new; appended to russet-accept; deleted files/size-4097; 40 synced files; Volume PlainCI on disk6s1 unmounted
+  fsck after: status 0 ['** The volume /dev/rdisk6s1 with UUID DEC24A23-E668-4095-88F0-3C01438E6989 appears to be OK.', '** The container /dev/rdisk6 appears to be OK.']
+  russet check after: ['0 findings']
+  main queue before: {'xid': 5, 'count': 24, 'nodes': 1, 'limit': 6, 'ours': 12}
+  main queue after: {'xid': 49, 'count': 357, 'nodes': 1, 'ours_still_queued': 0}
+  read after: {'russet-accept': 'written by macOS\n', 'split entries': None, 'mac-new': True}
+
+== many: 200 commits, xids [5, 204]
+  russet check before: ['0 findings']
+  fsck before: status 8 ['** The volume /dev/rdisk6s1 with UUID DEC24A23-E668-4095-88F0-3C01438E6989 was found to be corrupt and cannot be repaired.', '** The container /dev/rdisk6 could not be verified completely.']
+    error: btn: oid (3061), xid (204), type (0x40000003), subtype (0xb), flags (0x6) level (0)
+    error: btn: invalid key order: minkey is less than index 0 (should be equal)
+    Object map is invalid.
+  mounted: True, russet-accept listed: False
+  macOS wrote: created mac-new; deleted files/size-4097; 40 synced files; Volume PlainCI on disk6s1 unmounted
+  fsck after: status 0 ['** The volume /dev/rdisk6s1 with UUID DEC24A23-E668-4095-88F0-3C01438E6989 appears to be OK.', '** The container /dev/rdisk6 appears to be OK.']
+  russet check after: ['0 findings']
+  main queue before: {'xid': 204, 'count': 2112, 'nodes': 4, 'limit': 6, 'ours': 2100}
+  main queue after: {'xid': 248, 'count': 447, 'nodes': 1, 'ours_still_queued': 0}
+  read after: {'russet-accept': None, 'split entries': None, 'mac-new': True}
+
+== split: 1 commits, xids [5, 5]
+  russet check before: ['0 findings']
+  fsck before: status 8 ['** The volume /dev/rdisk6s1 with UUID DEC24A23-E668-4095-88F0-3C01438E6989 was found to be corrupt and cannot be repaired.', '** The container /dev/rdisk6 could not be verified completely.']
+    error: btn: oid (961), xid (5), type (0x40000003), subtype (0xb), flags (0x6) level (0)
+    error: btn: invalid key order: minkey is less than index 0 (should be equal)
+    Object map is invalid.
+  mounted: True, russet-accept listed: False, /split entries: 38
+  macOS wrote: created mac-new; deleted files/size-4097; 40 synced files; Volume PlainCI on disk6s1 unmounted
+  fsck after: status 8 ['** The container /dev/rdisk6 appears to be OK.']
+    warning: inode (id 5130): need to set internal_flags 0x8000
+    warning: inode (id 5131): need to set internal_flags 0x8000
+    warning: inode (id 5132): need to set internal_flags 0x8000
+    warning: inode (id 5133): need to set internal_flags 0x8000
+    warning: inode (id 5134): need to set internal_flags 0x8000
+    warning: inode (id 5135): need to set internal_flags 0x8000
+    warning: inode (id 5136): need to set internal_flags 0x8000
+    warning: inode (id 5137): need to set internal_flags 0x8000
+    warning: inode (id 5138): need to set internal_flags 0x8000
+    warning: inode (id 5139): need to set internal_flags 0x8000
+    warning: inode (id 5140): need to set internal_flags 0x8000
+    warning: inode (id 5141): need to set internal_flags 0x8000
+    warning: inode (id 5142): need to set internal_flags 0x8000
+    warning: inode (id 5143): need to set internal_flags 0x8000
+    warning: inode (id 5144): need to set internal_flags 0x8000
+    warning: inode (id 5145): need to set internal_flags 0x8000
+    warning: inode (id 5146): need to set internal_flags 0x8000
+    warning: inode (id 5147): need to set internal_flags 0x8000
+    warning: inode (id 5148): need to set internal_flags 0x8000
+    warning: inode (id 5149): need to set internal_flags 0x8000
+    warning: inode (id 5150): need to set internal_flags 0x8000
+    warning: inode (id 5151): need to set internal_flags 0x8000
+    warning: inode (id 5152): need to set internal_flags 0x8000
+    warning: inode (id 5153): need to set internal_flags 0x8000
+    warning: inode (id 5154): need to set internal_flags 0x8000
+    warning: inode (id 5155): need to set internal_flags 0x8000
+    warning: inode (id 5156): need to set internal_flags 0x8000
+    warning: inode (id 5157): need to set internal_flags 0x8000
+    warning: inode (id 5158): need to set internal_flags 0x8000
+    warning: inode (id 5159): need to set internal_flags 0x8000
+    warning: inode (id 5160): need to set internal_flags 0x8000
+    warning: inode (id 5161): need to set internal_flags 0x8000
+    warning: inode (id 5162): need to set internal_flags 0x8000
+    warning: inode (id 5163): need to set internal_flags 0x8000
+    warning: inode (id 5164): need to set internal_flags 0x8000
+    warning: inode (id 5165): need to set internal_flags 0x8000
+    warning: inode (id 5166): need to set internal_flags 0x8000
+    warning: inode (id 5167): need to set internal_flags 0x8000
+    warning: need to set flags (0x8000) in inode (object-id 5130)
+    38 failures and 0 warnings issued; failing execution as requested.
+  russet check after: ['0 findings']
+  main queue before: {'xid': 5, 'count': 25, 'nodes': 1, 'limit': 6, 'ours': 13}
+  main queue after: {'xid': 48, 'count': 357, 'nodes': 1, 'ours_still_queued': 0}
+  read after: {'russet-accept': None, 'split entries': 38, 'mac-new': True}
+
+== single: 2 commits, xids [5, 6]
+  russet check before: ['0 findings']
+  fsck before: status 8 ['** The volume /dev/rdisk6s1 with UUID DEC24A23-E668-4095-88F0-3C01438E6989 was found to be corrupt and cannot be repaired.', '** The container /dev/rdisk6 could not be verified completely.']
+    error: btn: oid (971), xid (6), type (0x40000003), subtype (0xb), flags (0x6) level (0)
+    error: btn: invalid key order: minkey is less than index 0 (should be equal)
+    Object map is invalid.
+  mounted: True, russet-accept listed: False, /split entries: 20
+  macOS wrote: created mac-new; deleted files/size-4097; 40 synced files; Volume PlainCI on disk6s1 unmounted
+  fsck after: status 8 ['** The container /dev/rdisk6 appears to be OK.']
+    warning: inode (id 5130): need to set internal_flags 0x8000
+    warning: inode (id 5131): need to set internal_flags 0x8000
+    warning: inode (id 5132): need to set internal_flags 0x8000
+    warning: inode (id 5133): need to set internal_flags 0x8000
+    warning: inode (id 5134): need to set internal_flags 0x8000
+    warning: inode (id 5135): need to set internal_flags 0x8000
+    warning: inode (id 5136): need to set internal_flags 0x8000
+    warning: inode (id 5137): need to set internal_flags 0x8000
+    warning: inode (id 5138): need to set internal_flags 0x8000
+    warning: inode (id 5139): need to set internal_flags 0x8000
+    warning: inode (id 5140): need to set internal_flags 0x8000
+    warning: inode (id 5141): need to set internal_flags 0x8000
+    warning: inode (id 5142): need to set internal_flags 0x8000
+    warning: inode (id 5143): need to set internal_flags 0x8000
+    warning: inode (id 5144): need to set internal_flags 0x8000
+    warning: inode (id 5145): need to set internal_flags 0x8000
+    warning: inode (id 5146): need to set internal_flags 0x8000
+    warning: inode (id 5147): need to set internal_flags 0x8000
+    warning: inode (id 5148): need to set internal_flags 0x8000
+    warning: inode (id 5149): need to set internal_flags 0x8000
+    warning: need to set flags (0x8000) in inode (object-id 5130)
+    20 failures and 0 warnings issued; failing execution as requested.
+  russet check after: ['0 findings']
+  main queue before: {'xid': 6, 'count': 35, 'nodes': 1, 'limit': 6, 'ours': 23}
+  main queue after: {'xid': 50, 'count': 354, 'nodes': 1, 'ours_still_queued': 0}
+  read after: {'russet-accept': None, 'split entries': 20, 'mac-new': True}
+
+== empty: 2 commits, xids [5, 6]
+  russet check before: ['0 findings']
+  fsck before: status 8 ['** The volume /dev/rdisk6s1 with UUID DEC24A23-E668-4095-88F0-3C01438E6989 was found to be corrupt and cannot be repaired.', '** The container /dev/rdisk6 could not be verified completely.']
+    error: btn: oid (971), xid (6), type (0x40000003), subtype (0xb), flags (0x6) level (0)
+    error: btn: invalid key order: minkey is less than index 0 (should be equal)
+    Object map is invalid.
+  mounted: True, russet-accept listed: False, /split entries: 19
+  macOS wrote: created mac-new; deleted files/size-4097; 40 synced files; Volume PlainCI on disk6s1 unmounted
+  fsck after: status 8 ['** The container /dev/rdisk6 appears to be OK.']
+    warning: inode (id 5130): need to set internal_flags 0x8000
+    warning: inode (id 5131): need to set internal_flags 0x8000
+    warning: inode (id 5132): need to set internal_flags 0x8000
+    warning: inode (id 5133): need to set internal_flags 0x8000
+    warning: inode (id 5134): need to set internal_flags 0x8000
+    warning: inode (id 5135): need to set internal_flags 0x8000
+    warning: inode (id 5136): need to set internal_flags 0x8000
+    warning: inode (id 5137): need to set internal_flags 0x8000
+    warning: inode (id 5138): need to set internal_flags 0x8000
+    warning: inode (id 5139): need to set internal_flags 0x8000
+    warning: inode (id 5140): need to set internal_flags 0x8000
+    warning: inode (id 5141): need to set internal_flags 0x8000
+    warning: inode (id 5142): need to set internal_flags 0x8000
+    warning: inode (id 5143): need to set internal_flags 0x8000
+    warning: inode (id 5144): need to set internal_flags 0x8000
+    warning: inode (id 5145): need to set internal_flags 0x8000
+    warning: inode (id 5146): need to set internal_flags 0x8000
+    warning: inode (id 5147): need to set internal_flags 0x8000
+    warning: inode (id 5148): need to set internal_flags 0x8000
+    warning: need to set flags (0x8000) in inode (object-id 5130)
+    19 failures and 0 warnings issued; failing execution as requested.
+  russet check after: ['0 findings']
+  main queue before: {'xid': 6, 'count': 35, 'nodes': 1, 'limit': 6, 'ours': 23}
+  main queue after: {'xid': 50, 'count': 353, 'nodes': 1, 'ours_still_queued': 0}
+  read after: {'russet-accept': None, 'split entries': 19, 'mac-new': True}
+
+== events: 1 commits, xids [7, 7]
+  russet check before: ['0 findings']
+  fsck before: status 8 ['** The volume /dev/rdisk6s1 with UUID DEC24A23-E668-4095-88F0-3C01438E6989 was found to be corrupt and cannot be repaired.', '** The container /dev/rdisk6 could not be verified completely.']
+    error: btn: oid (979), xid (7), type (0x40000003), subtype (0xb), flags (0x6) level (0)
+    error: btn: invalid key order: minkey is less than index 0 (should be equal)
+    Object map is invalid.
+  mounted: True, russet-accept listed: True
+  macOS wrote: created mac-new; appended to russet-accept; deleted files/size-4097; 40 synced files; Volume PlainCI on disk6s1 unmounted
+  fsck after: status 0 ['** The volume /dev/rdisk6s1 with UUID DEC24A23-E668-4095-88F0-3C01438E6989 appears to be OK.', '** The container /dev/rdisk6 appears to be OK.']
+  russet check after: ['0 findings']
+  main queue before: {'xid': 7, 'count': 41, 'nodes': 1, 'limit': 6, 'ours': 12}
+  main queue after: {'xid': 86, 'count': 668, 'nodes': 1, 'ours_still_queued': 0}
+  read after: {'russet-accept': 'written by macOS\n', 'split entries': None, 'mac-new': True}
+  events:
+    --- mdutil
+    /System/Volumes/Data/Users/russet/mnt/events:
+    	Indexing enabled. 
+    --- mdfind russet-accept
+    2026-11-24 15:51:45.931 mdfind[1235:7841] [UserQueryParser] Loading keywords and predicates for locale "en_US"
+    2026-11-24 15:51:45.931 mdfind[1235:7841] [UserQueryParser] Loading keywords and predicates for locale "en"
+    /Users/russet/mnt/events/russet-accept
+    --- mdfind mac-new
+    2026-11-24 15:51:45.958 mdfind[1236:7847] [UserQueryParser] Loading keywords and predicates for locale "en_US"
+    2026-11-24 15:51:45.958 mdfind[1236:7847] [UserQueryParser] Loading keywords and predicates for locale "en"
+    --- Finder
+    33:37: execution error: Finder got an error: AppleEvent timed out. (-1712)
+    --- .fseventsd after
+    total 24
+    drwx------+  5 root    staff   160 Nov 24 15:51 .
+    drwxr-xr-x  62 russet  staff  1984 Nov 24 15:51 ..
+    -rw-------   1 root    staff    69 Nov 24 15:51 00000000002ee759
+    -rw-------   1 root    staff    71 Nov 24 15:51 00000000002ee75a
+    -rw-------   1 root    staff    36 Nov 24 15:51 fseventsd-uuid
+  log lines:
+    2026-11-24 15:51:23.053 E  fseventsd[91:114a] [com.apple.fsevents:daemon] NO-UUID-UNKNOWN-DEVICE (di->dev  16777236) (dev 16777239) (flags 0x105) (num_devices 12)
+    2026-11-24 15:51:23.053 E  fseventsd[91:114a] [com.apple.fsevents:daemon] NO-UUID-UNKNOWN-DEVICE (di->dev  16777236) (dev 16777239) (flags 0x105) (num_devices 12)
+
+== events-control: 0 commits, xids None
+  russet check before: None
+  fsck before: status - []
+  mounted: False, russet-accept listed: False
+  macOS wrote: 
+  fsck after: status - []
+  russet check after: None
+  main queue before: None
+  main queue after: None
+  read after: None
+  events:
+  log lines:
+

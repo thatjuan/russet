@@ -17,7 +17,7 @@ import time
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "../../.."))
 BIN = os.path.join(ROOT, "target/debug")
-VARIANTS = ["base", "noblock0", "nostamp", "many", "split", "single", "empty", "events"]
+VARIANTS = ["base", "noblock0", "nostamp", "many", "split", "single", "empty", "events", "events-control"]
 
 
 def read(p, default=""):
@@ -82,10 +82,10 @@ def main():
     rows = []
     for v in VARIANTS:
         d = os.path.join(work, vm, v)
-        if v == "events":
-            before_img = os.path.join(work, vm, "events.img")
-            accepted = read(os.path.join(work, vm, "events.accept.txt"))
-            checked = read(os.path.join(work, vm, "events.check.txt"))
+        if v.startswith("events"):
+            before_img = os.path.join(work, vm, f"{v}.img")
+            accepted = read(os.path.join(work, vm, f"{v}.accept.txt"))
+            checked = read(os.path.join(work, vm, f"{v}.check.txt"))
         else:
             before_img = os.path.join(work, "variants", f"{v}.img")
             accepted = read(os.path.join(work, "variants", f"{v}.accept.txt"))
@@ -112,7 +112,7 @@ def main():
             if qa:
                 row["queue_after"] = {"xid": qa["xid"], "count": qa["count"], "nodes": qa["nodes"],
                                       "ours_still_queued": mine(qa)}
-        if v == "events":
+        if v.startswith("events"):
             row["events"] = read(os.path.join(d, "events.txt")).strip()
             log = read(os.path.join(d, "log.txt"))
             row["log"] = [l for l in log.splitlines()
@@ -138,7 +138,7 @@ def main():
         out.append(f"  main queue before: {r.get('queue_before')}")
         out.append(f"  main queue after: {r.get('queue_after')}")
         out.append(f"  read after: {r.get('read_after')}")
-        if r["variant"] == "events":
+        if r["variant"].startswith("events"):
             out.append("  events:")
             out += [f"    {l}" for l in r["events"].splitlines()]
             out.append("  log lines:")
