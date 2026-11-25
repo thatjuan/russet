@@ -1,6 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
+use zerocopy::IntoBytes;
+
 use crate::btree::KeyCmp;
 use crate::cache::{SMALL_NODE_BYTES, node_cache};
 use crate::catalog::compare_keys;
@@ -9,7 +11,7 @@ use crate::names::NameRule;
 use crate::ondisk::object::{OBJ_PHYSICAL, OBJ_STORAGE_MASK, TYPE_OMAP};
 use crate::ondisk::omap::{OmapKey, OmapVal};
 use crate::ondisk::volume::{FS_UNENCRYPTED, INCOMPAT_SEALED_VOLUME};
-use crate::ondisk::{ObjHeader, parse};
+use crate::ondisk::{ApfsSuperblock, ObjHeader, parse};
 use crate::{Container, Result, Volume, corrupt, omap};
 
 use super::allocation::Allocation;
@@ -87,23 +89,16 @@ pub(super) fn check(
     check.placed(from, to, oid, "volume superblock")?;
     let old_sb = read_volume_superblock(old.blocks(), from)?;
     let new_sb = read_volume_superblock(new.blocks(), to)?;
-    if old_sb.uuid != new_sb.uuid
-        || old_sb.header.oid.get() != oid
+    if old_sb.header.oid.get() != oid
         || new_sb.header.oid.get() != oid
         || old_sb.header.xid.get() > old.xid()
         || new_sb.header.xid.get() != new.xid()
-        || old_sb.fs_flags != new_sb.fs_flags
         || old_sb.fs_flags.get() & FS_UNENCRYPTED == 0
         || old_sb.num_snapshots.get() != 0
-        || new_sb.num_snapshots.get() != 0
-        || old_sb.incompatible_features != new_sb.incompatible_features
         || new_sb.incompatible_features.get() & INCOMPAT_SEALED_VOLUME != 0
-        || new_sb.snap_meta_tree_oid != old_sb.snap_meta_tree_oid
-        || new_sb.snap_meta_tree_type != old_sb.snap_meta_tree_type
-        || new_sb.extentref_tree_type != old_sb.extentref_tree_type
         || new_sb.extentref_tree_type.get() & OBJ_STORAGE_MASK != OBJ_PHYSICAL
-        || new_sb.root_tree_type != old_sb.root_tree_type
         || new_sb.root_tree_type.get() & OBJ_STORAGE_MASK != 0
+        || !same_volume(&old_sb, &new_sb)
     {
         return Err(corrupt(
             "candidate volume identity, storage or feature flags",
@@ -193,6 +188,24 @@ pub(super) fn check(
         new.block_size(),
         check.findings,
     )?;
+    if old_sb
+        .total_blocks_alloced
+        .get()
+        .checked_add(count(&new_data))
+        != Some(new_sb.total_blocks_alloced.get())
+        || old_sb
+            .total_blocks_freed
+            .get()
+            .checked_add(count(&old_data))
+            != Some(new_sb.total_blocks_freed.get())
+    {
+        check.findings.add(
+            Invariant::Counts,
+            Some(to),
+            Some(oid),
+            "volume data block history disagrees with the data extent delta".into(),
+        );
+    }
     check.removed.extend(old_data);
     check.added.extend(new_data);
     let was = count(&check.removed).saturating_sub((old_container_blocks as u64).saturating_add(1));
@@ -214,6 +227,25 @@ pub(super) fn check(
     check.reconcile();
     operations(&volume, expected, check.findings);
     Ok(())
+}
+
+fn same_volume(old: &ApfsSuperblock, new: &ApfsSuperblock) -> bool {
+    let mut identity = new.clone();
+    identity.header.checksum = old.header.checksum;
+    identity.header.xid = old.header.xid;
+    identity.omap_oid = old.omap_oid;
+    identity.extentref_tree_oid = old.extentref_tree_oid;
+    identity.alloc_count = old.alloc_count;
+    identity.total_blocks_alloced = old.total_blocks_alloced;
+    identity.total_blocks_freed = old.total_blocks_freed;
+    identity.last_mod_time = old.last_mod_time;
+    identity.modified_by = old.modified_by;
+    identity.next_obj_id = old.next_obj_id;
+    identity.num_files = old.num_files;
+    identity.num_directories = old.num_directories;
+    identity.num_symlinks = old.num_symlinks;
+    identity.num_other_fsobjects = old.num_other_fsobjects;
+    identity.as_bytes() == old.as_bytes()
 }
 
 struct Check<'a> {

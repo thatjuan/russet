@@ -60,6 +60,8 @@ pub(super) struct DeltaWalk {
     pub records: Vec<(Vec<u8>, Vec<u8>)>,
     frontier: Vec<Pending>,
     counts: (u64, u64),
+    node_size: u64,
+    sizes: Option<FixedSizes>,
 }
 
 impl DeltaWalk {
@@ -80,6 +82,19 @@ impl DeltaWalk {
                     tree.what
                 ),
             );
+        } else {
+            for (new, old) in self.frontier.iter().zip(&old.frontier) {
+                if let Some(high) = &new.high
+                    && old
+                        .high
+                        .as_ref()
+                        .is_none_or(|was| (tree.cmp)(high, was).is_lt())
+                {
+                    // A neighboring edit tightened this subtree's upper bound.
+                    // Only its right edge can cross the new boundary.
+                    tree.check_right_edge(new, self.node_size, self.sizes, findings);
+                }
+            }
         }
         let agrees = |new: u64, old: u64, seen: usize, was: usize| {
             new.checked_sub(seen as u64)
@@ -155,6 +170,8 @@ impl Tree<'_> {
             }),
         };
         let len = u64::from(info.node_size.get());
+        result.node_size = len;
+        result.sizes = sizes;
         result.counts = (info.node_count.get(), info.key_count.get());
         let mut seen = HashSet::new();
         let mut stack = vec![(
@@ -241,6 +258,38 @@ impl Tree<'_> {
             }
         }
         result
+    }
+
+    fn check_right_edge(
+        &self,
+        boundary: &Pending,
+        node_size: u64,
+        sizes: Option<FixedSizes>,
+        findings: &mut Findings,
+    ) {
+        let mut pending = Pending {
+            oid: boundary.oid,
+            level: boundary.level,
+            low: boundary.low.clone(),
+            high: boundary.high.clone(),
+        };
+        while let Some((addr, node)) = self.load(&pending, node_size, sizes, findings) {
+            self.check_header(&node, &pending, addr, findings);
+            self.check_keys(&node, &pending, addr, findings);
+            if node.is_leaf() || node.level() == 0 {
+                break;
+            }
+            let last = node.len().saturating_sub(1);
+            let (Some(oid), Some(low)) = (node.child(last), node.key(last)) else {
+                break;
+            };
+            pending = Pending {
+                oid,
+                level: node.level().saturating_sub(1),
+                low: low.to_vec(),
+                high: pending.high,
+            };
+        }
     }
 
     /// A virtual child can be remapped without rewriting its ancestors. Route each

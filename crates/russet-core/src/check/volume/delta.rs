@@ -96,6 +96,29 @@ pub(in crate::check) fn check(
     }
     // Read only the streams whose records changed. Unchanged streams may be large.
     for (&stream, ds) in &streams {
+        let refs = volume.catalog().get(&plain_key(stream, TYPE_DSTREAM_ID))?;
+        if refs
+            .as_deref()
+            .and_then(<[u8]>::first_chunk::<4>)
+            .copied()
+            .map(u32::from_le_bytes)
+            != Some(1)
+        {
+            findings.add(
+                Invariant::Streams,
+                None,
+                Some(stream),
+                "changed data stream must have one reference".into(),
+            );
+        }
+        if ds.default_crypto_id.get() != 0 {
+            findings.add(
+                Invariant::Crypto,
+                None,
+                Some(stream),
+                "plain data stream has a default crypto ID".into(),
+            );
+        }
         new.extents.remove(&stream);
         let key = plain_key(stream, TYPE_FILE_EXTENT);
         volume.catalog().scan(&key, |key, value, at| {
@@ -265,9 +288,10 @@ fn names(
         }
     }
     for (&id, inode) in &new.inodes {
-        let fork = named_key(id, TYPE_XATTR, RESOURCE_FORK_EA_NAME)
-            .is_some_and(|key| volume.catalog().get(&key).is_ok_and(|v| v.is_some()));
-        if !fork && inode.internal_flags & INODE_NO_RSRC_FORK == 0 {
+        if inode.internal_flags & INODE_NO_RSRC_FORK == 0
+            && let Some(key) = named_key(id, TYPE_XATTR, RESOURCE_FORK_EA_NAME)
+            && volume.catalog().get(&key)?.is_none()
+        {
             bad(
                 findings,
                 id,

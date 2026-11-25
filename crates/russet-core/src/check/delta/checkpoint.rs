@@ -170,24 +170,28 @@ pub(super) fn mappings(
 }
 
 pub(super) fn geometry(new: &NxSuperblock, old: &NxSuperblock) -> Result<()> {
+    let mut identity = new.clone();
+    identity.header.checksum = old.header.checksum;
+    identity.header.xid = old.header.xid;
+    identity.next_oid = old.next_oid;
+    identity.next_xid = old.next_xid;
+    identity.omap_oid = old.omap_oid;
+    identity.xp_desc_index = old.xp_desc_index;
+    identity.xp_desc_len = old.xp_desc_len;
+    identity.xp_desc_next = old.xp_desc_next;
+    identity.xp_data_index = old.xp_data_index;
+    identity.xp_data_len = old.xp_data_len;
+    identity.xp_data_next = old.xp_data_next;
+    if let (Some(counter), Some(was)) = (identity.counters.first_mut(), old.counters.first()) {
+        *counter = *was;
+    }
     if new.magic.get() != NX_MAGIC
         || new.header.kind() != TYPE_NX_SUPERBLOCK
         || new.header.xid != old.next_xid
         || new.header.xid.get() <= old.header.xid.get()
-        || new.next_xid.get() <= new.header.xid.get()
+        || new.header.xid.get().checked_add(1) != Some(new.next_xid.get())
         || new.next_oid.get() < old.next_oid.get()
-        || new.header.oid != old.header.oid
-        || new.header.type_and_flags != old.header.type_and_flags
-        || new.block_count != old.block_count
-        || new.block_size != old.block_size
-        || new.uuid != old.uuid
-        || new.fs_oid != old.fs_oid
-        || new.spaceman_oid != old.spaceman_oid
-        || new.reaper_oid != old.reaper_oid
-        || new.xp_desc_base != old.xp_desc_base
-        || new.xp_data_base != old.xp_data_base
-        || new.xp_desc_blocks != old.xp_desc_blocks
-        || new.xp_data_blocks != old.xp_data_blocks
+        || identity.as_bytes() != old.as_bytes()
     {
         return Err(corrupt("candidate superblock geometry or identity", 0));
     }
