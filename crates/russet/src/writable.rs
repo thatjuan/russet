@@ -47,10 +47,14 @@ pub fn hold(device: &Path) -> Result<FileDevice<ReadWrite>, Access> {
     })
 }
 
+/// Identifies block devices, including macOS raw disk nodes for write eligibility.
 #[cfg(unix)]
 pub(crate) fn is_block_device(path: &Path) -> bool {
     use std::os::unix::fs::FileTypeExt;
-    std::fs::metadata(path).is_ok_and(|m| m.file_type().is_block_device())
+    std::fs::metadata(path).is_ok_and(|m| {
+        let kind = m.file_type();
+        kind.is_block_device() || (cfg!(target_os = "macos") && kind.is_char_device())
+    })
 }
 
 #[cfg(not(unix))]

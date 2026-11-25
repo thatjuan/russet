@@ -1087,6 +1087,7 @@ dependencies = [
  "quick_cache",
  "rayon",
  "russet-codecs",
+ "russet-darwin",
  "serde_json",
  "sha2",
  "thiserror",
@@ -1102,6 +1103,13 @@ dependencies = [
  "flate2",
  "russet-core",
  "zerocopy",
+]
+
+[[package]]
+name = "russet-darwin"
+version = "0.1.0"
+dependencies = [
+ "libc",
 ]
 
 [[package]]
