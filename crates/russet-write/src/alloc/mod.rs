@@ -9,6 +9,7 @@ mod queue;
 mod ranges;
 mod space;
 
+use std::collections::BTreeSet;
 use std::ops::Range;
 
 use russet_core::Container;
@@ -162,6 +163,9 @@ impl Allocator {
             .free_queues
             .get(SFQ_IP)
             .ok_or(Error::Corrupt("pool queue"))?;
+        if pool_ref.tree_oid.get() != 0 && pool_ref.tree_oid == main_ref.tree_oid {
+            return Err(Error::Corrupt("the two free queues share a root"));
+        }
         let main_queue = queue_source.load(main_ref)?;
         let queued_main = main_queue.runs(container.block_count())?;
         for range in fixed.iter() {
@@ -208,10 +212,12 @@ impl Allocator {
         })
     }
 
+    /// The next transaction identifier supplied by the committed superblock.
     pub fn xid(&self) -> u64 {
         self.xid
     }
 
+    /// Starting values for the caller's accounting of candidate metadata and data.
     pub fn committed_counts(&self) -> AllocationCounts {
         self.counts
     }
@@ -334,10 +340,16 @@ impl Allocator {
         self.pool.queue.check_pool_limit()?;
         writes.push(self.pool.rotate(self.xid, &mut self.sm, &self.layout)?);
         let mut objects = Vec::new();
+        let mut ids = BTreeSet::new();
         let mut retired_queue_nodes = Vec::new();
         for queue in [&mut self.pool.queue, &mut self.main_queue] {
             retired_queue_nodes.extend(queue.removed_nodes());
-            objects.extend(queue.encode(self.xid, &mut next_oid, &self.queue_source)?);
+            for object in queue.encode(self.xid, &mut next_oid, &self.queue_source)? {
+                if !ids.insert(object.oid) {
+                    return Err(Error::Corrupt("the free queues share a node"));
+                }
+                objects.push(object);
+            }
         }
         self.layout.update_space_manager(
             &mut self.sm,
