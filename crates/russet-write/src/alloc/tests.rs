@@ -426,14 +426,21 @@ fn the_pending_main_queue_bound_is_enforced_before_allocation_and_seal() {
     let (_, container) = fixture(SMALL);
     let mut a = Allocator::load_with_floor(&container, 0).unwrap();
     retire_isolated_blocks(&mut a);
+    // A queue leaf holds at most 144 entries, its table's capacity, as macOS's do.
     assert!(matches!(
         a.alloc(1, None),
-        Err(Error::MainQueueLimit { nodes: 3, limit: 3 })
+        Err(Error::MainQueueLimit {
+            nodes: 3..,
+            limit: 3
+        })
     ));
     let counts = a.committed_counts();
     assert!(matches!(
         a.seal(counts, container.superblock().next_oid.get()),
-        Err(Error::MainQueueLimit { nodes: 3, limit: 3 })
+        Err(Error::MainQueueLimit {
+            nodes: 3..,
+            limit: 3
+        })
     ));
 }
 

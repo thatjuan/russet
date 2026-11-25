@@ -2,13 +2,14 @@
 
 ## Name
 
-russet - mount APFS volumes on Linux, read-only
+russet - mount APFS volumes on Linux, and write new files to plain ones
 
 ## Synopsis
 
 ```
 russet info <DEVICE> [--json]
 russet mount <DEVICE> <MOUNTPOINT> [OPTIONS]
+russet unmount <MOUNTPOINT>
 russet verify <DEVICE> --manifest <FILE> [OPTIONS]
 russet census <BEFORE> <AFTER> [--json] [--compare <FILE>] [OPTIONS]
 russet check <DEVICE> [--json] [OPTIONS]
@@ -18,7 +19,7 @@ russet --version
 
 ## Description
 
-russet reads Apple File System containers from a block device, a partition, a whole disk with a GUID partition table, or a raw image file. `info` describes a container, `mount` serves one of its volumes read-only over FUSE, `verify` reads a whole volume and compares it with a fixture manifest, `census` lists what changed between two states of one volume, and `check` checks every invariant of a container's metadata.
+russet reads Apple File System containers from a block device, a partition, a whole disk with a GUID partition table, or a raw image file. `info` describes a container, `mount` serves one of its volumes over FUSE, read-only unless asked to write, `unmount` ends a read-write mount, `verify` reads a whole volume and compares it with a fixture manifest, `census` lists what changed between two states of one volume, and `check` checks every invariant of a container's metadata.
 
 `<DEVICE>` is the image file or device. A device node normally belongs to root, so reading one needs root or membership of the group that owns it.
 
@@ -34,7 +35,7 @@ Lists the container (UUID, block size, block count, size, transaction id) and ea
 
 Mounts one volume, or one snapshot of it, on `<MOUNTPOINT>`, an existing directory. Linux only.
 
-The mount is `ro`, `nosuid`, `nodev` and `default_permissions`, with the file-system type `fuse.russet` and the device as its source. Everything that can fail with a usage, unlock or format error is checked before the mount is made, so a failure leaves nothing mounted. Without `--foreground` the command returns once the mount is ready and the server keeps running in the background until the volume is unmounted.
+The mount is `ro` (`rw` with `--read-write` on a volume that may be written), `nosuid`, `nodev` and `default_permissions`, with the file-system type `fuse.russet` and the device as its source. Everything that can fail with a usage, unlock or format error is checked before the mount is made, so a failure leaves nothing mounted. Without `--foreground` the command returns once the mount is ready and the server keeps running in the background until the volume is unmounted.
 
 With no secret option, an encrypted volume's password or personal recovery key is read from the terminal. Every unlock record of the volume is tried, unless `--user` names one.
 
@@ -52,7 +53,7 @@ With no secret option, an encrypted volume's password or personal recovery key i
 | `--cache-mb <N>` | MiB of cache for decoded metadata and per-file state, at least 16. Default: 320. |
 | `--foreground` | Stay attached to the terminal and log to standard error. |
 | `--no-sandbox` | Keep the capabilities and skip the Landlock rules after mounting. For debugging. |
-| `--read-write`, `--read-write=require` | Ask for a writable mount. Each test of the write design is applied first: one volume in the container, no role, snapshots, seal, volume group or encryption, a clean unmount, a writer russet has been tested against, a tested space-manager shape, room on the free queue, at least 64 MiB or 2% of the container free, and an image file nobody else holds. A volume that fails any of them is mounted read-only and every reason is printed. With `=require` the command fails with exit code 6 instead. This version has no writer yet, so every volume is mounted read-only. Not with `--snapshot`. |
+| `--read-write`, `--read-write=require` | Ask for a writable mount. Each test of the write design is applied first: one volume in the container, no role, snapshots, seal, volume group or encryption, a clean unmount, a writer russet has been tested against, a tested space-manager shape, room on the free queue, at least 64 MiB or 2% of the container free, and an image file nobody else holds. A volume that fails any of them is mounted read-only and every reason is printed. With `=require` the command fails with exit code 6 instead. Not with `--snapshot`. See [Writing](#writing). |
 
 At most one of `--passphrase-fd`, `--passphrase-file` and `--key-file` may be given.
 
@@ -67,6 +68,24 @@ A server confined that way cannot unmount, so its parent, the keeper, stays unco
 ### Signals
 
 `SIGTERM`, `SIGINT` and `SIGHUP`, sent to either process, unmount the volume lazily: open files stay readable until they are closed, then both processes exit. `SIGUSR1` makes the server log its request and cache counters. `fusermount3 -u <MOUNTPOINT>`, or `umount` for a mount made by root, also ends both processes.
+
+### Writing
+
+With `--read-write` on an image file whose volume passes every test, the mount is writable within the limits of this version, which creates and never changes what existed before the mount:
+
+- New files, directories and symlinks, anywhere a directory does not keep statistics, with names whose case folding russet can reproduce. They are stored with owner and group 99, macOS's unknown owner, which macOS shows as whoever looks; `chown` of them is accepted and changes nothing.
+- Data written to the new files, and `chmod`, `touch` and growing them with `truncate`.
+- Everything else answers `EPERM`: changing, renaming or removing anything, shrinking a file, hard links, device nodes and FIFOs, and extended attributes.
+
+Writes go to the device as they arrive. The records that make them visible are committed at `fsync` or `fsyncdir`, which return once the commit is on the device; five seconds after the first uncommitted change; one second after writing goes idle; and at unmount. Before the first commit the server saves what it will overwrite to `<image>.russet-rollback`.
+
+A commit that fails, or that would reach the main free queue's bound or the free-space floor, makes the mount read-only: what was not yet committed is lost, and every change answers `EROFS`. At the bound or the floor, mounting the volume once on a Mac releases the queued blocks, and writing can then resume.
+
+A plain `umount` or `fusermount3 -u` of a read-write mount does not wait for the last commit. `russet unmount` does.
+
+## russet unmount
+
+Commits what a read-write mount has staged, writes block 0, unmounts, and returns once the server has exited, asking it over a socket in the user's runtime directory. Linux only. It exits 0 when the last commit succeeded, 1 when it failed (the image then holds the commit before it), and 2 when the mount point has no read-write russet mount of this user. It takes no options.
 
 ## russet verify
 
