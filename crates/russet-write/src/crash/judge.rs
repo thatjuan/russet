@@ -26,6 +26,11 @@ pub enum Verdict {
     LostSync {
         path: String,
     },
+    /// A marker the workload wrote as plaintext is in the state's bytes at `offset`: on
+    /// an encrypted volume, plaintext reached the disk.
+    Plaintext {
+        offset: u64,
+    },
 }
 
 impl Verdict {

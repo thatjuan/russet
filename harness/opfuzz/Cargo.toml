@@ -15,6 +15,7 @@ path = "src/main.rs"
 clap.workspace = true
 flate2 = "1"
 libc = "0.2"
+memchr = "2.8.3"
 rayon = "1.12"
 russet-core = { path = "../../crates/russet-core" }
 russet-damage = { path = "../damage" }
