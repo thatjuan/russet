@@ -33,6 +33,7 @@ pub struct Config {
     pub russet: PathBuf,
     /// Which writer the Linux side uses: `russet` or `noop`.
     pub writer: String,
+    pub release_session_blocks: bool,
 }
 
 /// Where a chain starts and what it does: enough to run it again exactly.
@@ -132,6 +133,7 @@ impl<'a> Chain<'a> {
             "macos_ops": self.cfg.macos_ops,
             "plant": self.plan.plant,
             "writer": self.cfg.writer,
+            "release_session_blocks": self.cfg.release_session_blocks,
             "queue_before_macos": self.queue[0].map(|q| q.blocks),
             "queue_after_macos": self.queue[1].map(|q| q.blocks),
             "russet_queued_before_macos": self.queue[0].map(|q| q.written),

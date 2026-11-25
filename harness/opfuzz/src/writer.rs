@@ -60,16 +60,25 @@ impl<D: WritableDevice + 'static> Writer<D> {
     /// free-space floor, for fixtures smaller than it; such a fixture's `LowFreeSpace`
     /// refusal is waived to match, and its room is measured against `floor`.
     pub fn mount(disk: Arc<D>, floor: u64, waive_floor: bool) -> Result<Self, String> {
+        Self::mount_with_options(disk, floor, waive_floor, commit::Options::default())
+    }
+
+    pub fn mount_with_options(
+        disk: Arc<D>,
+        floor: u64,
+        waive_floor: bool,
+        options: commit::Options,
+    ) -> Result<Self, String> {
         let container = open(disk.clone())?;
         let infos = container.volumes().map_err(show)?;
         let [info] = infos.as_slice() else {
             return Err("expected a single volume".into());
         };
-        let options = eligibility::Options {
+        let eligibility_options = eligibility::Options {
             target: eligibility::Target::ImageFile,
             access: eligibility::Access::Exclusive,
         };
-        let refusals = match eligibility::eligible(&container, info, None, &options) {
+        let refusals = match eligibility::eligible(&container, info, None, &eligibility_options) {
             Ok(_) => Vec::new(),
             Err(refusals) => refusals
                 .into_iter()
@@ -91,7 +100,7 @@ impl<D: WritableDevice + 'static> Writer<D> {
             return Err(format!("not eligible: {}", reasons.join("; ")));
         };
         let mut writer = Self {
-            session: Session::test_device(disk).map_err(show)?,
+            session: Session::test_device_with_options(disk, options).map_err(show)?,
             tx: None,
             created: Vec::new(),
             made: SessionCreated::default(),
