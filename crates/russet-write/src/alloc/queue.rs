@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, VecDeque};
+use std::ops::Range;
 use std::sync::Arc;
 
 use russet_core::device::Blocks;
@@ -12,7 +13,7 @@ use zerocopy::IntoBytes;
 use crate::btree::{MutTree, NodeBuilder, NodeId, Storage, compare_free_queue_keys};
 
 use super::ranges::Runs;
-use super::{Ephemeral, Error, Extent, add, ephemeral, stamp};
+use super::{Ephemeral, Error, Extent, SessionAllocation, add, ephemeral, stamp};
 
 pub(super) const OBJ_EPHEMERAL: u32 = 0x8000_0000;
 
@@ -203,7 +204,32 @@ impl Queue {
     }
 
     pub fn append(&mut self, xid: u64, runs: &Runs, source: &QueueSource) -> Result<(), Error> {
-        if runs.is_empty() {
+        self.append_runs(xid, runs.iter(), source)
+    }
+
+    /// A record can be released only as a whole. Split a retirement where it
+    /// crosses from the initial checkpoint's allocations into session allocations.
+    pub fn append_main(
+        &mut self,
+        xid: u64,
+        runs: &Runs,
+        source: &QueueSource,
+        session: Option<&SessionAllocation>,
+    ) -> Result<(), Error> {
+        let Some(session) = session else {
+            return self.append(xid, runs, source);
+        };
+        self.append_runs(xid, session.split_retirements(runs).into_iter(), source)
+    }
+
+    fn append_runs(
+        &mut self,
+        xid: u64,
+        runs: impl Iterator<Item = Range<u64>>,
+        source: &QueueSource,
+    ) -> Result<(), Error> {
+        let mut runs = runs.peekable();
+        if runs.peek().is_none() {
             return Ok(());
         }
         if self.tree.is_none() {
@@ -213,7 +239,7 @@ impl Queue {
             .tree
             .as_mut()
             .ok_or(Error::Corrupt("free queue without its tree"))?;
-        for range in runs.iter() {
+        for range in runs {
             let blocks = range.end.saturating_sub(range.start);
             let new = Freed {
                 xid,
@@ -233,23 +259,58 @@ impl Queue {
         Ok(())
     }
 
+    /// Removes eligible entries in key order, skipping entries that were
+    /// already queued or allocated when this session began.
+    pub fn release_session(
+        &mut self,
+        xid: u64,
+        session: &SessionAllocation,
+    ) -> Result<Runs, Error> {
+        let mut released = Runs::default();
+        let mut kept = VecDeque::new();
+        while let Some(entry) = self.entries.pop_front() {
+            if xid.saturating_sub(entry.xid) < 2 {
+                kept.push_back(entry);
+                kept.append(&mut self.entries);
+                break;
+            }
+            let range = entry
+                .extent
+                .range()
+                .ok_or(Error::Corrupt("empty or overflowing main-queue extent"))?;
+            if entry.xid > session.start_xid && session.initially_free.covers(&range) {
+                self.remove(entry)?;
+                released.insert(range)?;
+            } else {
+                kept.push_back(entry);
+            }
+        }
+        self.entries = kept;
+        Ok(released)
+    }
+
     pub fn release_oldest(&mut self, xid: u64) -> Result<Extent, Error> {
         let oldest = *self.entries.front().ok_or(Error::PoolExhausted)?;
         if xid.checked_sub(oldest.xid).is_none_or(|age| age < 2) {
             return Err(Error::PoolExhausted);
         }
+        self.remove(oldest)?;
+        self.entries.pop_front();
+        Ok(oldest.extent)
+    }
+
+    fn remove(&mut self, entry: Freed) -> Result<(), Error> {
         let count = self
             .block_count
-            .checked_sub(oldest.extent.blocks)
+            .checked_sub(entry.extent.blocks)
             .ok_or(Error::Corrupt("free queue block count"))?;
         let tree = self
             .tree
             .as_mut()
             .ok_or(Error::Corrupt("free queue without its tree"))?;
-        tree.remove(oldest.key().as_bytes())?;
-        self.entries.pop_front();
+        tree.remove(entry.key().as_bytes())?;
         self.block_count = count;
-        Ok(oldest.extent)
+        Ok(())
     }
 
     pub(super) fn nodes(&self) -> u64 {

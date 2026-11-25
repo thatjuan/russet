@@ -503,9 +503,24 @@ pub type Applied = Vec<(Op, Result<(), i32>)>;
 /// the same operations stays in step. A volume eligibility refuses for anything but
 /// room is an error.
 pub fn apply_to_image(image: &std::path::Path, ops: &[Op]) -> Result<Applied, String> {
+    apply_to_image_with_release(image, ops, false)
+}
+
+/// Like `apply_to_image`, with optional session-allocated main-queue release.
+pub fn apply_to_image_with_release(
+    image: &std::path::Path,
+    ops: &[Op],
+    release_session_blocks: bool,
+) -> Result<Applied, String> {
+    if !image.metadata().map_err(show)?.is_file() {
+        return Err("the round trip requires an image file".into());
+    }
     let device = Arc::new(russet_core::FileDevice::open_rw(image).map_err(show)?);
     let floor = russet_write::alloc::free_space_floor(&*open(device.clone())?);
-    let mount = || Writer::mount(device.clone(), floor, false, None);
+    let options = russet_write::commit::Options {
+        release_session_blocks,
+    };
+    let mount = || Writer::mount_with_options(device.clone(), floor, false, options, None);
     let mut writer = mount()?;
     let mut applied = Vec::new();
     for op in ops {

@@ -138,9 +138,9 @@ pub struct WriteStats {
     pub flushes: u64,
 }
 
-/// An image file or block device, read with `pread`. Reads of `DIRECT_MIN` bytes or more
-/// use `O_DIRECT` where the file system allows it, so the kernel does not cache a large
-/// file's bytes a second time beside the mount's own pages. Smaller reads (metadata
+/// An image file or disk device, read with `pread`. On Linux, reads of `DIRECT_MIN` bytes
+/// or more use `O_DIRECT` where the file system allows it, so the kernel does not cache a
+/// large file's bytes a second time beside the mount's own pages. Smaller reads (metadata
 /// nodes, small files, random 4 KiB reads) go through the device's page cache, whose
 /// read-ahead brings in the neighbouring blocks those reads usually want next. It counts
 /// its reads and bytes.
@@ -167,20 +167,22 @@ pub struct DeviceStats {
 
 impl FileDevice {
     /// Opens `path` read-only, twice on Linux: once buffered and once with `O_DIRECT`,
-    /// which is left out when the file system refuses that flag.
+    /// which is left out when the file system refuses that flag. On macOS, the path
+    /// can be either the buffered block device or the raw character device.
     pub fn open(path: impl AsRef<Path>) -> io::Result<Self> {
         Self::open_with(path.as_ref(), File::open(path.as_ref())?, ReadOnly)
     }
 }
 
 impl FileDevice<ReadWrite> {
-    /// Opens `path` read-write, held exclusively: a block device with `O_EXCL`, which
+    /// Opens `path` read-write, held exclusively: on Linux, a block device with `O_EXCL`, which
     /// the kernel refuses while it is mounted or held by another exclusive opener, and
     /// an image file with an exclusive `flock`, which a second `open_rw` fails to take,
     /// from this process or another, until this device is dropped. A process started
     /// while the device is open shares the hold until it executes its program, since it
-    /// starts with a copy of the descriptor. Writes use `O_DIRECT`
-    /// where the file system allows it, as large reads do; `flush` is `fdatasync`.
+    /// starts with a copy of the descriptor. On macOS, only image files can be opened
+    /// for writing. Linux writes use `O_DIRECT` where the file system allows it, as
+    /// large reads do; `flush` is `fdatasync`.
     pub fn open_rw(path: impl AsRef<Path>) -> io::Result<Self> {
         let path = path.as_ref();
         let buffered = Self::open_exclusive(path)?;
@@ -204,10 +206,14 @@ impl FileDevice<ReadWrite> {
 
     #[cfg(not(target_os = "linux"))]
     fn open_exclusive(path: &Path) -> io::Result<File> {
+        #[cfg(target_os = "macos")]
+        require_image(std::fs::metadata(path)?)?;
         let file = std::fs::OpenOptions::new()
             .read(true)
             .write(true)
             .open(path)?;
+        #[cfg(target_os = "macos")]
+        require_image(file.metadata()?)?;
         Self::lock(path, file)
     }
 
@@ -241,12 +247,56 @@ fn held(path: &Path) -> io::Error {
     )
 }
 
+#[cfg(target_os = "macos")]
+fn require_image(metadata: std::fs::Metadata) -> io::Result<()> {
+    if !metadata.is_file() {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "read-write access requires an image file on macOS",
+        ));
+    }
+    Ok(())
+}
+
+#[cfg(not(target_os = "macos"))]
+fn device_len(mut file: &File) -> io::Result<u64> {
+    // On Linux, seeking to the end gives the size of block devices too.
+    file.seek(SeekFrom::End(0))
+}
+
+#[cfg(target_os = "macos")]
+fn device_len(mut file: &File) -> io::Result<u64> {
+    use std::os::fd::AsFd;
+    use std::os::unix::fs::FileTypeExt;
+
+    let kind = file.metadata()?.file_type();
+    if !kind.is_block_device() && !kind.is_char_device() {
+        return file.seek(SeekFrom::End(0));
+    }
+    // Both disk and rdisk nodes report zero from SEEK_END.
+    let (size, count) = russet_darwin::disk_geometry(file.as_fd())?;
+    let size = u64::from(size);
+    if size == 0 {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "disk reported a zero logical sector size",
+        ));
+    }
+    if kind.is_char_device() && !ALIGN_U64.is_multiple_of(size) {
+        return Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            format!("raw disk logical sector size {size} does not divide {ALIGN}"),
+        ));
+    }
+    size.checked_mul(count)
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "disk capacity overflows u64"))
+}
+
 impl<M: Mode> FileDevice<M> {
     /// Builds the device around `buffered`, already opened from `path` in the mode's
     /// way, adding the `O_DIRECT` descriptor on Linux.
     fn open_with(path: &Path, buffered: File, mode: M) -> io::Result<Self> {
-        // Seeking to the end gives the size of block devices too, where metadata says 0.
-        let len = (&buffered).seek(SeekFrom::End(0))?;
+        let len = device_len(&buffered)?;
         let direct = Self::open_direct(path, len)?;
         Ok(Self {
             buffered,
@@ -280,7 +330,7 @@ impl<M: Mode> FileDevice<M> {
         }
     }
 
-    /// Only Linux has `O_DIRECT`.
+    /// Russet uses `O_DIRECT` on Linux only.
     #[cfg(not(target_os = "linux"))]
     fn open_direct(_path: &Path, _len: u64) -> io::Result<Option<File>> {
         Ok(None)

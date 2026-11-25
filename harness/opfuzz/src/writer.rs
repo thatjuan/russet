@@ -65,22 +65,34 @@ impl<D: WritableDevice + 'static> Writer<D> {
         waive_floor: bool,
         key: Option<VolumeKey>,
     ) -> Result<Self, String> {
+        Self::mount_with_options(disk, floor, waive_floor, commit::Options::default(), key)
+    }
+
+    /// `mount` with the session's policy; `key` is an encrypted volume's key.
+    pub fn mount_with_options(
+        disk: Arc<D>,
+        floor: u64,
+        waive_floor: bool,
+        options: commit::Options,
+        key: Option<VolumeKey>,
+    ) -> Result<Self, String> {
         let container = open(disk.clone())?;
         let infos = container.volumes().map_err(show)?;
         let [info] = infos.as_slice() else {
             return Err("expected a single volume".into());
         };
-        let options = eligibility::Options {
+        let eligibility_options = eligibility::Options {
             target: eligibility::Target::ImageFile,
             access: eligibility::Access::Exclusive,
         };
-        let refusals = match eligibility::eligible(&container, info, key.as_ref(), &options) {
-            Ok(_) => Vec::new(),
-            Err(refusals) => refusals
-                .into_iter()
-                .filter(|r| !(waive_floor && matches!(r, Refusal::LowFreeSpace { .. })))
-                .collect(),
-        };
+        let refusals =
+            match eligibility::eligible(&container, info, key.as_ref(), &eligibility_options) {
+                Ok(_) => Vec::new(),
+                Err(refusals) => refusals
+                    .into_iter()
+                    .filter(|r| !(waive_floor && matches!(r, Refusal::LowFreeSpace { .. })))
+                    .collect(),
+            };
         drop(container);
         let full = |r: &Refusal| {
             matches!(
@@ -96,7 +108,7 @@ impl<D: WritableDevice + 'static> Writer<D> {
             return Err(format!("not eligible: {}", reasons.join("; ")));
         };
         let mut writer = Self {
-            session: Session::test_device_keyed(disk, key).map_err(show)?,
+            session: Session::test_device_keyed(disk, options, key).map_err(show)?,
             tx: None,
             created: Vec::new(),
             made: SessionCreated::default(),

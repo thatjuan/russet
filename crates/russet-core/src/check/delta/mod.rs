@@ -4,6 +4,7 @@ mod allocation;
 mod checkpoint;
 pub(super) mod metadata;
 
+use std::ops::Range;
 use std::{collections::BTreeSet, sync::Arc};
 
 use sha2::{Digest, Sha256};
@@ -117,6 +118,19 @@ pub(in crate::check) struct SessionExpectation<'a> {
     pub previously_created: &'a BTreeSet<u64>,
 }
 
+/// The mounted writer's main-queue policy. A release-enabled session supplies
+/// the free space of its starting checkpoint, before any transaction could
+/// allocate or release a block.
+#[derive(Clone, Copy, Default)]
+pub enum MainQueueRelease<'a> {
+    #[default]
+    Disabled,
+    Session {
+        start_xid: u64,
+        initially_free: &'a dyn Fn(Range<u64>) -> bool,
+    },
+}
+
 /// Checks the changed metadata, allocations and staged operations. The committed
 /// checkpoint is the baseline for counts in untouched subtrees. A nonempty report
 /// means the new superblock must not be published.
@@ -135,6 +149,23 @@ pub fn delta_for_session(
     expectation: &Expectation<'_>,
     previously_created: &BTreeSet<u64>,
 ) -> Report {
+    delta_for_session_with_release(
+        candidate,
+        committed,
+        expectation,
+        previously_created,
+        MainQueueRelease::Disabled,
+    )
+}
+
+/// Also checks that the session releases its eligible main-queue entries.
+pub fn delta_for_session_with_release(
+    candidate: &Candidate,
+    committed: &Container,
+    expectation: &Expectation<'_>,
+    previously_created: &BTreeSet<u64>,
+    release: MainQueueRelease<'_>,
+) -> Report {
     let mut findings = Findings::default();
     check(
         candidate,
@@ -143,6 +174,7 @@ pub fn delta_for_session(
             operations: expectation,
             previously_created,
         },
+        release,
         &mut findings,
     );
     Report {
@@ -155,6 +187,7 @@ fn check(
     candidate: &Candidate,
     committed: &Container,
     session: SessionExpectation<'_>,
+    release: MainQueueRelease<'_>,
     findings: &mut Findings,
 ) {
     let new = &candidate.container;
@@ -188,7 +221,8 @@ fn check(
             return;
         }
     }
-    let Some(allocation) = Allocation::read(committed, new, &candidate.slots, &writes, findings)
+    let Some(allocation) =
+        Allocation::read(committed, new, &candidate.slots, &writes, release, findings)
     else {
         findings.add(
             Invariant::Objects,

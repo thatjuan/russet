@@ -25,7 +25,7 @@ use russet_core::ondisk::{ApfsSuperblock, NxSuperblock, parse};
 use russet_core::{Container, InodeId, VolumeKey};
 use zerocopy::{FromBytes, IntoBytes};
 
-use crate::alloc::{AllocationCounts, Allocator, Extent, Sealed};
+use crate::alloc::{AllocationCounts, Allocator, Extent, Sealed, SessionAllocation};
 use crate::btree::{MutTree, NodeId, Storage};
 
 pub use headroom::Headroom;
@@ -161,8 +161,8 @@ fn subtract(range: Range<u64>, cut: &Range<u64>) -> impl Iterator<Item = Range<u
 }
 
 impl Txn {
-    /// Opens the transaction views on a single plain volume. Call after admission to a
-    /// writable mount and while holding the container's writer lock.
+    /// Opens the stage A transaction views on a single plain volume. Call after
+    /// admission to a writable mount and while holding the container's writer lock.
     pub fn begin(committed: &Container) -> Result<Self, Error> {
         Self::begin_keyed(committed, None, None)
     }
@@ -184,6 +184,19 @@ impl Txn {
             None => Allocator::load(committed)?,
         };
         Self::load(committed, allocator, key)
+    }
+
+    pub(crate) fn begin_for_session(
+        committed: &Container,
+        floor: u64,
+        session: Option<Arc<SessionAllocation>>,
+        key: Option<Arc<VolumeKey>>,
+    ) -> Result<Self, Error> {
+        Self::load(
+            committed,
+            Allocator::load_for_session(committed, floor, session)?,
+            key,
+        )
     }
 
     fn load(

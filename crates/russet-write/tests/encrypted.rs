@@ -19,7 +19,7 @@ use russet_core::check::Created;
 use russet_core::ondisk::catalog::ROOT_DIR_INO_NUM;
 use russet_core::{Container, FileDevice, InodeId, Volume, VolumeKey, check, unlock};
 use russet_model::content::data;
-use russet_write::commit::{Session, rollback_path};
+use russet_write::commit::{Options, Session, rollback_path};
 use russet_write::ops;
 
 const ROOT: InodeId = InodeId(ROOT_DIR_INO_NUM);
@@ -86,6 +86,7 @@ fn a_first_commit_on(template: &str) {
     let mut session = Session::with_rollback_keyed(
         device,
         rollback_path(&image),
+        Options::default(),
         Some(VolumeKey::from_bytes(*key.bytes())),
     )
     .unwrap();
@@ -177,6 +178,7 @@ fn a_wrong_tweak_on_one_extent_fails_the_commit() {
     let mut session = Session::with_rollback_keyed(
         device,
         rollback_path(&image),
+        Options::default(),
         Some(VolumeKey::from_bytes(*key.bytes())),
     )
     .unwrap();

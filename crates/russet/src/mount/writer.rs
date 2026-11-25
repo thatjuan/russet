@@ -14,9 +14,11 @@
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
+use std::io;
 use std::os::unix::ffi::OsStrExt;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, RwLock};
+use std::sync::{Arc, Mutex, MutexGuard, RwLock, Weak};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use fuser::{Errno, INodeNo, Notifier};
@@ -25,8 +27,11 @@ use russet_core::catalog::{DrecKey, decode_drec, decode_inode, key_header, split
 use russet_core::check::Created;
 use russet_core::device::ReadWrite;
 use russet_core::ondisk::catalog::{PRIV_DIR_INO_NUM, SYMLINK_EA_NAME, TYPE_DIR_REC, TYPE_INODE};
-use russet_core::{CacheSizes, DirCursor, DirEntry, FileDevice, Inode, InodeId, Volume};
-use russet_write::commit::Session;
+use russet_core::{
+    BlockDevice, CacheSizes, DirCursor, DirEntry, FileDevice, Inode, InodeId, Volume, VolumeKey,
+    WritableDevice,
+};
+use russet_write::commit::{Options, Session};
 use russet_write::ops::{self, AttrChange, RenameOptions, SessionCreated, XattrChange};
 use russet_write::txn::Txn;
 
@@ -81,8 +86,44 @@ pub struct Writer {
     notifier: Mutex<Option<Notifier>>,
 }
 
+/// The writer owns the file descriptors. The commit session and its readers borrow
+/// them, so destroy can release them while their cached volumes are still alive.
+struct MountDevice {
+    file: Weak<FileDevice<ReadWrite>>,
+    len: u64,
+}
+
+impl MountDevice {
+    fn file(&self) -> io::Result<Arc<FileDevice<ReadWrite>>> {
+        self.file
+            .upgrade()
+            .ok_or_else(|| io::Error::other("the mount has closed the device"))
+    }
+}
+
+impl BlockDevice for MountDevice {
+    fn len(&self) -> u64 {
+        self.len
+    }
+
+    fn read_at(&self, offset: u64, buf: &mut [u8]) -> io::Result<()> {
+        self.file()?.read_at(offset, buf)
+    }
+}
+
+impl WritableDevice for MountDevice {
+    fn write_at(&self, offset: u64, buf: &[u8]) -> io::Result<()> {
+        self.file()?.write_at(offset, buf)
+    }
+
+    fn flush(&self) -> io::Result<()> {
+        self.file()?.flush()
+    }
+}
+
 struct State {
-    session: Session<FileDevice<ReadWrite>>,
+    device: Option<Arc<FileDevice<ReadWrite>>>,
+    session: Session<MountDevice>,
     tx: Option<Txn>,
     staged: Vec<Created>,
     /// Inodes the open transaction has touched: answered from it, not the volume.
@@ -100,14 +141,29 @@ struct State {
     failed: Option<String>,
     /// Whether a failure lost staged changes; stopping at the queue's bound loses none.
     lost: bool,
-    closed: bool,
+    closed: Option<Result<(), String>>,
 }
 
 impl Writer {
-    pub fn new(session: Session<FileDevice<ReadWrite>>, sizes: CacheSizes) -> Result<Self, String> {
+    /// The writer of a read-write mount on `device`; `key` is the volume key of an
+    /// unlocked encrypted volume.
+    pub fn new(
+        device: Arc<FileDevice<ReadWrite>>,
+        rollback: PathBuf,
+        key: Option<VolumeKey>,
+        sizes: CacheSizes,
+    ) -> Result<Self, String> {
+        let borrowed = Arc::new(MountDevice {
+            file: Arc::downgrade(&device),
+            len: device.len(),
+        });
+        let mut session = Session::with_rollback_keyed(borrowed, rollback, Options::default(), key)
+            .map_err(|e| e.to_string())?;
+        session.start_rollback().map_err(|e| e.to_string())?;
         let reader = open_volume(&session, sizes)?;
         Ok(Self {
             state: Mutex::new(State {
+                device: Some(device),
                 session,
                 tx: None,
                 staged: Vec::new(),
@@ -120,7 +176,7 @@ impl Writer {
                 unlinked: HashSet::new(),
                 failed: None,
                 lost: false,
-                closed: false,
+                closed: None,
             }),
             reader: RwLock::new(Arc::new(reader)),
             sizes,
@@ -481,7 +537,7 @@ impl Writer {
         }
     }
 
-    /// `fsync` and `fsyncdir`: commits whatever is staged and returns once it is durable.
+    /// Commits whatever is staged and returns once it is durable.
     pub fn sync(&self) -> Result<(), Errno> {
         let mut state = self.lock();
         // After a failure that lost changes nothing is durable that was not before;
@@ -512,12 +568,28 @@ impl Writer {
     }
 
     /// The last commit and the clean unmount: commits what is staged and writes block 0.
-    /// Later calls do nothing.
+    /// Later calls return the result of the first close.
     pub fn close(&self) -> Result<(), String> {
         let mut state = self.lock();
-        if state.closed {
-            return Ok(());
+        if let Some(result) = &state.closed {
+            return result.clone();
         }
+        let started = Instant::now();
+        let result = self.final_commit(&mut state);
+        state.closed = Some(result.clone());
+        info!("final commit took {:.3} s", started.elapsed().as_secs_f64());
+        result
+    }
+
+    /// By destroy all FUSE handlers have quiesced. Release the writer's descriptors
+    /// before fuser answers FUSE_DESTROY, including if the commit failed.
+    pub fn destroy(&self) -> Result<(), String> {
+        let result = self.close();
+        drop(self.lock().device.take());
+        result
+    }
+
+    fn final_commit(&self, state: &mut State) -> Result<(), String> {
         // A clean unmount ends all handles, including ones whose release has
         // not reached the server yet.
         let unlinked: Vec<_> = state.unlinked.iter().copied().collect();
@@ -526,13 +598,12 @@ impl Writer {
                 format!("cannot reclaim unlinked inode {} at unmount: {err:?}", id.0)
             })
         });
-        let committed = self.commit(&mut state);
-        state.closed = true;
+        let committed = self.commit(state);
         // A commit refused before it wrote anything, at the main free queue's bound or
         // the floor, leaves the session writable: block 0 still follows the last commit.
         if !state.session.is_read_only() {
             state.session.close_clean().map_err(|e| e.to_string())?;
-            info!("closed the image cleanly");
+            info!("closed the container cleanly");
         }
         match (&state.failed, committed) {
             (_, Ok(())) if !state.lost => Ok(()),
@@ -714,7 +785,7 @@ impl State {
     }
 
     fn writable(&self) -> Result<(), Errno> {
-        if self.failed.is_some() || self.closed {
+        if self.failed.is_some() || self.closed.is_some() {
             Err(Errno::EROFS)
         } else {
             Ok(())
@@ -774,10 +845,7 @@ fn commit_failure(err: &russet_write::commit::Error) -> String {
     }
 }
 
-fn open_volume(
-    session: &Session<FileDevice<ReadWrite>>,
-    sizes: CacheSizes,
-) -> Result<Volume, String> {
+fn open_volume(session: &Session<MountDevice>, sizes: CacheSizes) -> Result<Volume, String> {
     let container = Arc::clone(session.committed());
     let info = container
         .volumes()
