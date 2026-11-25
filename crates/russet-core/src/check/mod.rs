@@ -21,7 +21,10 @@ use crate::ondisk::object::{OBJ_PHYSICAL, OBJ_STORAGE_MASK, TYPE_MASK, TYPE_OMAP
 use crate::ondisk::omap::{OmapKey, OmapPhys, OmapVal, VAL_DELETED};
 use crate::ondisk::parse;
 
-pub use delta::{Candidate, Created, Expectation, WrittenRange, delta, delta_for_session};
+pub use delta::{
+    Candidate, Created, Expectation, MainQueueRelease, WrittenRange, delta, delta_for_session,
+    delta_for_session_with_release,
+};
 
 use trees::{Storage, Tree};
 
