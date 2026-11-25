@@ -2,7 +2,7 @@
 # The harness's gate on main-mac: the only things vm.sh asks of the Mac that hosts the VMs.
 #
 #   mac.sh state <vm>      print the VM's state (running, stopped, suspended, ...)
-#   mac.sh start <vm>      start it in the background and wait until it can run commands
+#   mac.sh start <vm>      start it in the background and wait until it is running
 #   mac.sh stop <vm>       shut it down and wait until it is off; forced off if that fails
 #   mac.sh revert <vm>     revert a shut-down VM to its snapshot "clean"
 #   mac.sh connect <vm>    join stdin and stdout to the guest's SSH port (an ssh ProxyCommand)
@@ -52,8 +52,18 @@ print(sum(1 for v in json.load(sys.stdin)["vms"]
 case $verb in
 state) field state ;;
 start)
-	[[ $(field state) == running ]] || check_licence
-	cli start "$vm" --background --wait >/dev/null
+	[[ $(field state) == running ]] && exit 0
+	check_licence
+	# Not --wait, which waits for VMPal Tools in the guest: the harness reaches guests by
+	# SSH only, and vm.sh waits for that. After VMPal 0.124 the Tools in russet-macos26
+	# (0.42) no longer connect, and --wait gave up after ten minutes on a guest whose SSH
+	# was up.
+	cli start "$vm" --background >/dev/null
+	for _ in $(seq 120); do
+		[[ $(field state) == running ]] && exit 0
+		sleep 1
+	done
+	fail "$vm is not running two minutes after starting"
 	;;
 stop)
 	[[ $(field state) == stopped ]] && exit 0
