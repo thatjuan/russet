@@ -105,7 +105,7 @@ fn main() -> ExitCode {
                     ExitCode::SUCCESS
                 }
                 Err(err) => {
-                    eprintln!("russet rollback: {err}");
+                    eprintln!("russet: {err}");
                     ExitCode::FAILURE
                 }
             }

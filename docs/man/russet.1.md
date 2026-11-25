@@ -12,6 +12,7 @@ russet mount <DEVICE> <MOUNTPOINT> [OPTIONS]
 russet verify <DEVICE> --manifest <FILE> [OPTIONS]
 russet census <BEFORE> <AFTER> [--json] [--compare <FILE>] [OPTIONS]
 russet check <DEVICE> [--json] [OPTIONS]
+russet rollback <IMAGE>
 russet --version
 ```
 
@@ -111,6 +112,10 @@ Checks every invariant of the container's metadata, as the writer does before a 
 | `--key-file <PATH>` | As for `mount`. |
 | `--user <UUID>` | As for `mount`. |
 
+## russet rollback
+
+Restores an image byte for byte from its `<image>.russet-rollback` file. Russet holds the image exclusively and verifies that its newest checkpoint belongs to the saved russet session. A later macOS checkpoint causes rollback to refuse the image. After the restored checkpoint verifies, russet removes the rollback file.
+
 ## Environment
 
 `RUST_LOG` sets the log level of a `--foreground` server, for example `RUST_LOG=debug`. A background server logs warnings only, to nowhere once it has detached.
@@ -120,7 +125,7 @@ Checks every invariant of the container's metadata, as the writer does before a 
 | Code | Meaning |
 |---|---|
 | 0 | Success. |
-| 1 | An I/O error, a corrupt volume, a failed mount, a difference found by `verify` or `census --compare`, or a finding of `check`. |
+| 1 | An I/O error, a corrupt volume, a failed mount or rollback, a difference found by `verify` or `census --compare`, or a finding of `check`. |
 | 2 | A usage error, including a volume or snapshot that does not exist and a mount point that cannot be used. |
 | 3 | A volume russet cannot read: not APFS, a Fusion drive, per-file keys, encryption in progress, an unknown feature, and the other refusals `info` reports. |
 | 4 | A wrong or missing password, recovery key or key file. |
