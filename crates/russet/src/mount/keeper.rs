@@ -130,6 +130,8 @@ fn keep(mountpoint: &Path, source: &str, server: Pid, mut requests: File, signal
         }
     };
     unmount(mountpoint, source);
+    // A read-write server's control socket, which the confined server cannot remove.
+    let _ = std::fs::remove_file(super::control::socket_path(mountpoint));
     code
 }
 

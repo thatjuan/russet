@@ -23,7 +23,7 @@ use open::{
     parse_uuid, volume_key,
 };
 
-/// Reads APFS volumes on Linux, read-only.
+/// Reads APFS volumes on Linux, and writes new files to plain ones on request.
 #[derive(Parser)]
 #[command(version)]
 struct Cli {
@@ -46,9 +46,15 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
-    /// Mount a volume read-only.
+    /// Mount a volume, read-only unless `--read-write` is given.
     #[cfg(target_os = "linux")]
     Mount(mount::MountArgs),
+    /// Commit and unmount a read-write mount, returning once its server has exited.
+    #[cfg(target_os = "linux")]
+    Unmount {
+        /// The mount point.
+        mountpoint: PathBuf,
+    },
     /// Read a whole volume and compare it with a fixture manifest.
     Verify {
         /// An image file, a block device or a partition.
@@ -144,6 +150,8 @@ fn main() -> ExitCode {
         }
         #[cfg(target_os = "linux")]
         Command::Mount(args) => mount::mount(args),
+        #[cfg(target_os = "linux")]
+        Command::Unmount { mountpoint } => mount::unmount(&mountpoint),
     }
 }
 
