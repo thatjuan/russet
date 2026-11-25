@@ -149,7 +149,13 @@ fn plain_cs_and_gpt_are_refused_for_free_space_only() {
         ));
     }
     let message = low_space(&image("plain-cs")).to_string();
-    assert!(message.ends_with("under the 64 MiB a writable mount keeps (64 MiB or 2% of the container, whichever is larger)"), "{message}");
+    assert!(
+        message.ends_with(
+            "under the floor of 64 MiB a writable mount keeps: 64 MiB or 2% of the \
+             container, whichever is larger"
+        ),
+        "{message}"
+    );
 }
 
 #[test]

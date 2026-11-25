@@ -6,6 +6,7 @@ mod mount;
 mod open;
 mod secret;
 mod verify;
+mod writable;
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -327,11 +328,21 @@ fn info(path: &Path, json: bool) -> Result<(), Error> {
         .iter()
         .map(|v| container.snapshots(v))
         .collect::<Result<Vec<_>, _>>()?;
+    // Judged without a key: an encrypted volume shows as locked.
+    let writable: Vec<Vec<_>> = volumes
+        .iter()
+        .map(|v| {
+            writable::judge(path, &container, v, None)
+                .err()
+                .unwrap_or_default()
+        })
+        .collect();
     if json {
         let volumes: Vec<_> = volumes
             .iter()
             .zip(&snapshots)
-            .map(|(v, s)| volume_json(v, s))
+            .zip(&writable)
+            .map(|((v, s), w)| volume_json(v, s, w))
             .collect();
         let out = serde_json::json!({
             "container": {
@@ -354,7 +365,7 @@ fn info(path: &Path, json: bool) -> Result<(), Error> {
         container.size(),
         container.xid(),
     );
-    for (v, snapshots) in volumes.iter().zip(&snapshots) {
+    for ((v, snapshots), refusals) in volumes.iter().zip(&snapshots).zip(&writable) {
         let case = if v.case_insensitive {
             "case-insensitive"
         } else {
@@ -374,6 +385,10 @@ fn info(path: &Path, json: bool) -> Result<(), Error> {
         );
         if let Some(refusal) = &v.refusal {
             println!("  cannot be mounted: {refusal}");
+        }
+        match refusals.as_slice() {
+            [] => println!("  writable: yes"),
+            refusals => println!("  writable: no ({})", writable::reasons(refusals)),
         }
         for r in records(&v.encryption) {
             println!(
@@ -396,7 +411,11 @@ fn info(path: &Path, json: bool) -> Result<(), Error> {
     Ok(())
 }
 
-fn volume_json(v: &VolumeInfo, snapshots: &[SnapshotInfo]) -> serde_json::Value {
+fn volume_json(
+    v: &VolumeInfo,
+    snapshots: &[SnapshotInfo],
+    refusals: &[russet_write::eligibility::Refusal],
+) -> serde_json::Value {
     serde_json::json!({
         "index": v.index,
         "name": v.name,
@@ -425,6 +444,8 @@ fn volume_json(v: &VolumeInfo, snapshots: &[SnapshotInfo]) -> serde_json::Value 
             "dataless": s.dataless,
         })).collect::<Vec<_>>(),
         "refusal": v.refusal.as_ref().map(ToString::to_string),
+        "writable": refusals.is_empty(),
+        "not_writable_because": refusals.iter().map(ToString::to_string).collect::<Vec<_>>(),
         "last_modified_by": v.last_modified_by,
     })
 }

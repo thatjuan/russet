@@ -8,10 +8,11 @@
 # manifest's volume from the image file (passing the passphrase through a file
 # descriptor when it has one), run check_mounted.py once and then 16 times in
 # parallel, unmount, and confirm the server has exited. Then: a container of several
-# volumes without --volume; statfs; plain-ci through a loop device opened with
-# O_DIRECT, mounted by root with --allow-other, with its read-ahead window raised; a
-# wrong passphrase; unmounting during a read; the kernel caches; that the passphrase
-# shows up neither in ps, nor in the log, nor in a core dump; and the sandbox.
+# volumes without --volume; statfs; --read-write on a refused volume; plain-ci through
+# a loop device opened with O_DIRECT, mounted by root with --allow-other, with its
+# read-ahead window raised and refused for writing; a wrong passphrase; unmounting
+# during a read; the kernel caches; that the passphrase shows up neither in ps, nor in
+# the log, nor in a core dump; and the sandbox.
 #
 # RUSSET=<binary> tests that binary, a release build for example, instead of building
 # the debug one. The sandbox probe exists only in debug builds and is skipped then.
@@ -164,6 +165,24 @@ read -r size avail < <(df -B4096 --output=size,avail "$mnt" | tail -1)
 [[ $size -eq 10240 && $avail -eq 9968 ]] || fail "plain-cs: df shows $size blocks, $avail free"
 unmount_and_wait "$pid"
 
+echo "== --read-write on a refused volume mounts read-only, and =require fails"
+img="$work/plain-cs.img"
+"$russet" mount "$img" "$mnt" --read-write 2>"$work/rw.err" || fail "plain-cs: --read-write mount failed"
+pid=$(server_pid "$img")
+cat "$work/rw.err"
+grep -q 'mounting volume "PlainCS" read-only, because:' "$work/rw.err" || fail "--read-write gave no reason"
+grep -q 'MiB is free, under the floor of 64 MiB' "$work/rw.err" || fail "--read-write did not name the free space"
+out=$(touch "$mnt/new" 2>&1) && fail "a write to the read-only mount succeeded"
+[[ $out == *"Read-only file system"* ]] || fail "a write gave: $out"
+unmount_and_wait "$pid"
+status=0
+"$russet" mount "$img" "$mnt" --read-write=require 2>"$work/rw.err" || status=$?
+[[ $status -eq 6 ]] || fail "--read-write=require exited $status, not 6"
+grep -q 'cannot be mounted read-write: .*MiB is free' "$work/rw.err" || fail "=require: $(cat "$work/rw.err")"
+mountpoint -q "$mnt" && fail "--read-write=require left a mount"
+"$russet" info "$img" | grep -q '  writable: no (.*MiB is free' || fail "info: plain-cs shows as writable"
+"$russet" info "$work/plain-ci.img" | grep -q '  writable: yes' || fail "info: plain-ci shows as not writable"
+
 echo "== plain-ci through a loop device, mounted by root"
 img="$work/plain-ci.img"
 manifest="$root/fixtures/out/plain-ci.manifest.json"
@@ -179,6 +198,9 @@ ls "$mnt/files" >/dev/null || fail "loop: other users cannot list the mount"
 sudo python3 "$here/check_mounted.py" "$mnt" "$manifest" | tail -1 || fail "loop: check"
 sudo umount "$mnt"
 wait_gone "$pid" 10 || fail "loop: server still running after umount"
+# A block device is refused for writing in stage 1, whatever else is true.
+sudo "$russet" info "$loop" | grep -q 'writable: no (the target is a block device' \
+    || fail "loop: a block device shows as writable"
 
 echo "== --no-sandbox leaves the server unconfined"
 sudo "$russet" mount "$loop" "$mnt" --no-sandbox

@@ -1041,6 +1041,7 @@ dependencies = [
  "rpassword",
  "russet-core",
  "russet-damage",
+ "russet-write",
  "serde_json",
  "sha2",
  "zerocopy",

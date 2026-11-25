@@ -190,8 +190,8 @@ pub enum Refusal {
     )]
     MainQueueNearLimit { nodes: u64, limit: u16 },
     #[error(
-        "{free_mib} MiB is free, under the {floor_mib} MiB a writable mount keeps \
-         (64 MiB or 2% of the container, whichever is larger)"
+        "{free_mib} MiB is free, under the floor of {floor_mib} MiB a writable mount \
+         keeps: 64 MiB or 2% of the container, whichever is larger"
     )]
     LowFreeSpace { free_mib: u64, floor_mib: u64 },
     #[error("the target is a block device; this version writes only to image files")]
