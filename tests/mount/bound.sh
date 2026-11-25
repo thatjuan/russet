@@ -12,6 +12,8 @@
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
+# shellcheck source-path=SCRIPTDIR source=write-retries.sh
+source "$root/tests/mount/write-retries.sh"
 if [[ -n ${RUSSET:-} ]]; then
     russet=$(realpath "$RUSSET")
 else
@@ -39,8 +41,7 @@ fail() {
 fresh() {
     gunzip -c "$root/fixtures/out/plain-cs-100.img.gz" | cp --sparse=always /dev/stdin "$img"
     rm -f "$img.russet-rollback"
-    "$russet" mount "$img" "$mnt" --read-write=require 2>"$work/mount.err" || {
-        cat "$work/mount.err"
+    mount_with_retry_log "$russet" "$img" "$mnt" "$work/mount.err" || {
         fail "the read-write mount failed"
         exit 1
     }
@@ -48,8 +49,17 @@ fresh() {
 
 # After the mount stopped: unmount, then everything in $work/done must be there.
 finish() {
-    local what=$1 why
-    "$russet" unmount "$mnt" 2>"$work/unmount.err" || { cat "$work/unmount.err"; fail "$what: russet unmount"; }
+    local what=$1 why retries
+    if "$russet" unmount "$mnt" 2>"$work/unmount.err"; then
+        wait "$retry_mount_pid" || fail "$what: the mount exited with an error"
+    else
+        cat "$work/unmount.err"
+        fail "$what: russet unmount"
+        exit 1
+    fi
+    retries=$(write_room_retries "$work/mount.err") || fail "$what: missing write room retry count"
+    echo "$what: ${retries:-unknown} write room retries"
+    [[ $what == "the floor" || $retries == 0 ]] || fail "$what: reached the write room fallback"
     "$russet" check "$img" | tail -1 | grep -q '^0 findings' || fail "$what: russet check"
     "$russet" info "$img" >"$work/info.txt"
     grep -q 'not cleanly unmounted' "$work/info.txt" && fail "$what: block 0 is behind"

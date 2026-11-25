@@ -18,6 +18,8 @@
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
+# shellcheck source-path=SCRIPTDIR source=write-retries.sh
+source "$root/tests/mount/write-retries.sh"
 if [[ -n ${RUSSET:-} ]]; then
     russet=$(realpath "$RUSSET")
 else
@@ -329,13 +331,12 @@ for mode in read-only read-write; do
     fi
 done
 
-echo "== a burst of small files commits for room instead of failing"
-# Each file with staged data raises the room a write reserves for the transaction's
-# metadata, so within one transaction a few hundred files of data come to more than
-# plain-ci has above its floor. The mount must commit and go on, as it did not when the
-# gate's copy-tree run (#72) wrote 10,000 files with cp -r and got ENOSPC.
+echo "== a burst of small files stays within the write reserve"
+# The old reserve charged for every file with staged data and refused writes in this
+# burst even with most of plain-ci free. The commit trigger and the write reservation
+# now use the same projection, so this burst should never need a retry.
 fresh
-mount_rw
+mount_with_retry_log "$russet" "$img" "$mnt" "$work/mount.err"
 python3 - "$mnt" <<'PY' || fail "a write in the burst failed"
 import os, sys
 os.mkdir(os.path.join(sys.argv[1], "burst"))
@@ -344,7 +345,15 @@ for i in range(400):
     with open(os.path.join(sys.argv[1], "burst", f"f{i:03}"), "wb") as f:
         f.write(block)
 PY
-unmount_rw || fail "russet unmount after the burst"
+if unmount_rw; then
+    wait "$retry_mount_pid" || fail "the burst's mount exited with an error"
+else
+    fail "russet unmount after the burst"
+    exit 1
+fi
+retries=$(write_room_retries "$work/mount.err") || fail "the burst: missing write room retry count"
+echo "the burst: ${retries:-unknown} write room retries"
+[[ $retries == 0 ]] || fail "the burst reached the write room fallback"
 check_image "the burst"
 "$russet" mount "$img" "$mnt" 2>/dev/null
 [[ $(find "$mnt/burst" -type f -size 4k | wc -l) -eq 400 ]] || fail "the burst's files did not all survive"
