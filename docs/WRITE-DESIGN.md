@@ -33,19 +33,17 @@ Juan settled the four questions the experiments left open:
 3. **The gates.** They stay at 1,000 macOS round trips per release for each step and 10,000 for the stage 1 exit ([Stages and gates](#stages-and-gates)).
 4. **macOS 26.** macOS 26.6.2 joins the tested list after passing the acceptance experiment and agreeing with macOS 27 on all three damaged images. [Acceptance results](format/acceptance.md), [checker results](format/checker.md).
 
-## Step D decisions for Juan
+## Step D decisions taken on 2026-11-25
 
-The [Step D draft](#overwrite-step-d) uses the recommendations below. Decision 8 settles ordinary-file conversion on first content change. Decision 9 settles ownership. The [Step C decisions in PR #146](https://github.com/thatjuan/russet/pull/146) govern block retirement, queue release, and the separate gate for compressed truncate to zero. [Original decisions](../research/WRITE-REPORT.md#decisions-for-juan).
+Juan approved these decisions for [step D](#overwrite-step-d) in [PR #153](https://github.com/thatjuan/russet/pull/153). Step D follows the [Step C gate](https://github.com/thatjuan/russet/issues/82). The [Step C decisions in PR #146](https://github.com/thatjuan/russet/pull/146) govern block retirement, queue release and the separate gate for compressed truncate to zero. Original decisions 8 and 9 settle ordinary-file conversion on first content change and ownership. [Original decisions](../research/WRITE-REPORT.md#decisions-for-juan).
 
-| Question | Recommendation | Other option |
-|---|---|---|
-| May a second write reuse unpublished blocks? | Keep the Step A optimization for private allocations in the open transaction after all recoverable checks pass. Copy every touched committed block. | Allocate fresh blocks for every overwrite, including rewrites of data still in the open transaction. |
-| Which preallocation support belongs in D? | Verify and preserve existing reservations on append and growth, and trim them on shrink once the captures establish the boundary rules. Keep explicit `fallocate` modes out of D. | Add reservation creation, punch-hole and zero-range after capturing each mode. |
-| Which clone layouts must D handle? | Support the fixture layouts with a shared stream id or shared physical extents. Require separate format evidence for clone-group records and compressed clones. Keep Linux reflink creation out of D. | Hold the clone feature for those formats and add Linux reflink creation with it. |
-| What triggers compressed conversion? | A nonempty write or a size-changing truncate converts, subject to Step C's truncate-to-zero rule. A writable open and a same-size truncate keep the representation. | Convert on any nonzero truncate as worded in #86, or match macOS and convert on writable open. |
-| What if conversion exceeds one checkpoint's budget? | Decode and validate the full source in bounded chunks, stage the ordinary result in one checkpoint, and return `ENOSPC` if the result and its metadata cannot fit. | Design a resumable conversion across checkpoints, with separate macOS recovery evidence. |
-| How far does the delta content check read? | Check all new data, prove unchanged slices by their old mappings and crypto offsets, and read the bytes beside each split through the candidate reader. Check full files and clone peers at the gate. | Re-read every affected stream in full at every commit. |
-| Can the metadata operations ship by case? | Enable ordinary rename, hard links and user attributes in their proven layouts. Keep document-id replacement, ordinary resource-fork writes and special-node creation behind their individual captures. | Hold the entire metadata part of D until those captures pass. |
+1. Copy every touched committed block. Keep the Step A optimization for private allocations in the open transaction after all recoverable checks pass.
+2. Verify and preserve existing reservations on append and growth, and trim them on shrink once the captures establish the boundary rules. Explicit `fallocate` modes stay out of Step D.
+3. Support the fixture layouts with a shared stream id or shared physical extents. Clone-group records and compressed clones require separate format evidence. Linux reflink creation stays out of Step D.
+4. Convert on a nonempty write or a size-changing truncate, subject to Step C's truncate-to-zero rule. A writable open or same-size truncate keeps the file compressed.
+5. Decode and validate the full source in bounded chunks and stage the ordinary result in one checkpoint. Return `ENOSPC` if the result and its metadata cannot fit.
+6. Check all new data, prove unchanged slices by their old mappings and crypto offsets, and read the bytes beside each split through the candidate reader. Check full files and clone peers at the gate.
+7. Enable ordinary rename, hard links and user attributes in their proven layouts. Document-id replacement, ordinary resource-fork writes and special-node creation each require their own capture.
 
 ## What is being built
 
