@@ -1,3 +1,4 @@
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 
 use russet_core::InodeId;
@@ -8,9 +9,8 @@ use russet_model::Op;
 use russet_model::content::data;
 use russet_write::commit::{self, Session};
 use russet_write::eligibility::{self, Refusal};
-use russet_write::ops::{AttrChange, SessionCreated, XattrChange};
-use russet_write::txn::{self, Txn};
-use russet_write::{alloc, ops};
+use russet_write::ops::{self, AttrChange, RenameOptions, SessionCreated, XattrChange};
+use russet_write::txn::Txn;
 
 use crate::image::{Disk, open, show};
 
@@ -21,7 +21,9 @@ const PATH_MAX: usize = 4096;
 /// Linux's limit on one path component, in bytes.
 const NAME_MAX: usize = 255;
 
-/// The writer's library interface driven the way a mount drives it, without FUSE.
+/// The writer's library interface driven the way `russet mount --read-write` drives
+/// it, without FUSE: the kernel's lookups and checks, then the mount's, then the
+/// writer's operations.
 pub(crate) struct Writer {
     session: Session<Disk>,
     tx: Option<Txn>,
@@ -30,17 +32,31 @@ pub(crate) struct Writer {
     /// What earlier commits of this mount created: all the mount may change.
     made: SessionCreated,
     floor: u64,
-    /// Set when the main free queue reaches its bound. The mount then drops to
-    /// read-only: the open transaction is discarded and every later operation of
-    /// this mount fails with `EROFS`.
-    bound: Option<String>,
+    /// Why the mount is read-only. It stops before the main queue's bound or the floor
+    /// would refuse a commit, having committed everything it answered, and every later
+    /// change fails with `EROFS`.
+    read_only: Option<String>,
+    /// Open descriptors by number, and the inode each holds, numbered as the model
+    /// numbers them.
+    fds: BTreeMap<u32, InodeId>,
+    next_fd: u32,
+    /// Open descriptors on files this mount made, which unlink must keep.
+    open: HashMap<InodeId, u32>,
+    /// Files this mount made that lost their last name while open, held in the
+    /// private directory until their last descriptor closes or the mount ends.
+    unlinked: BTreeSet<InodeId>,
+    /// Whether the last operation committed early, for room.
+    committed_early: bool,
 }
 
+/// A failure of the writer itself, rather than an errno to compare.
+pub(crate) type Broken = String;
+
 impl Writer {
-    /// Mounts `disk` as `russet mount --read-write` would: the eligibility check, then a
-    /// session. A main queue at its bound gives a read-only mount, as it does there.
-    /// `floor` replaces the free-space floor, for fixtures smaller than it; such a
-    /// fixture's `LowFreeSpace` refusal is waived to match.
+    /// Mounts `disk`: the eligibility check, then a session. A volume without room for
+    /// another change mounts read-only, as it does there. `floor` replaces the
+    /// free-space floor, for fixtures smaller than it; such a fixture's `LowFreeSpace`
+    /// refusal is waived to match, and its room is measured against `floor`.
     pub fn mount(disk: Arc<Disk>, floor: u64, waive_floor: bool) -> Result<Self, String> {
         let container = open(disk.clone())?;
         let infos = container.volumes().map_err(show)?;
@@ -59,37 +75,50 @@ impl Writer {
                 .collect(),
         };
         drop(container);
-        let read_only = match refusals.as_slice() {
-            [] => None,
-            [bound @ Refusal::MainQueueNearLimit { .. }] => Some(bound.to_string()),
-            _ => {
-                let reasons: Vec<_> = refusals.iter().map(ToString::to_string).collect();
-                return Err(format!("not eligible: {}", reasons.join("; ")));
-            }
+        let full = |r: &Refusal| {
+            matches!(
+                r,
+                Refusal::MainQueueNearLimit { .. } | Refusal::LowFreeSpace { .. }
+            )
         };
-        Ok(Self {
+        let read_only = if refusals.iter().all(full) {
+            let reasons: Vec<_> = refusals.iter().map(ToString::to_string).collect();
+            (!reasons.is_empty()).then(|| reasons.join("; "))
+        } else {
+            let reasons: Vec<_> = refusals.iter().map(ToString::to_string).collect();
+            return Err(format!("not eligible: {}", reasons.join("; ")));
+        };
+        let mut writer = Self {
             session: Session::test_device(disk).map_err(show)?,
             tx: None,
             created: Vec::new(),
             made: SessionCreated::default(),
             floor,
-            bound: read_only,
-        })
+            read_only,
+            fds: BTreeMap::new(),
+            next_fd: 0,
+            open: HashMap::new(),
+            unlinked: BTreeSet::new(),
+            committed_early: false,
+        };
+        if writer.read_only.is_none() {
+            writer.measure_room()?;
+        }
+        Ok(writer)
     }
 
     pub fn refusals(&self) -> u64 {
         self.session.guard_refusals()
     }
 
-    /// Why this mount dropped to read-only, if it reached the main queue's bound.
-    pub fn bound(&self) -> Option<&str> {
-        self.bound.as_deref()
+    /// Why this mount is read-only, once it is.
+    pub fn read_only(&self) -> Option<&str> {
+        self.read_only.as_deref()
     }
 
-    fn drop_to_read_only(&mut self, reason: String) {
-        self.bound = Some(reason);
-        self.tx = None;
-        self.created.clear();
+    /// Whether the last operation committed for room, which the caller verifies.
+    pub fn committed_early(&self) -> bool {
+        self.committed_early
     }
 
     fn tx(&mut self) -> Result<&mut Txn, commit::Error> {
@@ -101,38 +130,63 @@ impl Writer {
             .ok_or(commit::Error::Invalid("missing current transaction"))
     }
 
-    /// Applies one operation and returns its errno, as the mount would reply.
-    pub fn apply(&mut self, op: &Op, plant: bool) -> Result<(), i32> {
-        if self.bound.is_some() {
-            return Err(libc::EROFS);
+    /// Applies one operation and returns its errno, as the mount would reply, or what
+    /// broke in the writer.
+    pub fn apply(&mut self, op: &Op, plant: bool) -> Result<Result<(), i32>, Broken> {
+        self.committed_early = false;
+        if self.read_only.is_some() && changes(op) {
+            return Ok(Err(libc::EROFS));
         }
-        let result = self.stage(op, plant);
-        if let Err(Refused::Bound(reason)) = result {
-            self.drop_to_read_only(reason);
-            return Err(libc::EROFS);
+        let result = self.stage(op, plant)?;
+        // A close can reclaim a file, which is a change too.
+        if result.is_ok() && (changes(op) || matches!(op, Op::Close { .. })) {
+            self.changed()?;
         }
-        result.map_err(|refusal| match refusal {
-            Refused::Errno(errno) => errno,
-            Refused::Bound(_) => libc::EROFS,
-        })
+        Ok(result.map_err(|Refused(errno)| errno))
+    }
+
+    /// The mount's check after every change: when one more operation might leave the
+    /// next commit no room, it commits now; when even an empty transaction then has
+    /// none, the mount goes read-only (issue 127).
+    fn changed(&mut self) -> Result<(), Broken> {
+        if self.read_only.is_some() || self.tx.as_ref().is_none_or(has_room) {
+            return Ok(());
+        }
+        self.commit()
+            .map_err(|e| format!("commit for room: {}", show(e)))?;
+        self.committed_early = true;
+        self.measure_room()
+    }
+
+    /// Begins the next transaction, or turns the mount read-only if it has no room.
+    fn measure_room(&mut self) -> Result<(), Broken> {
+        let tx = self.session.begin_with_floor(self.floor).map_err(show)?;
+        match tx.headroom() {
+            Ok(room) if room.fits_another() => self.tx = Some(tx),
+            Ok(room) => {
+                self.read_only = Some(format!("no room for another change: {room:?}"));
+            }
+            Err(e) => return Err(format!("cannot project the next commit: {e}")),
+        }
+        Ok(())
     }
 
     /// Stages `op` as the kernel and the mount would: the kernel's lookups and checks
     /// first, then the mount's, then the writer's operation.
-    fn stage(&mut self, op: &Op, plant: bool) -> Result<(), Refused> {
-        self.tx().map_err(|e| {
-            if commit_at_bound(&e) {
-                Refused::Bound(e.to_string())
-            } else {
-                Refused::Errno(libc::EIO)
-            }
-        })?;
-        let tx = self.tx.as_mut().ok_or(libc::EIO)?;
+    fn stage(&mut self, op: &Op, plant: bool) -> Result<Result<(), Refused>, Broken> {
+        self.tx()
+            .map_err(|e| format!("cannot begin a transaction: {e}"))?;
+        Ok(self.stage_in_tx(op, plant))
+    }
+
+    fn stage_in_tx(&mut self, op: &Op, plant: bool) -> Result<(), Refused> {
+        let tx = self.tx.as_mut().ok_or(Refused(libc::EIO))?;
         let session = &mut self.session;
         let staged = &mut self.created;
         let made = |id: InodeId, staged: &[Created]| {
             self.made.contains(id) || staged.iter().any(|c| c.inode.id == id)
         };
+        let read_only = self.read_only.is_some();
         match op {
             Op::Create { path, mode } => {
                 let (dir, name) = new_entry(tx, path)?;
@@ -214,7 +268,7 @@ impl Writer {
                 if !made(id, staged) {
                     return Err(libc::EPERM.into());
                 }
-                let time = |ns: i64| u64::try_from(ns).map_err(|_| Refused::Errno(libc::EINVAL));
+                let time = |ns: i64| u64::try_from(ns).map_err(|_| Refused(libc::EINVAL));
                 let change = AttrChange {
                     mode: None,
                     atime: Some(time(*atime_ns)?),
@@ -224,7 +278,7 @@ impl Writer {
             }
             Op::Rename { from, to } => {
                 let (src_dir, src_name) = split(tx, from)?;
-                let src = entry(tx, src_dir, src_name)?.ok_or(Refused::Errno(libc::ENOENT))?;
+                let src = entry(tx, src_dir, src_name)?.ok_or(Refused(libc::ENOENT))?;
                 let (dst_dir, dst_name) = split(tx, to)?;
                 let dst = entry(tx, dst_dir, dst_name)?;
                 let src_is_dir = src.kind == FileKind::Dir;
@@ -243,21 +297,35 @@ impl Writer {
                         _ => {}
                     }
                 }
+                // The mount keeps a replaced file that is still open.
+                let keep_target = dst.as_ref().is_some_and(|d| self.open.contains_key(&d.id));
+                let options = RenameOptions {
+                    no_replace: false,
+                    keep_target,
+                };
                 let from = (src_dir, src_name);
                 let to = (dst_dir, dst_name);
-                ops::rename(session, tx, staged, from, to, false, NOW)?;
+                let moved = ops::rename(session, tx, staged, from, to, options, NOW)?;
+                if keep_target && let Some(replaced) = moved.and_then(|m| m.replaced) {
+                    self.unlinked.insert(replaced);
+                }
             }
             Op::Unlink { path } => {
                 let (dir, name) = split(tx, path)?;
-                let found = entry(tx, dir, name)?.ok_or(Refused::Errno(libc::ENOENT))?;
+                let found = entry(tx, dir, name)?.ok_or(Refused(libc::ENOENT))?;
                 if found.kind == FileKind::Dir {
                     return Err(libc::EISDIR.into());
                 }
-                ops::unlink(session, tx, staged, dir, name, NOW)?;
+                if self.open.contains_key(&found.id) {
+                    let id = ops::unlink_open(session, tx, staged, dir, name, NOW)?;
+                    self.unlinked.insert(id);
+                } else {
+                    ops::unlink(session, tx, staged, dir, name, NOW)?;
+                }
             }
             Op::Rmdir { path } => {
                 let (dir, name) = split(tx, path)?;
-                let found = entry(tx, dir, name)?.ok_or(Refused::Errno(libc::ENOENT))?;
+                let found = entry(tx, dir, name)?.ok_or(Refused(libc::ENOENT))?;
                 if found.kind != FileKind::Dir {
                     return Err(libc::ENOTDIR.into());
                 }
@@ -274,90 +342,96 @@ impl Writer {
                     return Err(libc::ELOOP.into());
                 }
             }
+            Op::Open { path } => {
+                let (id, kind) = resolve(tx, path)?;
+                if kind == FileKind::Symlink {
+                    return Err(libc::ELOOP.into());
+                }
+                self.fds.insert(self.next_fd, id);
+                self.next_fd = self.next_fd.wrapping_add(1);
+                // The mount counts the descriptors of files it made.
+                if kind == FileKind::File && made(id, staged) {
+                    *self.open.entry(id).or_default() += 1;
+                }
+            }
+            Op::Close { handle } => {
+                let id = self.fds.remove(handle).ok_or(Refused(libc::EBADF))?;
+                let Some(count) = self.open.get_mut(&id) else {
+                    return Ok(());
+                };
+                *count -= 1;
+                if *count == 0 {
+                    self.open.remove(&id);
+                    // The last close reclaims a file that lost its name, unless the
+                    // mount is read-only, when it waits for macOS.
+                    if !read_only && self.unlinked.remove(&id) {
+                        ops::reap_unlinked(session, tx, staged, id, NOW)?;
+                    }
+                }
+            }
             Op::Commit | Op::Remount => {}
         }
         Ok(())
     }
 
-    /// Commits the open transaction. `Ok(false)` when there was nothing to commit, or
-    /// when the main queue's bound turned the mount read-only instead.
+    /// Commits the open transaction. `Ok(false)` when there was nothing to commit or
+    /// the mount is read-only.
     pub fn commit(&mut self) -> Result<bool, commit::Error> {
-        if self.bound.is_some() {
+        if self.read_only.is_some() {
             return Ok(false);
         }
         let Some(tx) = self.tx.take().filter(|tx| !tx.is_empty()) else {
             return Ok(false);
         };
-        let result = self
-            .session
-            .prepare(tx, NOW)
-            .and_then(|prepared| self.session.commit(prepared, &self.created, &[]));
-        match result {
-            Ok(_) => {
-                self.made.extend(&self.created);
-                self.created.clear();
-                Ok(true)
-            }
-            Err(e) if commit_at_bound(&e) => {
-                self.drop_to_read_only(e.to_string());
-                Ok(false)
-            }
-            Err(e) => Err(e),
-        }
+        let prepared = self.session.prepare(tx, NOW)?;
+        self.session.commit(prepared, &self.created, &[])?;
+        self.made.extend(&self.created);
+        self.created.clear();
+        Ok(true)
     }
 
-    /// Unmounts. A session that latched read-only after a failed commit is dropped
-    /// without the clean-unmount write, as the mount does.
-    pub fn close(&mut self) -> Result<(), commit::Error> {
-        if self.session.is_read_only() {
-            return Ok(());
+    /// Unmounts: a clean unmount ends every descriptor, so the files kept for them are
+    /// reclaimed and committed first, unless the mount is read-only.
+    pub fn close(&mut self) -> Result<(), Broken> {
+        if self.read_only.is_none() && !self.unlinked.is_empty() {
+            self.tx().map_err(show)?;
+            let tx = self.tx.as_mut().ok_or("missing transaction")?;
+            for id in std::mem::take(&mut self.unlinked) {
+                ops::reap_unlinked(&self.session, tx, &mut self.created, id, NOW)
+                    .map_err(|e| format!("reclaim inode {} at unmount: {e}", id.0))?;
+            }
+            self.commit().map_err(show)?;
         }
-        self.session.close_clean()
+        self.session.close_clean().map_err(show)
     }
 }
 
-/// Why the writer refused an operation: an errno for the reply, or the main queue's
-/// bound, which turns the mount read-only.
-enum Refused {
-    Errno(i32),
-    Bound(String),
+/// Whether `op` changes the volume, so a read-only mount refuses it.
+pub(crate) fn changes(op: &Op) -> bool {
+    !matches!(
+        op,
+        Op::Fsync { .. } | Op::Open { .. } | Op::Close { .. } | Op::Commit | Op::Remount
+    )
 }
+
+/// Whether a commit after one more operation on `tx` would still pass the main queue's
+/// bound and the floor, as the mount asks. A projection that fails counts as no room.
+fn has_room(tx: &Txn) -> bool {
+    tx.headroom().is_ok_and(|room| room.fits_another())
+}
+
+/// An errno the writer or the stand-in kernel answered with.
+struct Refused(i32);
 
 impl From<i32> for Refused {
     fn from(errno: i32) -> Self {
-        Self::Errno(errno)
+        Self(errno)
     }
 }
 
 impl From<ops::Error> for Refused {
     fn from(e: ops::Error) -> Self {
-        let bound = match &e {
-            ops::Error::Allocation(a) => queue_at_bound(a),
-            ops::Error::Transaction(t) => txn_at_bound(t),
-            ops::Error::Commit(c) => commit_at_bound(c),
-            _ => false,
-        };
-        if bound {
-            Self::Bound(e.to_string())
-        } else {
-            Self::Errno(e.errno())
-        }
-    }
-}
-
-fn queue_at_bound(e: &alloc::Error) -> bool {
-    matches!(e, alloc::Error::MainQueueLimit { .. })
-}
-
-fn txn_at_bound(e: &txn::Error) -> bool {
-    matches!(e, txn::Error::Allocation(a) if queue_at_bound(a))
-}
-
-fn commit_at_bound(e: &commit::Error) -> bool {
-    match e {
-        commit::Error::Allocation(a) => queue_at_bound(a),
-        commit::Error::Transaction(t) => txn_at_bound(t),
-        _ => false,
+        Self(e.errno())
     }
 }
 
@@ -406,7 +480,7 @@ fn entry(tx: &Txn, dir: InodeId, name: &[u8]) -> Result<Option<DirEntry>, Refuse
 /// The inode at `path` and its kind, without following a final symlink.
 fn resolve(tx: &Txn, path: &str) -> Result<(InodeId, FileKind), Refused> {
     let (dir, name) = split(tx, path)?;
-    let found = entry(tx, dir, name)?.ok_or(Refused::Errno(libc::ENOENT))?;
+    let found = entry(tx, dir, name)?.ok_or(Refused(libc::ENOENT))?;
     Ok((found.id, found.kind))
 }
 
@@ -441,12 +515,10 @@ fn within(tx: &Txn, mut dir: InodeId, ancestor: InodeId) -> Result<bool, Refused
         let record = tx
             .catalog()
             .get(&key_header(dir.0, TYPE_INODE))
-            .map_err(|_| Refused::Errno(libc::EIO))?;
-        let value = record
-            .and_then(|r| r.value)
-            .ok_or(Refused::Errno(libc::EIO))?;
+            .map_err(|_| Refused(libc::EIO))?;
+        let value = record.and_then(|r| r.value).ok_or(Refused(libc::EIO))?;
         dir = decode_inode(dir, &value, 0)
-            .map_err(|_| Refused::Errno(libc::EIO))?
+            .map_err(|_| Refused(libc::EIO))?
             .parent;
     }
 }

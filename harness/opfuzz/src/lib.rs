@@ -15,7 +15,7 @@ use russet_model::{Model, Op};
 use russet_write::{commit, crash::ExpectedTree};
 use serde::{Deserialize, Serialize};
 
-use image::{Base, Disk, Template, main_queue, open, show, volume};
+use image::{Base, Disk, Template, open, show, space, volume};
 use writer::Writer;
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, ValueEnum)]
@@ -62,9 +62,9 @@ pub struct Case {
     pub ops: Vec<Op>,
 }
 
-/// What sequences are made of: every operation of the model. Hard links are refused
-/// by the mount, which the model expects of step A.
-const OPERATIONS: [Operation; 16] = [
+/// What sequences are made of: every operation of the model, held-open descriptors
+/// included. Hard links are refused by the mount, which the model expects of step A.
+const OPERATIONS: [Operation; 18] = [
     Operation::Create,
     Operation::Mkdir,
     Operation::Symlink,
@@ -81,6 +81,8 @@ const OPERATIONS: [Operation; 16] = [
     Operation::Fsync,
     Operation::Commit,
     Operation::Remount,
+    Operation::Open,
+    Operation::Close,
 ];
 
 /// Fixtures are immutable and shared across workers. Only written pages are copied.
@@ -262,7 +264,7 @@ fn exercise(
     let mount = || Writer::mount(disk.clone(), template.floor, template.waive_floor);
     let mut writer = mount().map_err(|e| Failure::new("open", 0, e))?;
     let mut reference = Reference::new(template.model.clone());
-    notice_bound(&writer, &mut reference, disk, 0, damaged)?;
+    notice_read_only(&writer, &mut reference, disk, template.floor, 0, damaged)?;
     for (at, op) in case.ops.iter().enumerate() {
         if let Op::Write { len, offset, .. } = op
             && (*len > 1 << 20 || *offset > 16 << 20)
@@ -271,63 +273,47 @@ fn exercise(
                 "write exceeds the harness request or offset limit",
             ));
         }
-        let mut action = match op {
+        let action = match op {
             Op::Commit | Op::Remount => Ok(()),
-            _ => writer.apply(op, case.plant),
+            _ => writer
+                .apply(op, case.plant)
+                .map_err(|e| Failure::new("writer", at, e))?,
         };
         assert_guard(&writer, at)?;
-        notice_bound(&writer, &mut reference, disk, at, damaged)?;
-        let published = action.is_ok() && matches!(op, Op::Commit | Op::Fsync { .. } | Op::Remount);
-        let mut wrote = false;
-        let mut failed_sync = false;
-        if published {
-            wrote = publish(&mut writer, at)?;
-            // An fsync whose commit fails reports EIO, as the mount does, and the
-            // mount is read-only from then on.
-            if writer.bound().is_some() && !reference.read_only && matches!(op, Op::Fsync { .. }) {
-                action = Err(libc::EIO);
-                failed_sync = true;
-            }
-            notice_bound(&writer, &mut reference, disk, at, damaged)?;
+        let mut wrote = writer.committed_early();
+        if action.is_ok() && matches!(op, Op::Commit | Op::Fsync { .. } | Op::Remount) {
+            wrote |= publish(&mut writer, at)?;
         }
         if !damaged {
-            let expected = if failed_sync {
-                Err(libc::EIO)
-            } else {
-                reference.apply(op)
-            };
-            if action != expected {
+            // A read-only mount refuses every change with EROFS, after the kernel's
+            // own checks, which may refuse it first.
+            let expected = reference.apply(op);
+            let refused = reference.read_only && writer::changes(op) && action == Err(libc::EROFS);
+            if action != expected && !refused {
                 return Err(Failure::new(
                     "errno",
                     at,
                     format!("expected {expected:?}, got {action:?}\n{op}"),
                 ));
             }
+            if wrote {
+                verify(disk, &reference.model, at)?;
+            }
         }
-        if published && writer.bound().is_none() {
-            reference.publish();
-        }
-        if wrote && !damaged {
-            verify(disk, &reference.model, at)?;
-        }
+        notice_read_only(&writer, &mut reference, disk, template.floor, at, damaged)?;
         if matches!(op, Op::Remount) {
-            writer
-                .close()
-                .map_err(|e| Failure::new("close", at, show(e)))?;
+            writer.close().map_err(|e| Failure::new("close", at, e))?;
             assert_guard(&writer, at)?;
             writer = mount().map_err(|e| Failure::new("remount", at, e))?;
-            notice_bound(&writer, &mut reference, disk, at, damaged)?;
+            reference.read_only = false;
+            notice_read_only(&writer, &mut reference, disk, template.floor, at, damaged)?;
         }
     }
     let at = case.ops.len();
-    let wrote = publish(&mut writer, at)?;
-    notice_bound(&writer, &mut reference, disk, at, damaged)?;
-    if wrote && !damaged {
+    if publish(&mut writer, at)? && !damaged {
         verify(disk, &reference.model, at)?;
     }
-    writer
-        .close()
-        .map_err(|e| Failure::new("close", at, show(e)))?;
+    writer.close().map_err(|e| Failure::new("close", at, e))?;
     assert_guard(&writer, at)?;
     drop(writer);
     if !damaged {
@@ -336,37 +322,38 @@ fn exercise(
     Ok(reference.bounded)
 }
 
-/// When the writer has just dropped the mount to read-only at the main queue's
-/// bound, confirms through the reader that the committed queue is that close to its
-/// limit, then drops the reference to its last published state.
-fn notice_bound(
+/// When the mount has just gone read-only for want of room, confirms through the
+/// reader that it is near where a commit would be refused: the committed main queue
+/// within two nodes of its limit, where the writer's projection stops it on every
+/// fixture, or free space within 1 MiB of `floor`. Nothing answered is lost, so the
+/// reference only stops changing.
+fn notice_read_only(
     writer: &Writer,
     reference: &mut Reference,
     disk: &Arc<Disk>,
+    floor: u64,
     at: usize,
     damaged: bool,
 ) -> Result<(), Failure> {
-    let Some(reason) = writer.bound() else {
+    let Some(reason) = writer.read_only() else {
         return Ok(());
     };
     if reference.read_only {
         return Ok(());
     }
     if !damaged {
-        let (nodes, limit) = main_queue(disk).map_err(|e| Failure::new("read", at, e))?;
-        // A queue within one node of its limit refuses further commits. One
-        // transaction of a sequence adds at most one node to the committed queue.
-        if limit == 0 || nodes + 2 < u64::from(limit) {
+        let room = space(disk).map_err(|e| Failure::new("read", at, e))?;
+        let queue_full = room.queue_nodes + 2 >= u64::from(room.queue_limit);
+        let floor_near = room.free_blocks < floor + (1 << 20) / room.block_size;
+        if !queue_full && !floor_near {
             return Err(Failure::new(
-                "bound",
+                "read-only",
                 at,
-                format!(
-                    "the writer stopped at the main queue's bound with {nodes} of {limit} nodes committed\n{reason}"
-                ),
+                format!("the mount went read-only early: {room:?}\n{reason}"),
             ));
         }
     }
-    reference.drop_to_read_only();
+    reference.read_only = true;
     reference.bounded = true;
     Ok(())
 }
@@ -415,48 +402,30 @@ fn verify(disk: &Arc<Disk>, model: &Model, at: usize) -> Result<(), Failure> {
         .map_err(|e| Failure::new("model", at, e))
 }
 
-/// The model, and what it cannot express on its own: whether the mount has dropped
-/// to read-only.
+/// The model, and whether the mount is read-only, which it cannot express.
 struct Reference {
     model: Model,
-    /// The model as of the last published checkpoint, which a read-only drop restores.
-    committed: Model,
     read_only: bool,
-    /// Whether the mount has dropped to read-only at least once.
+    /// Whether the mount has gone read-only at least once.
     bounded: bool,
 }
 
 impl Reference {
     fn new(model: Model) -> Self {
         Self {
-            committed: model.clone(),
             model,
             read_only: false,
             bounded: false,
         }
     }
 
+    /// The model's answer. A read-only mount changes nothing, so the model takes only
+    /// what changes nothing on the volume.
     fn apply(&mut self, op: &Op) -> Result<(), i32> {
-        if self.read_only {
-            return match op {
-                Op::Commit => Ok(()),
-                Op::Remount => {
-                    self.read_only = false;
-                    self.model.apply(op).map_err(|e| e.code())
-                }
-                _ => Err(libc::EROFS),
-            };
+        if self.read_only && writer::changes(op) {
+            let mut scratch = self.model.clone();
+            return scratch.apply(op).map_err(|e| e.code());
         }
         self.model.apply(op).map_err(|e| e.code())
-    }
-
-    fn publish(&mut self) {
-        self.committed.clone_from(&self.model);
-    }
-
-    /// The mount stopped at the main queue's bound: what was not published is lost.
-    fn drop_to_read_only(&mut self) {
-        self.model.clone_from(&self.committed);
-        self.read_only = true;
     }
 }

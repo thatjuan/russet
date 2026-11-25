@@ -177,6 +177,42 @@ fn a_symlink_target_is_checked_in_the_order_linux_checks_it() {
     );
 }
 
+/// Descriptors number from 0 in the order they open, outlive their file's name and
+/// close at a remount.
+#[test]
+fn descriptors_outlive_their_names_until_a_remount() {
+    let mut m = Model::new(NameRule::CaseInsensitive, Step::A);
+    let ops = [
+        r#"{"op":"create","path":"f","mode":420}"#,
+        r#"{"op":"symlink","path":"l","target":"f"}"#,
+        r#"{"op":"open","path":"f"}"#,
+        r#"{"op":"open","path":"l"}"#,
+        r#"{"op":"unlink","path":"f"}"#,
+        r#"{"op":"close","handle":0}"#,
+        r#"{"op":"close","handle":0}"#,
+        r#"{"op":"create","path":"g","mode":420}"#,
+        r#"{"op":"open","path":"g"}"#,
+        r#"{"op":"remount"}"#,
+        r#"{"op":"close","handle":1}"#,
+    ];
+    assert_eq!(
+        apply_all(&mut m, &ops),
+        [
+            Ok(()),
+            Ok(()),
+            Ok(()),
+            Err(Errno::ELOOP),
+            Ok(()),
+            Ok(()),
+            Err(Errno::EBADF),
+            Ok(()),
+            Ok(()),
+            Ok(()),
+            Err(Errno::EBADF),
+        ]
+    );
+}
+
 #[test]
 fn step_a_changes_only_what_the_session_created() {
     let mut m = Model::new(NameRule::CaseInsensitive, Step::A);

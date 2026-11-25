@@ -42,6 +42,7 @@ pub enum Errno {
     ELOOP,
     ENODATA,
     EOPNOTSUPP,
+    EBADF,
 }
 
 impl Errno {
@@ -60,6 +61,7 @@ impl Errno {
             Errno::ELOOP => 40,
             Errno::ENODATA => 61,
             Errno::EOPNOTSUPP => 95,
+            Errno::EBADF => 9,
         }
     }
 }
@@ -181,6 +183,10 @@ pub struct Model {
     step: Step,
     nodes: BTreeMap<NodeId, Node>,
     next: NodeId,
+    /// Open descriptors by number and the node each holds. A node that loses its last
+    /// name stays reachable through them, though not in the tree.
+    handles: BTreeMap<u32, NodeId>,
+    next_handle: u32,
 }
 
 /// The root directory's node.
@@ -197,11 +203,18 @@ impl Model {
             step,
             nodes: BTreeMap::from([(ROOT, root)]),
             next: ROOT + 1,
+            handles: BTreeMap::new(),
+            next_handle: 0,
         }
     }
 
     pub fn rule(&self) -> NameRule {
         self.rule
+    }
+
+    /// The numbers of the open descriptors.
+    pub fn handles(&self) -> impl Iterator<Item = u32> + '_ {
+        self.handles.keys().copied()
     }
 
     pub fn step(&self) -> Step {
@@ -440,9 +453,21 @@ impl Model {
                 Kind::Symlink(_) => Err(Errno::ELOOP),
                 _ => Ok(()),
             },
+            Op::Open { path } => {
+                let id = self.resolve(path)?;
+                if matches!(self.node_mut(id)?.kind, Kind::Symlink(_)) {
+                    return Err(Errno::ELOOP);
+                }
+                self.handles.insert(self.next_handle, id);
+                self.next_handle = self.next_handle.wrapping_add(1);
+                Ok(())
+            }
+            Op::Close { handle } => self.handles.remove(handle).map(drop).ok_or(Errno::EBADF),
             Op::Commit => Ok(()),
             Op::Remount => {
                 self.nodes.values_mut().for_each(|n| n.created = false);
+                self.handles.clear();
+                self.next_handle = 0;
                 Ok(())
             }
         }

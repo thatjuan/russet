@@ -79,6 +79,15 @@ pub enum Op {
     Fsync {
         path: String,
     },
+    /// `open` for reading, keeping the descriptor. Descriptors are numbered from 0 in
+    /// the order they open, counting since the last remount, which closes them all.
+    Open {
+        path: String,
+    },
+    /// `close` of descriptor `handle`.
+    Close {
+        handle: u32,
+    },
     /// Wait for a commit of everything done so far (a `syncfs`).
     Commit,
     /// Unmount and mount again: everything is then pre-existing.
@@ -110,9 +119,10 @@ impl Op {
             | Op::Utimens { path, .. }
             | Op::Unlink { path }
             | Op::Rmdir { path }
-            | Op::Fsync { path } => Some(path),
+            | Op::Fsync { path }
+            | Op::Open { path } => Some(path),
             Op::Rename { from, .. } | Op::Link { from, .. } => Some(from),
-            Op::Commit | Op::Remount => None,
+            Op::Commit | Op::Remount | Op::Close { .. } => None,
         }
     }
 }

@@ -21,7 +21,7 @@ pub fn generate(seed: u64, step: Step, length: usize) -> Vec<Op> {
 /// `length` operations starting from `model`, at the model's step: on a fixture's
 /// model, the pre-existing objects are targets too.
 pub fn generate_from(model: &Model, seed: u64, length: usize) -> Vec<Op> {
-    generate_from_subset(model, seed, length, &PICKS)
+    generate_from_subset(model, seed, length, &SHARED)
 }
 
 /// As `generate_from`, with weights for only the operations the caller supports.
@@ -49,6 +49,8 @@ pub fn generate_from_subset(
         6,
         3,
         1,
+        4,
+        3,
     ];
     for (op, weight) in PICKS.iter().zip(&mut weights) {
         if !operations.contains(op) {
@@ -146,11 +148,16 @@ pub enum Operation {
     Fsync,
     Commit,
     Remount,
+    Open,
+    Close,
 }
 
 use Operation as Pick;
 
-const PICKS: [Pick; 16] = [
+/// What `generate` and `generate_from` draw from: the operations every harness of the
+/// language applies, the macOS guest's included. Descriptors are left to callers that
+/// ask for them by `generate_from_subset`.
+const SHARED: [Pick; 16] = [
     Pick::Create,
     Pick::Mkdir,
     Pick::Symlink,
@@ -167,6 +174,27 @@ const PICKS: [Pick; 16] = [
     Pick::Fsync,
     Pick::Commit,
     Pick::Remount,
+];
+
+const PICKS: [Pick; 18] = [
+    Pick::Create,
+    Pick::Mkdir,
+    Pick::Symlink,
+    Pick::Write,
+    Pick::Truncate,
+    Pick::Setxattr,
+    Pick::Removexattr,
+    Pick::Chmod,
+    Pick::Utimens,
+    Pick::Rename,
+    Pick::Unlink,
+    Pick::Rmdir,
+    Pick::Link,
+    Pick::Fsync,
+    Pick::Commit,
+    Pick::Remount,
+    Pick::Open,
+    Pick::Close,
 ];
 
 /// Short names, likely to meet again.
@@ -321,6 +349,18 @@ impl Generator {
             }
             Pick::Commit => Op::Commit,
             Pick::Remount => Op::Remount,
+            Pick::Open => Op::Open {
+                path: self.target(|k| matches!(k, Kind::File(_))),
+            },
+            Pick::Close => {
+                let open: Vec<_> = self.model.handles().collect();
+                let handle = match self.rng.pick(&open) {
+                    Some(&handle) if !self.rng.chance(5) => handle,
+                    // Now and then one that is not open.
+                    _ => u32::try_from(self.rng.below(8)).unwrap_or_default(),
+                };
+                Op::Close { handle }
+            }
         }
     }
 

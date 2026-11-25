@@ -269,32 +269,55 @@ fn fixed_areas(container: &Container) -> Result<Vec<Range<u64>>, String> {
     ])
 }
 
-/// The committed main free queue's node count and node limit, read through the reader.
-pub(crate) fn main_queue(disk: &Arc<Disk>) -> Result<(u64, u16), String> {
+/// What the committed checkpoint has left, read through the reader.
+#[derive(Debug)]
+pub(crate) struct Space {
+    pub queue_nodes: u64,
+    pub queue_limit: u16,
+    pub free_blocks: u64,
+    pub block_size: u64,
+}
+
+/// The committed main free queue's node count and limit, and the free blocks.
+pub(crate) fn space(disk: &Arc<Disk>) -> Result<Space, String> {
     let container = open(disk.clone())?;
     let head = container.space_manager().map_err(show)?;
     let queue = head.free_queues.get(SFQ_MAIN).ok_or("no main free queue")?;
-    let limit = queue.tree_node_limit.get();
+    let free_blocks = head
+        .devices
+        .first()
+        .ok_or("no main device")?
+        .free_count
+        .get();
+    let block_size = u64::from(container.block_size());
+    let queue_limit = queue.tree_node_limit.get();
     let root = queue.tree_oid.get();
-    if root == 0 {
-        return Ok((0, limit));
-    }
-    // The queue's root is ephemeral, found through the checkpoint's mappings.
-    let addr = container
-        .checkpoint_mappings()
-        .iter()
-        .find(|m| m.oid.get() == root)
-        .map_or(root, |m| m.paddr.get());
-    let bytes = container
-        .blocks()
-        .read_object(addr, "main free queue root")
-        .map_err(show)?;
-    // A free-queue key is an xid and an address; a value, a block count.
-    let node = Node::decode(addr, bytes, Some(FixedSizes { key: 16, val: 8 })).map_err(show)?;
-    let info = node
-        .info()
-        .ok_or("main free queue root without tree info")?;
-    Ok((info.node_count.get(), limit))
+    let queue_nodes = if root == 0 {
+        0
+    } else {
+        // The queue's root is ephemeral, found through the checkpoint's mappings.
+        let addr = container
+            .checkpoint_mappings()
+            .iter()
+            .find(|m| m.oid.get() == root)
+            .map_or(root, |m| m.paddr.get());
+        let bytes = container
+            .blocks()
+            .read_object(addr, "main free queue root")
+            .map_err(show)?;
+        // A free-queue key is an xid and an address; a value, a block count.
+        let node = Node::decode(addr, bytes, Some(FixedSizes { key: 16, val: 8 })).map_err(show)?;
+        let info = node
+            .info()
+            .ok_or("main free queue root without tree info")?;
+        info.node_count.get()
+    };
+    Ok(Space {
+        queue_nodes,
+        queue_limit,
+        free_blocks,
+        block_size,
+    })
 }
 
 pub(crate) fn show(err: impl std::fmt::Display) -> String {
