@@ -6,6 +6,7 @@ Raw APFS images made on macOS 27.2.1 (26B131), each with a manifest of what it h
 |---|---|---|---|---|---|
 | `plain-ci` | 100 MiB | 0 | `PlainCI`, case-insensitive | | full matrix |
 | `plain-cs` | 40 MiB | 0 | `PlainCS`, case-sensitive | | small matrix, plus `Case.txt` and `case.txt` |
+| `plain-cs-100` | 100 MiB | 0 | `PlainCS100`, case-sensitive | | as `plain-cs`; large enough for the writer's 64 MiB free-space floor |
 | `gpt` | 40 MB | 20480 (GPT, LBA 40) | `Gpt`, case-insensitive | | small matrix |
 | `enc-new` | 40 MiB | 0 | `EncNew`, encrypted when created | `test-passphrase-1` (hint `hint`) | small matrix, plus `marker.txt` |
 | `enc-rolled` | 40 MiB | 0 | `EncRolled`, encrypted after it was filled | `test-passphrase-2` | small matrix, plus `marker.txt` |
@@ -19,11 +20,11 @@ Every encrypted volume unlocks as the "disk" user: `diskutil apfs unlockVolume <
 ## Regenerating
 
 ```sh
-fixtures/make.sh all            # the first six
+fixtures/make.sh all            # the first seven
 fixtures/make.sh enc-new gpt    # some of them
 ```
 
-It runs on a Mac as the normal user, without `sudo`, and needs only the tools macOS ships (`hdiutil`, `diskutil`, `aa`, `ditto`, `fsck_apfs`, Python 3). All six take about half a minute. Working files go to a temporary directory under `$TMPDIR`, and every image it attaches is detached on exit, also after a failure.
+It runs on a Mac as the normal user, without `sudo`, and needs only the tools macOS ships (`hdiutil`, `diskutil`, `aa`, `ditto`, `fsck_apfs`, Python 3). All seven take about half a minute. Working files go to a temporary directory under `$TMPDIR`, and every image it attaches is detached on exit, also after a failure.
 
 For each image `make.sh` creates the image, fills it with `content.py`, and detaches it. It then checks the raw file: `NXSB` must sit at byte 32 (20512 for `gpt`), and on the encrypted images the plaintext of `marker.txt` must appear zero times. Last, it reattaches the image read-only with the `owners` mount option, so the walk sees stored owners and changes nothing, saves `fsck_apfs -n -l` output (and stops unless both the container and the volume are reported OK), writes the manifest with `manifest.py`, detaches, and gzips the image.
 
