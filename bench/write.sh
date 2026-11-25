@@ -27,11 +27,14 @@ readtree=$root/target/readtree
 [[ -x $readtree ]] || gcc -O2 -pthread -o "$readtree" "$root/bench/readtree.c"
 work=$(dirname "$blank")/write-bench
 src=/tmp/russet-write-src
-mnt=$work/mnt
-mkdir -p "$work" "$mnt"
+# Ubuntu's AppArmor profile for fusermount3 allows mount points under /tmp, /mnt, /media
+# and home folders, not beside an image in /srv. Where the mount point is costs nothing.
+mnt=$(mktemp -d /tmp/russet-write-mnt.XXXXXX)
+mkdir -p "$work"
 cleanup() {
     if mountpoint -q "$mnt"; then "$russet" unmount "$mnt" || fusermount3 -u -z "$mnt"; fi
     rm -rf "$src" "$work"
+    rmdir "$mnt"
 }
 trap cleanup EXIT
 
@@ -53,10 +56,10 @@ fresh() {
     "$russet" unmount "$mnt" 2>/dev/null || true
     cp --sparse=always "$blank" "$work/image.img"
     rm -f "$work/image.img.russet-rollback"
-    "$russet" mount "$work/image.img" "$mnt" --read-write=require 2>/dev/null
+    "$russet" mount "$work/image.img" "$mnt" --read-write=require 2>&1 | { grep -v hint: >&2 || true; }
 }
 reread() {
-    "$russet" mount "$work/image.img" "$mnt" 2>/dev/null
+    "$russet" mount "$work/image.img" "$mnt" 2>&1 | { grep -v hint: >&2 || true; }
     sudo sh -c 'echo 3 > /proc/sys/vm/drop_caches'
 }
 declare -A figures
