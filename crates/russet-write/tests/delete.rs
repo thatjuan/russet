@@ -19,8 +19,7 @@ const NOW: u64 = 1_795_600_000_000_000_000;
 
 #[test]
 fn insufficient_room_leaves_the_public_entry_and_transaction_unchanged() {
-    let session =
-        Session::dry_run(FileDevice::open(&common::fixture("plain-ci")).unwrap()).unwrap();
+    let session = Session::dry_run(FileDevice::open(common::fixture("plain-ci")).unwrap()).unwrap();
     let floor = Allocator::load(session.committed()).unwrap().free_blocks();
     let mut tx = session.begin_with_floor(floor).unwrap();
     let mut staged = Vec::new();
@@ -33,8 +32,7 @@ fn insufficient_room_leaves_the_public_entry_and_transaction_unchanged() {
 
 #[test]
 fn deletion_refuses_statistics_and_protected_file_state() {
-    let session =
-        Session::dry_run(FileDevice::open(&common::fixture("plain-ci")).unwrap()).unwrap();
+    let session = Session::dry_run(FileDevice::open(common::fixture("plain-ci")).unwrap()).unwrap();
     let initial = session.begin().unwrap();
     let files = ops::lookup_entry(&initial, ROOT, b"files")
         .unwrap()
