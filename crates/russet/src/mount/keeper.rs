@@ -8,10 +8,17 @@
 //! `SIGTERM`, `SIGINT` or `SIGHUP`), when the keeper gets one of those itself, and when
 //! the server dies and leaves its mount behind. It passes `SIGUSR1` on to the server,
 //! and exits with the server's exit code once the server has gone.
+//!
+//! The keeper can outlive its server by a moment: a server that held gigabytes of
+//! cache takes a while to be reaped. By then `russet unmount` has returned, and a new
+//! mount of the same image may be on the same mount point, so the keeper's last steps
+//! touch only what its own server left: a mount whose connection is dead, and a control
+//! socket no server answers on.
 
 use std::fs::File;
 use std::io::{Read, Write};
 use std::os::fd::AsFd;
+use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::process::Command;
 
@@ -120,7 +127,7 @@ fn keep(mountpoint: &Path, source: &str, server: Pid, mut requests: File, signal
         }
     }
     // The pipe closes when the server exits. A server that died serving leaves a mount
-    // whose every request fails; remove it.
+    // whose every request fails; remove it, and only it.
     let code = loop {
         match waitpid(server, None) {
             Ok(WaitStatus::Exited(_, code)) => break code,
@@ -129,10 +136,21 @@ fn keep(mountpoint: &Path, source: &str, server: Pid, mut requests: File, signal
             Err(_) => break 1,
         }
     };
-    unmount(mountpoint, source);
+    if abandoned(mountpoint) {
+        unmount(mountpoint, source);
+    }
     // A read-write server's control socket, which the confined server cannot remove.
-    let _ = std::fs::remove_file(super::control::socket_path(mountpoint));
+    let socket = super::control::socket_path(mountpoint);
+    if UnixStream::connect(&socket).is_err() {
+        let _ = std::fs::remove_file(socket);
+    }
     code
+}
+
+/// Whether the FUSE mount on `mountpoint` has lost its server: the kernel then answers
+/// every request, `stat` of the root included, with `ENOTCONN`.
+fn abandoned(mountpoint: &Path) -> bool {
+    std::fs::metadata(mountpoint).is_err_and(|e| e.raw_os_error() == Some(Errno::ENOTCONN as i32))
 }
 
 /// Lazily unmounts the russet mount on `mountpoint`, if there is one; returns whether

@@ -69,12 +69,20 @@ wait_gone() {
     return 1
 }
 
-# The server answers unmount before its keeper finishes. A fast remount of
-# the same image at the same path can otherwise race the keeper's final cleanup.
 unmount_rw() {
-    local keeper
-    keeper=$(ps -o ppid= -p "$(server_pid)" | tr -d ' ')
-    "$russet" unmount "$mnt" && wait_gone "$keeper" 5
+    "$russet" unmount "$mnt"
+}
+
+# exited <pid>: waits up to five seconds for a process to exit; a zombie whose parent
+# has not reaped it yet counts.
+exited() {
+    local i state
+    for ((i = 0; i < 50; i++)); do
+        state=$(ps -o stat= -p "$1" 2>/dev/null || true)
+        [[ -z $state || $state == Z* ]] && return 0
+        sleep 0.1
+    done
+    return 1
 }
 
 # The image after a session: no checker finding, and block 0 current.
@@ -287,6 +295,39 @@ diff <(cd "$src" && find . -printf '%y %p\n' | sort) <(cd "$mnt/copy" && find . 
 fusermount3 -u "$mnt"
 sleep 0.5
 check_image "cp -r"
+
+echo "== a keeper's last steps leave a later mount on its mount point alone"
+# A keeper can outlive its server by a moment, after `russet unmount` has returned. Here
+# it is stopped and let go only once a new mount of the same image is on the same mount
+# point: read-only after fusermount3 -u, then read-write, whose control socket it must
+# leave too. The gate's write benchmark (#72) met this after copying 4 GiB.
+for mode in read-only read-write; do
+    fresh
+    if [[ $mode == read-only ]]; then
+        "$russet" mount "$img" "$mnt" 2>/dev/null
+    else
+        mount_rw
+    fi
+    pid=$(server_pid)
+    keeper=$(ps -o ppid= -p "$pid" | tr -d ' ')
+    kill -STOP "$keeper"
+    fusermount3 -u "$mnt"
+    exited "$pid" || fail "$mode: the server did not exit"
+    if [[ $mode == read-only ]]; then
+        "$russet" mount "$img" "$mnt" 2>/dev/null
+    else
+        mount_rw
+    fi
+    kill -CONT "$keeper"
+    wait_gone "$keeper" 5 || fail "$mode: the first keeper did not exit"
+    mountpoint -q "$mnt" || fail "$mode: the first keeper removed the next mount"
+    if [[ $mode == read-only ]]; then
+        fusermount3 -u "$mnt"
+    else
+        unmount_rw || fail "$mode: russet unmount of the next mount"
+        check_image "$mode: the next mount"
+    fi
+done
 
 echo "== a file whose fsync returned survives SIGKILL of the server and its keeper"
 fresh
