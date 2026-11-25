@@ -10,17 +10,17 @@ use std::collections::{BTreeMap, BTreeSet};
 use zerocopy::FromBytes;
 
 use crate::Container;
-use crate::catalog::{DrecKey, compare_keys, split_key};
+use crate::catalog::{DrecKey, InodeId, compare_keys, split_key, unlinked_name};
 use crate::container::read_volume_superblock;
 use crate::crypto::VolumeKey;
 use crate::crypto::unlock::volume_keybag_location;
 use crate::names::{NameRule, hash};
 use crate::ondisk::catalog::{
-    DREC_TYPE_MASK, DT_DIR, DrecVal, Dstream, FILE_EXTENT_LEN_MASK, FileExtentVal,
-    INO_EXT_TYPE_DSTREAM, INO_EXT_TYPE_NAME, INODE_NO_RSRC_FORK, InodeVal, RESOURCE_FORK_EA_NAME,
-    ROOT_DIR_INO_NUM, S_IFMT, TYPE_DIR_REC, TYPE_FILE_EXTENT, TYPE_INODE, TYPE_SIBLING_LINK,
-    TYPE_SNAP_NAME, TYPE_XATTR, XATTR_DATA_EMBEDDED, XATTR_DATA_STREAM, XField, XattrDstream,
-    XattrVal, XfBlob,
+    DREC_TYPE_MASK, DT_DIR, DT_REG, DrecVal, Dstream, FILE_EXTENT_LEN_MASK, FileExtentVal,
+    INO_EXT_TYPE_DSTREAM, INO_EXT_TYPE_NAME, INODE_NO_RSRC_FORK, InodeVal, PRIV_DIR_INO_NUM,
+    RESOURCE_FORK_EA_NAME, ROOT_DIR_INO_NUM, S_IFMT, TYPE_DIR_REC, TYPE_FILE_EXTENT, TYPE_INODE,
+    TYPE_SIBLING_LINK, TYPE_SNAP_NAME, TYPE_XATTR, XATTR_DATA_EMBEDDED, XATTR_DATA_STREAM, XField,
+    XattrDstream, XattrVal, XfBlob,
 };
 use crate::ondisk::object::OBJ_STORAGE_MASK;
 use crate::ondisk::omap::VAL_ENCRYPTED;
@@ -41,8 +41,6 @@ const TYPE_FILE_INFO: u8 = 13;
 const SUBTYPE_FSTREE: u32 = 0x0e;
 const SUBTYPE_BLOCKREFTREE: u32 = 0x0f;
 const SUBTYPE_SNAPMETATREE: u32 = 0x10;
-/// The private directory, which holds no entries of its own name.
-const PRIV_DIR_INO_NUM: u64 = 3;
 /// A root's parent.
 const ROOT_PARENT: u64 = 1;
 /// The directory-entry extended field naming its sibling link.
@@ -393,6 +391,15 @@ struct DrecRec {
     sibling: Option<u64>,
 }
 
+impl DrecRec {
+    fn is_unlinked(&self) -> bool {
+        self.dir == PRIV_DIR_INO_NUM
+            && self.dt == DT_REG
+            && self.sibling.is_none()
+            && self.name == unlinked_name(InodeId(self.file_id)).as_bytes()
+    }
+}
+
 struct XattrRec {
     oid: u64,
     name: Vec<u8>,
@@ -658,18 +665,20 @@ impl Catalog {
         // Directory entries: each names an inode of its type, once per name, with the right hash.
         let mut in_dir: BTreeMap<u64, u32> = BTreeMap::new();
         let mut links: BTreeMap<u64, u32> = BTreeMap::new();
+        let mut unlinked = BTreeSet::new();
         let mut seen_names: BTreeSet<(u64, Vec<char>)> = BTreeSet::new();
         let mut by_name: BTreeSet<(u64, &[u8], u64)> = BTreeSet::new();
         for d in &self.drecs {
             let shown = String::from_utf8_lossy(&d.name);
             *in_dir.entry(d.dir).or_default() =
                 in_dir.get(&d.dir).copied().unwrap_or(0).saturating_add(1);
-            *links.entry(d.file_id).or_default() = links
-                .get(&d.file_id)
-                .copied()
-                .unwrap_or(0)
-                .saturating_add(1);
-            by_name.insert((d.dir, &d.name, d.file_id));
+            if d.is_unlinked() {
+                unlinked.insert(d.file_id);
+            } else {
+                let count = links.entry(d.file_id).or_default();
+                *count = count.saturating_add(1);
+                by_name.insert((d.dir, &d.name, d.file_id));
+            }
             match self.inodes.get(&d.file_id) {
                 None => names(
                     findings,
@@ -731,9 +740,11 @@ impl Catalog {
         // Inodes: counts, parents, primary names, siblings.
         let mut counts = [0u64; 4];
         for (&id, ino) in &self.inodes {
+            let detached = unlinked.contains(&id);
             let dir = is_dir(ino.mode);
             match (ino.mode & S_IFMT) >> 12 {
-                8 => counts[0] = counts[0].saturating_add(1),
+                DT_REG if detached => {}
+                DT_REG => counts[0] = counts[0].saturating_add(1),
                 4 if id != ROOT_DIR_INO_NUM && id != PRIV_DIR_INO_NUM => {
                     counts[1] = counts[1].saturating_add(1)
                 }
@@ -742,6 +753,9 @@ impl Catalog {
                 _ => counts[3] = counts[3].saturating_add(1),
             }
             let named = links.get(&id).copied().unwrap_or(0);
+            if detached && (ino.count != 0 || named != 0) {
+                names(findings, id, "an unlinked inode has a live link".into());
+            }
             if dir {
                 let children = in_dir.get(&id).copied().unwrap_or(0);
                 if ino.count != children {
@@ -780,6 +794,9 @@ impl Catalog {
                         format!("inode {id:#x} has parent {:#x}", ino.parent),
                     );
                 }
+                continue;
+            }
+            if detached {
                 continue;
             }
             if !self.inodes.get(&ino.parent).is_some_and(|p| is_dir(p.mode)) {

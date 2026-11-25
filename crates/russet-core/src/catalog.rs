@@ -144,6 +144,12 @@ pub(crate) fn named_key(oid: u64, kind: u8, name: &[u8]) -> Option<Vec<u8>> {
     Some(key)
 }
 
+/// The name of an open, unlinked file's entry in the APFS private directory.
+/// See docs/format/open-unlink.md.
+pub fn unlinked_name(id: InodeId) -> String {
+    format!("0x{:x}-dead", id.0)
+}
+
 /// The order of every key in a catalog: identifier, then type, then a tail that depends
 /// on the type. Directory entries order by length-and-hash word, then name, on hashed
 /// volumes, and by name otherwise; attributes and snapshot names by name; file extents
