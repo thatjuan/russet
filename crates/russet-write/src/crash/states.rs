@@ -68,9 +68,9 @@ impl CrashState<'_> {
 
 /// Produces every ordered prefix, subsets of unflushed writes in a seeded order, and
 /// one tear per sector boundary plus one with a garbage tail. Subsets are generated
-/// before each flush, at each fsync return, and at the end. Earlier subsets with the
-/// same fsync promises are covered there by omitting writes issued after the earlier
-/// cut. The explicit prefixes include both sides of every flush and fsync return.
+/// before each flush, at each fsync return, and at the end. An earlier subset with
+/// the same promises is possible at the later cut by omitting the later writes.
+/// The explicit prefixes include both sides of every flush and fsync return.
 pub fn states<'a>(log: &'a Log, start_image: &'a [u8]) -> impl Iterator<Item = CrashState<'a>> {
     let mut durable = 0;
     let mut pending = Vec::new();
@@ -154,8 +154,11 @@ fn subsets(pending: &[(usize, usize)], seed: u64) -> Vec<Vec<usize>> {
             })
             .collect::<Vec<Vec<usize>>>()
     } else {
-        let mut unique = HashSet::new();
-        let mut subsets = Vec::with_capacity(SAMPLES);
+        // Dropping every pending write is especially important after an fsync
+        // marker. Keep both extremes in every sample, even for very long epochs.
+        let all = pending.iter().map(|&(write, _)| write).collect::<Vec<_>>();
+        let mut unique = HashSet::from([Vec::new(), all.clone()]);
+        let mut subsets = vec![Vec::new(), all];
         while subsets.len() < SAMPLES {
             let mut bits = 0;
             let writes: Vec<_> = pending
@@ -353,6 +356,8 @@ mod tests {
         let pending: Vec<_> = (0..11).map(|i| (i, ALIGN)).collect();
         let sample = subsets(&pending, 42);
         assert_eq!(sample, subsets(&pending, 42));
+        assert!(sample.iter().any(Vec::is_empty));
+        assert!(sample.iter().any(|s| s.len() == 11));
         assert!(sample.iter().any(|s| !s.is_sorted()));
         let unique: HashSet<_> = sample
             .into_iter()

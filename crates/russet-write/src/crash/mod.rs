@@ -1,5 +1,9 @@
 //! Test support for replaying a candidate commit under different persistence outcomes.
 
+mod judge;
+mod runner;
 mod states;
 
+pub use judge::{Judge, Verdict, judge};
+pub use runner::{Failure, RunReport, judge_log, run};
 pub use states::{CrashPoint, CrashState, Persistence, states};
