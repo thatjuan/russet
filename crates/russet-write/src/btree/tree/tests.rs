@@ -537,6 +537,25 @@ fn removing_the_last_record_is_refused_if_it_would_empty_the_parent() {
 }
 
 #[test]
+fn an_empty_ephemeral_index_becomes_a_leaf_root() {
+    let disk = Image::new();
+    let kind = Kind::Queue;
+    let key = kind.key(0);
+    let mut tree = indexed(
+        &disk,
+        kind,
+        &[vec![Record {
+            key: key.clone(),
+            value: Some(2u64.to_le_bytes().to_vec()),
+        }]],
+    );
+    tree.remove(&key).unwrap();
+    assert_eq!(tree.info().node_count.get(), 1);
+    assert_eq!(tree.removed_nodes().count(), 1);
+    disk.check(&tree, kind, &BTreeMap::new());
+}
+
+#[test]
 fn a_relocated_physical_child_copies_the_parent_while_a_virtual_child_keeps_its_id() {
     for (kind, expected) in [
         (Kind::Omap, vec![NodeId::Existing(2), NodeId::Existing(1)]),
