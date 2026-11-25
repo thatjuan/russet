@@ -124,6 +124,17 @@ impl Suite {
         crash::record_on(self.template(fixture)?, device, ops)
     }
 
+    /// Writes a sample of `count` crash states for macOS to `out`; see `crash::sample`.
+    pub fn crash_sample(
+        &self,
+        fixture: Fixture,
+        count: usize,
+        seed: u64,
+        out: &std::path::Path,
+    ) -> Result<String, String> {
+        crash::sample(self.template(fixture)?, count, seed, out)
+    }
+
     /// Judges a saved recording again.
     pub fn crash_replay(
         &self,

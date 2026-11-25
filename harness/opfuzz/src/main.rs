@@ -51,6 +51,17 @@ enum Command {
         #[arg(long, default_value = "target/crash")]
         out: PathBuf,
     },
+    /// Write a sample of crash states for macOS, for `harness/crash-macos.sh`.
+    CrashSample {
+        #[arg(long, default_value = "gpt")]
+        fixture: Fixture,
+        #[arg(long, default_value_t = 1000)]
+        count: usize,
+        #[arg(long, default_value_t = 0)]
+        seed: u64,
+        #[arg(long, default_value = "target/crash-macos/sample")]
+        out: PathBuf,
+    },
     /// Judge a workload `crash` saved, from its operations and log.
     CrashReplay { dir: PathBuf },
     /// Run crash workload `workload` through a recording on `device`, a block device
@@ -103,6 +114,12 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
                 }
             }
         }
+        Command::CrashSample {
+            fixture,
+            count,
+            seed,
+            out,
+        } => println!("{}", suite.crash_sample(fixture, count, seed, &out)?),
         Command::CrashReplay { dir } => {
             let file = std::fs::File::open(dir.join("recorded.json"))?;
             let saved: SavedCrash = serde_json::from_reader(file)?;

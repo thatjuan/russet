@@ -10,8 +10,9 @@
 use std::sync::Arc;
 
 use russet_core::{MemDevice, WritableDevice};
+use russet_model::Model;
 use russet_model::Op;
-use russet_write::crash::{RunReport, judge_log};
+use russet_write::crash::{CrashPoint, Persistence, RunReport, judge_log};
 use russet_write::device::{Log, Op as DeviceOp, RecordingDevice};
 use serde::{Deserialize, Serialize};
 
@@ -137,11 +138,23 @@ pub(crate) fn record(template: &Template, ops: &[Op]) -> Result<Recorded, String
     })
 }
 
-/// Judges every crash state of every piece of `recorded`.
-pub(crate) fn judge(template: &Template, recorded: &Recorded) -> Result<Vec<RunReport>, String> {
+/// One commit's piece of a recording: its log, the image and model before it, and the
+/// operations it commits.
+pub(crate) struct Piece<'a> {
+    pub log: Log,
+    pub image: Vec<u8>,
+    pub before: Model,
+    pub ops: &'a [Op],
+}
+
+/// The pieces of `recorded`, each starting where the commits before it left the image.
+pub(crate) fn pieces<'a>(
+    template: &Template,
+    recorded: &'a Recorded,
+) -> Result<Vec<Piece<'a>>, String> {
     let mut model = template.model.clone();
     let mut image = template.image.to_vec();
-    let mut reports = Vec::new();
+    let mut out = Vec::new();
     for (k, &(start, first)) in recorded.pieces.iter().enumerate() {
         let (end, last) = recorded
             .pieces
@@ -152,7 +165,7 @@ pub(crate) fn judge(template: &Template, recorded: &Recorded) -> Result<Vec<RunR
             .ops
             .get(first..last)
             .ok_or("piece outside the workload")?;
-        let piece = Log {
+        let log = Log {
             ops: recorded
                 .log
                 .ops
@@ -168,15 +181,67 @@ pub(crate) fn judge(template: &Template, recorded: &Recorded) -> Result<Vec<RunR
                 })
                 .collect(),
         };
-        reports.push(judge_log(&piece, &image, &model, ops, &[])?);
-        let device = MemDevice::new(image);
-        piece.replay(&device).map_err(show)?;
-        image = device.to_vec();
+        let device = MemDevice::new(image.clone());
+        log.replay(&device).map_err(show)?;
+        let next = device.to_vec();
+        let mut after = model.clone();
         for op in ops {
-            let _ = model.apply(op);
+            let _ = after.apply(op);
         }
+        out.push(Piece {
+            log,
+            image,
+            before: model,
+            ops,
+        });
+        image = next;
+        model = after;
     }
-    Ok(reports)
+    Ok(out)
+}
+
+/// Judges every crash state of every piece of `recorded`.
+pub(crate) fn judge(template: &Template, recorded: &Recorded) -> Result<Vec<RunReport>, String> {
+    pieces(template, recorded)?
+        .iter()
+        .map(|p| judge_log(&p.log, &p.image, &p.before, p.ops, &[]))
+        .collect()
+}
+
+/// Whether a crash state lies around its commit's superblock: past the flush that
+/// makes the checkpoint's other blocks durable, but short of the whole commit and the
+/// unmount's block 0. The superblock is then missing, torn, or written with block 0
+/// still stale or torn. The writer writes the superblock alone between two flushes, so
+/// no state holds it without a checkpoint block; these are the states that come
+/// closest, and the macOS sample favours them. `block0` is the container's first byte
+/// on the device, whose superblock copy at unmount is not a checkpoint's.
+pub(crate) fn around_superblock(log: &Log, point: &CrashPoint, block0: u64) -> bool {
+    let Some(superblock) = log.ops.iter().position(|op| {
+        matches!(op, DeviceOp::Write { offset, data }
+            if *offset != block0 && data.get(32..36) == Some(b"NXSB".as_slice()))
+    }) else {
+        return false;
+    };
+    let Some(flush) = log
+        .ops
+        .iter()
+        .take(superblock)
+        .rposition(|op| matches!(op, DeviceOp::Flush))
+    else {
+        return false;
+    };
+    let whole = matches!(point.persistence, Persistence::Prefix) && point.cut == log.ops.len();
+    point.cut > flush + 1 && !whole
+}
+
+/// One crash state of the macOS sample.
+#[derive(Debug, Deserialize, Serialize)]
+pub struct Sampled {
+    pub id: usize,
+    pub workload: usize,
+    pub piece: usize,
+    pub point: String,
+    pub around_superblock: bool,
 }
 
 /// Runs `ops` through the writer on `device`, a copy of `template` on a real block
@@ -200,4 +265,130 @@ pub(crate) fn record_on<D: WritableDevice + 'static>(
     writer.close()?;
     drop(writer);
     Ok(device.log())
+}
+
+/// Picks `count` crash states of the gate's workloads for macOS, half of them, where
+/// there are enough, around their commit's superblock (`around_superblock`), and
+/// writes the sample to `out`: `template.img`, each state as the 4 KiB blocks where it
+/// differs from the template in `states.bin`, its description in `states.jsonl`, and
+/// the manifests each commit's earlier and later states must match in `expected/`.
+///
+/// `states.bin` is `RCS1`, then for each state its id and block count as little-endian
+/// `u32`, and each block as its byte offset, a little-endian `u64`, and its 4096 bytes.
+pub(crate) fn sample(
+    template: &Template,
+    count: usize,
+    seed: u64,
+    out: &std::path::Path,
+) -> Result<String, String> {
+    use rayon::prelude::*;
+    use russet_model::content::splitmix64;
+    use std::io::Write;
+
+    let workloads = workloads();
+    // Every state of every piece, by workload, piece and position, with its kind.
+    let all: Vec<(usize, usize, usize, bool)> = workloads
+        .par_iter()
+        .enumerate()
+        .map(|(w, ops)| -> Result<Vec<_>, String> {
+            let recorded = record(template, ops)?;
+            let mut found = Vec::new();
+            for (k, piece) in pieces(template, &recorded)?.iter().enumerate() {
+                for (i, state) in russet_write::crash::states(&piece.log, &piece.image).enumerate()
+                {
+                    let favoured = around_superblock(&piece.log, state.point(), template.offset);
+                    found.push((w, k, i, favoured));
+                }
+            }
+            Ok(found)
+        })
+        .collect::<Result<Vec<_>, _>>()?
+        .into_iter()
+        .flatten()
+        .collect();
+    let (mut favoured, mut rest): (Vec<_>, Vec<_>) = all.iter().partition(|s| s.3);
+    let mut seed = seed;
+    let mut shuffle = |v: &mut Vec<&(usize, usize, usize, bool)>| {
+        for end in (1..v.len()).rev() {
+            seed = splitmix64(seed);
+            v.swap(end, (seed % (end as u64 + 1)) as usize);
+        }
+    };
+    shuffle(&mut favoured);
+    shuffle(&mut rest);
+    let take = favoured.len().min(count / 2);
+    let mut chosen: Vec<_> = favoured
+        .iter()
+        .take(take)
+        .chain(rest.iter().take(count - take))
+        .map(|&&s| s)
+        .collect();
+    chosen.sort_unstable();
+
+    std::fs::create_dir_all(out.join("expected")).map_err(show)?;
+    std::fs::write(out.join("template.img"), &*template.image).map_err(show)?;
+    let mut bin =
+        std::io::BufWriter::new(std::fs::File::create(out.join("states.bin")).map_err(show)?);
+    let mut jsonl =
+        std::io::BufWriter::new(std::fs::File::create(out.join("states.jsonl")).map_err(show)?);
+    bin.write_all(b"RCS1").map_err(show)?;
+    let mut id = 0usize;
+    for (w, group) in chosen.chunk_by(|a, b| a.0 == b.0).map(|g| (g[0].0, g)) {
+        let recorded = record(template, &workloads[w])?;
+        let pieces = pieces(template, &recorded)?;
+        for (k, piece) in pieces.iter().enumerate() {
+            let wanted: Vec<usize> = group.iter().filter(|s| s.1 == k).map(|s| s.2).collect();
+            if wanted.is_empty() {
+                continue;
+            }
+            let mut after = piece.before.clone();
+            for op in piece.ops {
+                let _ = after.apply(op);
+            }
+            let name = |side: &str| out.join("expected").join(format!("{w}-{k}-{side}.json"));
+            std::fs::write(name("before"), piece.before.to_manifest()).map_err(show)?;
+            std::fs::write(name("after"), after.to_manifest()).map_err(show)?;
+            for (i, state) in russet_write::crash::states(&piece.log, &piece.image).enumerate() {
+                if !wanted.contains(&i) {
+                    continue;
+                }
+                let image = state.materialize().map_err(show)?.to_vec();
+                let blocks: Vec<_> = image
+                    .chunks(4096)
+                    .zip(template.image.chunks(4096))
+                    .enumerate()
+                    .filter(|(_, (a, b))| a != b)
+                    .map(|(n, (a, _))| (n as u64 * 4096, a))
+                    .collect();
+                bin.write_all(&(id as u32).to_le_bytes()).map_err(show)?;
+                bin.write_all(&(blocks.len() as u32).to_le_bytes())
+                    .map_err(show)?;
+                for (offset, data) in blocks {
+                    bin.write_all(&offset.to_le_bytes()).map_err(show)?;
+                    bin.write_all(data).map_err(show)?;
+                }
+                let sampled = Sampled {
+                    id,
+                    workload: w,
+                    piece: k,
+                    point: format!("{:?}", state.point()),
+                    around_superblock: around_superblock(
+                        &piece.log,
+                        state.point(),
+                        template.offset,
+                    ),
+                };
+                serde_json::to_writer(&mut jsonl, &sampled).map_err(show)?;
+                jsonl.write_all(b"\n").map_err(show)?;
+                id += 1;
+            }
+        }
+    }
+    bin.flush().map_err(show)?;
+    jsonl.flush().map_err(show)?;
+    Ok(format!(
+        "{id} states of {} ({} around the superblock, {take} of them taken)",
+        all.len(),
+        favoured.len()
+    ))
 }

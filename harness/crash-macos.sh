@@ -1,0 +1,56 @@
+#!/bin/bash
+# crash-macos.sh [<target>...]: send a sample of 1,000 crash states of the crash gate's
+# workloads to macOS (#71), on each target in parallel (default host:main-mac, which runs
+# macOS 27, and russet-macos26).
+#
+#   harness/crash-macos.sh
+#
+# Builds the sample with `opfuzz crash-sample` (half of it around each commit's
+# superblock), then on each target, under its harness lock: reverts it, pushes the gpt
+# template and states.bin, runs guest/crash-states.py (fsck_apfs -n -W, a read-only
+# mount and macOS's walk of each state), pulls the results and shuts it down. On this
+# host, crash-verdicts.py accepts a state only as the earlier or the later state of its
+# commit. Results go to target/crash-macos/<target>/. Exits 1 if any target rejects a state.
+set -euo pipefail
+
+here=$(cd "$(dirname "$0")" && pwd)
+root=$(cd "$here/.." && pwd)
+out=$root/target/crash-macos
+[[ $# -gt 0 ]] || set -- host:main-mac russet-macos26
+PATH=$PATH:$HOME/.cargo/bin
+(cd "$root" && cargo build -q --release -p russet-opfuzz)
+rm -rf "$out"
+"$root/target/release/opfuzz" crash-sample --count "${RUSSET_CRASH_SAMPLE:-1000}" --out "$out/sample"
+offset=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["container_offset"])' \
+	"$root/fixtures/out/gpt.manifest.json")
+
+# shellcheck source-path=SCRIPTDIR source=lock.sh
+source "$here/lock.sh"
+harness_lock_for "$*" "$0" "$@"
+
+check() {
+	local target=$1 dir=$out/${1//:/-}
+	mkdir -p "$dir"
+	"$here/vm.sh" revert "$target"
+	local template bundle
+	template=$("$here/vm.sh" push "$target" "$out/sample/template.img")
+	bundle=$("$here/vm.sh" push "$target" "$out/sample/states.bin")
+	local start=$SECONDS
+	"$here/vm.sh" run "$target" python3 harness/crash-states.py "$template" "$bundle" "$offset" ||
+		echo "$target: crash-states.py failed" >&2
+	echo "$target: $((SECONDS - start)) s for the states"
+	"$here/vm.sh" pull "$target" out/crash "$dir"
+	"$here/vm.sh" stop "$target"
+	python3 "$here/crash-verdicts.py" "$out/sample" "$dir/crash" >"$dir/verdicts.txt" 2>&1 || true
+	sed "s/^/$target: /" "$dir/verdicts.txt"
+}
+
+for target in "$@"; do
+	check "$target" &
+done
+wait
+status=0
+for target in "$@"; do
+	grep -q '^REJECTED\|missing' "$out/${target//:/-}/verdicts.txt" && status=1
+done
+exit $status
