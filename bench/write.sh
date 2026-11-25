@@ -14,7 +14,8 @@
 # written:
 #   seq      fio sequential read, 1 MiB, buffered, one job                  MiB/s
 #   small    read every file, 8 readers (readtree)                          files/s
-# Prints the median of <runs> (default 3) as a Markdown table, and every run's figure.
+# Prints the median of <runs> (default 3) as a Markdown table, and every run's figure
+# with the one-minute load average at its start, which should be under 1.
 set -euo pipefail
 export LC_ALL=C
 [[ $# -ge 1 ]] || { sed -n '2,/^set /{/^set /d;s/^# \{0,1\}//;p}' "$0" >&2; exit 2; }
@@ -66,7 +67,9 @@ declare -A figures
 record() { figures[$1]+="$2 "; echo "$1: $2" >&2; }
 
 for run in $(seq "$runs"); do
-    echo "== run $run" >&2
+    load=$(cut -d' ' -f1 /proc/loadavg)
+    echo "== run $run, load $load" >&2
+    record load "$load"
     fresh
     t=$(now)
     cp "$src/seq" "$mnt/seq"
@@ -116,4 +119,4 @@ echo "| 4 GiB sequential, MiB/s | $(median "${figures[write-seq]}") | $(median "
 echo "| 100,000 files of 1 to 8 KiB, files/s | $(median "${figures[write-small]}") | $(median "${figures[read-small]}") |"
 echo "| 4 KiB file with fsync each, files/s | $(median "${figures[write-fsync]}") | |"
 echo
-for k in write-seq read-seq write-small read-small write-fsync; do echo "$k: ${figures[$k]}"; done
+for k in load write-seq read-seq write-small read-small write-fsync; do echo "$k: ${figures[$k]}"; done
