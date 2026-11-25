@@ -12,7 +12,9 @@ use russet_write::eligibility::{self, Refusal};
 use russet_write::ops::{self, AttrChange, RenameOptions, SessionCreated, XattrChange};
 use russet_write::txn::Txn;
 
-use crate::image::{Disk, open, show};
+use russet_core::WritableDevice;
+
+use crate::image::{open, show};
 
 const ROOT: InodeId = InodeId(ROOT_DIR_INO_NUM);
 const NOW: u64 = 1_795_000_000_000_000_000;
@@ -24,8 +26,8 @@ const NAME_MAX: usize = 255;
 /// The writer's library interface driven the way `russet mount --read-write` drives
 /// it, without FUSE: the kernel's lookups and checks, then the mount's, then the
 /// writer's operations.
-pub(crate) struct Writer {
-    session: Session<Disk>,
+pub(crate) struct Writer<D> {
+    session: Session<D>,
     tx: Option<Txn>,
     /// What the open transaction creates, for the session's commit.
     created: Vec<Created>,
@@ -52,12 +54,12 @@ pub(crate) struct Writer {
 /// A failure of the writer itself, rather than an errno to compare.
 pub(crate) type Broken = String;
 
-impl Writer {
+impl<D: WritableDevice + 'static> Writer<D> {
     /// Mounts `disk`: the eligibility check, then a session. A volume without room for
     /// another change mounts read-only, as it does there. `floor` replaces the
     /// free-space floor, for fixtures smaller than it; such a fixture's `LowFreeSpace`
     /// refusal is waived to match, and its room is measured against `floor`.
-    pub fn mount(disk: Arc<Disk>, floor: u64, waive_floor: bool) -> Result<Self, String> {
+    pub fn mount(disk: Arc<D>, floor: u64, waive_floor: bool) -> Result<Self, String> {
         let container = open(disk.clone())?;
         let infos = container.volumes().map_err(show)?;
         let [info] = infos.as_slice() else {

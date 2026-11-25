@@ -169,6 +169,7 @@ Judgement: a new writer will contain data-affecting defects when it first runs. 
 | Damage `fsck_apfs` repairs | #134 after its first fix, #136 | `fsck_apfs -n -W` | Never rewriting records macOS wrote |
 | Recent writes lost after a crash | #137 | Crash states, flush counts | One commit with a flush on each side |
 | Damage to sibling volumes | None public | The bitmap rule, the device guard, manifests of every volume before and after | Never freeing a block the session did not allocate |
+| A torn write of block 0 or a ring superblock | #71: 82 of 1,000 crash states sent to macOS 27 and 26. A torn block 0 with garbage after its first sector is not recognised; a torn ring superblock mounts as the earlier checkpoint but fails `fsck_apfs -n -W`. macOS's own writes of these blocks share the exposure | The macOS crash sample, counted apart by signature | Writing block 0 only at unmount, changed only in its first sector |
 
 Specific to APFS: the volumes of a container share its free space and one space manager [R1 p. 26], so a wrong bit can free a block of a volume nobody mounted, an encrypted one included; the allocator is undocumented; Apple changes the format unannounced, as with the keybag layout of macOS 27.0.1 (note 04). Specific to russet: Rust and a checked read path remove memory-safety faults and panics on hostile input, and no logic errors. A userspace server also dies more easily than a kernel, so the unclean-stop path will run in normal use.
 

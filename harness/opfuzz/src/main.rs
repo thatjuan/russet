@@ -5,7 +5,11 @@ use std::time::Instant;
 
 use clap::{Parser, Subcommand};
 use rayon::prelude::*;
+use russet_model::Op;
+use russet_opfuzz::crash::Recorded;
 use russet_opfuzz::{Case, Fixture, Outcome, Suite};
+use russet_write::crash::RunReport;
+use russet_write::device::{Log, Op as DeviceOp};
 
 #[derive(Parser)]
 #[command(about = "Compare APFS writer operation sequences with the russet model")]
@@ -37,6 +41,40 @@ enum Command {
     },
     /// Replay a saved case, using its operation list even if the generator has changed.
     Replay { case: PathBuf },
+    /// Judge every crash state of every one- and two-operation workload (#71).
+    Crash {
+        #[arg(long, default_value = "gpt")]
+        fixture: Fixture,
+        #[arg(long, default_value_t = default_threads())]
+        threads: usize,
+        /// Where each failing workload's operations and log are saved.
+        #[arg(long, default_value = "target/crash")]
+        out: PathBuf,
+    },
+    /// Write a sample of crash states for macOS, for `harness/crash-macos.sh`.
+    CrashSample {
+        #[arg(long, default_value = "gpt")]
+        fixture: Fixture,
+        #[arg(long, default_value_t = 1000)]
+        count: usize,
+        #[arg(long, default_value_t = 0)]
+        seed: u64,
+        #[arg(long, default_value = "target/crash-macos/sample")]
+        out: PathBuf,
+    },
+    /// Judge a workload `crash` saved, from its operations and log.
+    CrashReplay { dir: PathBuf },
+    /// Run crash workload `workload` through a recording on `device`, a block device
+    /// holding a copy of the fixture, and print the log as JSON lines:
+    /// `{"w":offset,"data":hex}` for a write, `{"f":true}` for a flush. For the
+    /// dm-log-writes cross-check, `harness/crash-dmlog.sh`.
+    DeviceLog {
+        device: PathBuf,
+        #[arg(long, default_value = "gpt")]
+        fixture: Fixture,
+        #[arg(long)]
+        workload: usize,
+    },
 }
 
 fn default_threads() -> usize {
@@ -46,6 +84,55 @@ fn default_threads() -> usize {
 fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
     let suite = Suite::default();
     match cli.command {
+        Command::Crash {
+            fixture,
+            threads,
+            out,
+        } => crash_gate(&suite, fixture, threads, &out)?,
+        Command::DeviceLog {
+            device,
+            fixture,
+            workload,
+        } => {
+            let ops = russet_opfuzz::crash::workloads()
+                .into_iter()
+                .nth(workload)
+                .ok_or("no such workload")?;
+            eprintln!(
+                "workload {workload}: {}",
+                ops.iter().map(Op::to_line).collect::<Vec<_>>().join(" ")
+            );
+            let log = suite.crash_on(fixture, russet_core::FileDevice::open_rw(&device)?, &ops)?;
+            for op in &log.ops {
+                match op {
+                    DeviceOp::Write { offset, data } => {
+                        let hex: String = data.iter().map(|b| format!("{b:02x}")).collect();
+                        println!(r#"{{"w":{offset},"data":"{hex}"}}"#);
+                    }
+                    DeviceOp::Flush => println!(r#"{{"f":true}}"#),
+                    DeviceOp::Synced { .. } => {}
+                }
+            }
+        }
+        Command::CrashSample {
+            fixture,
+            count,
+            seed,
+            out,
+        } => println!("{}", suite.crash_sample(fixture, count, seed, &out)?),
+        Command::CrashReplay { dir } => {
+            let file = std::fs::File::open(dir.join("recorded.json"))?;
+            let saved: SavedCrash = serde_json::from_reader(file)?;
+            let mut recorded = saved.recorded;
+            recorded.log = Log::load(std::fs::File::open(dir.join("log.rslog"))?)?;
+            let reports = suite.crash_replay(saved.fixture, &recorded)?;
+            let mut total = Totals::default();
+            total.add(&reports);
+            println!("{total}");
+            if total.failed != 0 {
+                return Err(first_failure(&reports).into());
+            }
+        }
         Command::Replay { case } => {
             let case = serde_json::from_slice(&std::fs::read(case)?)?;
             println!("{:?}", suite.run(&case)?);
@@ -119,6 +206,134 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
                 "{completed} sequences, {refused} refused, {bounded} at the main queue's bound, {elapsed:.2}s, {rate:.2} sequences/s with {threads} workers ({per_core:.2}/s per worker)",
             );
         }
+    }
+    Ok(())
+}
+
+/// What `crash` saves of a failing workload, beside its log.
+#[derive(serde::Deserialize, serde::Serialize)]
+struct SavedCrash {
+    fixture: Fixture,
+    recorded: Recorded,
+}
+
+#[derive(Default)]
+struct Totals {
+    workloads: u64,
+    pieces: u64,
+    states: u64,
+    before: u64,
+    after: u64,
+    both: u64,
+    failed: u64,
+    lost_sync: u64,
+    failing_workloads: u64,
+}
+
+impl Totals {
+    fn add(&mut self, reports: &[RunReport]) {
+        self.workloads += 1;
+        self.pieces += reports.len() as u64;
+        let mut failed = false;
+        for r in reports {
+            self.states += r.total() as u64;
+            self.before += r.before as u64;
+            self.after += r.after as u64;
+            self.both += r.both as u64;
+            self.failed += r.failed as u64;
+            self.lost_sync += r.lost_sync as u64;
+            failed |= r.failed != 0;
+        }
+        self.failing_workloads += u64::from(failed);
+    }
+}
+
+impl std::fmt::Display for Totals {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "{} workloads, {} commits, {} crash states: {} before, {} after, {} both, {} failed ({} lost an fsync) in {} workloads",
+            self.workloads,
+            self.pieces,
+            self.states,
+            self.before,
+            self.after,
+            self.both,
+            self.failed,
+            self.lost_sync,
+            self.failing_workloads
+        )
+    }
+}
+
+fn first_failure(reports: &[RunReport]) -> String {
+    reports
+        .iter()
+        .enumerate()
+        .find_map(|(k, r)| {
+            r.first_failure.as_ref().map(|f| {
+                format!(
+                    "commit {k}, state {}: {:?}\n{:?}",
+                    f.index, f.point, f.verdict
+                )
+            })
+        })
+        .unwrap_or_default()
+}
+
+fn crash_gate(
+    suite: &Suite,
+    fixture: Fixture,
+    threads: usize,
+    out: &std::path::Path,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(threads.max(1))
+        .build()?;
+    let workloads = russet_opfuzz::crash::workloads();
+    let start = Instant::now();
+    let results: Vec<_> = pool.install(|| {
+        workloads
+            .par_iter()
+            .enumerate()
+            .map(|(i, ops)| (i, suite.crash(fixture, ops)))
+            .collect()
+    });
+    let mut total = Totals::default();
+    let mut errors = 0;
+    for (i, result) in results {
+        match result {
+            Ok((recorded, reports)) => {
+                total.add(&reports);
+                if reports.iter().any(|r| r.failed != 0) {
+                    let dir = out.join(format!("{}-{i}", fixture.name()));
+                    std::fs::create_dir_all(&dir)?;
+                    recorded
+                        .log
+                        .save(std::fs::File::create(dir.join("log.rslog"))?)?;
+                    let saved = SavedCrash { fixture, recorded };
+                    let file = std::fs::File::create(dir.join("recorded.json"))?;
+                    serde_json::to_writer_pretty(file, &saved)?;
+                    eprintln!(
+                        "workload {i} failed, saved in {}: {}",
+                        dir.display(),
+                        first_failure(&reports).lines().next().unwrap_or_default()
+                    );
+                }
+            }
+            Err(e) => {
+                errors += 1;
+                eprintln!("workload {i}: {e}");
+            }
+        }
+    }
+    println!(
+        "{}: {total}; {errors} workloads did not run; {:.0}s",
+        fixture.name(),
+        start.elapsed().as_secs_f64()
+    );
+    if total.failed != 0 || errors != 0 {
+        return Err("crash states failed".into());
     }
     Ok(())
 }

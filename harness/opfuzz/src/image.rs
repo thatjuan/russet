@@ -36,6 +36,8 @@ impl BlockDevice for Base {
 }
 
 pub(crate) struct Template {
+    /// The fixture's bytes, which `device` reads.
+    pub image: Arc<[u8]>,
     pub device: Base,
     pub model: Model,
     pub floor: u64,
@@ -67,7 +69,8 @@ impl Template {
         GzDecoder::new(File::open(format!("{path}.img.gz")).map_err(show)?)
             .read_to_end(&mut bytes)
             .map_err(show)?;
-        let device: Arc<dyn BlockDevice> = Arc::new(MemDevice::new(bytes));
+        let image: Arc<[u8]> = bytes.into();
+        let device: Arc<dyn BlockDevice> = Arc::new(MemDevice::new(image.to_vec()));
         let offset = apfs_partition_range(device.as_ref())
             .map_err(show)?
             .map_or(0, |p| p.start);
@@ -103,6 +106,7 @@ impl Template {
             })
             .map_err(show)?;
         Ok(Self {
+            image,
             device: Base(device),
             model,
             floor,

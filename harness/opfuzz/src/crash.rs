@@ -1,0 +1,422 @@
+//! Every crash state of every one- and two-operation step-A workload (#71).
+//!
+//! A workload runs once through the writer on a `RecordingDevice` over a copy of the
+//! template, as the operation harness drives it, with `fsync` marks where each returns.
+//! Its log is cut at every commit: a crash can only land between the state before a
+//! commit and the state after it. Each piece is judged on its own with
+//! `russet_write::crash::judge_log`, from the image the commits before it left and the
+//! model as of its first operation.
+
+use std::sync::Arc;
+
+use russet_core::{MemDevice, WritableDevice};
+use russet_model::Model;
+use russet_model::Op;
+use russet_write::crash::{CrashPoint, Persistence, RunReport, judge_log};
+use russet_write::device::{Log, Op as DeviceOp, RecordingDevice};
+use serde::{Deserialize, Serialize};
+
+use crate::image::{Template, show};
+use crate::writer::Writer;
+
+/// The vocabulary: two directories, three names, two data sizes. On a case-insensitive
+/// volume `a` and `A` are one name; on any volume the two spellings of `café` are.
+const DIRS: [&str; 2] = ["", "empty"];
+const NAMES: [&str; 3] = ["a", "A", "caf\u{e9}"];
+const SIZES: [u64; 2] = [100, 20_000];
+
+/// Every step-A operation of the vocabulary.
+pub fn vocabulary() -> Vec<Op> {
+    let mut ops = Vec::new();
+    for dir in DIRS {
+        for name in NAMES {
+            let path = if dir.is_empty() {
+                name.to_owned()
+            } else {
+                format!("{dir}/{name}")
+            };
+            ops.push(Op::Create {
+                path: path.clone(),
+                mode: 0o644,
+            });
+            ops.push(Op::Mkdir {
+                path: path.clone(),
+                mode: 0o755,
+            });
+            ops.push(Op::Symlink {
+                path: path.clone(),
+                target: "a".into(),
+            });
+            for (seed, len) in (1..).zip(SIZES) {
+                ops.push(Op::Write {
+                    path: path.clone(),
+                    offset: 0,
+                    len,
+                    seed,
+                });
+            }
+        }
+    }
+    ops
+}
+
+/// Every workload of one operation, alone and followed by an `fsync` of its path, and
+/// of two, with and without an `fsync` of the first one's path between them.
+pub fn workloads() -> Vec<Vec<Op>> {
+    let vocabulary = vocabulary();
+    let fsync = |op: &Op| Op::Fsync {
+        path: op.path().unwrap_or_default().to_owned(),
+    };
+    let mut out = Vec::new();
+    for a in &vocabulary {
+        out.push(vec![a.clone()]);
+        out.push(vec![a.clone(), fsync(a)]);
+    }
+    for a in &vocabulary {
+        for b in &vocabulary {
+            out.push(vec![a.clone(), b.clone()]);
+            out.push(vec![a.clone(), fsync(a), b.clone()]);
+        }
+    }
+    out
+}
+
+/// One workload's run: its whole log and where each commit's piece begins.
+#[derive(Debug, Deserialize, Serialize)]
+pub struct Recorded {
+    pub ops: Vec<Op>,
+    #[serde(skip)]
+    pub log: Log,
+    /// Each piece as its first log entry and its first operation. The last piece runs
+    /// to the end of the log, the unmount's write of block 0 included.
+    pub pieces: Vec<(usize, usize)>,
+}
+
+/// Runs `ops` on a recording copy of `template` and returns the log, cut at commits.
+/// Every errno must be the model's.
+pub(crate) fn record(template: &Template, ops: &[Op]) -> Result<Recorded, String> {
+    let device = Arc::new(RecordingDevice::new(MemDevice::new(
+        template.image.to_vec(),
+    )));
+    let mut writer = Writer::mount(device.clone(), template.floor, template.waive_floor)?;
+    if writer.read_only().is_some() {
+        return Err("the template mounts read-only".into());
+    }
+    let mut model = template.model.clone();
+    let mut pieces = vec![(0, 0)];
+    let mut cut = |device: &RecordingDevice<MemDevice>, next_op: usize| {
+        let at = device.log().ops.len();
+        if pieces.last().is_some_and(|&(start, _)| start < at) {
+            pieces.push((at, next_op));
+        }
+    };
+    for (i, op) in ops.iter().enumerate() {
+        let result = writer.apply(op, false)?;
+        let mut committed = writer.committed_early();
+        if result.is_ok() && matches!(op, Op::Fsync { .. }) {
+            committed |= writer.commit().map_err(show)?;
+            device.mark_synced(i as u64);
+        }
+        let expected = model.apply(op).map_err(|e| e.code());
+        if result != expected {
+            return Err(format!(
+                "operation {i}: expected {expected:?}, got {result:?}\n{op}"
+            ));
+        }
+        if committed {
+            cut(&device, i + 1);
+        }
+    }
+    writer.commit().map_err(show)?;
+    writer.close()?;
+    drop(writer);
+    let log = device.log();
+    Ok(Recorded {
+        ops: ops.to_vec(),
+        log,
+        pieces,
+    })
+}
+
+/// One commit's piece of a recording: its log, the image and model before it, and the
+/// operations it commits.
+pub(crate) struct Piece<'a> {
+    pub log: Log,
+    pub image: Vec<u8>,
+    pub before: Model,
+    pub ops: &'a [Op],
+}
+
+/// The pieces of `recorded`, each starting where the commits before it left the image.
+pub(crate) fn pieces<'a>(
+    template: &Template,
+    recorded: &'a Recorded,
+) -> Result<Vec<Piece<'a>>, String> {
+    let mut model = template.model.clone();
+    let mut image = template.image.to_vec();
+    let mut out = Vec::new();
+    for (k, &(start, first)) in recorded.pieces.iter().enumerate() {
+        let (end, last) = recorded
+            .pieces
+            .get(k + 1)
+            .copied()
+            .unwrap_or((recorded.log.ops.len(), recorded.ops.len()));
+        let ops = recorded
+            .ops
+            .get(first..last)
+            .ok_or("piece outside the workload")?;
+        let log = Log {
+            ops: recorded
+                .log
+                .ops
+                .get(start..end)
+                .ok_or("piece outside the log")?
+                .iter()
+                .map(|op| match op {
+                    // A mark names its operation within the piece.
+                    DeviceOp::Synced { op } => DeviceOp::Synced {
+                        op: op - first as u64,
+                    },
+                    op => op.clone(),
+                })
+                .collect(),
+        };
+        let device = MemDevice::new(image.clone());
+        log.replay(&device).map_err(show)?;
+        let next = device.to_vec();
+        let mut after = model.clone();
+        for op in ops {
+            let _ = after.apply(op);
+        }
+        out.push(Piece {
+            log,
+            image,
+            before: model,
+            ops,
+        });
+        image = next;
+        model = after;
+    }
+    Ok(out)
+}
+
+/// Judges every crash state of every piece of `recorded`.
+pub(crate) fn judge(template: &Template, recorded: &Recorded) -> Result<Vec<RunReport>, String> {
+    pieces(template, recorded)?
+        .iter()
+        .map(|p| judge_log(&p.log, &p.image, &p.before, p.ops, &[]))
+        .collect()
+}
+
+/// Whether a crash state lies around its commit's superblock: past the flush that
+/// makes the checkpoint's other blocks durable, but short of the whole commit and the
+/// unmount's block 0. The superblock is then missing, torn, or written with block 0
+/// still stale or torn. The writer writes the superblock alone between two flushes, so
+/// no state holds it without a checkpoint block; these are the states that come
+/// closest, and the macOS sample favours them. `block0` is the container's first byte
+/// on the device, whose superblock copy at unmount is not a checkpoint's.
+pub(crate) fn around_superblock(log: &Log, point: &CrashPoint, block0: u64) -> bool {
+    let Some(superblock) = log.ops.iter().position(|op| {
+        matches!(op, DeviceOp::Write { offset, data }
+            if *offset != block0 && data.get(32..36) == Some(b"NXSB".as_slice()))
+    }) else {
+        return false;
+    };
+    let Some(flush) = log
+        .ops
+        .iter()
+        .take(superblock)
+        .rposition(|op| matches!(op, DeviceOp::Flush))
+    else {
+        return false;
+    };
+    let whole = matches!(point.persistence, Persistence::Prefix) && point.cut == log.ops.len();
+    point.cut > flush + 1 && !whole
+}
+
+/// One crash state of the macOS sample.
+#[derive(Debug, Deserialize, Serialize)]
+pub struct Sampled {
+    pub id: usize,
+    pub workload: usize,
+    pub piece: usize,
+    pub point: String,
+    pub around_superblock: bool,
+    /// For a torn state, what the torn write held: `block 0`, `ring superblock` (a
+    /// checkpoint's superblock in the descriptor area) or `other`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub torn: Option<String>,
+    /// Whether the torn write's unwritten sectors hold garbage rather than old data.
+    #[serde(default)]
+    pub garbage: bool,
+}
+
+/// What the torn write of a torn state held, for the macOS verdicts.
+fn torn_kind(log: &Log, point: &CrashPoint, block0: u64) -> (Option<String>, bool) {
+    let Persistence::Torn { write, garbage, .. } = point.persistence else {
+        return (None, false);
+    };
+    let kind = match log.ops.get(write) {
+        Some(DeviceOp::Write { offset, data }) if data.get(32..36) == Some(b"NXSB".as_slice()) => {
+            if *offset == block0 {
+                "block 0"
+            } else {
+                "ring superblock"
+            }
+        }
+        _ => "other",
+    };
+    (Some(kind.into()), garbage)
+}
+
+/// Runs `ops` through the writer on `device`, a copy of `template` on a real block
+/// device, behind a `RecordingDevice`, and returns what the recording saw. The
+/// dm-log-writes cross-check compares it with what reached the kernel.
+pub(crate) fn record_on<D: WritableDevice + 'static>(
+    template: &Template,
+    device: D,
+    ops: &[Op],
+) -> Result<Log, String> {
+    let device = Arc::new(RecordingDevice::new(device));
+    let mut writer = Writer::mount(device.clone(), template.floor, template.waive_floor)?;
+    for (i, op) in ops.iter().enumerate() {
+        let result = writer.apply(op, false)?;
+        if result.is_ok() && matches!(op, Op::Fsync { .. }) {
+            writer.commit().map_err(show)?;
+            device.mark_synced(i as u64);
+        }
+    }
+    writer.commit().map_err(show)?;
+    writer.close()?;
+    drop(writer);
+    Ok(device.log())
+}
+
+/// Picks `count` crash states of the gate's workloads for macOS, half of them, where
+/// there are enough, around their commit's superblock (`around_superblock`), and
+/// writes the sample to `out`: `template.img`, each state as the 4 KiB blocks where it
+/// differs from the template in `states.bin`, its description in `states.jsonl`, and
+/// the manifests each commit's earlier and later states must match in `expected/`.
+///
+/// `states.bin` is `RCS1`, then for each state its id and block count as little-endian
+/// `u32`, and each block as its byte offset, a little-endian `u64`, and its 4096 bytes.
+pub(crate) fn sample(
+    template: &Template,
+    count: usize,
+    seed: u64,
+    out: &std::path::Path,
+) -> Result<String, String> {
+    use rayon::prelude::*;
+    use russet_model::content::splitmix64;
+    use std::io::Write;
+
+    let workloads = workloads();
+    // Every state of every piece, by workload, piece and position, with its kind.
+    let all: Vec<(usize, usize, usize, bool)> = workloads
+        .par_iter()
+        .enumerate()
+        .map(|(w, ops)| -> Result<Vec<_>, String> {
+            let recorded = record(template, ops)?;
+            let mut found = Vec::new();
+            for (k, piece) in pieces(template, &recorded)?.iter().enumerate() {
+                for (i, state) in russet_write::crash::states(&piece.log, &piece.image).enumerate()
+                {
+                    let favoured = around_superblock(&piece.log, state.point(), template.offset);
+                    found.push((w, k, i, favoured));
+                }
+            }
+            Ok(found)
+        })
+        .collect::<Result<Vec<_>, _>>()?
+        .into_iter()
+        .flatten()
+        .collect();
+    let (mut favoured, mut rest): (Vec<_>, Vec<_>) = all.iter().partition(|s| s.3);
+    let mut seed = seed;
+    let mut shuffle = |v: &mut Vec<&(usize, usize, usize, bool)>| {
+        for end in (1..v.len()).rev() {
+            seed = splitmix64(seed);
+            v.swap(end, (seed % (end as u64 + 1)) as usize);
+        }
+    };
+    shuffle(&mut favoured);
+    shuffle(&mut rest);
+    let take = favoured.len().min(count / 2);
+    let mut chosen: Vec<_> = favoured
+        .iter()
+        .take(take)
+        .chain(rest.iter().take(count - take))
+        .map(|&&s| s)
+        .collect();
+    chosen.sort_unstable();
+
+    std::fs::create_dir_all(out.join("expected")).map_err(show)?;
+    std::fs::write(out.join("template.img"), &*template.image).map_err(show)?;
+    let mut bin =
+        std::io::BufWriter::new(std::fs::File::create(out.join("states.bin")).map_err(show)?);
+    let mut jsonl =
+        std::io::BufWriter::new(std::fs::File::create(out.join("states.jsonl")).map_err(show)?);
+    bin.write_all(b"RCS1").map_err(show)?;
+    let mut id = 0usize;
+    for (w, group) in chosen.chunk_by(|a, b| a.0 == b.0).map(|g| (g[0].0, g)) {
+        let recorded = record(template, &workloads[w])?;
+        let pieces = pieces(template, &recorded)?;
+        for (k, piece) in pieces.iter().enumerate() {
+            let wanted: Vec<usize> = group.iter().filter(|s| s.1 == k).map(|s| s.2).collect();
+            if wanted.is_empty() {
+                continue;
+            }
+            let mut after = piece.before.clone();
+            for op in piece.ops {
+                let _ = after.apply(op);
+            }
+            let name = |side: &str| out.join("expected").join(format!("{w}-{k}-{side}.json"));
+            std::fs::write(name("before"), piece.before.to_manifest()).map_err(show)?;
+            std::fs::write(name("after"), after.to_manifest()).map_err(show)?;
+            for (i, state) in russet_write::crash::states(&piece.log, &piece.image).enumerate() {
+                if !wanted.contains(&i) {
+                    continue;
+                }
+                let image = state.materialize().map_err(show)?.to_vec();
+                let blocks: Vec<_> = image
+                    .chunks(4096)
+                    .zip(template.image.chunks(4096))
+                    .enumerate()
+                    .filter(|(_, (a, b))| a != b)
+                    .map(|(n, (a, _))| (n as u64 * 4096, a))
+                    .collect();
+                bin.write_all(&(id as u32).to_le_bytes()).map_err(show)?;
+                bin.write_all(&(blocks.len() as u32).to_le_bytes())
+                    .map_err(show)?;
+                for (offset, data) in blocks {
+                    bin.write_all(&offset.to_le_bytes()).map_err(show)?;
+                    bin.write_all(data).map_err(show)?;
+                }
+                let (torn, garbage) = torn_kind(&piece.log, state.point(), template.offset);
+                let sampled = Sampled {
+                    id,
+                    workload: w,
+                    piece: k,
+                    point: format!("{:?}", state.point()),
+                    torn,
+                    garbage,
+                    around_superblock: around_superblock(
+                        &piece.log,
+                        state.point(),
+                        template.offset,
+                    ),
+                };
+                serde_json::to_writer(&mut jsonl, &sampled).map_err(show)?;
+                jsonl.write_all(b"\n").map_err(show)?;
+                id += 1;
+            }
+        }
+    }
+    bin.flush().map_err(show)?;
+    jsonl.flush().map_err(show)?;
+    Ok(format!(
+        "{id} states of {} ({} around the superblock, {take} of them taken)",
+        all.len(),
+        favoured.len()
+    ))
+}
