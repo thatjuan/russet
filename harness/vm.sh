@@ -3,6 +3,7 @@
 # reaches it over SSH (spider).
 #
 #   vm.sh start <vm>                       start it and wait for its SSH
+#   vm.sh state <vm>                       print its state (running, stopped, suspended, ...)
 #   vm.sh stop <vm>                        shut it down
 #   vm.sh revert <vm>                      shut it down, revert to "clean", start it, copy guest/ in
 #   vm.sh push <vm> <image>                sparse-aware copy into ~/images/ in the guest; prints its path
@@ -99,13 +100,13 @@ shut_down() {
 # extraction.
 sparse_create() { if tar --version 2>/dev/null | grep -q 'GNU tar'; then echo -cSf; else echo -cf; fi; }
 
-[[ $# -ge 2 ]] || fail "usage: vm.sh start|stop|revert|push|pull|run <vm> ..."
+[[ $# -ge 2 ]] || fail "usage: vm.sh state|start|stop|revert|push|pull|run <vm> ..."
 verb=$1 vm=$2
 shift 2
 
 # shellcheck source-path=SCRIPTDIR source=lock.sh
 source "$here/lock.sh"
-harness_lock "$verb" "$vm"
+harness_lock_for "$vm" "$verb" "$vm"
 
 # main-mac as a host. Images and the run folder live on ExtendedStorage; mount points live
 # in the home folder, since macOS refuses a user's mount on a directory of ExtendedStorage
@@ -136,6 +137,7 @@ for image in plistlib.loads(sys.stdin.buffer.read()).get(\"images\", []):
 		tar -C "$here" -chf - guest | on_host "tar -C $(printf %q "$folder") -xf - && mv $(printf %q "$folder")/guest $(printf %q "$folder")/harness"
 		;;
 	stop) clear_run ;;
+	state) echo running ;;
 	push)
 		[[ $# -eq 1 && -f $1 ]] || fail "usage: vm.sh push <target> <image>"
 		tar -C "$(dirname "$1")" "$(sparse_create)" - "$(basename "$1")" | on_host "tar -C $(printf %q "$folder")/images -xmSf -"
@@ -158,6 +160,7 @@ for image in plistlib.loads(sys.stdin.buffer.read()).get(\"images\", []):
 fi
 
 case $verb in
+state) mac state "$vm" ;;
 start)
 	mac start "$vm"
 	wait_ssh "$vm"
