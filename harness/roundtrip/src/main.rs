@@ -28,8 +28,8 @@ use std::sync::Mutex;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use clap::{Parser, Subcommand};
-use russet_model::Step;
 use russet_model::content::splitmix64;
+use russet_model::{Model, Step};
 use serde_json::Value;
 
 use chain::{Chain, Config, Plan};
@@ -90,6 +90,15 @@ enum Cmd {
     /// `russet_model::Op` per line, to the volume a fixture manifest describes; exits 1
     /// if the model refuses an op.
     Expect { template: PathBuf, ops: PathBuf },
+    /// Print the operations a round's Linux side applies: `seed` (a result line's
+    /// `linux_seed`) on the model of the image the round starts from, given as the
+    /// manifest it was made from (a template's, or the last round's manifest2).
+    Ops {
+        manifest: PathBuf,
+        seed: u64,
+        #[arg(long, default_value_t = 20)]
+        count: usize,
+    },
     /// Run one recorded round trip again, from its chain's first round.
     Replay {
         results: PathBuf,
@@ -144,7 +153,7 @@ fn targets_of(cmd: &Cmd) -> Vec<String> {
                 })
                 .collect()
         }
-        Cmd::Expect { .. } => Vec::new(),
+        Cmd::Expect { .. } | Cmd::Ops { .. } => Vec::new(),
         Cmd::Replay { results, line } => std::fs::read_to_string(results)
             .ok()
             .and_then(|text| text.lines().nth(line.saturating_sub(1)).map(str::to_owned))
@@ -220,7 +229,11 @@ fn config(
 fn main() -> ExitCode {
     let cli = Cli::parse();
     let root = root();
-    hold_lock(&root, &targets_of(&cli.command));
+    // Commands that use no target (expect, ops) need no lock.
+    let targets = targets_of(&cli.command);
+    if !targets.is_empty() {
+        hold_lock(&root, &targets);
+    }
     let result = match cli.command {
         Cmd::Run {
             rounds,
@@ -267,6 +280,19 @@ fn main() -> ExitCode {
         }
         Cmd::Replay { results, line } => replay(&root, &results, line),
         Cmd::Expect { template, ops } => expect(&template, &ops),
+        Cmd::Ops {
+            manifest,
+            seed,
+            count,
+        } => std::fs::read_to_string(&manifest)
+            .map_err(|e| format!("{}: {e}", manifest.display()))
+            .and_then(|text| Model::from_manifest(&text, Step::A).map_err(|e| e.to_string()))
+            .map(|model| {
+                for op in russet_model::ops::generate_from(&model, seed, count) {
+                    println!("{}", op.to_line());
+                }
+                true
+            }),
     };
     match result {
         Ok(true) => ExitCode::SUCCESS,
