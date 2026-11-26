@@ -4,7 +4,7 @@
 ** Checking the space manager free queue trees.
 ** Checking the object map.
 ** Checking the encryption key structures.
-** Checking volume /dev/rdisk23s1.
+** Checking volume /dev/rdisk6s1.
 ** Checking the APFS volume superblock.
    The volume EncDocId100 was formatted by storagekitd (3288.41.1) and last modified by apfs_kext (3288.41.1).
 ** Checking the object map.
@@ -14,6 +14,6 @@
 ** Checking the fsroot tree.
 ** Checking the extent ref tree.
 ** Verifying volume object map space.
-** The volume /dev/rdisk23s1 with UUID EABE7694-BA7C-4EBD-94AD-73D6DBE43222 appears to be OK.
+** The volume /dev/rdisk6s1 with UUID 35035B49-7BBC-4F49-9861-720EA7071860 appears to be OK.
 ** Verifying allocated space.
-** The container /dev/rdisk23 appears to be OK.
+** The container /dev/rdisk6 appears to be OK.

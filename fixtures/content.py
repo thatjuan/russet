@@ -236,10 +236,10 @@ def edits(root, step):
         write(f"{root}/c/new", random_bytes("edits-2/new", 10000))
 
 
-# Files --tracked gives a document id with chflags UF_TRACKED, as an app tracking documents
-# would: plain files, one with an attribute, and the hard-linked links/a/file.
+# Paths --tracked gives a document id with chflags UF_TRACKED, as an app tracking documents
+# would: regular files, a hard link, and the empty directory.
 TRACKED = ("files/size-0", "files/size-1", "files/size-4097", "modes/0644", "xattrs/small",
-           "links/a/file")
+           "links/a/file", "empty")
 UF_TRACKED = 0x40
 
 

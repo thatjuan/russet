@@ -3,7 +3,7 @@
 ** Checking the space manager.
 ** Checking the space manager free queue trees.
 ** Checking the object map.
-** Checking volume /dev/rdisk19s1.
+** Checking volume /dev/rdisk6s1.
 ** Checking the APFS volume superblock.
    The volume DocId100 was formatted by storagekitd (3288.41.1) and last modified by apfs_kext (3288.41.1).
 ** Checking the object map.
@@ -13,6 +13,6 @@
 ** Checking the fsroot tree.
 ** Checking the extent ref tree.
 ** Verifying volume object map space.
-** The volume /dev/rdisk19s1 with UUID CCED6752-4578-43D3-BFE3-AFF5E053D615 appears to be OK.
+** The volume /dev/rdisk6s1 with UUID DA3E2596-0533-47A5-97EB-4EB172651324 appears to be OK.
 ** Verifying allocated space.
-** The container /dev/rdisk19 appears to be OK.
+** The container /dev/rdisk6 appears to be OK.
