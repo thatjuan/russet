@@ -13,7 +13,8 @@
 #   b/                  empty
 #
 # Every <op> acts on that baseline; `ops` lists them. Some add to it first: unlink-linked
-# gives a/file a second link, b/twin; write-cloned makes a/clone, a clone of a/file; each
+# gives a/file a second link, b/twin; write-cloned makes a/clone, a clone of a/file; the
+# clone transitions make a/clone and, for the last-sharer cases, remove one name; each
 # unlink of a special file makes that file, a/fifo, a/socket, a/chardev or a/blockdev.
 # Commands run through sudo, since the volume's root belongs to root.
 set -euo pipefail
@@ -40,6 +41,12 @@ ops() {
 		unlink         rm a/file
 		unlink-linked  rm a/file, which has a second link, b/twin
 		write-cloned   1 byte at offset 0 of a/clone, a clone of a/file
+		write-clone-source  1 byte in the second block of a/file while a/clone exists
+		write-last-sharer   write a/file after removing a/clone
+		write-last-clone    write a/clone after removing a/file
+		truncate-clone      shrink a/clone to 8,193 bytes
+		truncate-clone-zero truncate a/clone to zero
+		truncate-clone-grow grow a/clone to 16,401 bytes
 		rmdir          rmdir a/dir
 		link           ln a/file b/hardlink
 		unlink-fifo    rm a/fifo, a FIFO
@@ -77,6 +84,15 @@ perform() {
 	rename-over) sudo mv -f "$m/a/file" "$m/a/empty" ;;
 	unlink | unlink-linked) sudo rm "$m/a/file" ;;
 	write-cloned) bytes 1 | sudo dd of="$m/a/clone" conv=notrunc status=none ;;
+	write-clone-source | write-last-sharer) printf Q | sudo dd of="$m/a/file" bs=1 seek=4097 conv=notrunc status=none ;;
+	write-last-clone) printf Q | sudo dd of="$m/a/clone" bs=1 seek=4097 conv=notrunc status=none ;;
+	truncate-clone | truncate-clone-zero | truncate-clone-grow)
+		local size=8193
+		case $op in
+		truncate-clone-zero) size=0 ;;
+		truncate-clone-grow) size=16401 ;;
+		esac
+		sudo /usr/bin/python3 -c 'import os, sys; os.truncate(sys.argv[1], int(sys.argv[2]))' "$m/a/clone" "$size" ;;
 	rmdir) sudo rmdir "$m/a/dir" ;;
 	link) sudo ln "$m/a/file" "$m/b/hardlink" ;;
 	unlink-*) sudo rm "$m/a/${op#unlink-}" ;;
@@ -102,6 +118,13 @@ baseline() {
 		;;
 	unlink-chardev) sudo mknod "$m/a/chardev" c 3 2 ;;
 	unlink-blockdev) sudo mknod "$m/a/blockdev" b 1 5 ;;
+	write-clone-source | write-last-sharer | write-last-clone | truncate-clone | truncate-clone-zero | truncate-clone-grow)
+		bytes 12401 | sudo dd of="$m/a/file" bs=4096 status=none
+		sudo cp -c "$m/a/file" "$m/a/clone"
+		case $op in
+		write-last-sharer) sudo rm "$m/a/clone" ;;
+		write-last-clone) sudo rm "$m/a/file" ;;
+		esac ;;
 	esac
 }
 
