@@ -3,11 +3,13 @@
 # russet mount, then check them in each VM (default russet-macos27, then russet-macos26),
 # for #86. Run on spider with a built russet (RUSSET_BIN_DIR, default target/debug).
 #
-# Through the mount, every compressed file of aa-zlib, aa-lzvn, aa-lzfse, aa-lzbitmap and
-# aa-copy, each codec inline and in a resource fork, gets one byte appended, except
-# aa-copy/random-5m, which is cut to 4,097 bytes: each is rewritten as an ordinary file.
+# Through the mount, the 3 KiB and 200 KiB files of aa-zlib, aa-lzvn, aa-lzfse, aa-lzbitmap
+# and aa-copy, each codec inline and in a resource fork, and aa-lzvn/text-5m, decoded in
+# several chunks, get one byte appended, except aa-copy/random-200k, which is cut to 4,097
+# bytes: each is rewritten as an ordinary file. The other 5 MiB files stay as they are,
+# since rewriting them all would take the 100 MiB fixture below the free-space floor.
 # ditto/text-200k is opened for writing and closed, and ditto/sub/text-64k gets an empty
-# write and a truncate to its own size: both stay compressed. The script checks every
+# write and a truncate to its own size: these stay compressed too. The script checks every
 # file's new content through the mount before and after `russet unmount`, and `russet
 # check` must find nothing. In each VM, under the lock, guest/compressed-check.sh runs
 # fsck_apfs -n -W and compares every listed file's bytes and compression flag.
@@ -41,9 +43,11 @@ expected = {}
 for path in compressed:
     full = os.path.join(root, path)
     data = open(full, "rb").read()
-    if path == "aa-copy/random-5m":
+    if path == "aa-copy/random-200k":
         os.truncate(full, 4097)
         expected[path] = (data[:4097], 0)
+    elif path.endswith("-5m") and path != "aa-lzvn/text-5m":
+        expected[path] = (data, 1)
     elif path.startswith("aa-"):
         with open(full, "ab") as f:
             f.write(b"!")

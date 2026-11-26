@@ -32,6 +32,8 @@ pub enum Fixture {
     /// `plain-ci` at 1 GiB, whose main free queue may hold enough nodes for a
     /// checkpoint map of more than one block (#167).
     PlainCi1g,
+    /// Files compressed with every codec, inline and in resource forks (#86).
+    Compressed,
 }
 
 impl Fixture {
@@ -40,7 +42,7 @@ impl Fixture {
     /// The encrypted fixtures (step B).
     pub const ENCRYPTED: [Self; 2] = [Self::EncNew, Self::EncRolled];
     /// How many fixtures there are, plain and encrypted.
-    const COUNT: usize = 6;
+    const COUNT: usize = 7;
 
     pub fn name(self) -> &'static str {
         match self {
@@ -50,6 +52,7 @@ impl Fixture {
             Self::EncNew => "enc-new",
             Self::EncRolled => "enc-rolled",
             Self::PlainCi1g => "plain-ci-1g",
+            Self::Compressed => "compressed",
         }
     }
 }
@@ -143,7 +146,19 @@ impl Suite {
         delete: bool,
     ) -> Result<(crash::Recorded, Vec<russet_write::crash::RunReport>), String> {
         let template = self.template(fixture)?;
-        let recorded = crash::record(template, ops, delete)?;
+        let recorded = crash::record(template, ops, delete, false)?;
+        let reports = crash::judge(template, &recorded)?;
+        Ok((recorded, reports))
+    }
+
+    /// `crash` with step D's overwrites of existing files, compressed ones included.
+    pub fn crash_overwrite(
+        &self,
+        fixture: Fixture,
+        ops: &[Op],
+    ) -> Result<(crash::Recorded, Vec<russet_write::crash::RunReport>), String> {
+        let template = self.template(fixture)?;
+        let recorded = crash::record(template, ops, true, true)?;
         let reports = crash::judge(template, &recorded)?;
         Ok((recorded, reports))
     }

@@ -145,3 +145,32 @@ fn every_state_of_a_preexisting_delete_is_before_or_after_its_commit() {
         assert!(report.before > 0 && report.after > 0);
     }
 }
+
+#[test]
+fn every_state_of_a_compressed_rewrite_holds_the_original_or_the_ordinary_file() {
+    // A fork-form file gets a byte appended and is synced; an inline-form file is cut.
+    // Every crash state must read as the compressed original or the complete result.
+    let ops = vec![
+        Op::Write {
+            path: "aa-zlib/text-200k".into(),
+            offset: 204_800,
+            len: 1,
+            seed: 1,
+        },
+        Op::Fsync {
+            path: "aa-zlib/text-200k".into(),
+        },
+        Op::Truncate {
+            path: "aa-lzvn/text-3k".into(),
+            size: 100,
+        },
+    ];
+    let (recorded, reports) = Suite::default()
+        .crash_overwrite(Fixture::Compressed, &ops)
+        .unwrap();
+    assert_eq!(recorded.pieces.len(), 2);
+    for report in &reports {
+        assert_eq!(report.failed, 0, "{:?}", report.first_failure);
+        assert!(report.before > 0 && report.after > 0);
+    }
+}

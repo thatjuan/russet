@@ -117,9 +117,11 @@ impl Template {
         // harness gives them enough space for commits while exercising the same floor.
         let floor = match fixture {
             Fixture::PlainCi | Fixture::PlainCi1g => free_space_floor(&container),
-            Fixture::PlainCs | Fixture::Gpt | Fixture::EncNew | Fixture::EncRolled => {
-                container.block_count() / 8
-            }
+            Fixture::PlainCs
+            | Fixture::Gpt
+            | Fixture::EncNew
+            | Fixture::EncRolled
+            | Fixture::Compressed => container.block_count() / 8,
         };
         let block_size = u64::from(container.block_size());
         let fixed = fixed_areas(&container)?;
