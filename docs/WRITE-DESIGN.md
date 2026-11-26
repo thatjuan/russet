@@ -319,6 +319,7 @@ Validate the codec header, inode flags, uncompressed size, stream shape and requ
 |---|---|
 | Write-ineligible volume, including snapshots, device mounts while the switch is off, or a volume with an unsupported incompatible bit that the reader can mount | `EROFS`. Reader-level incompatible formats retain their mount refusal. |
 | Dataless, purgeable or pending-purgeable inode, restricted directory-statistics or sync-root change, protected filesystem attributes (`com.apple.fs.*`, `com.apple.decmpfs` or the compression fork) | `EPERM`. |
+| POSIX ACL attributes (`system.posix_acl_access` and `system.posix_acl_default`) through the Linux mount | `EOPNOTSUPP` on set, get and remove. |
 | Unverified reservations, clone layouts or ordinary fork mutation | `EOPNOTSUPP` until the relevant capture passes. |
 | Unknown compression codec or unsupported compressed clone | `EOPNOTSUPP` for conversion. Malformed compression or inconsistent stream references return `EIO`. |
 | Explicit `fallocate` modes and Linux reflink requests | `EOPNOTSUPP`. Ordinary copies create private data. |
