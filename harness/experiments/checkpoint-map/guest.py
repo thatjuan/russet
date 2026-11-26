@@ -15,7 +15,8 @@ clones the file (`cp -c`) whenever it changes. Each distinct checkpoint is exami
 `russet check --json` and fsck_apfs -n -W through ~/harness/fsck-image.sh, into
 <run dir>/xid-<N>.json, and steps.json gives the timeline. Then the first checkpoint with
 more than one map block is mounted read-write for 20 s, synced and unmounted, and the result
-examined (recovered.json). With KEEP=1 the checkpoints with more than one map block stay,
+examined (recovered.json). partial_states() then cuts macOS's own commits short before
+their flush, as a crash would, and checks the results (partial.json). With KEEP=1 the checkpoints with more than one map block stay,
 as xid-<N>.img.gz, and so does the image before the deletes (before.img.gz). Other clones
 are deleted.
 """
@@ -153,6 +154,53 @@ def examine(img, bins):
     return r
 
 
+def partial_states(images, results, run, limit=24):
+    """macOS's own commits cut short before their first flush. For each pair of
+    consecutive checkpoints N and N+1 where N+1 has more than one map block or a
+    descriptor range of another length than N's, it copies clone N and writes into it
+    some of the map blocks commit N+1 wrote, every non-empty subset of them, with and
+    without N+1's ephemeral objects in the data ring, and runs fsck_apfs -n -W on the
+    result. The superblock of N+1 is never copied: macOS writes it after the flush.
+    Results go to partial.json."""
+    from itertools import combinations
+    fsck = os.path.expanduser("~/harness/fsck-image.sh")
+    out = []
+    xids = sorted(x for x in images if x in results and x + 1 in results)
+    for xid in xids:
+        a, b = results[xid].get("checkpoint"), results[xid + 1].get("checkpoint")
+        if not a or not b or (len(b["map_blocks"]) < 2 and a["desc"]["desc_len"] == b["desc"]["desc_len"]):
+            continue
+        if len(out) >= limit:
+            break
+        rings = results[xid + 1]["rings"]
+        maps = b["map_blocks"]
+        data = [(b["data"]["data_index"] + i) % rings["data_blocks"] for i in range(b["data"]["data_len"])]
+        for n in range(1, len(maps) + 1):
+            for chosen in combinations(maps, n):
+                for with_data in (False, True):
+                    img = os.path.join(run, "partial.img")
+                    sh("cp", "-c", images[xid], img)
+                    blocks = [rings["desc_base"] + s for s in chosen]
+                    if with_data:
+                        blocks += [rings["data_base"] + s for s in data]
+                    with open(images[xid + 1], "rb") as src, open(img, "r+b") as dst:
+                        for blk in blocks:
+                            src.seek(blk * 4096)
+                            dst.seek(blk * 4096)
+                            dst.write(src.read(4096))
+                    fk = sh(fsck, img, check=False)
+                    status = next((line.split()[1] for line in reversed(fk.stdout.splitlines())
+                                   if line.startswith("exit ")), None)
+                    out.append({"xid": xid, "next": xid + 1, "older_desc": a["desc"],
+                                "next_desc": b["desc"], "maps_written": list(chosen),
+                                "with_data": with_data, "fsck_exit": status,
+                                "fsck": [l for l in fk.stdout.splitlines()
+                                         if "error" in l or "warning: checkpoint" in l][:6]})
+                    os.remove(img)
+    with open(os.path.join(run, "partial.json"), "w") as f:
+        json.dump(out, f, indent=1)
+
+
 def main():
     run, size, files, bins = (os.path.abspath(sys.argv[1]), sys.argv[2], int(sys.argv[3]),
                               os.path.abspath(sys.argv[4]))
@@ -212,12 +260,15 @@ def main():
         if s["step"].startswith("w-") or s["step"] == "before":
             images.setdefault(s["xid"], os.path.join(run, f'{s["step"]}.img'))
     multi = []
+    results = {}
     for xid in sorted(images):
         r = examine(images[xid], bins)
+        results[xid] = r
         with open(os.path.join(run, f"xid-{xid}.json"), "w") as f:
             json.dump(r, f, indent=1)
         if len(r.get("checkpoint", {}).get("map_blocks", [])) > 1:
             multi.append(xid)
+    partial_states(images, results, run)
     if multi:
         img = os.path.join(run, "recovered.img")
         sh("cp", "-c", images[multi[0]], img)
