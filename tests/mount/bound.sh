@@ -92,25 +92,29 @@ finish() {
 
 echo "== pinned retirements until the main free queue's bound"
 fresh
-# Interleave each file to be deleted with one that stays live. After the remount the
-# starting checkpoint pins the retired blocks, so session release cannot drain them.
-python3 - "$mnt" <<'PY'
+# Large embedded attributes occupy separate catalog leaves. Interleave those leaves
+# with ones that stay live, so removals queue starting metadata in separate runs.
+pin_count=900
+python3 - "$mnt" "$pin_count" <<'PY'
 from pathlib import Path
+import os
 import sys
 
 root = Path(sys.argv[1])
 victims, kept = root / "victims", root / "kept"
 victims.mkdir()
 kept.mkdir()
-block = b"x" * 4096
-for i in range(720):
-    (victims / str(i)).write_bytes(block)
-    (kept / str(i)).write_bytes(block)
+value = b"x" * 3000
+for i in range(int(sys.argv[2])):
+    for parent in (victims, kept):
+        path = parent / str(i)
+        path.touch()
+        os.setxattr(path, "user.bound", value)
 PY
 "$russet" unmount "$mnt"
 wait "$retry_mount_pid"
 mount_rw
-python3 - "$mnt" >"$work/done" <<'PY'
+python3 - "$mnt" "$pin_count" >"$work/done" <<'PY'
 from pathlib import Path
 import errno
 import os
@@ -118,7 +122,8 @@ import sys
 
 root = Path(sys.argv[1]) / "victims"
 fd = os.open(root, os.O_RDONLY)
-for i in range(720):
+count = int(sys.argv[2])
+for i in range(count):
     try:
         (root / str(i)).unlink()
     except OSError as err:
@@ -131,7 +136,7 @@ for i in range(720):
 else:
     raise RuntimeError("the mount deleted every file without reaching the queue bound")
 os.close(fd)
-for i in range(720):
+for i in range(count):
     print(f"f kept/{i}")
 PY
 finish "the queue's bound"
