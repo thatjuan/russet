@@ -423,9 +423,9 @@ impl Model {
                 if self.lookup(dir, name).is_some() {
                     return Err(Errno::EEXIST);
                 }
-                // Steps A and B store the target and its NUL as an embedded attribute,
-                // a limit of the filesystem's own, met after the lookup.
-                if self.step < Step::D && target.len() as u64 >= EMBEDDED_XATTR_MAX {
+                // The target and its NUL must fit together in the embedded attribute.
+                // This filesystem limit applies after the kernel's lookup.
+                if target.len() as u64 >= EMBEDDED_XATTR_MAX {
                     return Err(Errno::ENAMETOOLONG);
                 }
                 self.make(path, Kind::Symlink(target.clone()), SYMLINK_MODE)

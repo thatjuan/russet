@@ -49,7 +49,7 @@ pub use file::{StagedData, read_staged, staged_data, truncate, write};
 pub const OWNER: u32 = 99;
 /// The longest name, in bytes of UTF-8.
 pub const NAME_MAX: usize = 255;
-/// The largest embedded attribute value; a symlink target and its NUL must fit.
+/// The largest embedded attribute value.
 const XATTR_MAX_EMBEDDED: usize = 3804;
 /// `XATTR_FILE_SYSTEM_OWNED`: the file system maintains the attribute.
 const XATTR_FILE_SYSTEM_OWNED: u16 = 0x0004;
@@ -266,7 +266,8 @@ pub fn mkdir(
 }
 
 /// Stages a new symlink `name` in `parent` pointing at `target`, stored with a NUL in
-/// the `com.apple.fs.symlink` attribute.
+/// the embedded `com.apple.fs.symlink` attribute. macOS returns stream metadata for
+/// a streamed target (docs/format/census/symlink.md).
 pub fn symlink(
     tx: &mut Txn,
     staged: &mut Vec<Created>,
@@ -281,6 +282,7 @@ pub fn symlink(
     if target.contains(&0) {
         return Err(Error::Invalid);
     }
+    // The target and its terminating NUL must fit in the embedded value.
     if target.len() >= XATTR_MAX_EMBEDDED {
         return Err(Error::TooLong);
     }

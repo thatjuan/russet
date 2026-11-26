@@ -37,6 +37,8 @@ _libc.getxattr.argtypes = [
 ]
 _libc.getxattr.restype = ctypes.c_ssize_t
 _libc.lstat.argtypes = [ctypes.c_char_p, ctypes.c_void_p]
+_libc.readlink.argtypes = [ctypes.c_char_p, ctypes.c_void_p, ctypes.c_size_t]
+_libc.readlink.restype = ctypes.c_ssize_t
 
 # struct stat on 64-bit macOS: four struct timespec (atime, mtime, ctime, birthtime)
 # from byte 32, each two int64; st_flags is a uint32 at byte 116.
@@ -146,6 +148,13 @@ def sha256_file(path):
     return h.hexdigest()
 
 
+def readlink(path, size):
+    """Read all target bytes, including embedded targets longer than macOS's PATH_MAX."""
+    buf = ctypes.create_string_buffer(size + 1)
+    length = _check(_libc.readlink(os.fsencode(path), buf, len(buf)), path)
+    return os.fsdecode(buf.raw[:length])
+
+
 def entry(root, rel):
     path = os.path.join(root, rel)
     st = os.lstat(path)
@@ -153,7 +162,7 @@ def entry(root, rel):
         stat.S_IFREG: "file", stat.S_IFDIR: "dir", stat.S_IFLNK: "symlink", stat.S_IFIFO: "fifo",
         stat.S_IFSOCK: "socket", stat.S_IFCHR: "chardev", stat.S_IFBLK: "blockdev",
     }[stat.S_IFMT(st.st_mode)]
-    target = os.readlink(path) if kind == "symlink" else None
+    target = readlink(path, st.st_size) if kind == "symlink" else None
     xattrs = {}
     try:
         names = listxattr(path)
