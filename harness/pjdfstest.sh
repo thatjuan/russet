@@ -15,8 +15,8 @@
 # owners the tests set). Afterwards russet unmounts, and `russet check` must find nothing in
 # the image.
 #
-# Many assertions fail because the mount does not offer what they use, such as creating
-# FIFOs, sockets and device nodes. harness/pjdfstest-expected.txt lists those failures, as
+# Some assertions fail because the mount does not offer what they use, such as a hard link
+# to a FIFO, socket or device node, or an owner stored without --owner=disk. harness/pjdfstest-expected.txt lists those failures, as
 # "<test file> <assertion number>", each with its reason; the run fails if any other
 # assertion fails, or a listed one passes. Results go to target/pjdfstest/<fixture>/:
 # prove's verbose output (prove.txt), the failing assertions (failed.txt) and those
