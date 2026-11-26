@@ -521,6 +521,20 @@ fn a_main_queue_near_its_node_limit_is_refused() {
     );
 }
 
+/// macOS leaves a main queue past its node limit (fixture `queue-past-limit-27`, 14 nodes
+/// against 8), which the checker accepts; the writer still refuses to start there.
+#[test]
+fn a_main_queue_macos_left_past_its_node_limit_is_refused() {
+    let refused = judge(&image("queue-past-limit-27")).unwrap_err();
+    assert!(
+        refused.contains(&Refusal::MainQueueNearLimit {
+            nodes: 14,
+            limit: 8
+        }),
+        "{refused:?}"
+    );
+}
+
 #[test]
 fn the_device_is_judged_from_the_options() {
     let image = image("plain-ci");

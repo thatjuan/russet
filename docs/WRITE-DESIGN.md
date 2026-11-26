@@ -410,7 +410,7 @@ What the experiments left unknown, and what the writer does meanwhile.
 
 | Unknown | Meanwhile |
 |---|---|
-| What a free queue's node limit bounds: macOS passed it by up to five nodes during a large delete, and `fsck_apfs` accepted that ([large-delete.md](format/large-delete.md#the-small-volume)) | Never come within one node of the limit: stop committing and drop to read-only |
+| What a free queue's node limit bounds: macOS passed it by up to six nodes during a large delete, and `fsck_apfs` accepted that ([large-delete.md](format/large-delete.md#the-small-volume)) | Never come within one node of the limit: stop committing and drop to read-only |
 | The main queue's size trigger as a formula (about 500 blocks on 40 MiB, above 4,583 on 1.2 GiB) | Nothing depends on it while the writer does not release the main queue |
 | A checkpoint map of more than one block | Refuse a container whose newest checkpoint has one |
 | A write behind a second address block; containers above about 2.9 TiB | Refuse address blocks |
