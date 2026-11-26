@@ -34,8 +34,10 @@ pub use files::{
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Target {
     ImageFile,
-    /// Refused in stage 1, whatever else is true.
+    /// A block device on a platform that does not support device writes.
     BlockDevice,
+    /// A Linux block device, with the caller's write checks reported in `Access`.
+    LinuxBlockDevice,
 }
 
 /// Whether the mount could hold the device for itself, as `FileDevice::open_rw` does.
@@ -193,7 +195,7 @@ pub enum Refusal {
          keeps: 64 MiB or 2% of the container, whichever is larger"
     )]
     LowFreeSpace { free_mib: u64, floor_mib: u64 },
-    #[error("the target is a block device; this version writes only to image files")]
+    #[error("writing to block devices requires Linux")]
     BlockDevice,
     #[error("the device is held by another process; unmount or close it first")]
     Held,
@@ -228,7 +230,7 @@ pub fn eligible(
     let mut refusals = Vec::new();
     let nx = container.superblock();
     match options.target {
-        Target::ImageFile => {}
+        Target::ImageFile | Target::LinuxBlockDevice => {}
         Target::BlockDevice => refusals.push(Refusal::BlockDevice),
     }
     match &options.access {
