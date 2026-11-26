@@ -27,6 +27,7 @@ use ranges::Runs;
 pub(crate) use space::valid_cib_count;
 use space::{Main, SpaceLayout, fixed_areas};
 use zones::Zones;
+pub(crate) use zones::main_zones;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {

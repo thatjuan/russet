@@ -86,7 +86,7 @@ Rule 1 is enforced twice: by the allocator, and by a guard on the device that kn
 - Last written by a tested release or by russet. The tested releases are macOS 27.2.1 (26B131) and macOS 26.6.2 (25G83). Russet checks the writer in `apfs_modified_by` or the formatter in `apfs_formatted_by` for a volume that has yet to be modified.
 - No feature bit, record kind or flag the writer does not implement, anywhere the writer looks.
 - A contiguous checkpoint area ([commit.md](format/commit.md)).
-- The space manager lists its chunk-info blocks directly and uses a one-block internal-pool bitmap. Every allocation-zone record is zero, and there is no tier-2 device. This shape covers containers up to about 1.3 TiB and excludes address blocks. [Space-manager scale results](format/space-manager-scale.md).
+- The space manager lists its chunk-info blocks directly, uses a one-block internal-pool bitmap and has no tier-2 device. Main-device allocation zones must be valid. This shape covers containers up to about 1.3 TiB and excludes address blocks. [Space-manager scale results](format/space-manager-scale.md), [allocation zones](format/allocation-zones.md).
 - A main free queue well inside its node limit, with room for the session's commits.
 - Free space above a floor that covers the largest commit and macOS's own reserve (starting value: 64 MiB or 2% of the container, whichever is larger). macOS refuses an allocation that would leave it less than about 1.5 MiB on a 40 MiB volume ([free-queues.md](format/free-queues.md)); the floor is far above that.
 - A device nobody else holds.
@@ -129,6 +129,7 @@ From [free-queues.md](format/free-queues.md) and [space-manager-scale.md](format
 
 - One lock for the container: volumes share the space manager.
 - A block may be handed out only if its bit is clear in the committed bitmap and this transaction has not taken it. A block on a free queue keeps its bit set and is therefore never handed out. `fsck_apfs` does not check that a queued block's bit is still set, so the checker does (invariant 8, [checker.md](format/checker.md)).
+- Requests for one to four blocks prefer the current allocation zone with the matching ID. Requests without a fit there and larger requests use runs outside all current zones. Every commit preserves the zone table byte for byte. [Allocation-zone capture and round trips](format/allocation-zones.md).
 - The blocks a commit takes are taken in one run where the bitmap allows it. Old copies freed together by the next commit then form one queue entry, which is what keeps macOS's queues short.
 - Old copies of metadata the transaction replaces go on the main free queue under the transaction's xid, with their bits still set, as extents: a value with the length, or a ghost for one block. Step A was gated with no release. Before stage 2, #109 releases blocks the session both allocated and freed, oldest eligible first, with xid at most X − 2 in the commit with xid X. [Step C extends that rule](#main-queue-release-in-step-c). A released block's bit is cleared in the commit that removes its entry.
 - The bound on the main queue is its tree's node limit (`sfq_tree_node_limit`). A leaf holds about 144 entries with values, and a tree within limit L about (L − 1) × 144. When the queue's tree would come within one node of its limit, or free space would fall below the floor, the writer makes no further commit and the mount drops to read-only. The mount reports that a writable macOS session with enough transactions or allocation pressure can drain the queue.
@@ -421,7 +422,7 @@ What the experiments left unknown, and what the writer does meanwhile.
 | The main queue's size trigger as a formula (about 500 blocks on 40 MiB, above 4,583 on 1.2 GiB) | Nothing depends on it while the writer does not release the main queue |
 | A write behind a second address block; containers above about 2.9 TiB | Refuse address blocks |
 | Pool bitmaps of more than one block (above about 1.3 TiB) | Refuse them |
-| Allocation zones that are not zero | Refuse them |
+| Which media enable allocation zones, and when macOS rotates their boundaries ([#220](https://github.com/thatjuan/russet/issues/220)) | Use the current zones for small requests and preserve the entire table |
 | Finder's view of a volume we wrote; Spotlight on a host Mac | Nothing: macOS 27 in the VM mounted and indexed the volume without complaint |
 | Whether macOS accepts a queue from which the writer released its own blocks at F+2 | Built and round-tripped before stage 2 opens; until then step A releases nothing |
 

@@ -73,6 +73,11 @@ Each commit carries the table forward byte for byte, including previous bounds, 
 
 A disposable APFS image with software encryption used the USB specimen's exact container size, chunk size and allocation-zone table. The source SSD stayed read-only. The russet writer committed five files of one through five blocks, each in its own transaction. The first four data extents landed in chunks 71, 72, 73 and 74 respectively. The five-block extent landed in chunk 1. `russet check` reported zero findings and the 2,176-byte table was unchanged.
 
-On the macOS 27.2.1 host (26B131), `fsck_apfs -n -W` passed at xid 13 after russet's commits and at xid 17 after a native read-write mount, a file write with `F_FULLFSYNC` and clean unmount. All five russet file hashes and the native file's contents matched after the second check. The zone table remained unchanged.
+Both VM round trips ran under the harness locks. Each ran `fsck_apfs -n -W` after russet's commits, mounted the image read-write, synced a new file using `F_FULLFSYNC`, unmounted and ran fsck again. Both fsck passes, the checks of all five russet file hashes and the readback of the native file succeeded on each release. The zone table remained unchanged.
 
-For the placement control, russet wrote a four-block file before the zone table was seeded. Its extent landed in chunk 1. After seeding, the bitmap confirmed that all 32,768 blocks in zone 4 were free. On the macOS 27.2.1 host, `fsck_apfs -n -W` accepted the extent outside the zones.
+| Release | After russet | After native write | Outside-zone control |
+|---|---|---|---|
+| macOS 27.2.1 (26B131) | Pass at xid 13 | Pass at xid 17 | Pass at xid 9 |
+| macOS 26.6.2 (25G83) | Pass at xid 13 | Pass at xid 17 | Pass at xid 9 |
+
+For the placement control, russet wrote a four-block file before the zone table was seeded. Its extent landed in chunk 1. After seeding, the bitmap confirmed that all 32,768 blocks in zone 4 were free. Both releases accepted the extent outside the zones. The macOS 27.2.1 host separately passed the same checks and native write.
