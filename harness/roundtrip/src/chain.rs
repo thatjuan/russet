@@ -162,6 +162,7 @@ impl<'a> Chain<'a> {
             "queue_after_macos": self.queue[1].map(|q| q.blocks),
             "russet_queued_before_macos": self.queue[0].map(|q| q.written),
             "russet_queued_after_macos": self.queue[1].map(|q| q.written),
+            "space_after_round": space(&self.image),
             "encrypted": self.passphrase.is_some(),
             "macos_rewrote": self.rewrite.as_ref().map(|(path, _)| path.clone()),
             "macos_rewrite_checked": self.rewrite.as_ref().map(|(_, checked)| *checked),
@@ -472,6 +473,25 @@ impl Queue {
             .sum();
         Some(Queue { blocks, written })
     }
+}
+
+/// The space counters of `image`'s newest checkpoint, for the soak (#75) to follow from
+/// round to round: the main device's free blocks (with its queue), the internal pool's
+/// queue, the space manager's reserve allocation count and the transaction id.
+fn space(image: &Path) -> Value {
+    // The internal pool's free queue comes before the main device's.
+    const SFQ_IP: usize = 0;
+    let read = || -> Option<Value> {
+        let container = Container::open(Arc::new(FileDevice::open(image).ok()?)).ok()?;
+        let head = container.space_manager().ok()?;
+        Some(serde_json::json!({
+            "free_blocks": container.free_blocks().ok()?,
+            "ip_queue": head.free_queues.get(SFQ_IP)?.count.get(),
+            "reserve_alloc": head.fs_reserve_alloc_count.get(),
+            "xid": container.xid(),
+        }))
+    };
+    read().unwrap_or(Value::Null)
 }
 
 /// The main free queue of `image`'s newest checkpoint: its block count, and each entry
