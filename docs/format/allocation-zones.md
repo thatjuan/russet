@@ -62,3 +62,17 @@ On the same macOS release, a fresh 24 GiB disposable APFS image was cloned for e
 The bounds history on the USB specimen does not show any rotations. The image tests establish which fields macOS validates and that native writes preserve an injected table. They leave the mapping from IDs to allocation classes, the media conditions that enable zones and the rule for rotating boundaries open.
 
 A placement test started from identical clones of the 24 GiB image. It compared the original zero table, IDs 1–4 with empty bounds, four contiguous one-chunk ranges covering the control's file writes, and four zones spanning the entire container. On every clone, macOS placed three synced files of 4 KiB, 1 MiB and 64 MiB at blocks 195,010, 195,011 and 195,267 respectively, measured with `F_LOG2PHYS_EXT`. The longest file crossed from the first injected chunk into the second. Every table remained intact after unmount and each copy passed `fsck_apfs -n -W`. This image setup accepts zone metadata but does not exercise zoned allocation. [Format question #220](https://github.com/thatjuan/russet/issues/220)
+
+## Static placement in russet
+
+A request for one to four blocks first looks for a contiguous run in the current range whose ID matches the request size. If that range has no fit, or if there is no matching range, russet searches outside the union of all current zones. A scattered write looks for a fit for the entire request in its zone before taking any fragments from outside the zones. All searches use the committed bitmap and respect pending reservations.
+
+Each commit carries the table forward byte for byte, including previous bounds, the history indices and the reserved words. The delta checker requires the candidate table to equal the committed one.
+
+## Compatibility test
+
+A disposable APFS image with software encryption used the USB specimen's exact container size, chunk size and allocation-zone table. The source SSD stayed read-only. The russet writer committed five files of one through five blocks, each in its own transaction. The first four data extents landed in chunks 71, 72, 73 and 74 respectively. The five-block extent landed in chunk 1. `russet check` reported zero findings and the 2,176-byte table was unchanged.
+
+On the macOS 27.2.1 host (26B131), `fsck_apfs -n -W` passed at xid 13 after russet's commits and at xid 17 after a native read-write mount, a file write with `F_FULLFSYNC` and clean unmount. All five russet file hashes and the native file's contents matched after the second check. The zone table remained unchanged.
+
+For the placement control, russet wrote a four-block file before the zone table was seeded. Its extent landed in chunk 1. After seeding, the bitmap confirmed that all 32,768 blocks in zone 4 were free. On the macOS 27.2.1 host, `fsck_apfs -n -W` accepted the extent outside the zones.
