@@ -544,8 +544,8 @@ impl MutTree {
 
     /// Pulls a root's only child into it while the child's entries fit there, as
     /// macOS does with the catalog (`docs/format/empty-parents.md`): the root keeps its
-    /// identifier and takes the child's level and entries, and the child goes. Object
-    /// maps, which macOS leaves with a lone child, and the other physical trees keep it.
+    /// identifier and takes the child's level and entries, and the child goes. The
+    /// other trees keep a lone child, as macOS's object map does.
     fn collapse_root(&self, plan: &mut Plan) -> Result<(), Error> {
         loop {
             let Some(root) = plan.changed.get(&self.root) else {
