@@ -32,7 +32,11 @@ import json, sys
 d = json.load(sys.stdin)
 for t in ["catalog", "extentref", "omap"]:
     x = d[t]
-    print("  %s: height %d, %d records, %d nodes" % (t, x["height"], x["key_count"], x["node_count"]))'
+    levels = {}
+    for n in x["nodes"]:
+        levels[n["level"]] = levels.get(n["level"], 0) + 1
+    per = ", ".join("%d at level %d" % (levels[k], k) for k in sorted(levels, reverse=True))
+    print("  %s: height %d, %d records, %d nodes: %s" % (t, x["height"], x["key_count"], x["node_count"], per))'
 }
 
 # run_case <name> <all|bigdir>: apply the case's deletes to a copy of plain-ci and check it.
