@@ -79,7 +79,8 @@ enum Command {
         /// rewrites of compressed files (#87).
         #[arg(long, conflicts_with = "delete")]
         overwrite: bool,
-        /// Add all of step D: also #85's renames, links, mode, time and attribute changes.
+        /// Add all of step D: also #85's renames, links, mode, time and attribute changes,
+        /// ownership (#184) and special nodes (#187).
         #[arg(long, conflicts_with_all = ["delete", "overwrite"])]
         metadata: bool,
         /// Also judge this many three-operation workloads, drawn from the vocabulary.

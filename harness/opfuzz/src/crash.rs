@@ -14,6 +14,7 @@ use std::sync::Arc;
 use russet_core::{MemDevice, WritableDevice};
 use russet_model::Model;
 use russet_model::Op;
+use russet_model::ops::NodeKind;
 use russet_write::crash::{
     CrashPoint, Persistence, ReleaseReport, RunReport, judge_log_forbidding, release_order,
 };
@@ -152,8 +153,8 @@ fn overwrites() -> Vec<Op> {
 
 /// #85's changes to pre-existing objects every full fixture holds: a rename over another
 /// pre-existing file, a hard link, a rename of a linked name, a mode, time and owner
-/// change (#184), a large attribute replacing a small one, and a streamed attribute's
-/// removal.
+/// change (#184), a large attribute replacing a small one, a streamed attribute's
+/// removal, and a FIFO and a character device (#187), which an encrypted volume refuses.
 fn metadata_changes() -> Vec<Op> {
     vec![
         Op::Rename {
@@ -191,6 +192,20 @@ fn metadata_changes() -> Vec<Op> {
         Op::Removexattr {
             path: "xattrs/big".into(),
             name: "user.big".into(),
+        },
+        Op::Mknod {
+            path: "links/fifo".into(),
+            kind: NodeKind::Fifo,
+            mode: 0o644,
+            major: 0,
+            minor: 0,
+        },
+        Op::Mknod {
+            path: "links/tty".into(),
+            kind: NodeKind::Chardev,
+            mode: 0o600,
+            major: 3,
+            minor: 2,
         },
     ]
 }
