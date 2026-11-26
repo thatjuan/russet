@@ -1,6 +1,6 @@
 # How macOS writes a checkpoint
 
-This page records the order in which macOS 27.2.1 (26B131) and macOS 26.6.2 (25G83) write and flush one commit, when they write block 0, and how the two checkpoint rings advance and wrap. It answers questions 1 and 9 of the container-layer note ([research/notes/write/02-container-layer.md](../../research/notes/write/02-container-layer.md)) for those releases, except the multi-block checkpoint map, which no workload produced. Both releases behaved identically in every respect measured here.
+This page records the order in which macOS 27.2.1 (26B131) and macOS 26.6.2 (25G83) write and flush one commit, when they write block 0, and how the two checkpoint rings advance and wrap. It answers questions 1 and 9 of the container-layer note ([research/notes/write/02-container-layer.md](../../research/notes/write/02-container-layer.md)) for those releases. A later capture (#167) produced checkpoint maps of several blocks; [Checkpoints with more than one map block](#checkpoints-with-more-than-one-map-block) describes them. Both releases behaved identically in every respect measured here.
 
 The scripts are in [harness/experiments/commit-order/](../../harness/experiments/commit-order/), and their summaries in its `results/` folder: `<vm>-plain` for the run without a tracer and `<vm>-trace` for the run with one.
 
@@ -59,7 +59,40 @@ Of the four checkpoints in the descriptor ring, the oldest was unusable in every
 
 ## Checkpoints with more than one map block
 
-None was produced. A checkpoint needs a second map block only when it has more than 101 ephemeral objects, and macOS 27 and 26 keep four on a one-volume container (five with a reap list) and rewrote all of them at every commit. Nothing a file-system workload does adds ephemeral objects. Experiment 5 (issue 51) records the ephemeral set of containers up to 8 TiB, where the space manager may outgrow one block; that would lengthen the object, not add mappings.
+A map block holds 101 mappings: 4,096 bytes less the 40-byte header, at 40 bytes each. A one-volume container has four ephemeral objects (five with a reap list), and the commit-order and scale experiments (#48, #51) never needed a second block. Every node of the free queues is an ephemeral object too, though, and a main queue of more than about 97 nodes needs one. The experiment in [harness/experiments/checkpoint-map/](../../harness/experiments/checkpoint-map/) grows one: on a 4 GiB container (main-queue node limit 512, a 48-slot descriptor ring) it creates 70,000 files of one block, then deletes every other one as fast as it can, so that each deleted block is a queue entry of its own, and clones the backing file at every checkpoint.
+
+| | macOS 27.2.1 | macOS 26.6.2 |
+|---|---|---|
+| Checkpoints captured | 82 | 145 |
+| With two or three map blocks | 35 | 72 |
+| Most ephemeral objects, map blocks | 245, 3 | 262, 3 |
+| Most main-queue nodes | 242 | 259 |
+| Checkpoints whose descriptors wrap past the ring's end | none | 7 |
+
+Every one of those checkpoints has the same layout:
+
+- The map blocks take consecutive descriptor slots from `nx_xp_desc_index`, and the superblock the slot after the last of them, so `nx_xp_desc_len` is the number of map blocks plus one.
+- Each map block but the last holds 101 mappings and has `cpm_flags` 0. The last holds the rest and has `CHECKPOINT_MAP_LAST`. At exactly 202 objects macOS 27 wrote two full blocks, the second flagged, and no empty third.
+- Slots are taken modulo the ring's size, as the data ring's are: on macOS 26, xid 456 has its map in slots 46, 47 and 0 and its superblock in slot 1.
+- The number of map blocks follows the count from one checkpoint to the next, up and down; a checkpoint after the queue had been released went back to one block.
+
+`fsck_apfs -n -W` passed every checkpoint of both runs, `russet check` found nothing in any of them, and a writable mount of the first checkpoint with three map blocks went on normally on both releases. On a 2 GiB container (node limit 231, a 24-slot ring) with 36,000 files, macOS 27 and 26 both kept the queue at 97 nodes or fewer, so no checkpoint needed a second block.
+
+## A commit cut short before its flush
+
+A checkpoint's map blocks go into the descriptor ring before the first flush, and its superblock after it. When consecutive checkpoints take different numbers of descriptor slots, a new checkpoint's map blocks can land on the slots of more than one older checkpoint, overwriting the map of one whose superblock stays in the ring. A crash before the flush can leave any subset of those map blocks written, or one of them torn.
+
+To see what macOS makes of that, the checkpoint-map experiment (`partial_states` in its `guest.py`) takes pairs of consecutive checkpoints N and N+1 from its own run in which N+1 has more than one map block or another number of descriptor slots than N. It copies into a clone of N some of the map blocks N+1 wrote (every non-empty subset, with and without N+1's ephemeral objects in the data ring), or one of them torn after 512 or 3,584 bytes with the rest of the block as it was, and runs `fsck_apfs -n -W` on the result. It never copies N+1's superblock, which macOS writes after the flush.
+
+| States of macOS's own commits | macOS 26.6.2 | macOS 27.2.1 |
+|---|---|---|
+| Subsets of the map blocks written | 16, of which 4 fail `fsck_apfs` | 14, none of which fails |
+| One map block torn | 8, of which 7 fail | 10, of which 5 fail |
+| Failed states that mount read-only | all | all |
+
+The failures name an older checkpoint whose superblock is still in the ring, never the earlier state's own checkpoint. With subsets, it is "checkpoint 5 (xid 435) checkpoint map is invalid", after N+1's map overwrote that checkpoint's map. With a torn block it is "o_cksum ... is invalid for object" and "checkpoint 4 fsck_obj_phys failed" for the descriptor slot the torn write left. Every other subset passed, and none of macOS 27's pairs failed with a subset, though russet's states that did on macOS 26 failed the same way on macOS 27. The volume still mounts, in the earlier state. The cases are in `results/<vm>-4g-partial.json`, from later runs of the experiment than the table of the section before. They are the same kind of hazard as a torn checkpoint superblock in the ring ([WRITE-DESIGN.md](../WRITE-DESIGN.md#the-commit), step 7), with a map block where that has a superblock.
+
+russet's crash states of a commit with two map blocks show the same failures in the same places, and `harness/crash-verdicts.py` counts them as this shared hazard when the state is from before the commit's first flush, mounts in its earlier state, and fsck_apfs reports nothing else.
 
 ## What changes in WRITE-DESIGN.md "The commit"
 
@@ -70,7 +103,7 @@ The design's order is confirmed: everything but the superblock, then a flush, th
 3. Step 7: at clean unmount, the last commit completes with both flushes, then block 0 is written as a copy of that commit's superblock, then the device is flushed again. macOS's block 0 carries `nx_counters[0]` raised by 3. The counter only counts checksums, so each checkpoint superblock the writer makes takes the count block 0 already holds: the copy written to block 0 at unmount then differs from the old one only in its first 512-byte sector, and a write torn after that sector, leaving the old tail, still reads as the whole new block. macOS 27.2.1 and 26.6.2 do not recognise a container whose block 0 fails its checksum: neither `fsck_apfs` nor a mount reaches the checkpoint ring then (#71).
 4. A mount writes nothing until its first change, as macOS does.
 5. Only three of the four checkpoints in the descriptor ring are usable, because the internal pool is reused at F+2. For the same reason, block 0 and the two rings are not enough for `russet rollback`: the third commit of a mount overwrites the chunk-info block and bitmap that the pre-mount checkpoint names. The saved copy must also hold the internal pool and its bitmap ring, which are fixed areas like the rings.
-6. The checkpoint map is always one block; the writer never needs a second and should refuse a container whose newest checkpoint has more than one map block until one has been seen.
+6. A checkpoint's map takes as many blocks as its ephemeral objects need, 101 mappings to a block, laid out as [above](#checkpoints-with-more-than-one-map-block). The writer does the same, and accepts a container whose newest checkpoint has several map blocks.
 
 ## Table capacity on a copied object-map root
 

@@ -48,8 +48,6 @@ pub enum Error {
     Invalid(&'static str),
     #[error("the new checkpoint would overlap the committed checkpoint")]
     RingFull,
-    #[error("checkpoint map needs more than one block")]
-    CheckpointMapFull,
     #[error("this session is read-only")]
     ReadOnly,
     #[error("pre-commit check failed: {0:?}")]
@@ -365,7 +363,6 @@ impl<D: WritableDevice + 'static> Session<D> {
         match rehearse() {
             Err(
                 Error::RingFull
-                | Error::CheckpointMapFull
                 | Error::Allocation(
                     Alloc::NoSpace { .. }
                     | Alloc::FreeSpaceFloor { .. }
@@ -496,7 +493,8 @@ impl<D: WritableDevice + 'static> Session<D> {
             pool.iter()
                 .copied()
                 .chain(checkpoint.ephemeral.iter().map(|(b, _)| *b))
-                .chain([checkpoint.map.0, checkpoint.superblock])
+                .chain(checkpoint.maps.iter().map(|(b, _)| *b))
+                .chain([checkpoint.superblock])
                 .map(|b| b..b.saturating_add(1))
                 .collect(),
         );
@@ -517,8 +515,10 @@ impl<D: WritableDevice + 'static> Session<D> {
             self.write(*at, bytes, "ephemeral object")?;
             writes.push((*at, 1));
         }
-        self.write(checkpoint.map.0, &checkpoint.map.1, "checkpoint map")?;
-        writes.push((checkpoint.map.0, 1));
+        for (at, bytes) in &checkpoint.maps {
+            self.write(*at, bytes, "checkpoint map")?;
+            writes.push((*at, 1));
+        }
         debug!("flush before checking checkpoint {}", prepared.xid);
         self.disk.flush()?;
 

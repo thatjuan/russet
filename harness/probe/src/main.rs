@@ -250,6 +250,8 @@ pub struct Checkpoint {
     pub mappings: Vec<Mapping>,
     pub problems: Vec<String>,
     pub map_blocks: Vec<u64>,
+    /// Each map block's `cpm_count` and `cpm_flags`, in the order of `map_blocks`.
+    pub map_heads: Vec<(u32, u32)>,
 }
 
 impl Checkpoint {
@@ -284,6 +286,7 @@ pub fn ring_checkpoints(img: &Image, areas: &Areas) -> Result<Vec<Checkpoint>> {
         let mut problems = Vec::new();
         let mut mappings = Vec::new();
         let mut map_blocks = Vec::new();
+        let mut map_heads = Vec::new();
         let mut saw_last = false;
         let mut saw_self = false;
         for i in 0..len {
@@ -311,6 +314,7 @@ pub fn ring_checkpoints(img: &Image, areas: &Areas) -> Result<Vec<Checkpoint>> {
             if map.flags.get() & MAP_LAST != 0 {
                 saw_last = true;
             }
+            map_heads.push((map.count.get(), map.flags.get()));
             let count = map.count.get() as usize;
             let entries = <[CheckpointMapping]>::ref_from_prefix_with_elems(rest, count)
                 .map_err(|_| format!("desc[{s}] map count {count} too large"))?
@@ -355,6 +359,7 @@ pub fn ring_checkpoints(img: &Image, areas: &Areas) -> Result<Vec<Checkpoint>> {
             mappings,
             problems,
             map_blocks,
+            map_heads,
         });
     }
     out.sort_by_key(|c| c.xid);
@@ -433,6 +438,9 @@ fn checkpoints(img: &Image) -> Result<Value> {
                 "problems": c.problems,
                 "fields": superblock_fields(sb),
                 "map_blocks": c.map_blocks,
+                "map_heads": c.map_heads.iter().map(|(count, flags)| json!({
+                    "count": count, "flags": flags,
+                })).collect::<Vec<_>>(),
                 "mappings": c.mappings.iter().map(|m| json!({
                     "type": type_name(m.type_and_flags & TYPE_MASK),
                     "oid": m.oid,

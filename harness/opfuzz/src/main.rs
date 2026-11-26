@@ -82,6 +82,21 @@ enum Command {
         #[arg(long, default_value = "target/crash-macos/sample")]
         out: PathBuf,
     },
+    /// Grow plain-ci-1g's main free queue past what one checkpoint-map block lists, then
+    /// judge every crash state of a create and its fsync on it (#167). With --out, also
+    /// write a sample of --count of those states for macOS, as crash-sample does.
+    CrashMap {
+        #[arg(long, default_value_t = 104)]
+        nodes: u64,
+        #[arg(long, default_value_t = 4)]
+        threads: usize,
+        #[arg(long, default_value_t = 200)]
+        count: usize,
+        #[arg(long, default_value_t = 0)]
+        seed: u64,
+        #[arg(long)]
+        out: Option<PathBuf>,
+    },
     /// Judge a workload `crash` saved, from its operations and log.
     CrashReplay { dir: PathBuf },
     /// Run crash workload `workload` through a recording on `device`, a block device
@@ -145,6 +160,32 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
             "{}",
             suite.crash_sample(fixture, count, seed, delete, &out)?
         ),
+        Command::CrashMap {
+            nodes,
+            threads,
+            count,
+            seed,
+            out,
+        } => {
+            let pool = rayon::ThreadPoolBuilder::new()
+                .num_threads(threads.max(1))
+                .build()?;
+            let start = Instant::now();
+            let (maps, reports) =
+                pool.install(|| suite.crash_map(nodes, count, seed, out.as_deref()))?;
+            let mut total = Totals::default();
+            total.add(&reports);
+            println!(
+                "plain-ci-1g, main queue of {nodes} nodes or more: map blocks per commit {maps:?}; {total}; {:.0}s",
+                start.elapsed().as_secs_f64()
+            );
+            if total.failed != 0 {
+                return Err(first_failure(&reports).into());
+            }
+            if !maps.iter().any(|&m| m > 1) {
+                return Err("no commit wrote more than one map block".into());
+            }
+        }
         Command::CrashReplay { dir } => {
             let file = std::fs::File::open(dir.join("recorded.json"))?;
             let saved: SavedCrash = serde_json::from_reader(file)?;

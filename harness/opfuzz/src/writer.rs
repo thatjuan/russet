@@ -180,6 +180,15 @@ impl<D: WritableDevice + 'static> Writer<D> {
         Ok(result.map_err(|Refused(errno)| errno))
     }
 
+    /// `apply` without the mount's room check after the change, for building a template
+    /// in many small commits near the main queue's limit, where the check's exact
+    /// projection makes every operation slow. The caller commits often enough that the
+    /// commit's own limits are never reached.
+    pub fn apply_unchecked(&mut self, op: &Op) -> Result<Result<(), i32>, Broken> {
+        self.committed_early = false;
+        Ok(self.stage(op, false)?.map_err(|Refused(errno)| errno))
+    }
+
     /// The mount's check after every change: when one more operation might leave the
     /// next commit no room, it commits now; when even an empty transaction then has
     /// none, the mount goes read-only (issue 127).

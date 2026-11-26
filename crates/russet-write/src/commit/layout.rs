@@ -32,8 +32,8 @@ impl Layout {
             sb.xp_desc_next.get(),
             container.block_count(),
         )?;
-        if descriptor.live != 2 {
-            return Err(Error::Invalid("expected a one-block checkpoint map"));
+        if descriptor.live < 2 {
+            return Err(Error::Invalid("a checkpoint needs a map and a superblock"));
         }
         let data = Ring::new(
             sb.xp_data_base.get(),
@@ -156,8 +156,16 @@ impl Ring {
 
 pub(super) struct Checkpoint {
     pub ephemeral: Vec<(u64, AlignedBuf)>,
-    pub map: (u64, AlignedBuf),
+    /// The map blocks, in descriptor order, each with its address.
+    pub maps: Vec<(u64, AlignedBuf)>,
     pub superblock: u64,
+}
+
+/// Mappings in one checkpoint-map block: what fits after the map's header.
+fn mappings_per_block(bs: usize) -> usize {
+    bs.saturating_sub(size_of::<CheckpointMap>())
+        .checked_div(size_of::<CheckpointMapping>())
+        .unwrap_or(0)
 }
 
 impl Checkpoint {
@@ -176,30 +184,18 @@ impl Checkpoint {
             .ephemeral
             .len()
             .saturating_add(copied.len());
-        let map_size = size_of::<CheckpointMap>()
-            .saturating_add(count.saturating_mul(size_of::<CheckpointMapping>()));
-        if map_size > bs {
-            return Err(Error::CheckpointMapFull);
-        }
+        // As macOS writes them (docs/format/commit.md): full map blocks of 101 mappings in
+        // consecutive descriptor slots, the last with the remainder and MAP_LAST, then the
+        // superblock.
+        let per_block = mappings_per_block(bs);
+        let map_count = count.div_ceil(per_block.max(1)).max(1);
         let slots = layout.data.place(count)?;
-        let [map, superblock] = layout
-            .descriptor
-            .place(2)?
-            .try_into()
-            .map_err(|_| Error::Invalid("checkpoint descriptor count"))?;
-        let map_header = CheckpointMap {
-            header: ObjHeader {
-                checksum: 0.into(),
-                oid: map.into(),
-                xid: batch.xid.into(),
-                type_and_flags: (OBJ_PHYSICAL | TYPE_CHECKPOINT_MAP).into(),
-                subtype: 0.into(),
-            },
-            flags: MAP_LAST.into(),
-            count: (count as u32).into(),
-        };
-        let mut records = map_header.as_bytes().to_vec();
+        let mut descriptors = layout.descriptor.place(map_count.saturating_add(1))?;
+        let superblock = descriptors
+            .pop()
+            .ok_or(Error::Invalid("checkpoint descriptor count"))?;
         let mut used = BTreeSet::new();
+        let mut records = Vec::with_capacity(count);
         let mut ephemeral = Vec::with_capacity(count);
         let mut objects = std::mem::take(&mut batch.allocation.ephemeral)
             .into_iter()
@@ -245,21 +241,17 @@ impl Checkpoint {
                 return Err(Error::Invalid("invalid size or duplicate ephemeral object"));
             }
             m.paddr = at.into();
-            records.extend_from_slice(m.as_bytes());
+            records.push(m);
             ephemeral.push((at, bytes));
         }
 
-        let mut map_bytes = AlignedBuf::zeroed(bs);
-        map_bytes
-            .get_mut(..records.len())
-            .ok_or(Error::Invalid("checkpoint map size"))?
-            .copy_from_slice(&records);
-        stamp(&mut map_bytes)?;
+        let maps = map_blocks(&descriptors, &records, batch.xid, bs)?;
         let (nx, _) = NxSuperblock::mut_from_prefix(&mut batch.container_superblock)
             .map_err(|_| Error::Invalid("candidate superblock"))?;
         nx.xp_desc_index = (layout.descriptor.next as u32).into();
-        nx.xp_desc_len = 2.into();
-        nx.xp_desc_next = layout.descriptor.next_after(2).into();
+        let desc_len = map_count.saturating_add(1);
+        nx.xp_desc_len = (desc_len as u32).into();
+        nx.xp_desc_next = layout.descriptor.next_after(desc_len).into();
         nx.xp_data_index = (layout.data.next as u32).into();
         nx.xp_data_len = (count as u32).into();
         nx.xp_data_next = layout.data.next_after(count).into();
@@ -275,10 +267,58 @@ impl Checkpoint {
         }
         Ok(Self {
             ephemeral,
-            map: (map, map_bytes),
+            maps,
             superblock,
         })
     }
+}
+
+/// The map blocks listing `records`, one at each of `descriptors` in turn: full blocks
+/// of `mappings_per_block`, the last with the remainder and `MAP_LAST`. There must be
+/// exactly as many descriptors as blocks.
+fn map_blocks(
+    descriptors: &[u64],
+    records: &[CheckpointMapping],
+    xid: u64,
+    bs: usize,
+) -> Result<Vec<(u64, AlignedBuf)>, Error> {
+    let per_block = mappings_per_block(bs).max(1);
+    let chunks: Vec<&[CheckpointMapping]> = if records.is_empty() {
+        vec![&[]]
+    } else {
+        records.chunks(per_block).collect()
+    };
+    if chunks.len() != descriptors.len() {
+        return Err(Error::Invalid("checkpoint map blocks"));
+    }
+    let last = chunks.len().saturating_sub(1);
+    descriptors
+        .iter()
+        .zip(chunks)
+        .enumerate()
+        .map(|(i, (&at, chunk))| {
+            let header = CheckpointMap {
+                header: ObjHeader {
+                    checksum: 0.into(),
+                    oid: at.into(),
+                    xid: xid.into(),
+                    type_and_flags: (OBJ_PHYSICAL | TYPE_CHECKPOINT_MAP).into(),
+                    subtype: 0.into(),
+                },
+                flags: if i == last { MAP_LAST } else { 0 }.into(),
+                count: (chunk.len() as u32).into(),
+            };
+            let mut bytes = AlignedBuf::zeroed(bs);
+            let mut record = header.as_bytes().to_vec();
+            record.extend(chunk.iter().flat_map(|m| m.as_bytes().iter().copied()));
+            bytes
+                .get_mut(..record.len())
+                .ok_or(Error::Invalid("checkpoint map size"))?
+                .copy_from_slice(&record);
+            stamp(&mut bytes)?;
+            Ok((at, bytes))
+        })
+        .collect()
 }
 
 /// `nx_counters[0]` of the superblock in block 0, if block 0 holds one.
@@ -297,4 +337,61 @@ pub(super) fn stamp(bytes: &mut [u8]) -> Result<(), Error> {
         .ok_or(Error::Invalid("missing object checksum field"))?;
     *head = checksum::fletcher64(rest).to_le_bytes();
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use zerocopy::FromZeros;
+
+    fn mapping(oid: u64) -> CheckpointMapping {
+        let mut m = CheckpointMapping::new_zeroed();
+        m.oid = oid.into();
+        m.paddr = (1000 + oid).into();
+        m
+    }
+
+    /// The count and flags of each map block, and the mappings' identifiers in order.
+    fn shape(maps: &[(u64, AlignedBuf)]) -> (Vec<(u64, u32, u32)>, Vec<u64>) {
+        let mut heads = Vec::new();
+        let mut oids = Vec::new();
+        for (at, bytes) in maps {
+            assert!(checksum::verify(bytes));
+            let (map, rest) = CheckpointMap::ref_from_prefix(bytes).unwrap();
+            assert_eq!(map.header.oid.get(), *at);
+            heads.push((*at, map.count.get(), map.flags.get()));
+            let (entries, _) =
+                <[CheckpointMapping]>::ref_from_prefix_with_elems(rest, map.count.get() as usize)
+                    .unwrap();
+            oids.extend(entries.iter().map(|m| m.oid.get()));
+        }
+        (heads, oids)
+    }
+
+    #[test]
+    fn mappings_fill_blocks_of_101_and_the_last_is_flagged() {
+        assert_eq!(mappings_per_block(4096), 101);
+        for (n, want) in [
+            (4, vec![(4, MAP_LAST)]),
+            (101, vec![(101, MAP_LAST)]),
+            (102, vec![(101, 0), (1, MAP_LAST)]),
+            (202, vec![(101, 0), (101, MAP_LAST)]),
+            (245, vec![(101, 0), (101, 0), (43, MAP_LAST)]),
+        ] {
+            let records: Vec<_> = (1..=n).map(mapping).collect();
+            let descriptors: Vec<u64> = (0..want.len() as u64).map(|i| 10 + i).collect();
+            let maps = map_blocks(&descriptors, &records, 7, 4096).unwrap();
+            let (heads, oids) = shape(&maps);
+            let counts: Vec<_> = heads.iter().map(|&(_, c, f)| (c, f)).collect();
+            assert_eq!(counts, want, "{n} mappings");
+            assert_eq!(oids, (1..=n).collect::<Vec<_>>());
+        }
+    }
+
+    #[test]
+    fn a_map_needs_as_many_descriptors_as_blocks() {
+        let records: Vec<_> = (1..=102).map(mapping).collect();
+        assert!(map_blocks(&[10], &records, 7, 4096).is_err());
+        assert!(map_blocks(&[10, 11, 12], &records, 7, 4096).is_err());
+    }
 }

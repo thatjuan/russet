@@ -1,0 +1,564 @@
+[
+ {
+  "xid": 458,
+  "next": 459,
+  "older_desc": {
+   "desc_index": 2,
+   "desc_len": 2,
+   "desc_next": 4
+  },
+  "next_desc": {
+   "desc_index": 4,
+   "desc_len": 4,
+   "desc_next": 8
+  },
+  "maps_written": [
+   4
+  ],
+  "with_data": false,
+  "torn": null,
+  "fsck_exit": "0",
+  "mounted_read_only": null,
+  "fsck": []
+ },
+ {
+  "xid": 458,
+  "next": 459,
+  "older_desc": {
+   "desc_index": 2,
+   "desc_len": 2,
+   "desc_next": 4
+  },
+  "next_desc": {
+   "desc_index": 4,
+   "desc_len": 4,
+   "desc_next": 8
+  },
+  "maps_written": [
+   4
+  ],
+  "with_data": true,
+  "torn": null,
+  "fsck_exit": "0",
+  "mounted_read_only": null,
+  "fsck": []
+ },
+ {
+  "xid": 458,
+  "next": 459,
+  "older_desc": {
+   "desc_index": 2,
+   "desc_len": 2,
+   "desc_next": 4
+  },
+  "next_desc": {
+   "desc_index": 4,
+   "desc_len": 4,
+   "desc_next": 8
+  },
+  "maps_written": [
+   5
+  ],
+  "with_data": false,
+  "torn": null,
+  "fsck_exit": "0",
+  "mounted_read_only": null,
+  "fsck": []
+ },
+ {
+  "xid": 458,
+  "next": 459,
+  "older_desc": {
+   "desc_index": 2,
+   "desc_len": 2,
+   "desc_next": 4
+  },
+  "next_desc": {
+   "desc_index": 4,
+   "desc_len": 4,
+   "desc_next": 8
+  },
+  "maps_written": [
+   5
+  ],
+  "with_data": true,
+  "torn": null,
+  "fsck_exit": "0",
+  "mounted_read_only": null,
+  "fsck": []
+ },
+ {
+  "xid": 458,
+  "next": 459,
+  "older_desc": {
+   "desc_index": 2,
+   "desc_len": 2,
+   "desc_next": 4
+  },
+  "next_desc": {
+   "desc_index": 4,
+   "desc_len": 4,
+   "desc_next": 8
+  },
+  "maps_written": [
+   6
+  ],
+  "with_data": false,
+  "torn": null,
+  "fsck_exit": "8",
+  "mounted_read_only": true,
+  "fsck": []
+ },
+ {
+  "xid": 458,
+  "next": 459,
+  "older_desc": {
+   "desc_index": 2,
+   "desc_len": 2,
+   "desc_next": 4
+  },
+  "next_desc": {
+   "desc_index": 4,
+   "desc_len": 4,
+   "desc_next": 8
+  },
+  "maps_written": [
+   6
+  ],
+  "with_data": true,
+  "torn": null,
+  "fsck_exit": "8",
+  "mounted_read_only": true,
+  "fsck": []
+ },
+ {
+  "xid": 458,
+  "next": 459,
+  "older_desc": {
+   "desc_index": 2,
+   "desc_len": 2,
+   "desc_next": 4
+  },
+  "next_desc": {
+   "desc_index": 4,
+   "desc_len": 4,
+   "desc_next": 8
+  },
+  "maps_written": [
+   4,
+   5
+  ],
+  "with_data": false,
+  "torn": null,
+  "fsck_exit": "0",
+  "mounted_read_only": null,
+  "fsck": []
+ },
+ {
+  "xid": 458,
+  "next": 459,
+  "older_desc": {
+   "desc_index": 2,
+   "desc_len": 2,
+   "desc_next": 4
+  },
+  "next_desc": {
+   "desc_index": 4,
+   "desc_len": 4,
+   "desc_next": 8
+  },
+  "maps_written": [
+   4,
+   5
+  ],
+  "with_data": true,
+  "torn": null,
+  "fsck_exit": "0",
+  "mounted_read_only": null,
+  "fsck": []
+ },
+ {
+  "xid": 458,
+  "next": 459,
+  "older_desc": {
+   "desc_index": 2,
+   "desc_len": 2,
+   "desc_next": 4
+  },
+  "next_desc": {
+   "desc_index": 4,
+   "desc_len": 4,
+   "desc_next": 8
+  },
+  "maps_written": [
+   4,
+   6
+  ],
+  "with_data": false,
+  "torn": null,
+  "fsck_exit": "8",
+  "mounted_read_only": true,
+  "fsck": [
+   "error: (oid 0x5) cpm: invalid o_xid (0x1cb)",
+   "warning: checkpoint 5 (xid 435) checkpoint map is invalid"
+  ]
+ },
+ {
+  "xid": 458,
+  "next": 459,
+  "older_desc": {
+   "desc_index": 2,
+   "desc_len": 2,
+   "desc_next": 4
+  },
+  "next_desc": {
+   "desc_index": 4,
+   "desc_len": 4,
+   "desc_next": 8
+  },
+  "maps_written": [
+   4,
+   6
+  ],
+  "with_data": true,
+  "torn": null,
+  "fsck_exit": "8",
+  "mounted_read_only": true,
+  "fsck": [
+   "error: (oid 0x5) cpm: invalid o_xid (0x1cb)",
+   "warning: checkpoint 5 (xid 435) checkpoint map is invalid"
+  ]
+ },
+ {
+  "xid": 458,
+  "next": 459,
+  "older_desc": {
+   "desc_index": 2,
+   "desc_len": 2,
+   "desc_next": 4
+  },
+  "next_desc": {
+   "desc_index": 4,
+   "desc_len": 4,
+   "desc_next": 8
+  },
+  "maps_written": [
+   5,
+   6
+  ],
+  "with_data": false,
+  "torn": null,
+  "fsck_exit": "0",
+  "mounted_read_only": null,
+  "fsck": []
+ },
+ {
+  "xid": 458,
+  "next": 459,
+  "older_desc": {
+   "desc_index": 2,
+   "desc_len": 2,
+   "desc_next": 4
+  },
+  "next_desc": {
+   "desc_index": 4,
+   "desc_len": 4,
+   "desc_next": 8
+  },
+  "maps_written": [
+   5,
+   6
+  ],
+  "with_data": true,
+  "torn": null,
+  "fsck_exit": "0",
+  "mounted_read_only": null,
+  "fsck": []
+ },
+ {
+  "xid": 458,
+  "next": 459,
+  "older_desc": {
+   "desc_index": 2,
+   "desc_len": 2,
+   "desc_next": 4
+  },
+  "next_desc": {
+   "desc_index": 4,
+   "desc_len": 4,
+   "desc_next": 8
+  },
+  "maps_written": [
+   4,
+   5,
+   6
+  ],
+  "with_data": false,
+  "torn": null,
+  "fsck_exit": "0",
+  "mounted_read_only": null,
+  "fsck": []
+ },
+ {
+  "xid": 458,
+  "next": 459,
+  "older_desc": {
+   "desc_index": 2,
+   "desc_len": 2,
+   "desc_next": 4
+  },
+  "next_desc": {
+   "desc_index": 4,
+   "desc_len": 4,
+   "desc_next": 8
+  },
+  "maps_written": [
+   4,
+   5,
+   6
+  ],
+  "with_data": true,
+  "torn": null,
+  "fsck_exit": "0",
+  "mounted_read_only": null,
+  "fsck": []
+ },
+ {
+  "xid": 458,
+  "next": 459,
+  "older_desc": {
+   "desc_index": 2,
+   "desc_len": 2,
+   "desc_next": 4
+  },
+  "next_desc": {
+   "desc_index": 4,
+   "desc_len": 4,
+   "desc_next": 8
+  },
+  "maps_written": [
+   4
+  ],
+  "with_data": false,
+  "torn": 512,
+  "fsck_exit": "8",
+  "mounted_read_only": true,
+  "fsck": [
+   "error: object (oid 0x5): o_cksum (0xa22a58c59dc3f834) is invalid for object",
+   "warning: checkpoint 4 fsck_obj_phys failed"
+  ]
+ },
+ {
+  "xid": 458,
+  "next": 459,
+  "older_desc": {
+   "desc_index": 2,
+   "desc_len": 2,
+   "desc_next": 4
+  },
+  "next_desc": {
+   "desc_index": 4,
+   "desc_len": 4,
+   "desc_next": 8
+  },
+  "maps_written": [
+   4
+  ],
+  "with_data": false,
+  "torn": 3584,
+  "fsck_exit": "8",
+  "mounted_read_only": true,
+  "fsck": [
+   "error: object (oid 0x5): o_cksum (0xa22a58c59dc3f834) is invalid for object",
+   "warning: checkpoint 4 fsck_obj_phys failed"
+  ]
+ },
+ {
+  "xid": 458,
+  "next": 459,
+  "older_desc": {
+   "desc_index": 2,
+   "desc_len": 2,
+   "desc_next": 4
+  },
+  "next_desc": {
+   "desc_index": 4,
+   "desc_len": 4,
+   "desc_next": 8
+  },
+  "maps_written": [
+   5
+  ],
+  "with_data": false,
+  "torn": 512,
+  "fsck_exit": "8",
+  "mounted_read_only": true,
+  "fsck": [
+   "error: object (oid 0x6): o_cksum (0xa4c09beb9b2cdf05) is invalid for object",
+   "warning: checkpoint 5 fsck_obj_phys failed"
+  ]
+ },
+ {
+  "xid": 458,
+  "next": 459,
+  "older_desc": {
+   "desc_index": 2,
+   "desc_len": 2,
+   "desc_next": 4
+  },
+  "next_desc": {
+   "desc_index": 4,
+   "desc_len": 4,
+   "desc_next": 8
+  },
+  "maps_written": [
+   5
+  ],
+  "with_data": false,
+  "torn": 3584,
+  "fsck_exit": "8",
+  "mounted_read_only": true,
+  "fsck": [
+   "error: object (oid 0x6): o_cksum (0xa4c09beb9b2cdf05) is invalid for object",
+   "warning: checkpoint 5 fsck_obj_phys failed"
+  ]
+ },
+ {
+  "xid": 458,
+  "next": 459,
+  "older_desc": {
+   "desc_index": 2,
+   "desc_len": 2,
+   "desc_next": 4
+  },
+  "next_desc": {
+   "desc_index": 4,
+   "desc_len": 4,
+   "desc_next": 8
+  },
+  "maps_written": [
+   6
+  ],
+  "with_data": false,
+  "torn": 512,
+  "fsck_exit": "8",
+  "mounted_read_only": true,
+  "fsck": [
+   "error: object (oid 0x7): o_cksum (0x93566808aca3d52a) is invalid for object",
+   "warning: checkpoint 6 fsck_obj_phys failed"
+  ]
+ },
+ {
+  "xid": 458,
+  "next": 459,
+  "older_desc": {
+   "desc_index": 2,
+   "desc_len": 2,
+   "desc_next": 4
+  },
+  "next_desc": {
+   "desc_index": 4,
+   "desc_len": 4,
+   "desc_next": 8
+  },
+  "maps_written": [
+   6
+  ],
+  "with_data": false,
+  "torn": 3584,
+  "fsck_exit": "8",
+  "mounted_read_only": true,
+  "fsck": []
+ },
+ {
+  "xid": 459,
+  "next": 460,
+  "older_desc": {
+   "desc_index": 4,
+   "desc_len": 4,
+   "desc_next": 8
+  },
+  "next_desc": {
+   "desc_index": 8,
+   "desc_len": 2,
+   "desc_next": 10
+  },
+  "maps_written": [
+   8
+  ],
+  "with_data": false,
+  "torn": null,
+  "fsck_exit": "0",
+  "mounted_read_only": null,
+  "fsck": []
+ },
+ {
+  "xid": 459,
+  "next": 460,
+  "older_desc": {
+   "desc_index": 4,
+   "desc_len": 4,
+   "desc_next": 8
+  },
+  "next_desc": {
+   "desc_index": 8,
+   "desc_len": 2,
+   "desc_next": 10
+  },
+  "maps_written": [
+   8
+  ],
+  "with_data": true,
+  "torn": null,
+  "fsck_exit": "0",
+  "mounted_read_only": null,
+  "fsck": []
+ },
+ {
+  "xid": 459,
+  "next": 460,
+  "older_desc": {
+   "desc_index": 4,
+   "desc_len": 4,
+   "desc_next": 8
+  },
+  "next_desc": {
+   "desc_index": 8,
+   "desc_len": 2,
+   "desc_next": 10
+  },
+  "maps_written": [
+   8
+  ],
+  "with_data": false,
+  "torn": 512,
+  "fsck_exit": "8",
+  "mounted_read_only": true,
+  "fsck": [
+   "error: object (oid 0x9): o_cksum (0x816c810c3e932144) is invalid for object",
+   "warning: checkpoint 8 fsck_obj_phys failed"
+  ]
+ },
+ {
+  "xid": 459,
+  "next": 460,
+  "older_desc": {
+   "desc_index": 4,
+   "desc_len": 4,
+   "desc_next": 8
+  },
+  "next_desc": {
+   "desc_index": 8,
+   "desc_len": 2,
+   "desc_next": 10
+  },
+  "maps_written": [
+   8
+  ],
+  "with_data": false,
+  "torn": 3584,
+  "fsck_exit": "0",
+  "mounted_read_only": null,
+  "fsck": []
+ }
+]

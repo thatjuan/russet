@@ -7,7 +7,9 @@
 #   RUSSET_CRASH_FIXTURE=enc-new harness/crash-macos.sh russet-macos27 russet-macos26
 #
 # Builds the sample with `opfuzz crash-sample` on RUSSET_CRASH_FIXTURE (default gpt; half
-# of it around each commit's superblock; step C's workloads with RUSSET_CRASH_DELETE=1), then on each target, under its harness lock:
+# of it around each commit's superblock; step C's workloads with RUSSET_CRASH_DELETE=1),
+# or, with RUSSET_CRASH_MAP=1, with `opfuzz crash-map` on plain-ci-1g grown to a checkpoint
+# map of several blocks (#167), then on each target, under its harness lock:
 # reverts it, pushes the template and states.bin, runs guest/crash-states.py (fsck_apfs
 # -n -W, a read-only mount and macOS's walk of each state, each unlocked first with the
 # fixture's passphrase if it is encrypted), pulls the results and shuts it down. On this
@@ -23,11 +25,16 @@ out=$root/target/crash-macos
 PATH=$PATH:$HOME/.cargo/bin
 (cd "$root" && cargo build -q --release -p russet-opfuzz)
 rm -rf "$out"
-fixture=${RUSSET_CRASH_FIXTURE:-gpt}
-delete=()
-[[ ${RUSSET_CRASH_DELETE:-0} == 1 ]] && delete=(--delete)
-"$root/target/release/opfuzz" crash-sample --fixture "$fixture" "${delete[@]+"${delete[@]}"}" \
-	--count "${RUSSET_CRASH_SAMPLE:-1000}" --out "$out/sample"
+if [[ ${RUSSET_CRASH_MAP:-0} == 1 ]]; then
+	fixture=plain-ci-1g
+	"$root/target/release/opfuzz" crash-map --count "${RUSSET_CRASH_SAMPLE:-200}" --out "$out/sample"
+else
+	fixture=${RUSSET_CRASH_FIXTURE:-gpt}
+	delete=()
+	[[ ${RUSSET_CRASH_DELETE:-0} == 1 ]] && delete=(--delete)
+	"$root/target/release/opfuzz" crash-sample --fixture "$fixture" "${delete[@]+"${delete[@]}"}" \
+		--count "${RUSSET_CRASH_SAMPLE:-1000}" --out "$out/sample"
+fi
 manifest=$root/fixtures/out/$fixture.manifest.json
 offset=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["container_offset"])' "$manifest")
 passphrase=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["volume"].get("passphrase") or "")' "$manifest")

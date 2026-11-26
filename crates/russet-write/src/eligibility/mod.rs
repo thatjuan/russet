@@ -181,8 +181,6 @@ pub enum Refusal {
     Feature { feature: Feature },
     #[error("the checkpoint area is not contiguous, which the writer does not write")]
     NonContiguousCheckpoint,
-    #[error("the newest checkpoint has {0} map blocks, where the writer has only seen one")]
-    CheckpointMapBlocks(u32),
     #[error("the space manager has {0}")]
     SpaceManager(SpaceShape),
     #[error(
@@ -286,11 +284,6 @@ fn container_refusals(nx: &NxSuperblock) -> Vec<Refusal> {
     }
     if (nx.xp_desc_blocks.get() | nx.xp_data_blocks.get()) & XP_NONCONTIGUOUS != 0 {
         refusals.push(Refusal::NonContiguousCheckpoint);
-    }
-    // The descriptor blocks of a checkpoint are its map blocks and its superblock.
-    let maps = nx.xp_desc_len.get().saturating_sub(1);
-    if maps != 1 {
-        refusals.push(Refusal::CheckpointMapBlocks(maps));
     }
     refusals.extend(features(
         "nx_features",
@@ -747,13 +740,9 @@ mod tests {
     }
 
     #[test]
-    fn a_checkpoint_of_several_map_blocks_is_refused() {
+    fn a_checkpoint_of_several_map_blocks_is_accepted() {
         let mut nx = nx();
-        nx.xp_desc_len = 3.into();
-        assert_eq!(container_refusals(&nx), [Refusal::CheckpointMapBlocks(2)]);
-        assert_eq!(
-            Refusal::CheckpointMapBlocks(2).to_string(),
-            "the newest checkpoint has 2 map blocks, where the writer has only seen one"
-        );
+        nx.xp_desc_len = 4.into();
+        assert_eq!(container_refusals(&nx), []);
     }
 }
