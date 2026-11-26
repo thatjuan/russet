@@ -234,7 +234,7 @@ def main():
         os.remove(img)
     for xid, img in images.items():
         if keep and (xid in multi or img.endswith("before.img")):
-            sh("gzip", "-1", img)
+            sh("gzip", "-9", img)
         else:
             os.remove(img)
     os.remove(backing)

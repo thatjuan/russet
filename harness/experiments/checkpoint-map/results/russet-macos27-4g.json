@@ -1,0 +1,4953 @@
+{
+ "steps": [
+  {
+   "t": 1795675056.572256,
+   "step": "before",
+   "phase": "start",
+   "xid": 463
+  },
+  {
+   "t": 1795675057.450748,
+   "step": "w-464",
+   "phase": "delete",
+   "xid": 464,
+   "previous": 463
+  },
+  {
+   "t": 1795675064.886582,
+   "step": "w-465",
+   "phase": "delete",
+   "xid": 465,
+   "previous": 464
+  },
+  {
+   "t": 1795675069.9129322,
+   "step": "w-466",
+   "phase": "delete",
+   "xid": 466,
+   "previous": 465
+  },
+  {
+   "t": 1795675070.1616309,
+   "step": "w-467",
+   "phase": "delete",
+   "xid": 467,
+   "previous": 466
+  },
+  {
+   "t": 1795675070.356931,
+   "step": "w-468",
+   "phase": "delete",
+   "xid": 468,
+   "previous": 467
+  },
+  {
+   "t": 1795675070.601963,
+   "step": "w-469",
+   "phase": "delete",
+   "xid": 469,
+   "previous": 468
+  },
+  {
+   "t": 1795675070.7753532,
+   "step": "w-470",
+   "phase": "delete",
+   "xid": 470,
+   "previous": 469
+  },
+  {
+   "t": 1795675070.96871,
+   "step": "w-471",
+   "phase": "delete",
+   "xid": 471,
+   "previous": 470
+  },
+  {
+   "t": 1795675071.190349,
+   "step": "w-472",
+   "phase": "delete",
+   "xid": 472,
+   "previous": 471
+  },
+  {
+   "t": 1795675071.3945532,
+   "step": "w-473",
+   "phase": "delete",
+   "xid": 473,
+   "previous": 472
+  },
+  {
+   "t": 1795675072.1647491,
+   "step": "w-474",
+   "phase": "delete",
+   "xid": 474,
+   "previous": 473
+  },
+  {
+   "t": 1795675072.283756,
+   "step": "w-475",
+   "phase": "delete",
+   "xid": 475,
+   "previous": 474
+  },
+  {
+   "t": 1795675072.503814,
+   "step": "w-476",
+   "phase": "delete",
+   "xid": 476,
+   "previous": 475
+  },
+  {
+   "t": 1795675073.3566349,
+   "step": "w-477",
+   "phase": "delete",
+   "xid": 477,
+   "previous": 476
+  },
+  {
+   "t": 1795675073.459754,
+   "step": "w-478",
+   "phase": "delete",
+   "xid": 478,
+   "previous": 477
+  },
+  {
+   "t": 1795675073.735164,
+   "step": "w-479",
+   "phase": "delete",
+   "xid": 479,
+   "previous": 478
+  },
+  {
+   "t": 1795675073.911586,
+   "step": "w-480",
+   "phase": "delete",
+   "xid": 480,
+   "previous": 479
+  },
+  {
+   "t": 1795675074.093225,
+   "step": "w-481",
+   "phase": "delete",
+   "xid": 481,
+   "previous": 480
+  },
+  {
+   "t": 1795675074.4510279,
+   "step": "w-482",
+   "phase": "delete",
+   "xid": 482,
+   "previous": 481
+  },
+  {
+   "t": 1795675074.568928,
+   "step": "w-483",
+   "phase": "delete",
+   "xid": 483,
+   "previous": 482
+  },
+  {
+   "t": 1795675074.855063,
+   "step": "w-484",
+   "phase": "delete",
+   "xid": 484,
+   "previous": 483
+  },
+  {
+   "t": 1795675075.047362,
+   "step": "w-485",
+   "phase": "delete",
+   "xid": 485,
+   "previous": 484
+  },
+  {
+   "t": 1795675075.251717,
+   "step": "w-486",
+   "phase": "delete",
+   "xid": 486,
+   "previous": 485
+  },
+  {
+   "t": 1795675075.466911,
+   "step": "w-487",
+   "phase": "delete",
+   "xid": 487,
+   "previous": 486
+  },
+  {
+   "t": 1795675075.678142,
+   "step": "w-488",
+   "phase": "delete",
+   "xid": 488,
+   "previous": 487
+  },
+  {
+   "t": 1795675075.82989,
+   "step": "w-489",
+   "phase": "delete",
+   "xid": 489,
+   "previous": 488
+  },
+  {
+   "t": 1795675076.031698,
+   "step": "w-490",
+   "phase": "delete",
+   "xid": 490,
+   "previous": 489
+  },
+  {
+   "t": 1795675076.320232,
+   "step": "w-491",
+   "phase": "delete",
+   "xid": 491,
+   "previous": 490
+  },
+  {
+   "t": 1795675076.425087,
+   "step": "w-492",
+   "phase": "delete",
+   "xid": 492,
+   "previous": 491
+  },
+  {
+   "t": 1795675076.63336,
+   "step": "w-493",
+   "phase": "delete",
+   "xid": 493,
+   "previous": 492
+  },
+  {
+   "t": 1795675076.839639,
+   "step": "w-494",
+   "phase": "delete",
+   "xid": 494,
+   "previous": 493
+  },
+  {
+   "t": 1795675077.046117,
+   "step": "w-495",
+   "phase": "delete",
+   "xid": 495,
+   "previous": 494
+  },
+  {
+   "t": 1795675077.2456372,
+   "step": "w-496",
+   "phase": "delete",
+   "xid": 496,
+   "previous": 495
+  },
+  {
+   "t": 1795675077.458484,
+   "step": "w-497",
+   "phase": "delete",
+   "xid": 497,
+   "previous": 496
+  },
+  {
+   "t": 1795675077.645972,
+   "step": "w-498",
+   "phase": "delete",
+   "xid": 498,
+   "previous": 497
+  },
+  {
+   "t": 1795675077.861676,
+   "step": "w-499",
+   "phase": "delete",
+   "xid": 499,
+   "previous": 498
+  },
+  {
+   "t": 1795675078.053277,
+   "step": "w-500",
+   "phase": "sync",
+   "xid": 500,
+   "previous": 499
+  },
+  {
+   "t": 1795675078.2242339,
+   "step": "w-501",
+   "phase": "sync",
+   "xid": 501,
+   "previous": 500
+  },
+  {
+   "t": 1795675078.31423,
+   "step": "w-502",
+   "phase": "sync",
+   "xid": 502,
+   "previous": 501
+  },
+  {
+   "t": 1795675078.348228,
+   "step": "deleted",
+   "phase": "sync",
+   "xid": 502,
+   "seconds": 21.774
+  },
+  {
+   "t": 1795675108.452488,
+   "step": "w-503",
+   "phase": "ticks",
+   "xid": 503,
+   "previous": 502
+  },
+  {
+   "t": 1795675108.595726,
+   "step": "w-504",
+   "phase": "ticks",
+   "xid": 504,
+   "previous": 503
+  },
+  {
+   "t": 1795675108.768138,
+   "step": "w-505",
+   "phase": "ticks",
+   "xid": 505,
+   "previous": 504
+  },
+  {
+   "t": 1795675108.90896,
+   "step": "w-506",
+   "phase": "ticks",
+   "xid": 506,
+   "previous": 505
+  },
+  {
+   "t": 1795675109.0292852,
+   "step": "w-507",
+   "phase": "ticks",
+   "xid": 507,
+   "previous": 506
+  },
+  {
+   "t": 1795675109.2031791,
+   "step": "w-508",
+   "phase": "ticks",
+   "xid": 508,
+   "previous": 507
+  },
+  {
+   "t": 1795675109.350121,
+   "step": "w-509",
+   "phase": "ticks",
+   "xid": 509,
+   "previous": 508
+  },
+  {
+   "t": 1795675109.495262,
+   "step": "w-510",
+   "phase": "ticks",
+   "xid": 510,
+   "previous": 509
+  },
+  {
+   "t": 1795675109.636022,
+   "step": "w-511",
+   "phase": "ticks",
+   "xid": 511,
+   "previous": 510
+  },
+  {
+   "t": 1795675109.779178,
+   "step": "w-512",
+   "phase": "ticks",
+   "xid": 512,
+   "previous": 511
+  },
+  {
+   "t": 1795675109.922951,
+   "step": "w-513",
+   "phase": "ticks",
+   "xid": 513,
+   "previous": 512
+  },
+  {
+   "t": 1795675110.065547,
+   "step": "w-514",
+   "phase": "ticks",
+   "xid": 514,
+   "previous": 513
+  },
+  {
+   "t": 1795675110.207506,
+   "step": "w-515",
+   "phase": "ticks",
+   "xid": 515,
+   "previous": 514
+  },
+  {
+   "t": 1795675110.3458931,
+   "step": "w-516",
+   "phase": "ticks",
+   "xid": 516,
+   "previous": 515
+  },
+  {
+   "t": 1795675110.480166,
+   "step": "w-517",
+   "phase": "ticks",
+   "xid": 517,
+   "previous": 516
+  },
+  {
+   "t": 1795675110.619947,
+   "step": "w-518",
+   "phase": "ticks",
+   "xid": 518,
+   "previous": 517
+  },
+  {
+   "t": 1795675110.7662668,
+   "step": "w-519",
+   "phase": "ticks",
+   "xid": 519,
+   "previous": 518
+  },
+  {
+   "t": 1795675110.903154,
+   "step": "w-520",
+   "phase": "ticks",
+   "xid": 520,
+   "previous": 519
+  },
+  {
+   "t": 1795675111.0475159,
+   "step": "w-521",
+   "phase": "ticks",
+   "xid": 521,
+   "previous": 520
+  },
+  {
+   "t": 1795675111.205984,
+   "step": "w-522",
+   "phase": "ticks",
+   "xid": 522,
+   "previous": 521
+  },
+  {
+   "t": 1795675111.3597271,
+   "step": "w-523",
+   "phase": "ticks",
+   "xid": 523,
+   "previous": 522
+  },
+  {
+   "t": 1795675111.4980118,
+   "step": "w-524",
+   "phase": "ticks",
+   "xid": 524,
+   "previous": 523
+  },
+  {
+   "t": 1795675111.636404,
+   "step": "w-525",
+   "phase": "ticks",
+   "xid": 525,
+   "previous": 524
+  },
+  {
+   "t": 1795675111.7504,
+   "step": "w-526",
+   "phase": "ticks",
+   "xid": 526,
+   "previous": 525
+  },
+  {
+   "t": 1795675111.9065568,
+   "step": "w-527",
+   "phase": "ticks",
+   "xid": 527,
+   "previous": 526
+  },
+  {
+   "t": 1795675112.0823529,
+   "step": "w-528",
+   "phase": "ticks",
+   "xid": 528,
+   "previous": 527
+  },
+  {
+   "t": 1795675112.2240992,
+   "step": "w-529",
+   "phase": "ticks",
+   "xid": 529,
+   "previous": 528
+  },
+  {
+   "t": 1795675112.3592699,
+   "step": "w-530",
+   "phase": "ticks",
+   "xid": 530,
+   "previous": 529
+  },
+  {
+   "t": 1795675112.492259,
+   "step": "w-531",
+   "phase": "ticks",
+   "xid": 531,
+   "previous": 530
+  },
+  {
+   "t": 1795675112.627153,
+   "step": "w-532",
+   "phase": "ticks",
+   "xid": 532,
+   "previous": 531
+  },
+  {
+   "t": 1795675112.76486,
+   "step": "w-533",
+   "phase": "ticks",
+   "xid": 533,
+   "previous": 532
+  },
+  {
+   "t": 1795675112.903604,
+   "step": "w-534",
+   "phase": "ticks",
+   "xid": 534,
+   "previous": 533
+  },
+  {
+   "t": 1795675113.0646698,
+   "step": "w-535",
+   "phase": "ticks",
+   "xid": 535,
+   "previous": 534
+  },
+  {
+   "t": 1795675113.201239,
+   "step": "w-536",
+   "phase": "ticks",
+   "xid": 536,
+   "previous": 535
+  },
+  {
+   "t": 1795675113.333217,
+   "step": "w-537",
+   "phase": "ticks",
+   "xid": 537,
+   "previous": 536
+  },
+  {
+   "t": 1795675113.466594,
+   "step": "w-538",
+   "phase": "ticks",
+   "xid": 538,
+   "previous": 537
+  },
+  {
+   "t": 1795675113.5963352,
+   "step": "w-539",
+   "phase": "ticks",
+   "xid": 539,
+   "previous": 538
+  },
+  {
+   "t": 1795675113.72944,
+   "step": "w-540",
+   "phase": "ticks",
+   "xid": 540,
+   "previous": 539
+  },
+  {
+   "t": 1795675113.860738,
+   "step": "w-541",
+   "phase": "ticks",
+   "xid": 541,
+   "previous": 540
+  },
+  {
+   "t": 1795675113.9752839,
+   "step": "w-542",
+   "phase": "ticks",
+   "xid": 542,
+   "previous": 541
+  },
+  {
+   "t": 1795675117.3564,
+   "step": "w-543",
+   "phase": "unmount",
+   "xid": 543,
+   "previous": 542
+  },
+  {
+   "t": 1795675124.886799,
+   "step": "w-544",
+   "phase": "unmount",
+   "xid": 544,
+   "previous": 543
+  },
+  {
+   "t": 1795675125.498234,
+   "step": "unmounted",
+   "phase": "unmount",
+   "xid": 544
+  }
+ ],
+ "checkpoints": [
+  {
+   "xid": 463,
+   "desc": {
+    "desc_index": 12,
+    "desc_len": 2,
+    "desc_next": 14
+   },
+   "data": {
+    "data_index": 719,
+    "data_len": 47,
+    "data_next": 766
+   },
+   "map_blocks": [
+    12
+   ],
+   "map_heads": [
+    {
+     "count": 47,
+     "flags": 1
+    }
+   ],
+   "mappings": 47,
+   "types": [
+    "btree",
+    "btree_node",
+    "nx_reaper",
+    "spaceman"
+   ],
+   "main_queue": {
+    "entries": 7764,
+    "blocks": 9559,
+    "nodes": 44,
+    "node_limit": 512
+   },
+   "incomplete": [],
+   "findings": [],
+   "notes": [],
+   "fsck_exit": "0",
+   "fsck_tail": null,
+   "rings": {
+    "desc_base": 1,
+    "desc_blocks": 48,
+    "data_base": 49,
+    "data_blocks": 4112
+   }
+  },
+  {
+   "xid": 464,
+   "desc": {
+    "desc_index": 14,
+    "desc_len": 2,
+    "desc_next": 16
+   },
+   "data": {
+    "data_index": 766,
+    "data_len": 63,
+    "data_next": 829
+   },
+   "map_blocks": [
+    14
+   ],
+   "map_heads": [
+    {
+     "count": 63,
+     "flags": 1
+    }
+   ],
+   "mappings": 63,
+   "types": [
+    "btree",
+    "btree_node",
+    "nx_reaper",
+    "spaceman"
+   ],
+   "main_queue": {
+    "entries": 10730,
+    "blocks": 12925,
+    "nodes": 60,
+    "node_limit": 512
+   },
+   "incomplete": [],
+   "findings": [],
+   "notes": [],
+   "fsck_exit": "0",
+   "fsck_tail": null,
+   "rings": {
+    "desc_base": 1,
+    "desc_blocks": 48,
+    "data_base": 49,
+    "data_blocks": 4112
+   }
+  },
+  {
+   "xid": 465,
+   "desc": {
+    "desc_index": 16,
+    "desc_len": 4,
+    "desc_next": 20
+   },
+   "data": {
+    "data_index": 829,
+    "data_len": 245,
+    "data_next": 1074
+   },
+   "map_blocks": [
+    16,
+    17,
+    18
+   ],
+   "map_heads": [
+    {
+     "count": 101,
+     "flags": 0
+    },
+    {
+     "count": 101,
+     "flags": 0
+    },
+    {
+     "count": 43,
+     "flags": 1
+    }
+   ],
+   "mappings": 245,
+   "types": [
+    "btree",
+    "btree_node",
+    "nx_reaper",
+    "spaceman"
+   ],
+   "main_queue": {
+    "entries": 27333,
+    "blocks": 32775,
+    "nodes": 242,
+    "node_limit": 512
+   },
+   "incomplete": [],
+   "findings": [],
+   "notes": [],
+   "fsck_exit": "0",
+   "fsck_tail": null,
+   "rings": {
+    "desc_base": 1,
+    "desc_blocks": 48,
+    "data_base": 49,
+    "data_blocks": 4112
+   }
+  },
+  {
+   "xid": 466,
+   "desc": {
+    "desc_index": 20,
+    "desc_len": 2,
+    "desc_next": 22
+   },
+   "data": {
+    "data_index": 1074,
+    "data_len": 4,
+    "data_next": 1078
+   },
+   "map_blocks": [
+    20
+   ],
+   "map_heads": [
+    {
+     "count": 4,
+     "flags": 1
+    }
+   ],
+   "mappings": 4,
+   "types": [
+    "btree",
+    "nx_reaper",
+    "spaceman"
+   ],
+   "main_queue": {
+    "entries": 12,
+    "blocks": 16,
+    "nodes": 1,
+    "node_limit": 512
+   },
+   "incomplete": [
+    {
+     "xid": 444,
+     "problems": [
+      "desc[22] is not a map of xid 444 (checksum true, type 0x4000000c, xid 467)",
+      "no map block with CHECKPOINT_MAP_LAST"
+     ]
+    }
+   ],
+   "findings": [],
+   "notes": [],
+   "fsck_exit": "0",
+   "fsck_tail": null,
+   "rings": {
+    "desc_base": 1,
+    "desc_blocks": 48,
+    "data_base": 49,
+    "data_blocks": 4112
+   }
+  },
+  {
+   "xid": 467,
+   "desc": {
+    "desc_index": 22,
+    "desc_len": 2,
+    "desc_next": 24
+   },
+   "data": {
+    "data_index": 1078,
+    "data_len": 82,
+    "data_next": 1160
+   },
+   "map_blocks": [
+    22
+   ],
+   "map_heads": [
+    {
+     "count": 82,
+     "flags": 1
+    }
+   ],
+   "mappings": 82,
+   "types": [
+    "btree",
+    "btree_node",
+    "nx_reaper",
+    "spaceman"
+   ],
+   "main_queue": {
+    "entries": 9378,
+    "blocks": 12457,
+    "nodes": 79,
+    "node_limit": 512
+   },
+   "incomplete": [
+    {
+     "xid": 445,
+     "problems": [
+      "desc[24] is not a map of xid 445 (checksum true, type 0x4000000c, xid 468)",
+      "no map block with CHECKPOINT_MAP_LAST"
+     ]
+    }
+   ],
+   "findings": [],
+   "notes": [],
+   "fsck_exit": "0",
+   "fsck_tail": null,
+   "rings": {
+    "desc_base": 1,
+    "desc_blocks": 48,
+    "data_base": 49,
+    "data_blocks": 4112
+   }
+  },
+  {
+   "xid": 468,
+   "desc": {
+    "desc_index": 24,
+    "desc_len": 2,
+    "desc_next": 26
+   },
+   "data": {
+    "data_index": 1160,
+    "data_len": 85,
+    "data_next": 1245
+   },
+   "map_blocks": [
+    24
+   ],
+   "map_heads": [
+    {
+     "count": 85,
+     "flags": 1
+    }
+   ],
+   "mappings": 85,
+   "types": [
+    "btree",
+    "btree_node",
+    "nx_reaper",
+    "spaceman"
+   ],
+   "main_queue": {
+    "entries": 9770,
+    "blocks": 12942,
+    "nodes": 82,
+    "node_limit": 512
+   },
+   "incomplete": [
+    {
+     "xid": 446,
+     "problems": [
+      "desc[26] is not a map of xid 446 (checksum true, type 0x4000000c, xid 469)",
+      "no map block with CHECKPOINT_MAP_LAST"
+     ]
+    }
+   ],
+   "findings": [],
+   "notes": [],
+   "fsck_exit": "0",
+   "fsck_tail": null,
+   "rings": {
+    "desc_base": 1,
+    "desc_blocks": 48,
+    "data_base": 49,
+    "data_blocks": 4112
+   }
+  },
+  {
+   "xid": 469,
+   "desc": {
+    "desc_index": 26,
+    "desc_len": 2,
+    "desc_next": 28
+   },
+   "data": {
+    "data_index": 1245,
+    "data_len": 88,
+    "data_next": 1333
+   },
+   "map_blocks": [
+    26
+   ],
+   "map_heads": [
+    {
+     "count": 88,
+     "flags": 1
+    }
+   ],
+   "mappings": 88,
+   "types": [
+    "btree",
+    "btree_node",
+    "nx_reaper",
+    "spaceman"
+   ],
+   "main_queue": {
+    "entries": 10201,
+    "blocks": 13406,
+    "nodes": 85,
+    "node_limit": 512
+   },
+   "incomplete": [
+    {
+     "xid": 447,
+     "problems": [
+      "desc[28] is not a map of xid 447 (checksum true, type 0x4000000c, xid 470)",
+      "no map block with CHECKPOINT_MAP_LAST"
+     ]
+    }
+   ],
+   "findings": [],
+   "notes": [],
+   "fsck_exit": "0",
+   "fsck_tail": null,
+   "rings": {
+    "desc_base": 1,
+    "desc_blocks": 48,
+    "data_base": 49,
+    "data_blocks": 4112
+   }
+  },
+  {
+   "xid": 470,
+   "desc": {
+    "desc_index": 28,
+    "desc_len": 2,
+    "desc_next": 30
+   },
+   "data": {
+    "data_index": 1333,
+    "data_len": 91,
+    "data_next": 1424
+   },
+   "map_blocks": [
+    28
+   ],
+   "map_heads": [
+    {
+     "count": 91,
+     "flags": 1
+    }
+   ],
+   "mappings": 91,
+   "types": [
+    "btree",
+    "btree_node",
+    "nx_reaper",
+    "spaceman"
+   ],
+   "main_queue": {
+    "entries": 10635,
+    "blocks": 13863,
+    "nodes": 88,
+    "node_limit": 512
+   },
+   "incomplete": [
+    {
+     "xid": 448,
+     "problems": [
+      "desc[30] is not a map of xid 448 (checksum true, type 0x4000000c, xid 471)",
+      "no map block with CHECKPOINT_MAP_LAST"
+     ]
+    }
+   ],
+   "findings": [],
+   "notes": [],
+   "fsck_exit": "0",
+   "fsck_tail": null,
+   "rings": {
+    "desc_base": 1,
+    "desc_blocks": 48,
+    "data_base": 49,
+    "data_blocks": 4112
+   }
+  },
+  {
+   "xid": 471,
+   "desc": {
+    "desc_index": 30,
+    "desc_len": 2,
+    "desc_next": 32
+   },
+   "data": {
+    "data_index": 1424,
+    "data_len": 94,
+    "data_next": 1518
+   },
+   "map_blocks": [
+    30
+   ],
+   "map_heads": [
+    {
+     "count": 94,
+     "flags": 1
+    }
+   ],
+   "mappings": 94,
+   "types": [
+    "btree",
+    "btree_node",
+    "nx_reaper",
+    "spaceman"
+   ],
+   "main_queue": {
+    "entries": 11084,
+    "blocks": 14319,
+    "nodes": 91,
+    "node_limit": 512
+   },
+   "incomplete": [
+    {
+     "xid": 449,
+     "problems": [
+      "desc[32] is not a map of xid 449 (checksum true, type 0x4000000c, xid 472)",
+      "no map block with CHECKPOINT_MAP_LAST"
+     ]
+    }
+   ],
+   "findings": [],
+   "notes": [],
+   "fsck_exit": "0",
+   "fsck_tail": null,
+   "rings": {
+    "desc_base": 1,
+    "desc_blocks": 48,
+    "data_base": 49,
+    "data_blocks": 4112
+   }
+  },
+  {
+   "xid": 472,
+   "desc": {
+    "desc_index": 32,
+    "desc_len": 2,
+    "desc_next": 34
+   },
+   "data": {
+    "data_index": 1518,
+    "data_len": 97,
+    "data_next": 1615
+   },
+   "map_blocks": [
+    32
+   ],
+   "map_heads": [
+    {
+     "count": 97,
+     "flags": 1
+    }
+   ],
+   "mappings": 97,
+   "types": [
+    "btree",
+    "btree_node",
+    "nx_reaper",
+    "spaceman"
+   ],
+   "main_queue": {
+    "entries": 11535,
+    "blocks": 14784,
+    "nodes": 94,
+    "node_limit": 512
+   },
+   "incomplete": [
+    {
+     "xid": 450,
+     "problems": [
+      "desc[34] is not a map of xid 450 (checksum true, type 0x4000000c, xid 473)",
+      "no map block with CHECKPOINT_MAP_LAST"
+     ]
+    }
+   ],
+   "findings": [],
+   "notes": [],
+   "fsck_exit": "0",
+   "fsck_tail": null,
+   "rings": {
+    "desc_base": 1,
+    "desc_blocks": 48,
+    "data_base": 49,
+    "data_blocks": 4112
+   }
+  },
+  {
+   "xid": 473,
+   "desc": {
+    "desc_index": 34,
+    "desc_len": 2,
+    "desc_next": 36
+   },
+   "data": {
+    "data_index": 1615,
+    "data_len": 100,
+    "data_next": 1715
+   },
+   "map_blocks": [
+    34
+   ],
+   "map_heads": [
+    {
+     "count": 100,
+     "flags": 1
+    }
+   ],
+   "mappings": 100,
+   "types": [
+    "btree",
+    "btree_node",
+    "nx_reaper",
+    "spaceman"
+   ],
+   "main_queue": {
+    "entries": 11983,
+    "blocks": 15258,
+    "nodes": 97,
+    "node_limit": 512
+   },
+   "incomplete": [],
+   "findings": [],
+   "notes": [],
+   "fsck_exit": "0",
+   "fsck_tail": null,
+   "rings": {
+    "desc_base": 1,
+    "desc_blocks": 48,
+    "data_base": 49,
+    "data_blocks": 4112
+   }
+  },
+  {
+   "xid": 474,
+   "desc": {
+    "desc_index": 36,
+    "desc_len": 3,
+    "desc_next": 39
+   },
+   "data": {
+    "data_index": 1715,
+    "data_len": 103,
+    "data_next": 1818
+   },
+   "map_blocks": [
+    36,
+    37
+   ],
+   "map_heads": [
+    {
+     "count": 101,
+     "flags": 0
+    },
+    {
+     "count": 2,
+     "flags": 1
+    }
+   ],
+   "mappings": 103,
+   "types": [
+    "btree",
+    "btree_node",
+    "nx_reaper",
+    "spaceman"
+   ],
+   "main_queue": {
+    "entries": 12431,
+    "blocks": 15733,
+    "nodes": 100,
+    "node_limit": 512
+   },
+   "incomplete": [
+    {
+     "xid": 453,
+     "problems": [
+      "desc[40] is not a map of xid 453 (checksum true, type 0x4000000c, xid 475)",
+      "no map block with CHECKPOINT_MAP_LAST"
+     ]
+    }
+   ],
+   "findings": [],
+   "notes": [],
+   "fsck_exit": "0",
+   "fsck_tail": null,
+   "rings": {
+    "desc_base": 1,
+    "desc_blocks": 48,
+    "data_base": 49,
+    "data_blocks": 4112
+   }
+  },
+  {
+   "xid": 475,
+   "desc": {
+    "desc_index": 39,
+    "desc_len": 3,
+    "desc_next": 42
+   },
+   "data": {
+    "data_index": 1818,
+    "data_len": 116,
+    "data_next": 1934
+   },
+   "map_blocks": [
+    39,
+    40
+   ],
+   "map_heads": [
+    {
+     "count": 101,
+     "flags": 0
+    },
+    {
+     "count": 15,
+     "flags": 1
+    }
+   ],
+   "mappings": 116,
+   "types": [
+    "btree",
+    "btree_node",
+    "nx_reaper",
+    "spaceman"
+   ],
+   "main_queue": {
+    "entries": 14347,
+    "blocks": 17752,
+    "nodes": 113,
+    "node_limit": 512
+   },
+   "incomplete": [],
+   "findings": [],
+   "notes": [],
+   "fsck_exit": "0",
+   "fsck_tail": null,
+   "rings": {
+    "desc_base": 1,
+    "desc_blocks": 48,
+    "data_base": 49,
+    "data_blocks": 4112
+   }
+  },
+  {
+   "xid": 476,
+   "desc": {
+    "desc_index": 42,
+    "desc_len": 3,
+    "desc_next": 45
+   },
+   "data": {
+    "data_index": 1934,
+    "data_len": 119,
+    "data_next": 2053
+   },
+   "map_blocks": [
+    42,
+    43
+   ],
+   "map_heads": [
+    {
+     "count": 101,
+     "flags": 0
+    },
+    {
+     "count": 18,
+     "flags": 1
+    }
+   ],
+   "mappings": 119,
+   "types": [
+    "btree",
+    "btree_node",
+    "nx_reaper",
+    "spaceman"
+   ],
+   "main_queue": {
+    "entries": 14810,
+    "blocks": 18228,
+    "nodes": 116,
+    "node_limit": 512
+   },
+   "incomplete": [
+    {
+     "xid": 456,
+     "problems": [
+      "desc[46] is not a map of xid 456 (checksum true, type 0x4000000c, xid 477)",
+      "no map block with CHECKPOINT_MAP_LAST"
+     ]
+    }
+   ],
+   "findings": [],
+   "notes": [],
+   "fsck_exit": "0",
+   "fsck_tail": null,
+   "rings": {
+    "desc_base": 1,
+    "desc_blocks": 48,
+    "data_base": 49,
+    "data_blocks": 4112
+   }
+  },
+  {
+   "xid": 477,
+   "desc": {
+    "desc_index": 45,
+    "desc_len": 3,
+    "desc_next": 0
+   },
+   "data": {
+    "data_index": 2053,
+    "data_len": 122,
+    "data_next": 2175
+   },
+   "map_blocks": [
+    45,
+    46
+   ],
+   "map_heads": [
+    {
+     "count": 101,
+     "flags": 0
+    },
+    {
+     "count": 21,
+     "flags": 1
+    }
+   ],
+   "mappings": 122,
+   "types": [
+    "btree",
+    "btree_node",
+    "nx_reaper",
+    "spaceman"
+   ],
+   "main_queue": {
+    "entries": 15244,
+    "blocks": 18680,
+    "nodes": 119,
+    "node_limit": 512
+   },
+   "incomplete": [],
+   "findings": [],
+   "notes": [],
+   "fsck_exit": "0",
+   "fsck_tail": null,
+   "rings": {
+    "desc_base": 1,
+    "desc_blocks": 48,
+    "data_base": 49,
+    "data_blocks": 4112
+   }
+  },
+  {
+   "xid": 478,
+   "desc": {
+    "desc_index": 0,
+    "desc_len": 3,
+    "desc_next": 3
+   },
+   "data": {
+    "data_index": 2175,
+    "data_len": 136,
+    "data_next": 2311
+   },
+   "map_blocks": [
+    0,
+    1
+   ],
+   "map_heads": [
+    {
+     "count": 101,
+     "flags": 0
+    },
+    {
+     "count": 35,
+     "flags": 1
+    }
+   ],
+   "mappings": 136,
+   "types": [
+    "btree",
+    "btree_node",
+    "nx_reaper",
+    "spaceman"
+   ],
+   "main_queue": {
+    "entries": 17164,
+    "blocks": 20730,
+    "nodes": 133,
+    "node_limit": 512
+   },
+   "incomplete": [
+    {
+     "xid": 459,
+     "problems": [
+      "desc[4] is not a map of xid 459 (checksum true, type 0x4000000c, xid 479)",
+      "no map block with CHECKPOINT_MAP_LAST"
+     ]
+    }
+   ],
+   "findings": [],
+   "notes": [],
+   "fsck_exit": "0",
+   "fsck_tail": null,
+   "rings": {
+    "desc_base": 1,
+    "desc_blocks": 48,
+    "data_base": 49,
+    "data_blocks": 4112
+   }
+  },
+  {
+   "xid": 479,
+   "desc": {
+    "desc_index": 3,
+    "desc_len": 3,
+    "desc_next": 6
+   },
+   "data": {
+    "data_index": 2311,
+    "data_len": 139,
+    "data_next": 2450
+   },
+   "map_blocks": [
+    3,
+    4
+   ],
+   "map_heads": [
+    {
+     "count": 101,
+     "flags": 0
+    },
+    {
+     "count": 38,
+     "flags": 1
+    }
+   ],
+   "mappings": 139,
+   "types": [
+    "btree",
+    "btree_node",
+    "nx_reaper",
+    "spaceman"
+   ],
+   "main_queue": {
+    "entries": 17611,
+    "blocks": 21195,
+    "nodes": 136,
+    "node_limit": 512
+   },
+   "incomplete": [],
+   "findings": [],
+   "notes": [],
+   "fsck_exit": "0",
+   "fsck_tail": null,
+   "rings": {
+    "desc_base": 1,
+    "desc_blocks": 48,
+    "data_base": 49,
+    "data_blocks": 4112
+   }
+  },
+  {
+   "xid": 480,
+   "desc": {
+    "desc_index": 6,
+    "desc_len": 3,
+    "desc_next": 9
+   },
+   "data": {
+    "data_index": 2450,
+    "data_len": 142,
+    "data_next": 2592
+   },
+   "map_blocks": [
+    6,
+    7
+   ],
+   "map_heads": [
+    {
+     "count": 101,
+     "flags": 0
+    },
+    {
+     "count": 41,
+     "flags": 1
+    }
+   ],
+   "mappings": 142,
+   "types": [
+    "btree",
+    "btree_node",
+    "nx_reaper",
+    "spaceman"
+   ],
+   "main_queue": {
+    "entries": 18054,
+    "blocks": 21660,
+    "nodes": 139,
+    "node_limit": 512
+   },
+   "incomplete": [
+    {
+     "xid": 462,
+     "problems": [
+      "desc[10] is not a map of xid 462 (checksum true, type 0x4000000c, xid 481)",
+      "no map block with CHECKPOINT_MAP_LAST"
+     ]
+    }
+   ],
+   "findings": [],
+   "notes": [],
+   "fsck_exit": "0",
+   "fsck_tail": null,
+   "rings": {
+    "desc_base": 1,
+    "desc_blocks": 48,
+    "data_base": 49,
+    "data_blocks": 4112
+   }
+  },
+  {
+   "xid": 481,
+   "desc": {
+    "desc_index": 9,
+    "desc_len": 3,
+    "desc_next": 12
+   },
+   "data": {
+    "data_index": 2592,
+    "data_len": 147,
+    "data_next": 2739
+   },
+   "map_blocks": [
+    9,
+    10
+   ],
+   "map_heads": [
+    {
+     "count": 101,
+     "flags": 0
+    },
+    {
+     "count": 46,
+     "flags": 1
+    }
+   ],
+   "mappings": 147,
+   "types": [
+    "btree",
+    "btree_node",
+    "nx_reaper",
+    "spaceman"
+   ],
+   "main_queue": {
+    "entries": 18487,
+    "blocks": 22109,
+    "nodes": 144,
+    "node_limit": 512
+   },
+   "incomplete": [],
+   "findings": [],
+   "notes": [],
+   "fsck_exit": "0",
+   "fsck_tail": null,
+   "rings": {
+    "desc_base": 1,
+    "desc_blocks": 48,
+    "data_base": 49,
+    "data_blocks": 4112
+   }
+  },
+  {
+   "xid": 482,
+   "desc": {
+    "desc_index": 12,
+    "desc_len": 3,
+    "desc_next": 15
+   },
+   "data": {
+    "data_index": 2739,
+    "data_len": 150,
+    "data_next": 2889
+   },
+   "map_blocks": [
+    12,
+    13
+   ],
+   "map_heads": [
+    {
+     "count": 101,
+     "flags": 0
+    },
+    {
+     "count": 49,
+     "flags": 1
+    }
+   ],
+   "mappings": 150,
+   "types": [
+    "btree",
+    "btree_node",
+    "nx_reaper",
+    "spaceman"
+   ],
+   "main_queue": {
+    "entries": 18930,
+    "blocks": 22568,
+    "nodes": 147,
+    "node_limit": 512
+   },
+   "incomplete": [
+    {
+     "xid": 465,
+     "problems": [
+      "desc[16] is not a map of xid 465 (checksum true, type 0x4000000c, xid 483)"
+     ]
+    }
+   ],
+   "findings": [],
+   "notes": [],
+   "fsck_exit": "0",
+   "fsck_tail": null,
+   "rings": {
+    "desc_base": 1,
+    "desc_blocks": 48,
+    "data_base": 49,
+    "data_blocks": 4112
+   }
+  },
+  {
+   "xid": 483,
+   "desc": {
+    "desc_index": 15,
+    "desc_len": 3,
+    "desc_next": 18
+   },
+   "data": {
+    "data_index": 2889,
+    "data_len": 153,
+    "data_next": 3042
+   },
+   "map_blocks": [
+    15,
+    16
+   ],
+   "map_heads": [
+    {
+     "count": 101,
+     "flags": 0
+    },
+    {
+     "count": 52,
+     "flags": 1
+    }
+   ],
+   "mappings": 153,
+   "types": [
+    "btree",
+    "btree_node",
+    "nx_reaper",
+    "spaceman"
+   ],
+   "main_queue": {
+    "entries": 19386,
+    "blocks": 23041,
+    "nodes": 150,
+    "node_limit": 512
+   },
+   "incomplete": [],
+   "findings": [],
+   "notes": [],
+   "fsck_exit": "0",
+   "fsck_tail": null,
+   "rings": {
+    "desc_base": 1,
+    "desc_blocks": 48,
+    "data_base": 49,
+    "data_blocks": 4112
+   }
+  },
+  {
+   "xid": 484,
+   "desc": {
+    "desc_index": 18,
+    "desc_len": 3,
+    "desc_next": 21
+   },
+   "data": {
+    "data_index": 3042,
+    "data_len": 156,
+    "data_next": 3198
+   },
+   "map_blocks": [
+    18,
+    19
+   ],
+   "map_heads": [
+    {
+     "count": 101,
+     "flags": 0
+    },
+    {
+     "count": 55,
+     "flags": 1
+    }
+   ],
+   "mappings": 156,
+   "types": [
+    "btree",
+    "btree_node",
+    "nx_reaper",
+    "spaceman"
+   ],
+   "main_queue": {
+    "entries": 19815,
+    "blocks": 23491,
+    "nodes": 153,
+    "node_limit": 512
+   },
+   "incomplete": [
+    {
+     "xid": 467,
+     "problems": [
+      "desc[22] is not a map of xid 467 (checksum true, type 0x4000000c, xid 485)",
+      "no map block with CHECKPOINT_MAP_LAST"
+     ]
+    }
+   ],
+   "findings": [],
+   "notes": [],
+   "fsck_exit": "0",
+   "fsck_tail": null,
+   "rings": {
+    "desc_base": 1,
+    "desc_blocks": 48,
+    "data_base": 49,
+    "data_blocks": 4112
+   }
+  },
+  {
+   "xid": 485,
+   "desc": {
+    "desc_index": 21,
+    "desc_len": 3,
+    "desc_next": 24
+   },
+   "data": {
+    "data_index": 3198,
+    "data_len": 159,
+    "data_next": 3357
+   },
+   "map_blocks": [
+    21,
+    22
+   ],
+   "map_heads": [
+    {
+     "count": 101,
+     "flags": 0
+    },
+    {
+     "count": 58,
+     "flags": 1
+    }
+   ],
+   "mappings": 159,
+   "types": [
+    "btree",
+    "btree_node",
+    "nx_reaper",
+    "spaceman"
+   ],
+   "main_queue": {
+    "entries": 20525,
+    "blocks": 24240,
+    "nodes": 156,
+    "node_limit": 512
+   },
+   "incomplete": [],
+   "findings": [],
+   "notes": [],
+   "fsck_exit": "0",
+   "fsck_tail": null,
+   "rings": {
+    "desc_base": 1,
+    "desc_blocks": 48,
+    "data_base": 49,
+    "data_blocks": 4112
+   }
+  },
+  {
+   "xid": 486,
+   "desc": {
+    "desc_index": 24,
+    "desc_len": 3,
+    "desc_next": 27
+   },
+   "data": {
+    "data_index": 3357,
+    "data_len": 163,
+    "data_next": 3520
+   },
+   "map_blocks": [
+    24,
+    25
+   ],
+   "map_heads": [
+    {
+     "count": 101,
+     "flags": 0
+    },
+    {
+     "count": 62,
+     "flags": 1
+    }
+   ],
+   "mappings": 163,
+   "types": [
+    "btree",
+    "btree_node",
+    "nx_reaper",
+    "spaceman"
+   ],
+   "main_queue": {
+    "entries": 20960,
+    "blocks": 24702,
+    "nodes": 160,
+    "node_limit": 512
+   },
+   "incomplete": [
+    {
+     "xid": 470,
+     "problems": [
+      "desc[28] is not a map of xid 470 (checksum true, type 0x4000000c, xid 487)",
+      "no map block with CHECKPOINT_MAP_LAST"
+     ]
+    }
+   ],
+   "findings": [],
+   "notes": [],
+   "fsck_exit": "0",
+   "fsck_tail": null,
+   "rings": {
+    "desc_base": 1,
+    "desc_blocks": 48,
+    "data_base": 49,
+    "data_blocks": 4112
+   }
+  },
+  {
+   "xid": 487,
+   "desc": {
+    "desc_index": 27,
+    "desc_len": 3,
+    "desc_next": 30
+   },
+   "data": {
+    "data_index": 3520,
+    "data_len": 166,
+    "data_next": 3686
+   },
+   "map_blocks": [
+    27,
+    28
+   ],
+   "map_heads": [
+    {
+     "count": 101,
+     "flags": 0
+    },
+    {
+     "count": 65,
+     "flags": 1
+    }
+   ],
+   "mappings": 166,
+   "types": [
+    "btree",
+    "btree_node",
+    "nx_reaper",
+    "spaceman"
+   ],
+   "main_queue": {
+    "entries": 21392,
+    "blocks": 25169,
+    "nodes": 163,
+    "node_limit": 512
+   },
+   "incomplete": [],
+   "findings": [],
+   "notes": [],
+   "fsck_exit": "0",
+   "fsck_tail": null,
+   "rings": {
+    "desc_base": 1,
+    "desc_blocks": 48,
+    "data_base": 49,
+    "data_blocks": 4112
+   }
+  },
+  {
+   "xid": 488,
+   "desc": {
+    "desc_index": 30,
+    "desc_len": 3,
+    "desc_next": 33
+   },
+   "data": {
+    "data_index": 3686,
+    "data_len": 169,
+    "data_next": 3855
+   },
+   "map_blocks": [
+    30,
+    31
+   ],
+   "map_heads": [
+    {
+     "count": 101,
+     "flags": 0
+    },
+    {
+     "count": 68,
+     "flags": 1
+    }
+   ],
+   "mappings": 169,
+   "types": [
+    "btree",
+    "btree_node",
+    "nx_reaper",
+    "spaceman"
+   ],
+   "main_queue": {
+    "entries": 21819,
+    "blocks": 25618,
+    "nodes": 166,
+    "node_limit": 512
+   },
+   "incomplete": [
+    {
+     "xid": 473,
+     "problems": [
+      "desc[34] is not a map of xid 473 (checksum true, type 0x4000000c, xid 489)",
+      "no map block with CHECKPOINT_MAP_LAST"
+     ]
+    }
+   ],
+   "findings": [],
+   "notes": [],
+   "fsck_exit": "0",
+   "fsck_tail": null,
+   "rings": {
+    "desc_base": 1,
+    "desc_blocks": 48,
+    "data_base": 49,
+    "data_blocks": 4112
+   }
+  },
+  {
+   "xid": 489,
+   "desc": {
+    "desc_index": 33,
+    "desc_len": 3,
+    "desc_next": 36
+   },
+   "data": {
+    "data_index": 3855,
+    "data_len": 172,
+    "data_next": 4027
+   },
+   "map_blocks": [
+    33,
+    34
+   ],
+   "map_heads": [
+    {
+     "count": 101,
+     "flags": 0
+    },
+    {
+     "count": 71,
+     "flags": 1
+    }
+   ],
+   "mappings": 172,
+   "types": [
+    "btree",
+    "btree_node",
+    "nx_reaper",
+    "spaceman"
+   ],
+   "main_queue": {
+    "entries": 22268,
+    "blocks": 26093,
+    "nodes": 169,
+    "node_limit": 512
+   },
+   "incomplete": [
+    {
+     "xid": 474,
+     "problems": [
+      "desc[36] is not a map of xid 474 (checksum true, type 0x4000000c, xid 490)",
+      "desc[37] is not a map of xid 474 (checksum true, type 0x4000000c, xid 490)",
+      "no map block with CHECKPOINT_MAP_LAST"
+     ]
+    }
+   ],
+   "findings": [],
+   "notes": [],
+   "fsck_exit": "0",
+   "fsck_tail": null,
+   "rings": {
+    "desc_base": 1,
+    "desc_blocks": 48,
+    "data_base": 49,
+    "data_blocks": 4112
+   }
+  },
+  {
+   "xid": 490,
+   "desc": {
+    "desc_index": 36,
+    "desc_len": 3,
+    "desc_next": 39
+   },
+   "data": {
+    "data_index": 4027,
+    "data_len": 175,
+    "data_next": 90
+   },
+   "map_blocks": [
+    36,
+    37
+   ],
+   "map_heads": [
+    {
+     "count": 101,
+     "flags": 0
+    },
+    {
+     "count": 74,
+     "flags": 1
+    }
+   ],
+   "mappings": 175,
+   "types": [
+    "btree",
+    "btree_node",
+    "nx_reaper",
+    "spaceman"
+   ],
+   "main_queue": {
+    "entries": 22694,
+    "blocks": 26538,
+    "nodes": 172,
+    "node_limit": 512
+   },
+   "incomplete": [
+    {
+     "xid": 475,
+     "problems": [
+      "desc[39] is not a map of xid 475 (checksum true, type 0x4000000c, xid 491)",
+      "desc[40] is not a map of xid 475 (checksum true, type 0x4000000c, xid 491)",
+      "no map block with CHECKPOINT_MAP_LAST"
+     ]
+    }
+   ],
+   "findings": [],
+   "notes": [],
+   "fsck_exit": "0",
+   "fsck_tail": null,
+   "rings": {
+    "desc_base": 1,
+    "desc_blocks": 48,
+    "data_base": 49,
+    "data_blocks": 4112
+   }
+  },
+  {
+   "xid": 491,
+   "desc": {
+    "desc_index": 39,
+    "desc_len": 3,
+    "desc_next": 42
+   },
+   "data": {
+    "data_index": 90,
+    "data_len": 178,
+    "data_next": 268
+   },
+   "map_blocks": [
+    39,
+    40
+   ],
+   "map_heads": [
+    {
+     "count": 101,
+     "flags": 0
+    },
+    {
+     "count": 77,
+     "flags": 1
+    }
+   ],
+   "mappings": 178,
+   "types": [
+    "btree",
+    "btree_node",
+    "nx_reaper",
+    "spaceman"
+   ],
+   "main_queue": {
+    "entries": 23151,
+    "blocks": 27011,
+    "nodes": 175,
+    "node_limit": 512
+   },
+   "incomplete": [
+    {
+     "xid": 476,
+     "problems": [
+      "desc[42] is not a map of xid 476 (checksum true, type 0x4000000c, xid 492)",
+      "desc[43] is not a map of xid 476 (checksum true, type 0x4000000c, xid 492)",
+      "no map block with CHECKPOINT_MAP_LAST"
+     ]
+    }
+   ],
+   "findings": [],
+   "notes": [],
+   "fsck_exit": "0",
+   "fsck_tail": null,
+   "rings": {
+    "desc_base": 1,
+    "desc_blocks": 48,
+    "data_base": 49,
+    "data_blocks": 4112
+   }
+  },
+  {
+   "xid": 492,
+   "desc": {
+    "desc_index": 42,
+    "desc_len": 3,
+    "desc_next": 45
+   },
+   "data": {
+    "data_index": 268,
+    "data_len": 181,
+    "data_next": 449
+   },
+   "map_blocks": [
+    42,
+    43
+   ],
+   "map_heads": [
+    {
+     "count": 101,
+     "flags": 0
+    },
+    {
+     "count": 80,
+     "flags": 1
+    }
+   ],
+   "mappings": 181,
+   "types": [
+    "btree",
+    "btree_node",
+    "nx_reaper",
+    "spaceman"
+   ],
+   "main_queue": {
+    "entries": 23603,
+    "blocks": 27487,
+    "nodes": 178,
+    "node_limit": 512
+   },
+   "incomplete": [
+    {
+     "xid": 477,
+     "problems": [
+      "desc[45] is not a map of xid 477 (checksum true, type 0x4000000c, xid 493)",
+      "desc[46] is not a map of xid 477 (checksum true, type 0x4000000c, xid 493)",
+      "no map block with CHECKPOINT_MAP_LAST"
+     ]
+    }
+   ],
+   "findings": [],
+   "notes": [],
+   "fsck_exit": "0",
+   "fsck_tail": null,
+   "rings": {
+    "desc_base": 1,
+    "desc_blocks": 48,
+    "data_base": 49,
+    "data_blocks": 4112
+   }
+  },
+  {
+   "xid": 493,
+   "desc": {
+    "desc_index": 45,
+    "desc_len": 3,
+    "desc_next": 0
+   },
+   "data": {
+    "data_index": 449,
+    "data_len": 184,
+    "data_next": 633
+   },
+   "map_blocks": [
+    45,
+    46
+   ],
+   "map_heads": [
+    {
+     "count": 101,
+     "flags": 0
+    },
+    {
+     "count": 83,
+     "flags": 1
+    }
+   ],
+   "mappings": 184,
+   "types": [
+    "btree",
+    "btree_node",
+    "nx_reaper",
+    "spaceman"
+   ],
+   "main_queue": {
+    "entries": 24044,
+    "blocks": 27940,
+    "nodes": 181,
+    "node_limit": 512
+   },
+   "incomplete": [
+    {
+     "xid": 478,
+     "problems": [
+      "desc[0] is not a map of xid 478 (checksum true, type 0x4000000c, xid 494)",
+      "desc[1] is not a map of xid 478 (checksum true, type 0x4000000c, xid 494)",
+      "no map block with CHECKPOINT_MAP_LAST"
+     ]
+    }
+   ],
+   "findings": [],
+   "notes": [],
+   "fsck_exit": "0",
+   "fsck_tail": null,
+   "rings": {
+    "desc_base": 1,
+    "desc_blocks": 48,
+    "data_base": 49,
+    "data_blocks": 4112
+   }
+  },
+  {
+   "xid": 494,
+   "desc": {
+    "desc_index": 0,
+    "desc_len": 3,
+    "desc_next": 3
+   },
+   "data": {
+    "data_index": 633,
+    "data_len": 187,
+    "data_next": 820
+   },
+   "map_blocks": [
+    0,
+    1
+   ],
+   "map_heads": [
+    {
+     "count": 101,
+     "flags": 0
+    },
+    {
+     "count": 86,
+     "flags": 1
+    }
+   ],
+   "mappings": 187,
+   "types": [
+    "btree",
+    "btree_node",
+    "nx_reaper",
+    "spaceman"
+   ],
+   "main_queue": {
+    "entries": 24481,
+    "blocks": 28415,
+    "nodes": 184,
+    "node_limit": 512
+   },
+   "incomplete": [
+    {
+     "xid": 479,
+     "problems": [
+      "desc[3] is not a map of xid 479 (checksum true, type 0x4000000c, xid 495)",
+      "desc[4] is not a map of xid 479 (checksum true, type 0x4000000c, xid 495)",
+      "no map block with CHECKPOINT_MAP_LAST"
+     ]
+    }
+   ],
+   "findings": [],
+   "notes": [],
+   "fsck_exit": "0",
+   "fsck_tail": null,
+   "rings": {
+    "desc_base": 1,
+    "desc_blocks": 48,
+    "data_base": 49,
+    "data_blocks": 4112
+   }
+  },
+  {
+   "xid": 495,
+   "desc": {
+    "desc_index": 3,
+    "desc_len": 3,
+    "desc_next": 6
+   },
+   "data": {
+    "data_index": 820,
+    "data_len": 190,
+    "data_next": 1010
+   },
+   "map_blocks": [
+    3,
+    4
+   ],
+   "map_heads": [
+    {
+     "count": 101,
+     "flags": 0
+    },
+    {
+     "count": 89,
+     "flags": 1
+    }
+   ],
+   "mappings": 190,
+   "types": [
+    "btree",
+    "btree_node",
+    "nx_reaper",
+    "spaceman"
+   ],
+   "main_queue": {
+    "entries": 24935,
+    "blocks": 28888,
+    "nodes": 187,
+    "node_limit": 512
+   },
+   "incomplete": [
+    {
+     "xid": 480,
+     "problems": [
+      "desc[6] is not a map of xid 480 (checksum true, type 0x4000000c, xid 496)",
+      "desc[7] is not a map of xid 480 (checksum true, type 0x4000000c, xid 496)",
+      "no map block with CHECKPOINT_MAP_LAST"
+     ]
+    }
+   ],
+   "findings": [],
+   "notes": [],
+   "fsck_exit": "0",
+   "fsck_tail": null,
+   "rings": {
+    "desc_base": 1,
+    "desc_blocks": 48,
+    "data_base": 49,
+    "data_blocks": 4112
+   }
+  },
+  {
+   "xid": 496,
+   "desc": {
+    "desc_index": 6,
+    "desc_len": 3,
+    "desc_next": 9
+   },
+   "data": {
+    "data_index": 1010,
+    "data_len": 193,
+    "data_next": 1203
+   },
+   "map_blocks": [
+    6,
+    7
+   ],
+   "map_heads": [
+    {
+     "count": 101,
+     "flags": 0
+    },
+    {
+     "count": 92,
+     "flags": 1
+    }
+   ],
+   "mappings": 193,
+   "types": [
+    "btree",
+    "btree_node",
+    "nx_reaper",
+    "spaceman"
+   ],
+   "main_queue": {
+    "entries": 25379,
+    "blocks": 29347,
+    "nodes": 190,
+    "node_limit": 512
+   },
+   "incomplete": [
+    {
+     "xid": 481,
+     "problems": [
+      "desc[9] is not a map of xid 481 (checksum true, type 0x4000000c, xid 497)",
+      "desc[10] is not a map of xid 481 (checksum true, type 0x4000000c, xid 497)",
+      "no map block with CHECKPOINT_MAP_LAST"
+     ]
+    }
+   ],
+   "findings": [],
+   "notes": [],
+   "fsck_exit": "0",
+   "fsck_tail": null,
+   "rings": {
+    "desc_base": 1,
+    "desc_blocks": 48,
+    "data_base": 49,
+    "data_blocks": 4112
+   }
+  },
+  {
+   "xid": 497,
+   "desc": {
+    "desc_index": 9,
+    "desc_len": 3,
+    "desc_next": 12
+   },
+   "data": {
+    "data_index": 1203,
+    "data_len": 196,
+    "data_next": 1399
+   },
+   "map_blocks": [
+    9,
+    10
+   ],
+   "map_heads": [
+    {
+     "count": 101,
+     "flags": 0
+    },
+    {
+     "count": 95,
+     "flags": 1
+    }
+   ],
+   "mappings": 196,
+   "types": [
+    "btree",
+    "btree_node",
+    "nx_reaper",
+    "spaceman"
+   ],
+   "main_queue": {
+    "entries": 25858,
+    "blocks": 29848,
+    "nodes": 193,
+    "node_limit": 512
+   },
+   "incomplete": [
+    {
+     "xid": 482,
+     "problems": [
+      "desc[12] is not a map of xid 482 (checksum true, type 0x4000000c, xid 498)",
+      "desc[13] is not a map of xid 482 (checksum true, type 0x4000000c, xid 498)",
+      "no map block with CHECKPOINT_MAP_LAST"
+     ]
+    }
+   ],
+   "findings": [],
+   "notes": [],
+   "fsck_exit": "0",
+   "fsck_tail": null,
+   "rings": {
+    "desc_base": 1,
+    "desc_blocks": 48,
+    "data_base": 49,
+    "data_blocks": 4112
+   }
+  },
+  {
+   "xid": 498,
+   "desc": {
+    "desc_index": 12,
+    "desc_len": 3,
+    "desc_next": 15
+   },
+   "data": {
+    "data_index": 1399,
+    "data_len": 199,
+    "data_next": 1598
+   },
+   "map_blocks": [
+    12,
+    13
+   ],
+   "map_heads": [
+    {
+     "count": 101,
+     "flags": 0
+    },
+    {
+     "count": 98,
+     "flags": 1
+    }
+   ],
+   "mappings": 199,
+   "types": [
+    "btree",
+    "btree_node",
+    "nx_reaper",
+    "spaceman"
+   ],
+   "main_queue": {
+    "entries": 26325,
+    "blocks": 30336,
+    "nodes": 196,
+    "node_limit": 512
+   },
+   "incomplete": [
+    {
+     "xid": 483,
+     "problems": [
+      "desc[15] is not a map of xid 483 (checksum true, type 0x4000000c, xid 499)",
+      "desc[16] is not a map of xid 483 (checksum true, type 0x4000000c, xid 499)",
+      "no map block with CHECKPOINT_MAP_LAST"
+     ]
+    }
+   ],
+   "findings": [],
+   "notes": [],
+   "fsck_exit": "0",
+   "fsck_tail": null,
+   "rings": {
+    "desc_base": 1,
+    "desc_blocks": 48,
+    "data_base": 49,
+    "data_blocks": 4112
+   }
+  },
+  {
+   "xid": 499,
+   "desc": {
+    "desc_index": 15,
+    "desc_len": 3,
+    "desc_next": 18
+   },
+   "data": {
+    "data_index": 1598,
+    "data_len": 202,
+    "data_next": 1800
+   },
+   "map_blocks": [
+    15,
+    16
+   ],
+   "map_heads": [
+    {
+     "count": 101,
+     "flags": 0
+    },
+    {
+     "count": 101,
+     "flags": 1
+    }
+   ],
+   "mappings": 202,
+   "types": [
+    "btree",
+    "btree_node",
+    "nx_reaper",
+    "spaceman"
+   ],
+   "main_queue": {
+    "entries": 26758,
+    "blocks": 30789,
+    "nodes": 199,
+    "node_limit": 512
+   },
+   "incomplete": [
+    {
+     "xid": 484,
+     "problems": [
+      "desc[18] is not a map of xid 484 (checksum true, type 0x4000000c, xid 500)",
+      "desc[19] is not a map of xid 484 (checksum true, type 0x4000000c, xid 500)",
+      "no map block with CHECKPOINT_MAP_LAST"
+     ]
+    }
+   ],
+   "findings": [],
+   "notes": [],
+   "fsck_exit": "0",
+   "fsck_tail": null,
+   "rings": {
+    "desc_base": 1,
+    "desc_blocks": 48,
+    "data_base": 49,
+    "data_blocks": 4112
+   }
+  },
+  {
+   "xid": 500,
+   "desc": {
+    "desc_index": 18,
+    "desc_len": 3,
+    "desc_next": 21
+   },
+   "data": {
+    "data_index": 1800,
+    "data_len": 128,
+    "data_next": 1928
+   },
+   "map_blocks": [
+    18,
+    19
+   ],
+   "map_heads": [
+    {
+     "count": 101,
+     "flags": 0
+    },
+    {
+     "count": 27,
+     "flags": 1
+    }
+   ],
+   "mappings": 128,
+   "types": [
+    "btree",
+    "btree_node",
+    "nx_reaper",
+    "spaceman"
+   ],
+   "main_queue": {
+    "entries": 17868,
+    "blocks": 18840,
+    "nodes": 125,
+    "node_limit": 512
+   },
+   "incomplete": [
+    {
+     "xid": 485,
+     "problems": [
+      "desc[21] is not a map of xid 485 (checksum true, type 0x4000000c, xid 501)",
+      "desc[22] is not a map of xid 485 (checksum true, type 0x4000000c, xid 501)",
+      "no map block with CHECKPOINT_MAP_LAST"
+     ]
+    }
+   ],
+   "findings": [],
+   "notes": [],
+   "fsck_exit": "0",
+   "fsck_tail": null,
+   "rings": {
+    "desc_base": 1,
+    "desc_blocks": 48,
+    "data_base": 49,
+    "data_blocks": 4112
+   }
+  },
+  {
+   "xid": 501,
+   "desc": {
+    "desc_index": 21,
+    "desc_len": 3,
+    "desc_next": 24
+   },
+   "data": {
+    "data_index": 1928,
+    "data_len": 126,
+    "data_next": 2054
+   },
+   "map_blocks": [
+    21,
+    22
+   ],
+   "map_heads": [
+    {
+     "count": 101,
+     "flags": 0
+    },
+    {
+     "count": 25,
+     "flags": 1
+    }
+   ],
+   "mappings": 126,
+   "types": [
+    "btree",
+    "btree_node",
+    "nx_reaper",
+    "spaceman"
+   ],
+   "main_queue": {
+    "entries": 17953,
+    "blocks": 18860,
+    "nodes": 123,
+    "node_limit": 512
+   },
+   "incomplete": [
+    {
+     "xid": 486,
+     "problems": [
+      "desc[24] is not a map of xid 486 (checksum true, type 0x4000000c, xid 502)",
+      "desc[25] is not a map of xid 486 (checksum true, type 0x4000000c, xid 502)",
+      "no map block with CHECKPOINT_MAP_LAST"
+     ]
+    }
+   ],
+   "findings": [],
+   "notes": [],
+   "fsck_exit": "0",
+   "fsck_tail": null,
+   "rings": {
+    "desc_base": 1,
+    "desc_blocks": 48,
+    "data_base": 49,
+    "data_blocks": 4112
+   }
+  },
+  {
+   "xid": 502,
+   "desc": {
+    "desc_index": 24,
+    "desc_len": 3,
+    "desc_next": 27
+   },
+   "data": {
+    "data_index": 2054,
+    "data_len": 125,
+    "data_next": 2179
+   },
+   "map_blocks": [
+    24,
+    25
+   ],
+   "map_heads": [
+    {
+     "count": 101,
+     "flags": 0
+    },
+    {
+     "count": 24,
+     "flags": 1
+    }
+   ],
+   "mappings": 125,
+   "types": [
+    "btree",
+    "btree_node",
+    "nx_reaper",
+    "spaceman"
+   ],
+   "main_queue": {
+    "entries": 17895,
+    "blocks": 18785,
+    "nodes": 122,
+    "node_limit": 512
+   },
+   "incomplete": [],
+   "findings": [],
+   "notes": [],
+   "fsck_exit": "0",
+   "fsck_tail": null,
+   "rings": {
+    "desc_base": 1,
+    "desc_blocks": 48,
+    "data_base": 49,
+    "data_blocks": 4112
+   }
+  },
+  {
+   "xid": 503,
+   "desc": {
+    "desc_index": 27,
+    "desc_len": 3,
+    "desc_next": 30
+   },
+   "data": {
+    "data_index": 2179,
+    "data_len": 123,
+    "data_next": 2302
+   },
+   "map_blocks": [
+    27,
+    28
+   ],
+   "map_heads": [
+    {
+     "count": 101,
+     "flags": 0
+    },
+    {
+     "count": 22,
+     "flags": 1
+    }
+   ],
+   "mappings": 123,
+   "types": [
+    "btree",
+    "btree_node",
+    "nx_reaper",
+    "spaceman"
+   ],
+   "main_queue": {
+    "entries": 17478,
+    "blocks": 18345,
+    "nodes": 120,
+    "node_limit": 512
+   },
+   "incomplete": [],
+   "findings": [],
+   "notes": [],
+   "fsck_exit": "0",
+   "fsck_tail": null,
+   "rings": {
+    "desc_base": 1,
+    "desc_blocks": 48,
+    "data_base": 49,
+    "data_blocks": 4112
+   }
+  },
+  {
+   "xid": 504,
+   "desc": {
+    "desc_index": 30,
+    "desc_len": 3,
+    "desc_next": 33
+   },
+   "data": {
+    "data_index": 2302,
+    "data_len": 120,
+    "data_next": 2422
+   },
+   "map_blocks": [
+    30,
+    31
+   ],
+   "map_heads": [
+    {
+     "count": 101,
+     "flags": 0
+    },
+    {
+     "count": 19,
+     "flags": 1
+    }
+   ],
+   "mappings": 120,
+   "types": [
+    "btree",
+    "btree_node",
+    "nx_reaper",
+    "spaceman"
+   ],
+   "main_queue": {
+    "entries": 17041,
+    "blocks": 17903,
+    "nodes": 117,
+    "node_limit": 512
+   },
+   "incomplete": [],
+   "findings": [],
+   "notes": [],
+   "fsck_exit": "0",
+   "fsck_tail": null,
+   "rings": {
+    "desc_base": 1,
+    "desc_blocks": 48,
+    "data_base": 49,
+    "data_blocks": 4112
+   }
+  },
+  {
+   "xid": 505,
+   "desc": {
+    "desc_index": 33,
+    "desc_len": 3,
+    "desc_next": 36
+   },
+   "data": {
+    "data_index": 2422,
+    "data_len": 117,
+    "data_next": 2539
+   },
+   "map_blocks": [
+    33,
+    34
+   ],
+   "map_heads": [
+    {
+     "count": 101,
+     "flags": 0
+    },
+    {
+     "count": 16,
+     "flags": 1
+    }
+   ],
+   "mappings": 117,
+   "types": [
+    "btree",
+    "btree_node",
+    "nx_reaper",
+    "spaceman"
+   ],
+   "main_queue": {
+    "entries": 16601,
+    "blocks": 17453,
+    "nodes": 114,
+    "node_limit": 512
+   },
+   "incomplete": [],
+   "findings": [],
+   "notes": [],
+   "fsck_exit": "0",
+   "fsck_tail": null,
+   "rings": {
+    "desc_base": 1,
+    "desc_blocks": 48,
+    "data_base": 49,
+    "data_blocks": 4112
+   }
+  },
+  {
+   "xid": 506,
+   "desc": {
+    "desc_index": 36,
+    "desc_len": 3,
+    "desc_next": 39
+   },
+   "data": {
+    "data_index": 2539,
+    "data_len": 114,
+    "data_next": 2653
+   },
+   "map_blocks": [
+    36,
+    37
+   ],
+   "map_heads": [
+    {
+     "count": 101,
+     "flags": 0
+    },
+    {
+     "count": 13,
+     "flags": 1
+    }
+   ],
+   "mappings": 114,
+   "types": [
+    "btree",
+    "btree_node",
+    "nx_reaper",
+    "spaceman"
+   ],
+   "main_queue": {
+    "entries": 16162,
+    "blocks": 16994,
+    "nodes": 111,
+    "node_limit": 512
+   },
+   "incomplete": [],
+   "findings": [],
+   "notes": [],
+   "fsck_exit": "0",
+   "fsck_tail": null,
+   "rings": {
+    "desc_base": 1,
+    "desc_blocks": 48,
+    "data_base": 49,
+    "data_blocks": 4112
+   }
+  },
+  {
+   "xid": 507,
+   "desc": {
+    "desc_index": 39,
+    "desc_len": 3,
+    "desc_next": 42
+   },
+   "data": {
+    "data_index": 2653,
+    "data_len": 111,
+    "data_next": 2764
+   },
+   "map_blocks": [
+    39,
+    40
+   ],
+   "map_heads": [
+    {
+     "count": 101,
+     "flags": 0
+    },
+    {
+     "count": 10,
+     "flags": 1
+    }
+   ],
+   "mappings": 111,
+   "types": [
+    "btree",
+    "btree_node",
+    "nx_reaper",
+    "spaceman"
+   ],
+   "main_queue": {
+    "entries": 15722,
+    "blocks": 16533,
+    "nodes": 108,
+    "node_limit": 512
+   },
+   "incomplete": [],
+   "findings": [],
+   "notes": [],
+   "fsck_exit": "0",
+   "fsck_tail": null,
+   "rings": {
+    "desc_base": 1,
+    "desc_blocks": 48,
+    "data_base": 49,
+    "data_blocks": 4112
+   }
+  },
+  {
+   "xid": 508,
+   "desc": {
+    "desc_index": 42,
+    "desc_len": 2,
+    "desc_next": 44
+   },
+   "data": {
+    "data_index": 2764,
+    "data_len": 97,
+    "data_next": 2861
+   },
+   "map_blocks": [
+    42
+   ],
+   "map_heads": [
+    {
+     "count": 97,
+     "flags": 1
+    }
+   ],
+   "mappings": 97,
+   "types": [
+    "btree",
+    "btree_node",
+    "nx_reaper",
+    "spaceman"
+   ],
+   "main_queue": {
+    "entries": 13817,
+    "blocks": 14528,
+    "nodes": 94,
+    "node_limit": 512
+   },
+   "incomplete": [
+    {
+     "xid": 492,
+     "problems": [
+      "desc[42] is not a map of xid 492 (checksum true, type 0x4000000c, xid 508)",
+      "desc[43] is not a map of xid 492 (checksum true, type 0x80000001, xid 508)",
+      "no map block with CHECKPOINT_MAP_LAST"
+     ]
+    }
+   ],
+   "findings": [],
+   "notes": [],
+   "fsck_exit": "0",
+   "fsck_tail": null,
+   "rings": {
+    "desc_base": 1,
+    "desc_blocks": 48,
+    "data_base": 49,
+    "data_blocks": 4112
+   }
+  },
+  {
+   "xid": 509,
+   "desc": {
+    "desc_index": 44,
+    "desc_len": 2,
+    "desc_next": 46
+   },
+   "data": {
+    "data_index": 2861,
+    "data_len": 95,
+    "data_next": 2956
+   },
+   "map_blocks": [
+    44
+   ],
+   "map_heads": [
+    {
+     "count": 95,
+     "flags": 1
+    }
+   ],
+   "mappings": 95,
+   "types": [
+    "btree",
+    "btree_node",
+    "nx_reaper",
+    "spaceman"
+   ],
+   "main_queue": {
+    "entries": 13361,
+    "blocks": 14066,
+    "nodes": 92,
+    "node_limit": 512
+   },
+   "incomplete": [
+    {
+     "xid": 493,
+     "problems": [
+      "desc[45] is not a map of xid 493 (checksum true, type 0x80000001, xid 509)"
+     ]
+    }
+   ],
+   "findings": [],
+   "notes": [],
+   "fsck_exit": "0",
+   "fsck_tail": null,
+   "rings": {
+    "desc_base": 1,
+    "desc_blocks": 48,
+    "data_base": 49,
+    "data_blocks": 4112
+   }
+  },
+  {
+   "xid": 510,
+   "desc": {
+    "desc_index": 46,
+    "desc_len": 2,
+    "desc_next": 0
+   },
+   "data": {
+    "data_index": 2956,
+    "data_len": 92,
+    "data_next": 3048
+   },
+   "map_blocks": [
+    46
+   ],
+   "map_heads": [
+    {
+     "count": 92,
+     "flags": 1
+    }
+   ],
+   "mappings": 92,
+   "types": [
+    "btree",
+    "btree_node",
+    "nx_reaper",
+    "spaceman"
+   ],
+   "main_queue": {
+    "entries": 12939,
+    "blocks": 13628,
+    "nodes": 89,
+    "node_limit": 512
+   },
+   "incomplete": [],
+   "findings": [],
+   "notes": [],
+   "fsck_exit": "0",
+   "fsck_tail": null,
+   "rings": {
+    "desc_base": 1,
+    "desc_blocks": 48,
+    "data_base": 49,
+    "data_blocks": 4112
+   }
+  },
+  {
+   "xid": 511,
+   "desc": {
+    "desc_index": 0,
+    "desc_len": 2,
+    "desc_next": 2
+   },
+   "data": {
+    "data_index": 3048,
+    "data_len": 78,
+    "data_next": 3126
+   },
+   "map_blocks": [
+    0
+   ],
+   "map_heads": [
+    {
+     "count": 78,
+     "flags": 1
+    }
+   ],
+   "mappings": 78,
+   "types": [
+    "btree",
+    "btree_node",
+    "nx_reaper",
+    "spaceman"
+   ],
+   "main_queue": {
+    "entries": 11025,
+    "blocks": 11592,
+    "nodes": 75,
+    "node_limit": 512
+   },
+   "incomplete": [
+    {
+     "xid": 494,
+     "problems": [
+      "desc[0] is not a map of xid 494 (checksum true, type 0x4000000c, xid 511)",
+      "desc[1] is not a map of xid 494 (checksum true, type 0x80000001, xid 511)",
+      "no map block with CHECKPOINT_MAP_LAST"
+     ]
+    }
+   ],
+   "findings": [],
+   "notes": [],
+   "fsck_exit": "0",
+   "fsck_tail": null,
+   "rings": {
+    "desc_base": 1,
+    "desc_blocks": 48,
+    "data_base": 49,
+    "data_blocks": 4112
+   }
+  },
+  {
+   "xid": 512,
+   "desc": {
+    "desc_index": 2,
+    "desc_len": 2,
+    "desc_next": 4
+   },
+   "data": {
+    "data_index": 3126,
+    "data_len": 75,
+    "data_next": 3201
+   },
+   "map_blocks": [
+    2
+   ],
+   "map_heads": [
+    {
+     "count": 75,
+     "flags": 1
+    }
+   ],
+   "mappings": 75,
+   "types": [
+    "btree",
+    "btree_node",
+    "nx_reaper",
+    "spaceman"
+   ],
+   "main_queue": {
+    "entries": 10585,
+    "blocks": 11142,
+    "nodes": 72,
+    "node_limit": 512
+   },
+   "incomplete": [
+    {
+     "xid": 495,
+     "problems": [
+      "desc[3] is not a map of xid 495 (checksum true, type 0x80000001, xid 512)"
+     ]
+    }
+   ],
+   "findings": [],
+   "notes": [],
+   "fsck_exit": "0",
+   "fsck_tail": null,
+   "rings": {
+    "desc_base": 1,
+    "desc_blocks": 48,
+    "data_base": 49,
+    "data_blocks": 4112
+   }
+  },
+  {
+   "xid": 513,
+   "desc": {
+    "desc_index": 4,
+    "desc_len": 2,
+    "desc_next": 6
+   },
+   "data": {
+    "data_index": 3201,
+    "data_len": 72,
+    "data_next": 3273
+   },
+   "map_blocks": [
+    4
+   ],
+   "map_heads": [
+    {
+     "count": 72,
+     "flags": 1
+    }
+   ],
+   "mappings": 72,
+   "types": [
+    "btree",
+    "btree_node",
+    "nx_reaper",
+    "spaceman"
+   ],
+   "main_queue": {
+    "entries": 10151,
+    "blocks": 10692,
+    "nodes": 69,
+    "node_limit": 512
+   },
+   "incomplete": [],
+   "findings": [],
+   "notes": [],
+   "fsck_exit": "0",
+   "fsck_tail": null,
+   "rings": {
+    "desc_base": 1,
+    "desc_blocks": 48,
+    "data_base": 49,
+    "data_blocks": 4112
+   }
+  },
+  {
+   "xid": 514,
+   "desc": {
+    "desc_index": 6,
+    "desc_len": 2,
+    "desc_next": 8
+   },
+   "data": {
+    "data_index": 3273,
+    "data_len": 69,
+    "data_next": 3342
+   },
+   "map_blocks": [
+    6
+   ],
+   "map_heads": [
+    {
+     "count": 69,
+     "flags": 1
+    }
+   ],
+   "mappings": 69,
+   "types": [
+    "btree",
+    "btree_node",
+    "nx_reaper",
+    "spaceman"
+   ],
+   "main_queue": {
+    "entries": 9729,
+    "blocks": 10258,
+    "nodes": 66,
+    "node_limit": 512
+   },
+   "incomplete": [
+    {
+     "xid": 496,
+     "problems": [
+      "desc[6] is not a map of xid 496 (checksum true, type 0x4000000c, xid 514)",
+      "desc[7] is not a map of xid 496 (checksum true, type 0x80000001, xid 514)",
+      "no map block with CHECKPOINT_MAP_LAST"
+     ]
+    }
+   ],
+   "findings": [],
+   "notes": [],
+   "fsck_exit": "0",
+   "fsck_tail": null,
+   "rings": {
+    "desc_base": 1,
+    "desc_blocks": 48,
+    "data_base": 49,
+    "data_blocks": 4112
+   }
+  },
+  {
+   "xid": 515,
+   "desc": {
+    "desc_index": 8,
+    "desc_len": 2,
+    "desc_next": 10
+   },
+   "data": {
+    "data_index": 3342,
+    "data_len": 66,
+    "data_next": 3408
+   },
+   "map_blocks": [
+    8
+   ],
+   "map_heads": [
+    {
+     "count": 66,
+     "flags": 1
+    }
+   ],
+   "mappings": 66,
+   "types": [
+    "btree",
+    "btree_node",
+    "nx_reaper",
+    "spaceman"
+   ],
+   "main_queue": {
+    "entries": 9292,
+    "blocks": 9813,
+    "nodes": 63,
+    "node_limit": 512
+   },
+   "incomplete": [
+    {
+     "xid": 497,
+     "problems": [
+      "desc[9] is not a map of xid 497 (checksum true, type 0x80000001, xid 515)"
+     ]
+    }
+   ],
+   "findings": [],
+   "notes": [],
+   "fsck_exit": "0",
+   "fsck_tail": null,
+   "rings": {
+    "desc_base": 1,
+    "desc_blocks": 48,
+    "data_base": 49,
+    "data_blocks": 4112
+   }
+  },
+  {
+   "xid": 516,
+   "desc": {
+    "desc_index": 10,
+    "desc_len": 2,
+    "desc_next": 12
+   },
+   "data": {
+    "data_index": 3408,
+    "data_len": 63,
+    "data_next": 3471
+   },
+   "map_blocks": [
+    10
+   ],
+   "map_heads": [
+    {
+     "count": 63,
+     "flags": 1
+    }
+   ],
+   "mappings": 63,
+   "types": [
+    "btree",
+    "btree_node",
+    "nx_reaper",
+    "spaceman"
+   ],
+   "main_queue": {
+    "entries": 8845,
+    "blocks": 9354,
+    "nodes": 60,
+    "node_limit": 512
+   },
+   "incomplete": [],
+   "findings": [],
+   "notes": [],
+   "fsck_exit": "0",
+   "fsck_tail": null,
+   "rings": {
+    "desc_base": 1,
+    "desc_blocks": 48,
+    "data_base": 49,
+    "data_blocks": 4112
+   }
+  },
+  {
+   "xid": 517,
+   "desc": {
+    "desc_index": 12,
+    "desc_len": 2,
+    "desc_next": 14
+   },
+   "data": {
+    "data_index": 3471,
+    "data_len": 60,
+    "data_next": 3531
+   },
+   "map_blocks": [
+    12
+   ],
+   "map_heads": [
+    {
+     "count": 60,
+     "flags": 1
+    }
+   ],
+   "mappings": 60,
+   "types": [
+    "btree",
+    "btree_node",
+    "nx_reaper",
+    "spaceman"
+   ],
+   "main_queue": {
+    "entries": 8421,
+    "blocks": 8918,
+    "nodes": 57,
+    "node_limit": 512
+   },
+   "incomplete": [
+    {
+     "xid": 498,
+     "problems": [
+      "desc[12] is not a map of xid 498 (checksum true, type 0x4000000c, xid 517)",
+      "desc[13] is not a map of xid 498 (checksum true, type 0x80000001, xid 517)",
+      "no map block with CHECKPOINT_MAP_LAST"
+     ]
+    }
+   ],
+   "findings": [],
+   "notes": [],
+   "fsck_exit": "0",
+   "fsck_tail": null,
+   "rings": {
+    "desc_base": 1,
+    "desc_blocks": 48,
+    "data_base": 49,
+    "data_blocks": 4112
+   }
+  },
+  {
+   "xid": 518,
+   "desc": {
+    "desc_index": 14,
+    "desc_len": 2,
+    "desc_next": 16
+   },
+   "data": {
+    "data_index": 3531,
+    "data_len": 55,
+    "data_next": 3586
+   },
+   "map_blocks": [
+    14
+   ],
+   "map_heads": [
+    {
+     "count": 55,
+     "flags": 1
+    }
+   ],
+   "mappings": 55,
+   "types": [
+    "btree",
+    "btree_node",
+    "nx_reaper",
+    "spaceman"
+   ],
+   "main_queue": {
+    "entries": 7723,
+    "blocks": 8183,
+    "nodes": 52,
+    "node_limit": 512
+   },
+   "incomplete": [
+    {
+     "xid": 499,
+     "problems": [
+      "desc[15] is not a map of xid 499 (checksum true, type 0x80000001, xid 518)"
+     ]
+    }
+   ],
+   "findings": [],
+   "notes": [],
+   "fsck_exit": "0",
+   "fsck_tail": null,
+   "rings": {
+    "desc_base": 1,
+    "desc_blocks": 48,
+    "data_base": 49,
+    "data_blocks": 4112
+   }
+  },
+  {
+   "xid": 519,
+   "desc": {
+    "desc_index": 16,
+    "desc_len": 2,
+    "desc_next": 18
+   },
+   "data": {
+    "data_index": 3586,
+    "data_len": 53,
+    "data_next": 3639
+   },
+   "map_blocks": [
+    16
+   ],
+   "map_heads": [
+    {
+     "count": 53,
+     "flags": 1
+    }
+   ],
+   "mappings": 53,
+   "types": [
+    "btree",
+    "btree_node",
+    "nx_reaper",
+    "spaceman"
+   ],
+   "main_queue": {
+    "entries": 7300,
+    "blocks": 7735,
+    "nodes": 50,
+    "node_limit": 512
+   },
+   "incomplete": [],
+   "findings": [],
+   "notes": [],
+   "fsck_exit": "0",
+   "fsck_tail": null,
+   "rings": {
+    "desc_base": 1,
+    "desc_blocks": 48,
+    "data_base": 49,
+    "data_blocks": 4112
+   }
+  },
+  {
+   "xid": 520,
+   "desc": {
+    "desc_index": 18,
+    "desc_len": 2,
+    "desc_next": 20
+   },
+   "data": {
+    "data_index": 3639,
+    "data_len": 50,
+    "data_next": 3689
+   },
+   "map_blocks": [
+    18
+   ],
+   "map_heads": [
+    {
+     "count": 50,
+     "flags": 1
+    }
+   ],
+   "mappings": 50,
+   "types": [
+    "btree",
+    "btree_node",
+    "nx_reaper",
+    "spaceman"
+   ],
+   "main_queue": {
+    "entries": 6879,
+    "blocks": 7282,
+    "nodes": 47,
+    "node_limit": 512
+   },
+   "incomplete": [
+    {
+     "xid": 500,
+     "problems": [
+      "desc[18] is not a map of xid 500 (checksum true, type 0x4000000c, xid 520)",
+      "desc[19] is not a map of xid 500 (checksum true, type 0x80000001, xid 520)",
+      "no map block with CHECKPOINT_MAP_LAST"
+     ]
+    }
+   ],
+   "findings": [],
+   "notes": [],
+   "fsck_exit": "0",
+   "fsck_tail": null,
+   "rings": {
+    "desc_base": 1,
+    "desc_blocks": 48,
+    "data_base": 49,
+    "data_blocks": 4112
+   }
+  },
+  {
+   "xid": 521,
+   "desc": {
+    "desc_index": 20,
+    "desc_len": 2,
+    "desc_next": 22
+   },
+   "data": {
+    "data_index": 3689,
+    "data_len": 47,
+    "data_next": 3736
+   },
+   "map_blocks": [
+    20
+   ],
+   "map_heads": [
+    {
+     "count": 47,
+     "flags": 1
+    }
+   ],
+   "mappings": 47,
+   "types": [
+    "btree",
+    "btree_node",
+    "nx_reaper",
+    "spaceman"
+   ],
+   "main_queue": {
+    "entries": 6460,
+    "blocks": 6847,
+    "nodes": 44,
+    "node_limit": 512
+   },
+   "incomplete": [
+    {
+     "xid": 501,
+     "problems": [
+      "desc[21] is not a map of xid 501 (checksum true, type 0x80000001, xid 521)"
+     ]
+    }
+   ],
+   "findings": [],
+   "notes": [],
+   "fsck_exit": "0",
+   "fsck_tail": null,
+   "rings": {
+    "desc_base": 1,
+    "desc_blocks": 48,
+    "data_base": 49,
+    "data_blocks": 4112
+   }
+  },
+  {
+   "xid": 522,
+   "desc": {
+    "desc_index": 22,
+    "desc_len": 2,
+    "desc_next": 24
+   },
+   "data": {
+    "data_index": 3736,
+    "data_len": 44,
+    "data_next": 3780
+   },
+   "map_blocks": [
+    22
+   ],
+   "map_heads": [
+    {
+     "count": 44,
+     "flags": 1
+    }
+   ],
+   "mappings": 44,
+   "types": [
+    "btree",
+    "btree_node",
+    "nx_reaper",
+    "spaceman"
+   ],
+   "main_queue": {
+    "entries": 6021,
+    "blocks": 6386,
+    "nodes": 41,
+    "node_limit": 512
+   },
+   "incomplete": [],
+   "findings": [],
+   "notes": [],
+   "fsck_exit": "0",
+   "fsck_tail": null,
+   "rings": {
+    "desc_base": 1,
+    "desc_blocks": 48,
+    "data_base": 49,
+    "data_blocks": 4112
+   }
+  },
+  {
+   "xid": 523,
+   "desc": {
+    "desc_index": 24,
+    "desc_len": 2,
+    "desc_next": 26
+   },
+   "data": {
+    "data_index": 3780,
+    "data_len": 42,
+    "data_next": 3822
+   },
+   "map_blocks": [
+    24
+   ],
+   "map_heads": [
+    {
+     "count": 42,
+     "flags": 1
+    }
+   ],
+   "mappings": 42,
+   "types": [
+    "btree",
+    "btree_node",
+    "nx_reaper",
+    "spaceman"
+   ],
+   "main_queue": {
+    "entries": 5603,
+    "blocks": 5955,
+    "nodes": 39,
+    "node_limit": 512
+   },
+   "incomplete": [
+    {
+     "xid": 502,
+     "problems": [
+      "desc[24] is not a map of xid 502 (checksum true, type 0x4000000c, xid 523)",
+      "desc[25] is not a map of xid 502 (checksum true, type 0x80000001, xid 523)",
+      "no map block with CHECKPOINT_MAP_LAST"
+     ]
+    }
+   ],
+   "findings": [],
+   "notes": [],
+   "fsck_exit": "0",
+   "fsck_tail": null,
+   "rings": {
+    "desc_base": 1,
+    "desc_blocks": 48,
+    "data_base": 49,
+    "data_blocks": 4112
+   }
+  },
+  {
+   "xid": 524,
+   "desc": {
+    "desc_index": 26,
+    "desc_len": 2,
+    "desc_next": 28
+   },
+   "data": {
+    "data_index": 3822,
+    "data_len": 39,
+    "data_next": 3861
+   },
+   "map_blocks": [
+    26
+   ],
+   "map_heads": [
+    {
+     "count": 39,
+     "flags": 1
+    }
+   ],
+   "mappings": 39,
+   "types": [
+    "btree",
+    "btree_node",
+    "nx_reaper",
+    "spaceman"
+   ],
+   "main_queue": {
+    "entries": 5158,
+    "blocks": 5496,
+    "nodes": 36,
+    "node_limit": 512
+   },
+   "incomplete": [
+    {
+     "xid": 503,
+     "problems": [
+      "desc[27] is not a map of xid 503 (checksum true, type 0x80000001, xid 524)"
+     ]
+    }
+   ],
+   "findings": [],
+   "notes": [],
+   "fsck_exit": "0",
+   "fsck_tail": null,
+   "rings": {
+    "desc_base": 1,
+    "desc_blocks": 48,
+    "data_base": 49,
+    "data_blocks": 4112
+   }
+  },
+  {
+   "xid": 525,
+   "desc": {
+    "desc_index": 28,
+    "desc_len": 2,
+    "desc_next": 30
+   },
+   "data": {
+    "data_index": 3861,
+    "data_len": 36,
+    "data_next": 3897
+   },
+   "map_blocks": [
+    28
+   ],
+   "map_heads": [
+    {
+     "count": 36,
+     "flags": 1
+    }
+   ],
+   "mappings": 36,
+   "types": [
+    "btree",
+    "btree_node",
+    "nx_reaper",
+    "spaceman"
+   ],
+   "main_queue": {
+    "entries": 4716,
+    "blocks": 5034,
+    "nodes": 33,
+    "node_limit": 512
+   },
+   "incomplete": [],
+   "findings": [],
+   "notes": [],
+   "fsck_exit": "0",
+   "fsck_tail": null,
+   "rings": {
+    "desc_base": 1,
+    "desc_blocks": 48,
+    "data_base": 49,
+    "data_blocks": 4112
+   }
+  },
+  {
+   "xid": 526,
+   "desc": {
+    "desc_index": 30,
+    "desc_len": 2,
+    "desc_next": 32
+   },
+   "data": {
+    "data_index": 3897,
+    "data_len": 33,
+    "data_next": 3930
+   },
+   "map_blocks": [
+    30
+   ],
+   "map_heads": [
+    {
+     "count": 33,
+     "flags": 1
+    }
+   ],
+   "mappings": 33,
+   "types": [
+    "btree",
+    "btree_node",
+    "nx_reaper",
+    "spaceman"
+   ],
+   "main_queue": {
+    "entries": 4285,
+    "blocks": 4595,
+    "nodes": 30,
+    "node_limit": 512
+   },
+   "incomplete": [
+    {
+     "xid": 504,
+     "problems": [
+      "desc[30] is not a map of xid 504 (checksum true, type 0x4000000c, xid 526)",
+      "desc[31] is not a map of xid 504 (checksum true, type 0x80000001, xid 526)",
+      "no map block with CHECKPOINT_MAP_LAST"
+     ]
+    }
+   ],
+   "findings": [],
+   "notes": [],
+   "fsck_exit": "0",
+   "fsck_tail": null,
+   "rings": {
+    "desc_base": 1,
+    "desc_blocks": 48,
+    "data_base": 49,
+    "data_blocks": 4112
+   }
+  },
+  {
+   "xid": 527,
+   "desc": {
+    "desc_index": 32,
+    "desc_len": 2,
+    "desc_next": 34
+   },
+   "data": {
+    "data_index": 3930,
+    "data_len": 30,
+    "data_next": 3960
+   },
+   "map_blocks": [
+    32
+   ],
+   "map_heads": [
+    {
+     "count": 30,
+     "flags": 1
+    }
+   ],
+   "mappings": 30,
+   "types": [
+    "btree",
+    "btree_node",
+    "nx_reaper",
+    "spaceman"
+   ],
+   "main_queue": {
+    "entries": 3858,
+    "blocks": 4134,
+    "nodes": 27,
+    "node_limit": 512
+   },
+   "incomplete": [
+    {
+     "xid": 505,
+     "problems": [
+      "desc[33] is not a map of xid 505 (checksum true, type 0x80000001, xid 527)"
+     ]
+    }
+   ],
+   "findings": [],
+   "notes": [],
+   "fsck_exit": "0",
+   "fsck_tail": null,
+   "rings": {
+    "desc_base": 1,
+    "desc_blocks": 48,
+    "data_base": 49,
+    "data_blocks": 4112
+   }
+  },
+  {
+   "xid": 528,
+   "desc": {
+    "desc_index": 34,
+    "desc_len": 2,
+    "desc_next": 36
+   },
+   "data": {
+    "data_index": 3960,
+    "data_len": 27,
+    "data_next": 3987
+   },
+   "map_blocks": [
+    34
+   ],
+   "map_heads": [
+    {
+     "count": 27,
+     "flags": 1
+    }
+   ],
+   "mappings": 27,
+   "types": [
+    "btree",
+    "btree_node",
+    "nx_reaper",
+    "spaceman"
+   ],
+   "main_queue": {
+    "entries": 3414,
+    "blocks": 3675,
+    "nodes": 24,
+    "node_limit": 512
+   },
+   "incomplete": [],
+   "findings": [],
+   "notes": [],
+   "fsck_exit": "0",
+   "fsck_tail": null,
+   "rings": {
+    "desc_base": 1,
+    "desc_blocks": 48,
+    "data_base": 49,
+    "data_blocks": 4112
+   }
+  },
+  {
+   "xid": 529,
+   "desc": {
+    "desc_index": 36,
+    "desc_len": 2,
+    "desc_next": 38
+   },
+   "data": {
+    "data_index": 3987,
+    "data_len": 24,
+    "data_next": 4011
+   },
+   "map_blocks": [
+    36
+   ],
+   "map_heads": [
+    {
+     "count": 24,
+     "flags": 1
+    }
+   ],
+   "mappings": 24,
+   "types": [
+    "btree",
+    "btree_node",
+    "nx_reaper",
+    "spaceman"
+   ],
+   "main_queue": {
+    "entries": 2983,
+    "blocks": 3232,
+    "nodes": 21,
+    "node_limit": 512
+   },
+   "incomplete": [
+    {
+     "xid": 506,
+     "problems": [
+      "desc[36] is not a map of xid 506 (checksum true, type 0x4000000c, xid 529)",
+      "desc[37] is not a map of xid 506 (checksum true, type 0x80000001, xid 529)",
+      "no map block with CHECKPOINT_MAP_LAST"
+     ]
+    }
+   ],
+   "findings": [],
+   "notes": [],
+   "fsck_exit": "0",
+   "fsck_tail": null,
+   "rings": {
+    "desc_base": 1,
+    "desc_blocks": 48,
+    "data_base": 49,
+    "data_blocks": 4112
+   }
+  },
+  {
+   "xid": 530,
+   "desc": {
+    "desc_index": 38,
+    "desc_len": 2,
+    "desc_next": 40
+   },
+   "data": {
+    "data_index": 4011,
+    "data_len": 21,
+    "data_next": 4032
+   },
+   "map_blocks": [
+    38
+   ],
+   "map_heads": [
+    {
+     "count": 21,
+     "flags": 1
+    }
+   ],
+   "mappings": 21,
+   "types": [
+    "btree",
+    "btree_node",
+    "nx_reaper",
+    "spaceman"
+   ],
+   "main_queue": {
+    "entries": 2512,
+    "blocks": 2746,
+    "nodes": 18,
+    "node_limit": 512
+   },
+   "incomplete": [
+    {
+     "xid": 507,
+     "problems": [
+      "desc[39] is not a map of xid 507 (checksum true, type 0x80000001, xid 530)"
+     ]
+    }
+   ],
+   "findings": [],
+   "notes": [],
+   "fsck_exit": "0",
+   "fsck_tail": null,
+   "rings": {
+    "desc_base": 1,
+    "desc_blocks": 48,
+    "data_base": 49,
+    "data_blocks": 4112
+   }
+  },
+  {
+   "xid": 531,
+   "desc": {
+    "desc_index": 40,
+    "desc_len": 2,
+    "desc_next": 42
+   },
+   "data": {
+    "data_index": 4032,
+    "data_len": 18,
+    "data_next": 4050
+   },
+   "map_blocks": [
+    40
+   ],
+   "map_heads": [
+    {
+     "count": 18,
+     "flags": 1
+    }
+   ],
+   "mappings": 18,
+   "types": [
+    "btree",
+    "btree_node",
+    "nx_reaper",
+    "spaceman"
+   ],
+   "main_queue": {
+    "entries": 2056,
+    "blocks": 2272,
+    "nodes": 15,
+    "node_limit": 512
+   },
+   "incomplete": [],
+   "findings": [],
+   "notes": [],
+   "fsck_exit": "0",
+   "fsck_tail": null,
+   "rings": {
+    "desc_base": 1,
+    "desc_blocks": 48,
+    "data_base": 49,
+    "data_blocks": 4112
+   }
+  },
+  {
+   "xid": 532,
+   "desc": {
+    "desc_index": 42,
+    "desc_len": 2,
+    "desc_next": 44
+   },
+   "data": {
+    "data_index": 4050,
+    "data_len": 15,
+    "data_next": 4065
+   },
+   "map_blocks": [
+    42
+   ],
+   "map_heads": [
+    {
+     "count": 15,
+     "flags": 1
+    }
+   ],
+   "mappings": 15,
+   "types": [
+    "btree",
+    "btree_node",
+    "nx_reaper",
+    "spaceman"
+   ],
+   "main_queue": {
+    "entries": 1621,
+    "blocks": 1817,
+    "nodes": 12,
+    "node_limit": 512
+   },
+   "incomplete": [],
+   "findings": [],
+   "notes": [],
+   "fsck_exit": "0",
+   "fsck_tail": null,
+   "rings": {
+    "desc_base": 1,
+    "desc_blocks": 48,
+    "data_base": 49,
+    "data_blocks": 4112
+   }
+  },
+  {
+   "xid": 533,
+   "desc": {
+    "desc_index": 44,
+    "desc_len": 2,
+    "desc_next": 46
+   },
+   "data": {
+    "data_index": 4065,
+    "data_len": 12,
+    "data_next": 4077
+   },
+   "map_blocks": [
+    44
+   ],
+   "map_heads": [
+    {
+     "count": 12,
+     "flags": 1
+    }
+   ],
+   "mappings": 12,
+   "types": [
+    "btree",
+    "btree_node",
+    "nx_reaper",
+    "spaceman"
+   ],
+   "main_queue": {
+    "entries": 1155,
+    "blocks": 1339,
+    "nodes": 9,
+    "node_limit": 512
+   },
+   "incomplete": [],
+   "findings": [],
+   "notes": [],
+   "fsck_exit": "0",
+   "fsck_tail": null,
+   "rings": {
+    "desc_base": 1,
+    "desc_blocks": 48,
+    "data_base": 49,
+    "data_blocks": 4112
+   }
+  },
+  {
+   "xid": 534,
+   "desc": {
+    "desc_index": 46,
+    "desc_len": 2,
+    "desc_next": 0
+   },
+   "data": {
+    "data_index": 4077,
+    "data_len": 9,
+    "data_next": 4086
+   },
+   "map_blocks": [
+    46
+   ],
+   "map_heads": [
+    {
+     "count": 9,
+     "flags": 1
+    }
+   ],
+   "mappings": 9,
+   "types": [
+    "btree",
+    "btree_node",
+    "nx_reaper",
+    "spaceman"
+   ],
+   "main_queue": {
+    "entries": 687,
+    "blocks": 848,
+    "nodes": 6,
+    "node_limit": 512
+   },
+   "incomplete": [],
+   "findings": [],
+   "notes": [],
+   "fsck_exit": "0",
+   "fsck_tail": null,
+   "rings": {
+    "desc_base": 1,
+    "desc_blocks": 48,
+    "data_base": 49,
+    "data_blocks": 4112
+   }
+  },
+  {
+   "xid": 535,
+   "desc": {
+    "desc_index": 0,
+    "desc_len": 2,
+    "desc_next": 2
+   },
+   "data": {
+    "data_index": 4086,
+    "data_len": 7,
+    "data_next": 4093
+   },
+   "map_blocks": [
+    0
+   ],
+   "map_heads": [
+    {
+     "count": 7,
+     "flags": 1
+    }
+   ],
+   "mappings": 7,
+   "types": [
+    "btree",
+    "btree_node",
+    "nx_reaper",
+    "spaceman"
+   ],
+   "main_queue": {
+    "entries": 323,
+    "blocks": 472,
+    "nodes": 4,
+    "node_limit": 512
+   },
+   "incomplete": [],
+   "findings": [],
+   "notes": [],
+   "fsck_exit": "0",
+   "fsck_tail": null,
+   "rings": {
+    "desc_base": 1,
+    "desc_blocks": 48,
+    "data_base": 49,
+    "data_blocks": 4112
+   }
+  },
+  {
+   "xid": 536,
+   "desc": {
+    "desc_index": 2,
+    "desc_len": 2,
+    "desc_next": 4
+   },
+   "data": {
+    "data_index": 4093,
+    "data_len": 7,
+    "data_next": 4100
+   },
+   "map_blocks": [
+    2
+   ],
+   "map_heads": [
+    {
+     "count": 7,
+     "flags": 1
+    }
+   ],
+   "mappings": 7,
+   "types": [
+    "btree",
+    "btree_node",
+    "nx_reaper",
+    "spaceman"
+   ],
+   "main_queue": {
+    "entries": 316,
+    "blocks": 470,
+    "nodes": 4,
+    "node_limit": 512
+   },
+   "incomplete": [],
+   "findings": [],
+   "notes": [],
+   "fsck_exit": "0",
+   "fsck_tail": null,
+   "rings": {
+    "desc_base": 1,
+    "desc_blocks": 48,
+    "data_base": 49,
+    "data_blocks": 4112
+   }
+  },
+  {
+   "xid": 537,
+   "desc": {
+    "desc_index": 4,
+    "desc_len": 2,
+    "desc_next": 6
+   },
+   "data": {
+    "data_index": 4100,
+    "data_len": 7,
+    "data_next": 4107
+   },
+   "map_blocks": [
+    4
+   ],
+   "map_heads": [
+    {
+     "count": 7,
+     "flags": 1
+    }
+   ],
+   "mappings": 7,
+   "types": [
+    "btree",
+    "btree_node",
+    "nx_reaper",
+    "spaceman"
+   ],
+   "main_queue": {
+    "entries": 318,
+    "blocks": 470,
+    "nodes": 4,
+    "node_limit": 512
+   },
+   "incomplete": [],
+   "findings": [],
+   "notes": [],
+   "fsck_exit": "0",
+   "fsck_tail": null,
+   "rings": {
+    "desc_base": 1,
+    "desc_blocks": 48,
+    "data_base": 49,
+    "data_blocks": 4112
+   }
+  },
+  {
+   "xid": 538,
+   "desc": {
+    "desc_index": 6,
+    "desc_len": 2,
+    "desc_next": 8
+   },
+   "data": {
+    "data_index": 4107,
+    "data_len": 7,
+    "data_next": 2
+   },
+   "map_blocks": [
+    6
+   ],
+   "map_heads": [
+    {
+     "count": 7,
+     "flags": 1
+    }
+   ],
+   "mappings": 7,
+   "types": [
+    "btree",
+    "btree_node",
+    "nx_reaper",
+    "spaceman"
+   ],
+   "main_queue": {
+    "entries": 318,
+    "blocks": 470,
+    "nodes": 4,
+    "node_limit": 512
+   },
+   "incomplete": [],
+   "findings": [],
+   "notes": [],
+   "fsck_exit": "0",
+   "fsck_tail": null,
+   "rings": {
+    "desc_base": 1,
+    "desc_blocks": 48,
+    "data_base": 49,
+    "data_blocks": 4112
+   }
+  },
+  {
+   "xid": 539,
+   "desc": {
+    "desc_index": 8,
+    "desc_len": 2,
+    "desc_next": 10
+   },
+   "data": {
+    "data_index": 2,
+    "data_len": 7,
+    "data_next": 9
+   },
+   "map_blocks": [
+    8
+   ],
+   "map_heads": [
+    {
+     "count": 7,
+     "flags": 1
+    }
+   ],
+   "mappings": 7,
+   "types": [
+    "btree",
+    "btree_node",
+    "nx_reaper",
+    "spaceman"
+   ],
+   "main_queue": {
+    "entries": 316,
+    "blocks": 469,
+    "nodes": 4,
+    "node_limit": 512
+   },
+   "incomplete": [],
+   "findings": [],
+   "notes": [],
+   "fsck_exit": "0",
+   "fsck_tail": null,
+   "rings": {
+    "desc_base": 1,
+    "desc_blocks": 48,
+    "data_base": 49,
+    "data_blocks": 4112
+   }
+  },
+  {
+   "xid": 540,
+   "desc": {
+    "desc_index": 10,
+    "desc_len": 2,
+    "desc_next": 12
+   },
+   "data": {
+    "data_index": 9,
+    "data_len": 6,
+    "data_next": 15
+   },
+   "map_blocks": [
+    10
+   ],
+   "map_heads": [
+    {
+     "count": 6,
+     "flags": 1
+    }
+   ],
+   "mappings": 6,
+   "types": [
+    "btree",
+    "btree_node",
+    "nx_reaper",
+    "spaceman"
+   ],
+   "main_queue": {
+    "entries": 318,
+    "blocks": 469,
+    "nodes": 3,
+    "node_limit": 512
+   },
+   "incomplete": [],
+   "findings": [],
+   "notes": [],
+   "fsck_exit": "0",
+   "fsck_tail": null,
+   "rings": {
+    "desc_base": 1,
+    "desc_blocks": 48,
+    "data_base": 49,
+    "data_blocks": 4112
+   }
+  },
+  {
+   "xid": 541,
+   "desc": {
+    "desc_index": 12,
+    "desc_len": 2,
+    "desc_next": 14
+   },
+   "data": {
+    "data_index": 15,
+    "data_len": 7,
+    "data_next": 22
+   },
+   "map_blocks": [
+    12
+   ],
+   "map_heads": [
+    {
+     "count": 7,
+     "flags": 1
+    }
+   ],
+   "mappings": 7,
+   "types": [
+    "btree",
+    "btree_node",
+    "nx_reaper",
+    "spaceman"
+   ],
+   "main_queue": {
+    "entries": 318,
+    "blocks": 470,
+    "nodes": 4,
+    "node_limit": 512
+   },
+   "incomplete": [],
+   "findings": [],
+   "notes": [],
+   "fsck_exit": "0",
+   "fsck_tail": null,
+   "rings": {
+    "desc_base": 1,
+    "desc_blocks": 48,
+    "data_base": 49,
+    "data_blocks": 4112
+   }
+  },
+  {
+   "xid": 542,
+   "desc": {
+    "desc_index": 14,
+    "desc_len": 2,
+    "desc_next": 16
+   },
+   "data": {
+    "data_index": 22,
+    "data_len": 7,
+    "data_next": 29
+   },
+   "map_blocks": [
+    14
+   ],
+   "map_heads": [
+    {
+     "count": 7,
+     "flags": 1
+    }
+   ],
+   "mappings": 7,
+   "types": [
+    "btree",
+    "btree_node",
+    "nx_reaper",
+    "spaceman"
+   ],
+   "main_queue": {
+    "entries": 321,
+    "blocks": 469,
+    "nodes": 4,
+    "node_limit": 512
+   },
+   "incomplete": [],
+   "findings": [],
+   "notes": [],
+   "fsck_exit": "0",
+   "fsck_tail": null,
+   "rings": {
+    "desc_base": 1,
+    "desc_blocks": 48,
+    "data_base": 49,
+    "data_blocks": 4112
+   }
+  },
+  {
+   "xid": 543,
+   "desc": {
+    "desc_index": 16,
+    "desc_len": 2,
+    "desc_next": 18
+   },
+   "data": {
+    "data_index": 29,
+    "data_len": 7,
+    "data_next": 36
+   },
+   "map_blocks": [
+    16
+   ],
+   "map_heads": [
+    {
+     "count": 7,
+     "flags": 1
+    }
+   ],
+   "mappings": 7,
+   "types": [
+    "btree",
+    "btree_node",
+    "nx_reaper",
+    "spaceman"
+   ],
+   "main_queue": {
+    "entries": 316,
+    "blocks": 470,
+    "nodes": 4,
+    "node_limit": 512
+   },
+   "incomplete": [],
+   "findings": [],
+   "notes": [],
+   "fsck_exit": "0",
+   "fsck_tail": null,
+   "rings": {
+    "desc_base": 1,
+    "desc_blocks": 48,
+    "data_base": 49,
+    "data_blocks": 4112
+   }
+  },
+  {
+   "xid": 544,
+   "desc": {
+    "desc_index": 18,
+    "desc_len": 2,
+    "desc_next": 20
+   },
+   "data": {
+    "data_index": 36,
+    "data_len": 7,
+    "data_next": 43
+   },
+   "map_blocks": [
+    18
+   ],
+   "map_heads": [
+    {
+     "count": 7,
+     "flags": 1
+    }
+   ],
+   "mappings": 7,
+   "types": [
+    "btree",
+    "btree_node",
+    "nx_reaper",
+    "spaceman"
+   ],
+   "main_queue": {
+    "entries": 313,
+    "blocks": 459,
+    "nodes": 4,
+    "node_limit": 512
+   },
+   "incomplete": [],
+   "findings": [],
+   "notes": [],
+   "fsck_exit": "0",
+   "fsck_tail": null,
+   "rings": {
+    "desc_base": 1,
+    "desc_blocks": 48,
+    "data_base": 49,
+    "data_blocks": 4112
+   }
+  }
+ ],
+ "recovered": {
+  "xid": 469,
+  "desc": {
+   "desc_index": 26,
+   "desc_len": 2,
+   "desc_next": 28
+  },
+  "data": {
+   "data_index": 1086,
+   "data_len": 4,
+   "data_next": 1090
+  },
+  "map_blocks": [
+   26
+  ],
+  "map_heads": [
+   {
+    "count": 4,
+    "flags": 1
+   }
+  ],
+  "mappings": 4,
+  "types": [
+   "btree",
+   "nx_reaper",
+   "spaceman"
+  ],
+  "main_queue": {
+   "entries": 25,
+   "blocks": 34,
+   "nodes": 1,
+   "node_limit": 512
+  },
+  "incomplete": [],
+  "findings": [],
+  "notes": [],
+  "fsck_exit": "0",
+  "fsck_tail": null,
+  "rings": {
+   "desc_base": 1,
+   "desc_blocks": 48,
+   "data_base": 49,
+   "data_blocks": 4112
+  },
+  "from": 465
+ }
+}

@@ -8,8 +8,8 @@
 # target/darwin/ (`cargo build --release -p russet -p russet-probe` on a Mac, then copy
 # target/release/{russet,probe} there). For each VM: revert it to "clean", push guest.py and
 # the binaries, run guest.py, pull its folder back into
-# target/experiments/checkpoint-map/<vm>/, and shut the VM down. analyze.py then writes
-# results/<vm>.json and .txt beside this script. KEEP=1 also brings back the image before
+# target/experiments/checkpoint-map/<vm>-<size>/, and shut the VM down. analyze.py then writes
+# results/<vm>-<size>.json and .txt beside this script. KEEP=1 also brings back the image before
 # the deletes and every checkpoint with more than one map block, gzipped.
 # CPM_SIZE (default 4g) and CPM_FILES (default 70000) set the image and the file count.
 set -euo pipefail
@@ -26,7 +26,7 @@ for bin in russet probe; do
 done
 
 for vm in "$@"; do
-	out=$root/target/experiments/checkpoint-map/$vm
+	out=$root/target/experiments/checkpoint-map/$vm-${CPM_SIZE:-4g}
 	rm -rf "$out"
 	mkdir -p "$out"
 	"$vmsh" revert "$vm"
@@ -43,5 +43,5 @@ done
 
 mkdir -p "$here/results"
 for vm in "$@"; do
-	python3 "$here/analyze.py" "$root/target/experiments/checkpoint-map/$vm" "$here/results/$vm"
+	python3 "$here/analyze.py" "$root/target/experiments/checkpoint-map/$vm-${CPM_SIZE:-4g}" "$here/results/$vm-${CPM_SIZE:-4g}"
 done
