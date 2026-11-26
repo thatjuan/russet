@@ -4,7 +4,7 @@ What macOS 27.2.1 (26B131) and 26.6.2 (25G83) write for each operation, record b
 
 Each operation starts from the same baseline in a fresh 40 MiB container formatted by `newfs_apfs`: `a/file` ("hello\n", attribute `user.x`), `a/empty`, `a/link`, `a/dir/`, `b/`, and `.fseventsd/no_log`, which keeps macOS from logging events on the volume. The image is copied after the baseline is unmounted and again after the operation. The open-unlink census also copies the checkpoint before the last close. The harness checks each copy with `fsck_apfs -n -W`, and `russet census` lists the changes. [noop](noop.md) mounts and unmounts with no operation, and the other pages set apart what it also shows. See section 2 of the [write-path note](../../../research/notes/write/03-filesystem-layer.md#2-records-per-operation).
 
-For every operation, macOS 26 wrote the same records and fields as macOS 27, with the same values apart from addresses, xids and times.
+macOS 26 and macOS 27 wrote the same catalog and document-id changes. Addresses, xids, times and container or space-manager counters can differ.
 
 | Operation | What it does | Differs from the note |
 |---|---|---|
