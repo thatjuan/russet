@@ -22,6 +22,8 @@ out=$root/target/suites/$suite-$fixture
 rm -rf "$out"
 mkdir -p "$out"
 work=$(mktemp -d)
+# The suites' other users must reach the mount below it.
+chmod 755 "$work"
 image=$work/$fixture.img
 
 cargo build -q --release -p russet --manifest-path "$root/Cargo.toml"
