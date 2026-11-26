@@ -201,8 +201,8 @@ impl Template {
     }
 
     /// This template after the writer has grown its main free queue to at least `nodes`
-    /// nodes: in rounds, it creates 4,000 files of one block, commits, and deletes every
-    /// other one, committing after every 250 deletes. The session releases nothing it freed, so each deleted
+    /// nodes: in rounds, it creates 4,000 files of one block and deletes every other one,
+    /// committing after every 250 creates or deletes. The session releases nothing it freed, so each deleted
     /// file's block stays on the queue as an entry of its own. For checkpoints whose map
     /// needs more than one block (#167).
     pub fn with_queue(&self, nodes: u64) -> Result<Self, String> {
@@ -253,11 +253,13 @@ impl Template {
                         seed: splitmix64(round << 16 | i),
                     },
                 )?;
+                if i % 250 == 249 {
+                    apply(&mut writer, &mut model, sync.clone())?;
+                    writer.commit().map_err(show)?;
+                }
             }
-            apply(&mut writer, &mut model, sync.clone())?;
-            writer.commit().map_err(show)?;
-            // Each unlink rehearses the open transaction's commit, so commit every 250
-            // to keep that cost from growing with the transaction.
+            // Each operation copies the open transaction, and each unlink rehearses its
+            // commit, so commit every 250 to keep that cost from growing.
             for i in (1..4000).step_by(2) {
                 apply(&mut writer, &mut model, Op::Unlink { path: path(i) })?;
                 if i % 500 == 499 {
