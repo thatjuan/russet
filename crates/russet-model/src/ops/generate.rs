@@ -477,10 +477,22 @@ impl Generator {
             Pick::Rmdir => Op::Rmdir {
                 path: self.delete_target(true),
             },
-            Pick::Link => Op::Link {
-                from: self.target(|k| matches!(k, Kind::File(_))),
-                to: self.new_path(),
-            },
+            Pick::Link => {
+                // Special nodes are scarce in the fixtures, so give them a turn of their own.
+                let special = self
+                    .rng
+                    .chance(25)
+                    .then(|| self.paths(|kind| kind.can_link() && !matches!(kind, Kind::File(_))));
+                let from = special
+                    .as_ref()
+                    .and_then(|paths| self.rng.pick(paths))
+                    .cloned()
+                    .unwrap_or_else(|| self.target(Kind::can_link));
+                Op::Link {
+                    from,
+                    to: self.new_path(),
+                }
+            }
             Pick::Fsync => {
                 let path = if self.model.step() == Step::Overwrite {
                     self.data_target()

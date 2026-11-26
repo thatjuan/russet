@@ -1,5 +1,5 @@
 #!/bin/bash
-# census-russet.sh: compare russet's create, mkdir and symlink, its unlink of each special file,
+# census-russet.sh: compare russet's create, mkdir and symlink, its special-node link, rename and unlink,
 # its append to and truncate to zero of compressed files, step D's renames, links,
 # attribute, mode and time changes, and its renames and unlink of files with document ids
 # with macOS's. Run after harness/census.sh with those ops,
