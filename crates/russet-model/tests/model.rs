@@ -307,7 +307,20 @@ fn step_c_deletes_a_preexisting_fifo() {
     let unlink = [r#"{"op":"unlink","path":"special/fifo"}"#];
     let mut before = Model::from_manifest(&plain, Step::B).unwrap();
     assert_eq!(apply_all(&mut before, &unlink), [Err(Errno::EPERM)]);
-    let mut model = Model::from_manifest(&plain, Step::C).unwrap();
+    let start = Model::from_manifest(&plain, Step::C).unwrap();
+    let mut model = start.clone();
     assert_eq!(apply_all(&mut model, &unlink), [Ok(())]);
     assert!(model.resolve("special/fifo").is_err());
+
+    // The generator reaches the delete in step C sequences of the opfuzz length.
+    let deleted = (0..100)
+        .filter(|&seed| {
+            let mut model = start.clone();
+            generate_from(&start, seed, 24).iter().any(|op| {
+                let fifo = matches!(op, Op::Unlink { path } if path == "special/fifo");
+                model.apply(op).is_ok() && fifo
+            })
+        })
+        .count();
+    assert!(deleted > 0);
 }
