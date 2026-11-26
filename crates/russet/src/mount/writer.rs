@@ -29,8 +29,8 @@ use russet_core::check::Created;
 use russet_core::device::ReadWrite;
 use russet_core::ondisk::catalog::{PRIV_DIR_INO_NUM, SYMLINK_EA_NAME, TYPE_DIR_REC, TYPE_INODE};
 use russet_core::{
-    BlockDevice, CacheSizes, DirCursor, DirEntry, FileDevice, Inode, InodeId, Volume, VolumeKey,
-    WritableDevice,
+    BlockDevice, CacheSizes, DirCursor, DirEntry, FileDevice, FileKind, Inode, InodeId, Volume,
+    VolumeKey, WritableDevice,
 };
 use russet_write::commit::{DeviceJournal, Options, Session};
 use russet_write::ops::{self, AttrChange, RenameOptions, SessionCreated, XattrChange};
@@ -75,6 +75,8 @@ pub enum Kind<'a> {
 struct OpenHandles {
     readers: u32,
     writers: u32,
+    /// The attributes of an open directory displaced by rename.
+    detached_directory: Option<Box<Inode>>,
 }
 
 impl OpenHandles {
@@ -175,7 +177,7 @@ struct State {
     created: SessionCreated,
     first_change: Option<Instant>,
     last_change: Option<Instant>,
-    /// Open file handles on session creations, by inode.
+    /// Open file and directory handles, by inode.
     handles: HashMap<InodeId, OpenHandles>,
     /// Files retained in the APFS private directory after unlink or replacement.
     unlinked: HashSet<InodeId>,
@@ -308,10 +310,16 @@ impl Writer {
         )
     }
 
-    /// The inode `id`, when the open transaction has touched it, with the size and
-    /// times of data written since the last commit.
+    /// The inode `id` from the open transaction, or from a retained directory handle.
     pub fn staged_inode(&self, id: InodeId) -> Option<Result<Inode, Errno>> {
         let state = self.lock();
+        if let Some(directory) = state
+            .handles
+            .get(&id)
+            .and_then(|handles| handles.detached_directory.as_deref())
+        {
+            return Some(Ok(directory.clone()));
+        }
         let tx = state
             .tx
             .as_ref()
@@ -460,7 +468,7 @@ impl Writer {
             .ok_or(Errno::EIO)?;
         self.changed(state)?;
         if let Kind::File { writing, .. } = kind {
-            state.open_file(id, writing)?;
+            state.count_open(id, writing)?;
         }
         Ok(inode)
     }
@@ -519,7 +527,17 @@ impl Writer {
         let state = &mut *state;
         state.begin()?;
         let tx = state.tx.as_mut().ok_or(Errno::EIO)?;
-        let keep_target = !no_replace && has_open_entry(tx, &state.handles, new_parent, new_name)?;
+        let open_target = if no_replace {
+            None
+        } else {
+            open_entry(tx, &state.handles, new_parent, new_name)?
+        };
+        let directory = open_target
+            .as_ref()
+            .filter(|entry| entry.kind == FileKind::Dir)
+            .map(|entry| inode(tx, entry.id)?.ok_or(Errno::EIO))
+            .transpose()?;
+        let now = now();
         let moved = ops::rename(
             &state.session,
             tx,
@@ -528,9 +546,9 @@ impl Writer {
             (new_parent, new_name.as_bytes()),
             RenameOptions {
                 no_replace,
-                keep_target,
+                keep_target: open_target.is_some() && directory.is_none(),
             },
-            now(),
+            now,
         )
         .map_err(op_errno)?;
         if let Some(moved) = moved {
@@ -538,6 +556,14 @@ impl Writer {
                 .touched
                 .extend([old_parent.0, new_parent.0, moved.inode.0]);
             state.touched.extend(moved.replaced.map(|id| id.0));
+            if let Some(mut directory) = directory
+                && moved.replaced == Some(directory.id)
+                && let Some(handles) = state.handles.get_mut(&directory.id)
+            {
+                directory.nlink = 0;
+                directory.ctime_ns = i64::try_from(now).unwrap_or(i64::MAX);
+                handles.detached_directory = Some(Box::new(directory));
+            }
             if moved.retained
                 && let Some(id) = moved.replaced
             {
@@ -665,7 +691,22 @@ impl Writer {
         {
             return Err(Errno::ENOENT);
         }
-        state.open_file(id, writing)
+        state.count_open(id, writing)
+    }
+
+    pub fn open_directory(&self, id: InodeId) -> Result<(), Errno> {
+        let mut state = self.lock();
+        let directory = match &state.tx {
+            Some(tx) => inode(tx, id)?.ok_or(Errno::ENOENT)?,
+            None => self.reader().inode(id).map_err(|err| match err {
+                russet_core::Error::NotFound => Errno::ENOENT,
+                _ => Errno::EIO,
+            })?,
+        };
+        if directory.kind != FileKind::Dir {
+            return Err(Errno::ENOTDIR);
+        }
+        state.count_open(id, false)
     }
 
     pub fn release(&self, id: InodeId, writing: bool) {
@@ -887,6 +928,11 @@ impl Writer {
             Err(err) => {
                 // What was staged is gone: the kernel must forget the names it was told
                 // of and the attributes it cached for the touched inodes.
+                for &id in &state.touched {
+                    if let Some(handles) = state.handles.get_mut(&InodeId(id)) {
+                        handles.detached_directory = None;
+                    }
+                }
                 let touched = std::mem::take(&mut state.touched).into_iter().collect();
                 self.forget(names.into_iter().collect(), touched);
                 state.lost = true;
@@ -923,7 +969,7 @@ impl Writer {
 }
 
 impl State {
-    fn open_file(&mut self, id: InodeId, writing: bool) -> Result<(), Errno> {
+    fn count_open(&mut self, id: InodeId, writing: bool) -> Result<(), Errno> {
         let n = self.handles.entry(id).or_default().count(writing);
         *n = n.checked_add(1).ok_or(Errno::EMFILE)?;
         Ok(())
@@ -952,7 +998,7 @@ impl State {
                 retained: false,
                 deferred: false,
             })
-        } else if has_open_entry(tx, &self.handles, parent, name)? {
+        } else if open_entry(tx, &self.handles, parent, name)?.is_some() {
             ops::unlink_open(
                 &self.session,
                 tx,
@@ -1149,18 +1195,18 @@ fn op_errno(err: ops::Error) -> Errno {
     Errno::from_i32(err.errno())
 }
 
-fn has_open_entry(
+fn open_entry(
     tx: &Txn,
     handles: &HashMap<InodeId, OpenHandles>,
     dir: InodeId,
     name: &OsStr,
-) -> Result<bool, Errno> {
+) -> Result<Option<DirEntry>, Errno> {
     if handles.is_empty() {
-        return Ok(false);
+        return Ok(None);
     }
     Ok(ops::lookup_entry(tx, dir, name.as_bytes())
         .map_err(op_errno)?
-        .is_some_and(|entry| handles.contains_key(&entry.id)))
+        .filter(|entry| handles.contains_key(&entry.id)))
 }
 
 /// The entries of `dir` after `after` in the transaction's catalog, with the cursors
