@@ -455,6 +455,12 @@ impl<D: WritableDevice + 'static> Session<D> {
                 "data reservations and streamed writes differ",
             ));
         }
+        let next_allocation = match &self.allocation {
+            Some(allocation) if !prepared.data_retired.is_empty() => Some(Arc::new(
+                allocation.with_retired_data(&prepared.data_retired)?,
+            )),
+            allocation => allocation.clone(),
+        };
         let layout = Layout::read(&self.current)?;
         let current = self.current.blocks().read_object(
             layout.descriptor.superblock(),
@@ -585,6 +591,8 @@ impl<D: WritableDevice + 'static> Session<D> {
         self.current = candidate.into_container();
         self.mount.mark_durable();
         self.created.extend(created);
+        // The data this commit retired may leave the queue two transactions on.
+        self.allocation = next_allocation;
         self.latest = Some(prepared.container_superblock);
         Ok(CommitReport {
             xid: prepared.xid,

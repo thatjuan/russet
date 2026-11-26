@@ -210,18 +210,23 @@ impl Queue {
     }
 
     /// A record can be released only as a whole. Split a retirement where it
-    /// crosses from the initial checkpoint's allocations into session allocations.
+    /// crosses from the initial checkpoint's allocations into session allocations or
+    /// retired data, the transaction's own beside the session's.
     pub fn append_main(
         &mut self,
         xid: u64,
         runs: &Runs,
         source: &QueueSource,
-        session: Option<&SessionAllocation>,
+        session: Option<(&SessionAllocation, &Runs)>,
     ) -> Result<(), Error> {
-        let Some(session) = session else {
+        let Some((session, data)) = session else {
             return self.append(xid, runs, source);
         };
-        self.append_runs(xid, session.split_retirements(runs).into_iter(), source)
+        self.append_runs(
+            xid,
+            session.split_retirements(runs, data).into_iter(),
+            source,
+        )
     }
 
     fn append_runs(
