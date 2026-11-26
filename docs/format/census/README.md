@@ -74,6 +74,21 @@ macOS 26 and macOS 27 wrote the same catalog and document-id changes. Addresses,
 | [docid-swap](docid-swap.md) | `renamex_np(a/new, a/file, RENAME_SWAP), a/file having a document id` | not in the note; the id stays with the name |
 | [docid-replace](docid-replace.md) | `NSFileManager replaceItemAtURL a/file with a/new, a/file having a document id` | not in the note; as docid-rename-over, attributes copied |
 
+## Hard links to special nodes
+
+On macOS 27 and 26, the first extra link to a FIFO, socket, character device or block device uses the same sibling records as a [regular file](link.md). The original and new directory entries each carry a sibling-id field with flag `XF_DO_NOT_COPY`. Their sibling links hold the exact parent and name, and their sibling maps both point to the one inode. The new entry carries the node's type. The inode's link count goes from 1 to 2, with the original name still primary. A device keeps its `INO_EXT_TYPE_RDEV` field and flags, `02 00 00 03` for character device 3,2 and `05 00 00 01` for block device 1,5.
+
+Removing the original name removes its sibling link and map. The inode's primary name and parent follow the surviving name, which keeps its sibling records at one link. Renaming the primary name preserves its sibling id and updates the sibling link and inode name. The volume counts the inode once in `num_other_fsobjects` until the last unlink, which removes the inode and the final sibling records and decrements the count.
+
+The plain and encrypted captures on 2026-11-26 agree on these catalog changes. Seven encrypted cases began with different checksum and free-queue counters on the two releases. In each case the changes to those counters agree. Both states of every capture passed `fsck_apfs -n -W -l` and `russet check`.
+
+| Node | Link | Unlink original name | Unlink last name | Rename primary name |
+|---|---|---|---|---|
+| FIFO | [Plain](link-fifo.md), [encrypted](enc-link-fifo.md) | [Plain](unlink-linked-fifo.md), [encrypted](enc-unlink-linked-fifo.md) | [Plain](unlink-last-fifo.md), [encrypted](enc-unlink-last-fifo.md) | [Plain](rename-link-fifo.md), [encrypted](enc-rename-link-fifo.md) |
+| Socket | [Plain](link-socket.md), [encrypted](enc-link-socket.md) | [Plain](unlink-linked-socket.md), [encrypted](enc-unlink-linked-socket.md) | [Plain](unlink-last-socket.md), [encrypted](enc-unlink-last-socket.md) | [Plain](rename-link-socket.md), [encrypted](enc-rename-link-socket.md) |
+| Character device | [Plain](link-chardev.md), [encrypted](enc-link-chardev.md) | [Plain](unlink-linked-chardev.md), [encrypted](enc-unlink-linked-chardev.md) | [Plain](unlink-last-chardev.md), [encrypted](enc-unlink-last-chardev.md) | [Plain](rename-link-chardev.md), [encrypted](enc-rename-link-chardev.md) |
+| Block device | [Plain](link-blockdev.md), [encrypted](enc-link-blockdev.md) | [Plain](unlink-linked-blockdev.md), [encrypted](enc-unlink-linked-blockdev.md) | [Plain](unlink-last-blockdev.md), [encrypted](enc-unlink-last-blockdev.md) | [Plain](rename-link-blockdev.md), [encrypted](enc-rename-link-blockdev.md) |
+
 ## A directory's link count
 
 macOS 27.2.1 and 26.6.2 report a directory's `st_nlink` on APFS as its number of entries plus two, files and symlinks counted with subdirectories: three files give 5, two files and two subdirectories 6, and an empty directory 2. Both releases gave the same answers before and after a remount, and after a subdirectory was renamed from one directory into another the source went down by one and the destination up by one. That is the inode's `nchildren` plus two, which the catalog stores, so the count needs no walk of the directory. [harness/experiments/dir-nlink/](../../../harness/experiments/dir-nlink/) made the directories and recorded `lstat` and `stat -f %l`, in its `results/`.
