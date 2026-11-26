@@ -1,0 +1,41 @@
+macOS 27.2.1
+
+base: 1034 object-map mappings, outside the catalog []
+  catalog: {"height": 3, "key_count": 40047, "node_count": 1034, "nodes_found": 1034, "leaf_keys_found": 40047, "nodes_per_level": {"2": 1, "1": 8, "0": 1025}, "root": {"oid": 1028, "level": 2, "keys": 8}, "single_child_index_nodes": [], "empty_nodes": [], "separators_unlike_first_child": []}
+  extentref: {"height": 1, "key_count": 12, "node_count": 1, "nodes_found": 1, "leaf_keys_found": 12, "nodes_per_level": {"0": 1}, "root": {"oid": 1927, "level": 0, "keys": 12}, "single_child_index_nodes": [], "empty_nodes": [], "separators_unlike_first_child": []}
+  omap: {"height": 2, "key_count": 1034, "node_count": 12, "nodes_found": 12, "leaf_keys_found": 1034, "nodes_per_level": {"1": 1, "0": 11}, "root": {"oid": 2317, "level": 1, "keys": 11}, "single_child_index_nodes": [], "empty_nodes": [], "separators_unlike_first_child": []}
+
+index: 502 object-map mappings, outside the catalog []
+  catalog: {"height": 3, "key_count": 20047, "node_count": 502, "nodes_found": 502, "leaf_keys_found": 20047, "nodes_per_level": {"2": 1, "1": 5, "0": 496}, "root": {"oid": 1028, "level": 2, "keys": 5}, "single_child_index_nodes": [], "empty_nodes": [], "separators_unlike_first_child": []}
+  extentref: {"height": 1, "key_count": 12, "node_count": 1, "nodes_found": 1, "leaf_keys_found": 12, "nodes_per_level": {"0": 1}, "root": {"oid": 1927, "level": 0, "keys": 12}, "single_child_index_nodes": [], "empty_nodes": [], "separators_unlike_first_child": []}
+  omap: {"height": 2, "key_count": 502, "node_count": 8, "nodes_found": 8, "leaf_keys_found": 502, "nodes_per_level": {"1": 1, "0": 7}, "root": {"oid": 284, "level": 1, "keys": 7}, "single_child_index_nodes": [], "empty_nodes": [], "separators_unlike_first_child": []}
+
+root: 1 object-map mappings, outside the catalog []
+  catalog: {"height": 1, "key_count": 47, "node_count": 1, "nodes_found": 1, "leaf_keys_found": 47, "nodes_per_level": {"0": 1}, "root": {"oid": 1028, "level": 0, "keys": 47}, "single_child_index_nodes": [], "empty_nodes": [], "separators_unlike_first_child": []}
+  extentref: {"height": 1, "key_count": 12, "node_count": 1, "nodes_found": 1, "leaf_keys_found": 12, "nodes_per_level": {"0": 1}, "root": {"oid": 1927, "level": 0, "keys": 12}, "single_child_index_nodes": [], "empty_nodes": [], "separators_unlike_first_child": []}
+  omap: {"height": 2, "key_count": 1, "node_count": 2, "nodes_found": 2, "leaf_keys_found": 1, "nodes_per_level": {"1": 1, "0": 1}, "root": {"oid": 283, "level": 1, "keys": 1}, "single_child_index_nodes": [283], "empty_nodes": [], "separators_unlike_first_child": []}
+
+pair: 1024 object-map mappings, outside the catalog []
+  catalog: {"height": 3, "key_count": 42012, "node_count": 1024, "nodes_found": 1024, "leaf_keys_found": 42012, "nodes_per_level": {"2": 1, "1": 9, "0": 1014}, "root": {"oid": 1028, "level": 2, "keys": 9}, "single_child_index_nodes": [], "empty_nodes": [], "separators_unlike_first_child": []}
+  extentref: {"height": 1, "key_count": 0, "node_count": 1, "nodes_found": 1, "leaf_keys_found": 0, "nodes_per_level": {"0": 1}, "root": {"oid": 267, "level": 0, "keys": 0}, "single_child_index_nodes": [], "empty_nodes": [267], "separators_unlike_first_child": []}
+  omap: {"height": 2, "key_count": 1024, "node_count": 13, "nodes_found": 13, "leaf_keys_found": 1024, "nodes_per_level": {"1": 1, "0": 12}, "root": {"oid": 322, "level": 1, "keys": 12}, "single_child_index_nodes": [], "empty_nodes": [], "separators_unlike_first_child": []}
+
+single: 48 object-map mappings, outside the catalog []
+  catalog: {"height": 2, "key_count": 2012, "node_count": 48, "nodes_found": 48, "leaf_keys_found": 2012, "nodes_per_level": {"1": 1, "0": 47}, "root": {"oid": 1028, "level": 1, "keys": 47}, "single_child_index_nodes": [], "empty_nodes": [], "separators_unlike_first_child": []}
+  extentref: {"height": 1, "key_count": 0, "node_count": 1, "nodes_found": 1, "leaf_keys_found": 0, "nodes_per_level": {"0": 1}, "root": {"oid": 267, "level": 0, "keys": 0}, "single_child_index_nodes": [], "empty_nodes": [267], "separators_unlike_first_child": []}
+  omap: {"height": 2, "key_count": 48, "node_count": 2, "nodes_found": 2, "leaf_keys_found": 48, "nodes_per_level": {"1": 1, "0": 1}, "root": {"oid": 334, "level": 1, "keys": 1}, "single_child_index_nodes": [334], "empty_nodes": [], "separators_unlike_first_child": []}
+
+base -> index
+  catalog: {"removed": 532, "removed_by_level": {"0": 529, "1": 3}, "added": 0, "kept": 502, "kept_same_block": 317, "leaves_that_grew": [1353, 1385, 1452, 1491, 1521, 1522, 1525, 1612, 1622, 1643, 1665, 1689, 1694, 1704, 1709, 1769, 1772, 1773, 1806, 1809, 1817, 1832, 1848, 1857, 1858, 1861, 1867, 1879, 1880, 1885, 1891, 1904, 1911, 1923, 1924, 1928, 1931, 1933, 1935, 1938, 1941, 1943, 1956, 1958, 1959, 1960, 1969, 1978, 1980, 1981, 1988, 1990, 1992, 1993, 1994, 1997, 1998, 2008, 2010, 2013, 2023, 2025, 2030, 2032, 2035, 2038, 2040, 2041, 2043, 2055, 2059, 2060], "level_changes": {}}
+  extentref: {"removed": 0, "removed_by_level": {}, "added": 0, "kept": 1, "kept_same_block": 1, "leaves_that_grew": [], "level_changes": {}}
+  omap: {"removed": 12, "removed_by_level": {"0": 11, "1": 1}, "added": 8, "kept": 0, "kept_same_block": 0, "leaves_that_grew": [], "level_changes": {}}
+
+index -> root
+  catalog: {"removed": 501, "removed_by_level": {"0": 496, "1": 5}, "added": 0, "kept": 1, "kept_same_block": 0, "leaves_that_grew": [1028], "level_changes": {"1028": [2, 0]}}
+  extentref: {"removed": 0, "removed_by_level": {}, "added": 0, "kept": 1, "kept_same_block": 1, "leaves_that_grew": [], "level_changes": {}}
+  omap: {"removed": 7, "removed_by_level": {"0": 7}, "added": 1, "kept": 1, "kept_same_block": 1, "leaves_that_grew": [], "level_changes": {"284": [1, 0]}}
+
+pair -> single
+  catalog: {"removed": 976, "removed_by_level": {"0": 967, "1": 9}, "added": 0, "kept": 48, "kept_same_block": 46, "leaves_that_grew": [], "level_changes": {"1028": [2, 1]}}
+  extentref: {"removed": 0, "removed_by_level": {}, "added": 0, "kept": 1, "kept_same_block": 1, "leaves_that_grew": [], "level_changes": {}}
+  omap: {"removed": 13, "removed_by_level": {"1": 1, "0": 12}, "added": 2, "kept": 0, "kept_same_block": 0, "leaves_that_grew": [], "level_changes": {}}
