@@ -357,3 +357,28 @@ fn a_sweep_deletes_most_of_the_largest_directory_before_its_sequence() {
 fn apply_all_ops(model: &mut Model, ops: &[Op]) -> bool {
     ops.iter().all(|op| model.apply(op).is_ok())
 }
+
+#[test]
+fn step_c_truncates_a_compressed_file_to_zero_and_refuses_other_changes() {
+    let (_, compressed) = manifests()
+        .into_iter()
+        .find(|(n, _)| n == "compressed.manifest.json")
+        .unwrap();
+    let mut model = Model::from_manifest(&compressed, Step::C).unwrap();
+    let ops = [
+        r#"{"op":"truncate","path":"aa-zlib/text-3k","size":5}"#,
+        r#"{"op":"write","path":"aa-zlib/text-3k","offset":0,"len":1,"seed":1}"#,
+        r#"{"op":"truncate","path":"aa-zlib/text-3k","size":0}"#,
+        r#"{"op":"truncate","path":"ditto/text-3k","size":0}"#,
+    ];
+    use Errno::*;
+    // ditto/text-3k is not compressed, so it is an ordinary pre-existing file.
+    assert_eq!(
+        apply_all(&mut model, &ops),
+        [Err(EPERM), Err(EPERM), Ok(()), Err(EPERM)]
+    );
+    let id = model.resolve("aa-zlib/text-3k").unwrap();
+    let node = model.node(id).unwrap();
+    assert_eq!(node.flags & 0x20, 0);
+    assert!(matches!(&node.kind, russet_model::Kind::File(c) if c.size() == 0));
+}

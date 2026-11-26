@@ -2,6 +2,23 @@
 
 `truncate a/inline and a/fork to 0, LZVN`, on the baseline of [harness/guest/census-op.sh](../../../harness/guest/census-op.sh), by `harness/census.sh`.
 
+## Against WRITE-DESIGN.md
+
+The baseline adds two files made with `aa extract -afsc lzvn -afsc-all`, as the `compressed` fixture's are: `a/inline`, 3 KiB of text whose compressed form fits in `com.apple.decmpfs` (type 7), and `a/fork`, 200 KiB compressed into a resource fork (type 8). Truncating each to zero changes metadata alone, as [WRITE-DESIGN.md](../../WRITE-DESIGN.md#streams-shared-blocks-and-compression) expects, but the file it leaves is not quite the empty file the design described. On both files:
+
+- `com.apple.decmpfs` goes: for `a/inline` an attribute stream, with its extent and physical record, for `a/fork` a 16-byte embedded header. `a/fork`'s `com.apple.ResourceFork` goes with its stream.
+- `UF_COMPRESSED`, `INODE_HAS_UNCOMPRESSED_SIZE` and `uncompressed_size` clear as in a rewrite ([compressed-append-lzvn](compressed-append-lzvn.md)), and `a/fork` swaps `INODE_HAS_RSRC_FORK` for `INODE_NO_RSRC_FORK`.
+- The inode gains a data stream of size 0, with no extents, whose `total_bytes_written` is the old uncompressed size, and a stream-id record with one reference. An ordinary file macOS creates empty has neither ([create](create.md)).
+- Nothing is decoded, and no data block is written.
+
+## Against russet's writer
+
+`harness/census-russet.sh` truncated both files with `russet_write::ops::truncate` on a copy of each release's baseline, and `russet census --compare` set its census against macOS's (2026-11-26). The records and fields matched, apart from addresses, xids, checksums and times, except these, the same on both releases:
+
+- The write generation counter advances once on russet's side and by several steps on macOS's. Nothing checks it.
+- macOS allocated and freed one more block than russet, with the same net `alloc_count`.
+- `modified_by[0]`, the container superblock's `counters[0]` and the space manager's free count and main queue differ as for every russet commit ([create](create.md), [unlink-fifo](unlink-fifo.md)).
+
 ## What macOS wrote
 
 macOS 26 changed the same records and fields, to the same values, as macOS 27.
