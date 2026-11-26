@@ -183,11 +183,13 @@ Measured on 2026-11-25 with `bench/write.sh` on the same machine, through a read
 | `cp -r` of 100,000 files of 1 to 8 KiB, files/s | 677 | 65,607 |
 | 4 KiB files, each written and `fsync`'d, files/s | 210 | |
 
+On an encrypted volume, measured on 2026-11-26 the same way beside a plain image at the same commit, a 4 GiB file was written at 266 MiB/s against 310 and read at 2,514 MiB/s against 3,039. Small files and `fsync` were level with the plain image's ([step B gate](docs/gates/step-b.md#write-benchmark)).
+
 The runs were within 1% of each other for sequential writes and within 4% for small files; the `fsync` figure ranged from 183 to 217. On the machine's other NVMe drives, a RAID 1 of QLC SSDs, sustained writing exhausts their SLC cache, and direct sequential writes to them fell from 2,000 to under 250 MiB/s within a quarter of an hour, which is why the benchmark ran on the SN770 ([step A gate](docs/gates/step-a.md#write-benchmark)).
 
 ## What is unproven
 
-macOS 27 made the committed fixtures. The round-trip harness also tested volumes written by macOS 26.6.2 (25G83). Both that release and macOS 27.2.1 (26B131) are on the write design's tested list. [Write design](docs/WRITE-DESIGN.md#what-a-read-write-mount-accepts). Writing passed its first gate on both releases: a million fuzzed operation sequences, 1,000 round trips with macOS on each, and every crash state of the one- and two-operation workloads ([step A gate](docs/gates/step-a.md)).
+macOS 27 made the committed fixtures. The round-trip harness also tested volumes written by macOS 26.6.2 (25G83). Both that release and macOS 27.2.1 (26B131) are on the write design's tested list. [Write design](docs/WRITE-DESIGN.md#what-a-read-write-mount-accepts). Writing passed its first gate on both releases: a million fuzzed operation sequences, 1,000 round trips with macOS on each, and every crash state of the one- and two-operation workloads ([step A gate](docs/gates/step-a.md)). The same gate passed on one-key encrypted volumes, where macOS also appended to and rewrote russet's files, and no crash state held plaintext ([step B gate](docs/gates/step-b.md)).
 
 These have not been tried on a real specimen:
 
