@@ -27,4 +27,9 @@ for out in "$results"/*/*; do
 	[[ -f $out/passphrase ]] && unlock=(--passphrase-file "$out/passphrase")
 	"$russet" census "${unlock[@]}" --compare "$out/census.json" "$out/before.img" "$out/russet.img" |
 		tee "$out/russet-compare.txt"
+	if [[ -f $out/russet-open.img ]]; then
+		printf '%s\n' 'Before the last close:'
+		"$russet" census "${unlock[@]}" --compare "$out/census-open.json" "$out/before.img" "$out/russet-open.img" |
+			tee "$out/russet-compare-open.txt"
+	fi
 done

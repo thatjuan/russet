@@ -291,97 +291,115 @@ fn links_and_renames_keep_the_sibling_records_macos_writes() {
     }
 }
 
-/// Gives inode `id` document id `doc`, as a field before its name, without the index
-/// entry macOS would add: enough for the refusals, which come before any index edit.
-fn give_document_id(tx: &mut Txn, id: InodeId, doc: u32) {
-    use russet_core::catalog::key_header;
-    use russet_core::ondisk::catalog::{
-        INO_EXT_TYPE_DOCUMENT_ID, InodeVal, TYPE_INODE, XField, XfBlob,
-    };
-    use zerocopy::{FromBytes, IntoBytes};
-
-    let key = key_header(id.0, TYPE_INODE);
-    let value = tx.catalog().get(&key).unwrap().unwrap().value.unwrap();
-    let (head, fields) = InodeVal::read_from_prefix(&value).unwrap();
-    let (blob, rest) = XfBlob::read_from_prefix(fields).unwrap();
-    let count = usize::from(blob.num_exts.get());
-    let (headers, data) = <[XField]>::ref_from_prefix_with_elems(rest, count).unwrap();
-    let mut out = head.as_bytes().to_vec();
-    let field = XField {
-        x_type: INO_EXT_TYPE_DOCUMENT_ID,
-        x_flags: 0x22,
-        x_size: 4.into(),
-    };
-    let blob = XfBlob {
-        num_exts: (blob.num_exts.get() + 1).into(),
-        used_data: (blob.used_data.get() + 8).into(),
-    };
-    out.extend_from_slice(blob.as_bytes());
-    out.extend_from_slice(field.as_bytes());
-    for h in headers {
-        out.extend_from_slice(h.as_bytes());
-    }
-    out.extend_from_slice(&doc.to_le_bytes());
-    out.extend_from_slice(&[0; 4]);
-    out.extend_from_slice(data);
-    tx.catalog_mut().replace(&key, Some(out)).unwrap();
-}
-
-/// The replacements the docid census did not cover are refused: a directory with a
-/// document id, and ids on both files when the target survives by another link
-/// (docs/format/document-ids.md). A plain rename of a file with an id goes ahead.
 #[test]
-fn uncaptured_replacements_involving_document_ids_are_refused() {
-    let image = Image::new("document-id", "plain-ci");
-    let session = image.session();
-    let mut tx = image.begin(&session);
-    let (files, links) = (find(&tx, "files"), find(&tx, "links"));
-    let mut staged = Vec::new();
-    let refused = |result: Result<_, ops::Error>| {
-        assert_eq!(result.err().map(|e| e.errno()), Some(libc::EOPNOTSUPP));
-    };
+fn replacing_renames_preserve_a_directory_document_id() {
+    for template in ["docid-100", "enc-docid-100"] {
+        let image = Image::new("tracked-directory", template);
+        let mut session = image.session();
+        let mut tx = image.begin(&session);
+        let tracked = find(&tx, "empty");
+        let doc = image.volume().inode(tracked).unwrap().document_id.unwrap();
+        let mut staged = Vec::new();
+        ops::mkdir(&mut tx, &mut staged, ROOT, b"plain", 0o755, NOW).unwrap();
+        for (from, to) in [(b"empty", b"moved"), (b"moved", b"plain")] {
+            ops::rename(
+                &session,
+                &mut tx,
+                &mut staged,
+                (ROOT, from),
+                (ROOT, to),
+                false,
+                NOW,
+            )
+            .unwrap();
+        }
+        commit_created(&mut session, tx, &staged);
+        assert_eq!(
+            image.volume().inode(tracked).unwrap().document_id,
+            Some(doc)
+        );
 
-    let tracked = ops::mkdir(&mut tx, &mut staged, files, b"tracked", 0o755, NOW).unwrap();
-    ops::mkdir(&mut tx, &mut staged, files, b"plain", 0o755, NOW).unwrap();
-    give_document_id(&mut tx, tracked, 3);
-    let (tracked_name, plain_name): (&[u8], &[u8]) = (b"tracked", b"plain");
-    for (from, to) in [(tracked_name, plain_name), (plain_name, tracked_name)] {
-        let result = ops::rename(
+        let mut tx = image.begin(&session);
+        let replacement = ops::mkdir(&mut tx, &mut staged, ROOT, b"new", 0o755, NOW).unwrap();
+        ops::rename(
             &session,
             &mut tx,
             &mut staged,
-            (files, from),
-            (files, to),
+            (ROOT, b"new"),
+            (ROOT, b"plain"),
             false,
             NOW,
+        )
+        .unwrap();
+        commit_created(&mut session, tx, &staged);
+        assert_eq!(
+            image.volume().inode(replacement).unwrap().document_id,
+            Some(doc)
         );
-        refused(result);
+        session.close_clean().unwrap();
     }
+}
 
-    let (source, target) = (find(&tx, "files/size-0"), find(&tx, "files/size-1"));
-    ops::link(&session, &mut tx, &mut staged, target, links, b"twin", NOW).unwrap();
-    give_document_id(&mut tx, source, 4);
-    give_document_id(&mut tx, target, 5);
-    let result = ops::rename(
-        &session,
-        &mut tx,
-        &mut staged,
-        (files, b"size-0"),
-        (files, b"size-1"),
-        false,
-        NOW,
-    );
-    refused(result);
-    ops::rename(
-        &session,
-        &mut tx,
-        &mut staged,
-        (files, b"size-0"),
-        (files, b"kept"),
-        false,
-        NOW,
-    )
-    .unwrap();
+#[test]
+fn a_document_id_stays_with_a_surviving_link_and_goes_at_last_unlink() {
+    use russet_core::ondisk::catalog::UF_TRACKED;
+
+    for template in ["docid-100", "enc-docid-100"] {
+        let image = Image::new("tracked-link", template);
+        let mut session = image.session();
+        let mut tx = image.begin(&session);
+        let (files, a, b) = (
+            find(&tx, "files"),
+            find(&tx, "links/a"),
+            find(&tx, "links/b"),
+        );
+        let (source, target) = (find(&tx, "files/size-0"), find(&tx, "links/a/file"));
+        let before = image.volume();
+        let (source_doc, target_doc) = (
+            before.inode(source).unwrap().document_id.unwrap(),
+            before.inode(target).unwrap().document_id.unwrap(),
+        );
+        rename(&session, &mut tx, (files, b"size-0"), (a, b"file"));
+        commit(&mut session, tx);
+        let replaced = image.volume();
+        assert_eq!(
+            replaced.inode(source).unwrap().document_id,
+            Some(source_doc)
+        );
+        assert_eq!(
+            replaced.inode(target).unwrap().document_id,
+            Some(target_doc)
+        );
+
+        let mut tx = image.begin(&session);
+        let mut staged = Vec::new();
+        ops::link(&session, &mut tx, &mut staged, target, b, b"twin", NOW).unwrap();
+        ops::unlink(&session, &mut tx, &mut staged, b, b"file", NOW).unwrap();
+        commit(&mut session, tx);
+        assert_eq!(
+            image.volume().inode(target).unwrap().document_id,
+            Some(target_doc)
+        );
+
+        let mut tx = image.begin(&session);
+        let open = ops::unlink_open(&session, &mut tx, &mut staged, b, b"twin", NOW).unwrap();
+        assert!(open.retained);
+        commit(&mut session, tx);
+        let orphan = image.volume().inode(target).unwrap();
+        assert_eq!(
+            (
+                orphan.nlink,
+                orphan.document_id,
+                orphan.bsd_flags & UF_TRACKED
+            ),
+            (0, None, 0)
+        );
+
+        let mut tx = image.begin(&session);
+        ops::reap_unlinked(&session, &mut tx, &mut staged, target, NOW).unwrap();
+        commit(&mut session, tx);
+        session.close_clean().unwrap();
+    }
 }
 
 /// Mode, times and, when the mount stores them, owner and group change on an inode from

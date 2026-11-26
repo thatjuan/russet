@@ -19,6 +19,11 @@ The hexadecimal portion of the private name is the inode identifier in lowercase
 without leading zeroes. The link count excludes that private entry. The original
 parent and name are historical once the link count is zero, and can be reused.
 
+A tracked file loses its document-id field, `UF_TRACKED` and its index entry in the
+checkpoint that adds the private name. The plain and encrypted captures include the
+checkpoint before the last close. [Open unlink with a document id](census/docid-unlink-open.md),
+[encrypted capture](census/enc-docid-unlink-open.md).
+
 After russet committed an unlink with a descriptor still open, killing its server
 and keeper left a checkpoint with the private entry and no original name.
 `fsck_apfs -n -W` accepted it on macOS 27.2.1 and 26.6.2. A normal writable

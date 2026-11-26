@@ -48,8 +48,7 @@ build() {
 		python3 "$here/content.py" small "$root" --case-pair
 		;;
 	docid-100)
-		# plain-cs-100 with document ids on some files (content.py --tracked), for the
-		# round trips of #186.
+		# plain-cs-100 with document ids on files and a directory (content.py --tracked).
 		udif 100m Scratch "$img"
 		attach "$img"
 		replace_volume APFSX DocId100

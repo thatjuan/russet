@@ -3,6 +3,7 @@
 # it with newfs_apfs, mounts it read-write and lays down the baseline below, unmounts and
 # keeps a copy (before.img); then mounts it again, performs <op>, unmounts and keeps that
 # (after.img). Both, and fsck_apfs output for each, go in ~/census/<op>/.
+# docid-unlink-open also copies the committed checkpoint while the descriptor is open.
 #
 # The baseline, under the volume root:
 #   .fseventsd/no_log   so that macOS keeps no event log on the volume
@@ -79,11 +80,18 @@ ops() {
 		docid-rename-over    mv a/new a/file, replacing a/file, which has a document id
 		docid-rename-source  mv a/file a/empty, a/file having a document id
 		docid-rename-both    mv a/file a/empty, both having document ids
+		docid-rename-both-linked  rename a/empty over a/file, both tracked and a/file linked at b/twin
+		docid-rename-dir    rename tracked a/dir over untracked a/newdir
+		docid-rename-dir-over  rename untracked a/newdir over tracked a/dir
+		docid-rename-dir-within  rename tracked a/dir to unused a/renamed
+		docid-rename-dir-both  rename tracked a/dir over tracked a/newdir
 		docid-swap     renamex_np(a/new, a/file, RENAME_SWAP), a/file having a document id
 		docid-replace  NSFileManager replaceItemAtURL a/file with a/new, a/file having a document id
 		docid-rename-linked  mv a/new a/file, a/file having a document id and a second link, b/twin
 		docid-rename-open    mv a/new a/file, a/file having a document id and held open
 		docid-unlink   rm a/file, which has a document id
+		docid-unlink-linked  unlink tracked a/file, which also has the name b/twin
+		docid-unlink-open  unlink tracked a/file with an open descriptor, then close it
 		docid-two      chflags UF_TRACKED a/empty, a/file having a document id already
 		enc-create     : > a/new, on an encrypted volume
 		enc-mkfifo     mkfifo a/newfifo, on an encrypted volume
@@ -95,6 +103,13 @@ ops() {
 		enc-docid-rename-over    mv a/new a/file, a/file having a document id, on an encrypted volume
 		enc-docid-rename-linked  as docid-rename-linked, on an encrypted volume
 		enc-docid-unlink rm a/file, which has a document id, on an encrypted volume
+		enc-docid-rename-both-linked  as docid-rename-both-linked, on an encrypted volume
+		enc-docid-rename-dir  as docid-rename-dir, on an encrypted volume
+		enc-docid-rename-dir-over  as docid-rename-dir-over, on an encrypted volume
+		enc-docid-rename-dir-within  as docid-rename-dir-within, on an encrypted volume
+		enc-docid-rename-dir-both  as docid-rename-dir-both, on an encrypted volume
+		enc-docid-unlink-linked  as docid-unlink-linked, on an encrypted volume
+		enc-docid-unlink-open  as docid-unlink-open, on an encrypted volume
 	OPS
 }
 
@@ -168,9 +183,31 @@ perform() {
 	mkfifo) sudo mkfifo "$m/a/newfifo" ;;
 	docid-set) tracked "$m/a/file" ;;
 	docid-two) tracked "$m/a/empty" ;;
-	docid-unlink) sudo rm "$m/a/file" ;;
+	docid-unlink | docid-unlink-linked) sudo rm "$m/a/file" ;;
+	docid-unlink-open)
+		# Clone the backing image at a committed checkpoint while the file is still open.
+		sudo /usr/bin/python3 - "$m/a/file" "$image" "$out/open.img" <<-'PY'
+			import fcntl, os, subprocess, sys
+			path, image, copy = sys.argv[1:]
+			with open(path, "rb") as file:
+			    os.unlink(path)
+			    assert file.read() == b"hello\n"
+			    fcntl.fcntl(file, fcntl.F_FULLFSYNC)
+			    subprocess.run(["cp", "-c", image, copy], check=True)
+		PY
+		;;
 	docid-rename-over | docid-rename-linked) sudo mv -f "$m/a/new" "$m/a/file" ;;
 	docid-rename-source | docid-rename-both) sudo mv -f "$m/a/file" "$m/a/empty" ;;
+	docid-rename-both-linked) sudo mv -f "$m/a/empty" "$m/a/file" ;;
+	docid-rename-dir | docid-rename-dir-over | docid-rename-dir-within | docid-rename-dir-both)
+		local from=dir to=newdir
+		case $op in
+		docid-rename-dir-over) from=newdir to=dir ;;
+		docid-rename-dir-within) to=renamed ;;
+		esac
+		# mv would move the source inside an existing directory instead.
+		sudo /usr/bin/python3 -c 'import os, sys; os.rename(*sys.argv[1:])' "$m/a/$from" "$m/a/$to"
+		;;
 	docid-rename-open)
 		# Holds a/file open across the rename, as an editor with the document open does.
 		sudo /usr/bin/python3 -c 'import os, sys; fd = os.open(sys.argv[2], os.O_RDONLY); os.rename(sys.argv[1], sys.argv[2]); os.close(fd)' "$m/a/new" "$m/a/file"
@@ -219,7 +256,7 @@ compressed() {
 	rm -rf "$tmp"
 }
 
-# tracked <path>: set UF_TRACKED (0x40) on a file, for which APFS gives it a document id.
+# tracked <path>: set UF_TRACKED (0x40), which makes APFS assign a document id.
 tracked() {
 	sudo /usr/bin/python3 -c 'import os, sys; p = sys.argv[1]; os.chflags(p, os.stat(p).st_flags | 0x40)' "$1"
 }
@@ -252,8 +289,18 @@ baseline() {
 		sudo sh -c 'printf "new\n" > "$1/a/new"' _ "$m"
 		if [[ $op == docid-rename-linked ]]; then sudo ln "$m/a/file" "$m/b/twin"; fi
 		;;
-	docid-rename-source | docid-unlink | docid-two) tracked "$m/a/file" ;;
+	docid-rename-source | docid-unlink | docid-unlink-open | docid-two) tracked "$m/a/file" ;;
 	docid-rename-both) tracked "$m/a/file" && tracked "$m/a/empty" ;;
+	docid-rename-both-linked | docid-unlink-linked)
+		tracked "$m/a/file"
+		sudo ln "$m/a/file" "$m/b/twin"
+		if [[ $op == docid-rename-both-linked ]]; then tracked "$m/a/empty"; fi
+		;;
+	docid-rename-dir | docid-rename-dir-over | docid-rename-dir-within | docid-rename-dir-both)
+		tracked "$m/a/dir"
+		if [[ $op != docid-rename-dir-within ]]; then sudo mkdir "$m/a/newdir"; fi
+		if [[ $op == docid-rename-dir-both ]]; then tracked "$m/a/newdir"; fi
+		;;
 	write-clone-source | write-last-sharer | write-last-clone | truncate-clone | truncate-clone-zero | truncate-clone-grow)
 		bytes 12401 | sudo dd of="$m/a/file" bs=4096 status=none
 		sudo cp -c "$m/a/file" "$m/a/clone"
@@ -291,6 +338,20 @@ unlock() {
 		grep -q "is not locked" <<<"$err" || { echo "$err" >&2; return 1; }
 }
 
+# check <name>: run fsck_apfs on a captured checkpoint without mounting it.
+check() {
+	local container checkpoint="$out/$1.img"
+	container=$("$here/attach.sh" "$checkpoint")
+	[[ -z $passphrase ]] || unlock "${container}s1"
+	local status=0
+	"$here/fsck.sh" "$container" >"$out/$1.fsck.txt" 2>&1 || status=$?
+	"$here/detach.sh" "$checkpoint"
+	if [[ $status != 0 ]]; then
+		cat "$out/$1.fsck.txt" >&2
+		return "$status"
+	fi
+}
+
 # step <name> <function>: mount, run the function on the mount point, unmount, keep a copy.
 step() {
 	local container mnt
@@ -301,12 +362,10 @@ step() {
 	sync
 	"$here/detach.sh" "$image"
 	cp -c "$image" "$out/$1.img"
-	container=$("$here/attach.sh" "$image")
-	[[ -z $passphrase ]] || unlock "${container}s1"
-	"$here/fsck.sh" "$container" >"$out/$1.fsck.txt" 2>&1 || { cat "$out/$1.fsck.txt" >&2; exit 1; }
-	"$here/detach.sh" "$image"
+	check "$1"
 }
 step before baseline
 step after perform
+if [[ $op == docid-unlink-open ]]; then check open; fi
 rm "$image"
 echo "$out"

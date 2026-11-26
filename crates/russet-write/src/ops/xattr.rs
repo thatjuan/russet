@@ -3,9 +3,8 @@
 
 use russet_core::check::WrittenAttribute;
 use russet_core::ondisk::catalog::{
-    CRYPTO_SW_ID, DECMPFS_EA_NAME, FileExtentVal, PHYSICAL_EXTENT_NEW, PRIV_DIR_INO_NUM,
-    PhysicalExtentVal, RESOURCE_FORK_EA_NAME, TYPE_FILE_EXTENT, TYPE_PHYSICAL_EXTENT,
-    XATTR_DATA_STREAM, XattrDstream,
+    CRYPTO_SW_ID, DECMPFS_EA_NAME, FileExtentVal, PHYSICAL_EXTENT_NEW, PhysicalExtentVal,
+    RESOURCE_FORK_EA_NAME, TYPE_FILE_EXTENT, TYPE_PHYSICAL_EXTENT, XATTR_DATA_STREAM, XattrDstream,
 };
 use sha2::{Digest, Sha256};
 
@@ -180,23 +179,7 @@ fn stream<D: WritableDevice + 'static>(
     if logical != blocks {
         return Err(Error::Corrupt("attribute stream reservation"));
     }
-    let private = key_header(PRIV_DIR_INO_NUM, TYPE_INODE);
-    let mut dir = tx
-        .catalog()
-        .get(&private)?
-        .and_then(|r| r.value)
-        .ok_or(Error::Corrupt("private directory"))?;
-    let (raw, _) =
-        InodeVal::mut_from_prefix(&mut dir).map_err(|_| Error::Corrupt("private directory"))?;
-    raw.mod_time = now.into();
-    raw.change_time = now.into();
-    raw.write_generation_counter = raw
-        .write_generation_counter
-        .get()
-        .checked_add(2)
-        .ok_or(Error::Overflow)?
-        .into();
-    tx.catalog_mut().replace(&private, Some(dir))?;
+    super::names::touch_private_directory(tx, now)?;
     let head = XattrVal {
         flags: XATTR_STREAM_FLAGS.into(),
         xdata_len: (size_of::<XattrDstream>() as u16).into(),

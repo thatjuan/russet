@@ -15,7 +15,7 @@ Raw APFS images made on macOS 27.2.1 (26B131), each with a manifest of what it h
 | `plain-ci-1g` | 1 GiB | 0 | `PlainCI1G`, case-insensitive | | as `plain-ci`; for the stage 1 soak, whose 500 rounds would reach the free-space floor of a 100 MiB image |
 | `enc-new-1g` | 1 GiB | 0 | `EncNew1G`, encrypted when created | `test-passphrase-7` (hint `hint`) | as `enc-new`; for the stage 1 soak |
 | `compressed` | 100 MiB | 0 | `Compressed`, case-insensitive | | compression matrix |
-| `docid-100` | 100 MiB | 0 | `DocId100`, case-sensitive | | as `plain-cs-100`, with document ids on six files: `files/size-0`, `files/size-1`, `files/size-4097`, `modes/0644`, `xattrs/small` and the hard-linked `links/a/file` |
+| `docid-100` | 100 MiB | 0 | `DocId100`, case-sensitive | | as `plain-cs-100`, with document ids on `files/size-0`, `files/size-1`, `files/size-4097`, `modes/0644`, `xattrs/small`, the hard-linked `links/a/file` and the `empty` directory |
 | `enc-docid-100` | 100 MiB | 0 | `EncDocId100`, case-sensitive, encrypted when created | `test-passphrase-8` (hint `hint`) | as `docid-100`, plus `marker.txt` |
 | `multi` | 1.2 GiB, sparse | 0 | `MultiCI`, `MultiCS` (case-sensitive) and `MultiEnc` (encrypted when created), indexes 0 to 2 | `test-passphrase-3` for `MultiEnc` | small matrix in each, plus `Case.txt` and `case.txt` in `MultiCS` and `marker.txt` in `MultiEnc` |
 | `snapshots` (not made yet) | 60 MiB | 0 | `Snapshots`, case-insensitive | | snapshots `snap-a` and `snap-b`; see below |

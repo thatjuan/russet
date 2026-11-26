@@ -77,10 +77,9 @@ for template in plain-ci enc-new-100; do
 	OPS
 done
 
-# Renames over and of files with document ids, and an unlink of one, on docid-100 (#186) and its
-# encrypted twin, enc-docid-100 (#195):
-# an editor's save over files/size-1, a save over the linked links/a/file, whose other
-# name gives up the id, ids on both, a tracked source over an untracked target.
+# Renames and unlinks of tracked files and directories on docid-100 and enc-docid-100.
+# Include editor saves, a replacement where both ids exist and the target survives by
+# another link, and an unlink committed before the last descriptor closes (#186, #195, #196).
 for template in docid-100 enc-docid-100; do
 	case_image "$template" "metadata-$template" <<-'OPS'
 		{"op":"create","path":"files/save","mode":420}
@@ -92,7 +91,19 @@ for template in docid-100 enc-docid-100; do
 		{"op":"commit"}
 		{"op":"rename","from":"modes/0644","to":"files/size-0"}
 		{"op":"rename","from":"files/size-4097","to":"xattrs/big"}
+		{"op":"link","from":"xattrs/small","to":"xattrs/small-twin"}
+		{"op":"rename","from":"files/size-1","to":"xattrs/small"}
+		{"op":"link","from":"xattrs/small-twin","to":"xattrs/last"}
+		{"op":"unlink","path":"xattrs/small-twin"}
+		{"op":"open","path":"xattrs/small"}
 		{"op":"unlink","path":"xattrs/small"}
+		{"op":"commit"}
+		{"op":"close","handle":0}
+		{"op":"mkdir","path":"target-dir","mode":493}
+		{"op":"rename","from":"empty","to":"moved-dir"}
+		{"op":"rename","from":"moved-dir","to":"target-dir"}
+		{"op":"mkdir","path":"replacement-dir","mode":493}
+		{"op":"rename","from":"replacement-dir","to":"target-dir"}
 	OPS
 done
 

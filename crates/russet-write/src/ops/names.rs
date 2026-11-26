@@ -65,10 +65,9 @@ impl From<bool> for RenameOptions {
 /// (`docs/format/census/rename-*.md`). A linked entry keeps its sibling id, and its
 /// sibling link follows it; the inode's own parent and name follow only its primary
 /// entry. A replaced target loses its name as by `unlink`. Renaming an entry to itself,
-/// or to another name of its inode, returns `None`. A file replacing one with a document
-/// id takes the id unless it has its own, as macOS does (docs/format/document-ids.md);
-/// a directory with an id, and ids on both with the target surviving by another link,
-/// are refused, not having been captured.
+/// or to another name of its inode, returns `None`. A file or directory replacing one
+/// with a document id takes the id unless it has its own. When both files have ids, the
+/// target keeps its id if another hard link remains (docs/format/document-ids.md).
 pub fn rename<D: WritableDevice + 'static>(
     session: &Session<D>,
     tx: &mut Txn,
@@ -115,20 +114,6 @@ pub fn rename<D: WritableDevice + 'static>(
                 return Err(Error::NotPermitted);
             }
             check_removal(&target.inode, source.inode.kind == FileKind::Dir)?;
-            // The shapes the docid census covers (docs/format/census/docid-*.md): a file
-            // replacing one, the target linked or not, the source with an id or the
-            // target. A directory with an id, or ids on both with the target surviving
-            // by another link, are not captured.
-            let (source_id, target_id) = (document_id(&source)?, document_id(&target)?);
-            let directory = source.inode.kind == FileKind::Dir;
-            let surviving = target.inode.kind != FileKind::Dir && target.inode.nlink > 1;
-            if (directory && (source_id.is_some() || target_id.is_some()))
-                || (source_id.is_some() && target_id.is_some() && surviving)
-            {
-                return Err(Error::Unverified(
-                    "replacing a name involving a document id",
-                ));
-            }
             Some(target)
         }
         None => None,
@@ -162,10 +147,9 @@ pub fn rename<D: WritableDevice + 'static>(
         value.extend_from_slice(raw.as_bytes());
         value.extend_from_slice(old_fields);
     }
-    // A file replacing one with a document id takes it, and UF_TRACKED, unless it has
-    // its own (docs/format/census/docid-rename-over.md).
+    // The replacement takes the target's document id and UF_TRACKED if it has no id.
     let inherited = match &target {
-        Some(target) if document_id(&source)?.is_none() => document_id(target)?,
+        Some(target) if source.inode.document_id.is_none() => document_id(target)?,
         _ => None,
     };
     if let Some(field) = &inherited {
@@ -214,7 +198,11 @@ pub fn rename<D: WritableDevice + 'static>(
                 edited.changes.relinked.insert(target.inode.id.0);
                 None
             } else {
-                retire_entry(&mut edited, target, keep_target, now)?
+                let retained = retire_entry(&mut edited, target, keep_target, now)?;
+                if target.inode.kind == FileKind::Dir {
+                    touch_private_directory(&mut edited, now)?;
+                }
+                retained
             };
             // A target that survives by another link gives up the id it hands on, so
             // that one inode holds it; one held open until its last close gave it up
@@ -878,6 +866,28 @@ pub(super) fn inode_value(tx: &Txn, id: InodeId) -> Result<Vec<u8>, Error> {
         .ok_or(Error::NotFound)
 }
 
+/// Updates the private directory's times and advances its generation twice, as in the
+/// directory replacement and streamed attribute censuses.
+pub(super) fn touch_private_directory(tx: &mut Txn, now: u64) -> Result<(), Error> {
+    let mut value = inode_value(tx, PRIVATE).map_err(|err| match err {
+        Error::NotFound => Error::Corrupt("private directory"),
+        err => err,
+    })?;
+    let (raw, _) =
+        InodeVal::mut_from_prefix(&mut value).map_err(|_| Error::Corrupt("private directory"))?;
+    raw.mod_time = now.into();
+    raw.change_time = now.into();
+    raw.write_generation_counter = raw
+        .write_generation_counter
+        .get()
+        .checked_add(2)
+        .ok_or(Error::Overflow)?
+        .into();
+    tx.catalog_mut()
+        .replace(&key_header(PRIVATE.0, TYPE_INODE), Some(value))?;
+    Ok(())
+}
+
 fn update_parent(tx: &mut Txn, id: InodeId, delta: i32, now: u64) -> Result<Inode, Error> {
     let mut value = inode_value(tx, id)?;
     let (dir, _) =
@@ -946,8 +956,8 @@ fn retire_entry(
         return Err(Error::NotFile);
     }
     let id = entry.inode.id;
-    // Retired until its last close, the inode gives up its document id now: macOS
-    // left none on a replaced file once it was closed (docs/format/document-ids.md).
+    // A tracked file gives up its id in the same checkpoint that adds its private name
+    // (docs/format/census/docid-unlink-open.md).
     let mut value = match entry.inode.document_id {
         Some(_) => with_document_id(&entry.value, None)?,
         None => entry.value.clone(),
