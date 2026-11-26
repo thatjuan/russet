@@ -79,6 +79,62 @@ pub fn generate_from_subset(
         .collect()
 }
 
+/// A step C workload that empties B-tree index nodes: a run of the largest directory's
+/// files and symlinks, deleted in name order with a commit after each hundred, then
+/// `length` operations as `generate_from_subset` draws them. The run starts at the
+/// directory's first name or ends at its last and covers half of its entries or more,
+/// so the catalog loses whole leaves of directory entries and of inode records, the
+/// latter in the order a fixture made them.
+pub fn generate_sweep(
+    model: &Model,
+    seed: u64,
+    length: usize,
+    operations: &[Operation],
+) -> Vec<Op> {
+    let mut rng = Rng(seed ^ SWEEP);
+    let largest = model
+        .paths()
+        .into_iter()
+        .chain([(String::new(), ROOT)])
+        .filter_map(|(path, id)| match &model.node(id)?.kind {
+            Kind::Dir(entries) => Some((entries.len(), path, entries)),
+            _ => None,
+        })
+        .max_by_key(|(len, _, _)| *len);
+    let mut ops = Vec::new();
+    if let Some((_, dir, entries)) = largest {
+        let names: Vec<_> = entries
+            .values()
+            .filter(|e| {
+                model
+                    .node(e.node)
+                    .is_some_and(|n| matches!(n.kind, Kind::File(_) | Kind::Symlink(_)))
+            })
+            .map(|e| join(&dir, &e.name))
+            .collect();
+        let count = names.len();
+        let take = count / 2 + usize::try_from(rng.below(count as u64 / 2 + 1)).unwrap_or(0);
+        let start = if rng.chance(50) { 0 } else { count - take };
+        for (i, path) in names.into_iter().skip(start).take(take).enumerate() {
+            if i > 0 && i % 100 == 0 {
+                ops.push(Op::Commit);
+            }
+            ops.push(Op::Unlink { path });
+        }
+        ops.push(Op::Commit);
+    }
+    let mut after = model.clone();
+    for op in &ops {
+        // The result is the model's business; the generator only follows the state.
+        let _ = after.apply(op);
+    }
+    ops.extend(generate_from_subset(&after, seed, length, operations));
+    ops
+}
+
+/// Sets the sweep's own stream apart from the sequence drawn after it.
+const SWEEP: u64 = 0x5_eeb5;
+
 /// SplitMix64: the state steps by `GOLDEN`, so neighbouring seeds give unrelated
 /// streams.
 struct Rng(u64);

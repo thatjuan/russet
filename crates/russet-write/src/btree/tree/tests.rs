@@ -500,7 +500,12 @@ fn removing_the_last_record_detaches_the_leaf_and_fixes_the_separator() {
         key: Kind::Catalog.key(1),
         value: Some(vec![2; 20]),
     };
-    let mut tree = indexed(&disk, Kind::Catalog, &[vec![a.clone()], vec![b.clone()]]);
+    let c = Record {
+        key: Kind::Catalog.key(2),
+        value: Some(vec![3; 20]),
+    };
+    let leaves = [vec![a.clone()], vec![b.clone()], vec![c.clone()]];
+    let mut tree = indexed(&disk, Kind::Catalog, &leaves);
     tree.remove(&a.key).unwrap();
     assert_eq!(
         tree.removed_nodes().collect::<Vec<_>>(),
@@ -510,7 +515,49 @@ fn removing_the_last_record_detaches_the_leaf_and_fixes_the_separator() {
         tree.changed_nodes().map(|n| n.id()).collect::<Vec<_>>(),
         [tree.root()]
     );
-    disk.check(&tree, Kind::Catalog, &BTreeMap::from([(b.key, b.value)]));
+    let expected = BTreeMap::from([(b.key, b.value), (c.key, c.value)]);
+    disk.check(&tree, Kind::Catalog, &expected);
+}
+
+#[test]
+fn a_catalog_root_takes_the_place_of_its_lone_child_and_an_object_map_root_keeps_it() {
+    for kind in [Kind::Catalog, Kind::Omap] {
+        let all = records(kind, 6);
+        let group = |i: usize| vec![vec![all[i].clone()], vec![all[i + 1].clone()]];
+        let disk = Image::new();
+        let mut tree = two_indexes(&disk, kind, &[group(0), group(2), group(4)]);
+        let mut expected: BTreeMap<_, _> = all
+            .iter()
+            .map(|r| (r.key.clone(), r.value.clone()))
+            .collect();
+        // Emptying the last two index nodes leaves the root one child, the first.
+        for i in 2..6 {
+            tree.remove(&all[i].key).unwrap();
+            expected.remove(&all[i].key);
+            disk.check(&tree, kind, &expected);
+        }
+        let removed: Vec<_> = tree.removed_nodes().map(|n| n.oid).collect();
+        match kind {
+            // The first index node (oid 200) goes into the root, which keeps its leaves.
+            Kind::Catalog => {
+                assert_eq!(removed, [200, 203, 204, 205, 206, 207, 208]);
+                assert_eq!((tree.height(), tree.info().node_count.get()), (2, 3));
+            }
+            _ => {
+                assert_eq!(removed, [203, 204, 205, 206, 207, 208]);
+                assert_eq!((tree.height(), tree.info().node_count.get()), (3, 4));
+            }
+        }
+        // One leaf left: the catalog's root becomes that leaf.
+        tree.remove(&all[1].key).unwrap();
+        expected.remove(&all[1].key);
+        disk.check(&tree, kind, &expected);
+        let height = match kind {
+            Kind::Catalog => 1,
+            _ => 3,
+        };
+        assert_eq!(tree.height(), height, "{kind:?}");
+    }
 }
 
 /// A tree of three levels over `groups`: the root, one index node for each group, and

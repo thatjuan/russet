@@ -352,6 +352,7 @@ impl MutTree {
 
     /// Removes an existing record. A node the removal empties is detached, and so is
     /// each ancestor that detaching leaves empty; an emptied root becomes an empty leaf.
+    /// In a virtual tree a root left with one child takes that child's place.
     pub fn remove(&mut self, key: &[u8]) -> Result<(), Error> {
         self.edit(key, Edit::Remove)
     }
@@ -483,6 +484,9 @@ impl MutTree {
             ..Plan::default()
         };
         self.edit_node(self.root, key, edit, &mut plan)?;
+        if self.storage == Storage::Virtual {
+            self.collapse_root(&mut plan)?;
+        }
         let mut lengths = self.lengths.clone();
         let mut info = self.info;
         if let Some(old) = plan.old {
@@ -536,6 +540,37 @@ impl MutTree {
         self.info = info;
         self.lengths = lengths;
         Ok(())
+    }
+
+    /// Pulls a root's only child into it while the child's entries fit there, as
+    /// macOS does with the catalog (`docs/format/empty-parents.md`): the root keeps its
+    /// identifier and takes the child's level and entries, and the child goes. Object
+    /// maps, which macOS leaves with a lone child, and the other physical trees keep it.
+    fn collapse_root(&self, plan: &mut Plan) -> Result<(), Error> {
+        loop {
+            let Some(root) = plan.changed.get(&self.root) else {
+                return Ok(());
+            };
+            let ([only], 1..) = (root.entries.as_slice(), root.level) else {
+                return Ok(());
+            };
+            let child = only.child()?;
+            let entries = match plan.changed.get(&child) {
+                Some(node) => node.clone(),
+                None => self.node(child)?,
+            };
+            let pulled = TreeNode {
+                level: entries.level,
+                toc_len: root.toc_len,
+                entries: entries.entries,
+            };
+            if !self.fits(&pulled, true)? {
+                return Ok(());
+            }
+            plan.changed.remove(&child);
+            plan.removed.push(child);
+            plan.changed.insert(self.root, pulled);
+        }
     }
 
     fn branch(&self, node: &TreeNode, key: &[u8]) -> usize {
