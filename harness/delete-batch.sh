@@ -44,9 +44,9 @@ case_image plain-ci delete-ordinary \
 	open:files/size-4097 unlink:files/size-4097 commit close:0 \
 	unlink:sparse/8m-hole unlink:symlinks/dangling rmdir:empty \
 	unlink:xattrs/big unlink:rsrc/file unlink:links/a/file unlink:clones/original commit \
-	unlink:clones/clone
+	unlink:clones/clone unlink:special/fifo
 case_image plain-cs-100 delete-sharing \
-	unlink:clones/diverged unlink:links/a/file commit unlink:links/b/file
+	unlink:clones/diverged unlink:links/a/file commit unlink:links/b/file unlink:special/fifo
 case_image compressed delete-compressed \
 	unlink:aa-lzvn/text-3k unlink:aa-lzvn/text-5m unlink:aa-zlib/text-3k unlink:aa-zlib/text-5m
 

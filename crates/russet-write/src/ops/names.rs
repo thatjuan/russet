@@ -168,7 +168,7 @@ pub fn rename<D: WritableDevice + 'static>(
     }))
 }
 
-/// Removes one name of a regular file or symlink.
+/// Removes one name of a regular file, symlink or special file.
 pub fn unlink<D: WritableDevice + 'static>(
     session: &Session<D>,
     tx: &mut Txn,
@@ -532,14 +532,23 @@ fn update_links(
     Ok(())
 }
 
+/// Whether an entry of `inode`'s kind may go by `rmdir` (`directory`) or `unlink`. The
+/// special kinds are those whose unlink the census covers (`docs/format/census/`).
 fn check_removal(inode: &Inode, directory: bool) -> Result<(), Error> {
     match (directory, inode.kind) {
         (true, FileKind::Dir) if inode.nlink != 2 => Err(Error::NotEmpty),
         (true, FileKind::Dir) => Ok(()),
         (true, _) => Err(Error::NotDirectory),
         (false, FileKind::Dir) => Err(Error::NotFile),
-        (false, FileKind::File | FileKind::Symlink) => Ok(()),
-        (false, _) => Err(Error::NotPermitted),
+        (
+            false,
+            FileKind::File
+            | FileKind::Symlink
+            | FileKind::Fifo
+            | FileKind::Socket
+            | FileKind::CharDev
+            | FileKind::BlockDev,
+        ) => Ok(()),
     }
 }
 
@@ -687,9 +696,12 @@ fn delete_inode(tx: &mut Txn, entry: &Entry) -> Result<(), Error> {
     if inode.kind != FileKind::File || inode.nlink != 0 {
         let counters = tx.volume_counters_mut();
         let count = match inode.kind {
+            FileKind::File => &mut counters.files,
             FileKind::Dir => &mut counters.directories,
             FileKind::Symlink => &mut counters.symlinks,
-            _ => &mut counters.files,
+            FileKind::Fifo | FileKind::Socket | FileKind::CharDev | FileKind::BlockDev => {
+                &mut counters.other_objects
+            }
         };
         *count = count.checked_sub(1).ok_or(Error::Overflow)?;
     }

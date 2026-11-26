@@ -1,5 +1,5 @@
-//! Applies russet's own create, mkdir and symlink to the baselines `harness/census.sh`
-//! leaves, so that `harness/census-russet.sh` can compare russet's census of each with
+//! Applies russet's own create, mkdir and symlink, and its unlink of each special file,
+//! to the baselines `harness/census.sh` leaves, so that `harness/census-russet.sh` can compare russet's census of each with
 //! macOS's. Ignored unless `RUSSET_CENSUS` names the census results
 //! (`target/harness/census`).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
@@ -32,10 +32,15 @@ fn apply(dir: &Path, op: &str) {
         .as_nanos() as u64;
     let mut staged = Vec::new();
     match op {
-        "create" => ops::create(&mut tx, &mut staged, a, b"new", 0o644, now),
-        "mkdir" => ops::mkdir(&mut tx, &mut staged, a, b"newdir", 0o755, now),
-        "symlink" => ops::symlink(&mut tx, &mut staged, a, b"newlink", b"file", now),
-        op => panic!("no such op {op}"),
+        "create" => ops::create(&mut tx, &mut staged, a, b"new", 0o644, now).map(drop),
+        "mkdir" => ops::mkdir(&mut tx, &mut staged, a, b"newdir", 0o755, now).map(drop),
+        "symlink" => ops::symlink(&mut tx, &mut staged, a, b"newlink", b"file", now).map(drop),
+        op => match op.strip_prefix("unlink-") {
+            Some(name) => {
+                ops::unlink(&session, &mut tx, &mut staged, a, name.as_bytes(), now).map(drop)
+            }
+            None => panic!("no such op {op}"),
+        },
     }
     .unwrap();
     let prepared = session.prepare(tx, now).unwrap();
@@ -45,13 +50,24 @@ fn apply(dir: &Path, op: &str) {
     std::fs::remove_file(rollback_path(&image)).unwrap();
 }
 
+/// The census operations russet performs, as `harness/guest/census-op.sh` names them.
+const OPS: [&str; 7] = [
+    "create",
+    "mkdir",
+    "symlink",
+    "unlink-fifo",
+    "unlink-socket",
+    "unlink-chardev",
+    "unlink-blockdev",
+];
+
 #[test]
 #[ignore = "needs RUSSET_CENSUS, the results of harness/census.sh"]
-fn russet_performs_each_census_creation() {
+fn russet_performs_each_census_operation() {
     let root = std::env::var_os("RUSSET_CENSUS").expect("RUSSET_CENSUS");
     for vm in std::fs::read_dir(&root).unwrap() {
         let vm = vm.unwrap().path();
-        for op in ["create", "mkdir", "symlink"] {
+        for op in OPS {
             let dir = vm.join(op);
             if dir.join("before.img").exists() {
                 apply(&dir, op);

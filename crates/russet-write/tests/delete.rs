@@ -186,3 +186,45 @@ fn the_first_delete_stamps_the_volume_and_preserves_fsevents() {
     std::fs::remove_file(image).unwrap();
     std::fs::remove_file(journal).unwrap();
 }
+
+#[test]
+fn unlinking_a_preexisting_fifo_lowers_the_other_objects_count() {
+    let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("fifo");
+    std::fs::create_dir_all(&dir).unwrap();
+    let image = dir.join("plain-ci.img");
+    std::fs::copy(common::fixture("plain-ci"), &image).unwrap();
+    let journal = russet_write::commit::rollback_path(&image);
+    let _ = std::fs::remove_file(&journal);
+
+    let mut session = Session::open_image(&image).unwrap();
+    let before = open_volume(session.committed().clone(), None);
+    let special = before.lookup(ROOT, b"special").unwrap().unwrap().id;
+    let fifo = before.lookup(special, b"fifo").unwrap().unwrap().id;
+    let mut tx = session.begin().unwrap();
+    let mut staged = Vec::new();
+    let error = ops::rmdir(&session, &mut tx, &mut staged, special, b"fifo", NOW).unwrap_err();
+    assert_eq!(error.errno(), libc::ENOTDIR);
+    assert_eq!(
+        ops::unlink(&session, &mut tx, &mut staged, special, b"fifo", NOW).unwrap(),
+        fifo
+    );
+    let prepared = session.prepare(tx, NOW).unwrap();
+    session.commit(prepared, &staged, &[]).unwrap();
+    let after = open_volume(session.committed().clone(), None);
+    assert!(after.lookup(special, b"fifo").unwrap().is_none());
+    assert!(after.inode(fifo).is_err());
+    let (old, new) = (before.superblock(), after.superblock());
+    assert_eq!(
+        new.num_other_fsobjects.get() + 1,
+        old.num_other_fsobjects.get()
+    );
+    assert_eq!(new.num_files.get(), old.num_files.get());
+    // A directory's nlink is its children plus two.
+    assert_eq!(after.inode(special).unwrap().nlink, 2);
+    let report = check::full(session.committed(), &[]);
+    assert!(report.is_clean(), "{report:?}");
+    session.close_clean().unwrap();
+    drop((before, after, session));
+    std::fs::remove_file(image).unwrap();
+    std::fs::remove_file(journal).unwrap();
+}

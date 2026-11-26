@@ -331,16 +331,16 @@ impl Model {
         self.step >= Step::D || self.nodes.get(&id).is_some_and(|n| n.created)
     }
 
-    /// The manifest exposes the BSD dataless flag. Private directory and purge
-    /// records are covered by the actual writer and the on-disk fixture tests.
+    /// Whether the session may delete the object: from step C anything but a dataless
+    /// one, before it only what the session created. The manifest exposes the BSD
+    /// dataless flag. Private directory and purge records are covered by the actual
+    /// writer and the on-disk fixture tests.
     fn may_remove(&self, id: NodeId) -> bool {
         self.nodes.get(&id).is_some_and(|node| {
             if self.step >= Step::D {
                 return true;
             }
-            !matches!(node.kind, Kind::Fifo)
-                && node.flags & 0x4000_0000 == 0
-                && (self.step >= Step::C || node.created)
+            node.flags & 0x4000_0000 == 0 && (self.step >= Step::C || node.created)
         })
     }
 

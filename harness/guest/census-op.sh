@@ -12,9 +12,10 @@
 #   a/dir/              empty
 #   b/                  empty
 #
-# Every <op> acts on that baseline; `ops` lists them. Three add to it first: unlink-linked
-# gives a/file a second link, b/twin; write-cloned makes a/clone, a clone of a/file. Commands
-# run through sudo, since the volume's root belongs to root.
+# Every <op> acts on that baseline; `ops` lists them. Some add to it first: unlink-linked
+# gives a/file a second link, b/twin; write-cloned makes a/clone, a clone of a/file; each
+# unlink of a special file makes that file, a/fifo, a/socket, a/chardev or a/blockdev.
+# Commands run through sudo, since the volume's root belongs to root.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 
@@ -41,6 +42,10 @@ ops() {
 		write-cloned   1 byte at offset 0 of a/clone, a clone of a/file
 		rmdir          rmdir a/dir
 		link           ln a/file b/hardlink
+		unlink-fifo    rm a/fifo, a FIFO
+		unlink-socket  rm a/socket, a Unix-domain socket
+		unlink-chardev rm a/chardev, a character device node 3, 2
+		unlink-blockdev rm a/blockdev, a block device node 1, 5
 	OPS
 }
 
@@ -74,6 +79,7 @@ perform() {
 	write-cloned) bytes 1 | sudo dd of="$m/a/clone" conv=notrunc status=none ;;
 	rmdir) sudo rmdir "$m/a/dir" ;;
 	link) sudo ln "$m/a/file" "$m/b/hardlink" ;;
+	unlink-*) sudo rm "$m/a/${op#unlink-}" ;;
 	esac
 }
 
@@ -90,6 +96,12 @@ baseline() {
 	case $op in
 	unlink-linked) sudo ln "$m/a/file" "$m/b/twin" ;;
 	write-cloned) sudo cp -c "$m/a/file" "$m/a/clone" ;;
+	unlink-fifo) sudo mkfifo "$m/a/fifo" ;;
+	unlink-socket)
+		sudo /usr/bin/python3 -c 'import socket, sys; socket.socket(socket.AF_UNIX).bind(sys.argv[1])' "$m/a/socket"
+		;;
+	unlink-chardev) sudo mknod "$m/a/chardev" c 3 2 ;;
+	unlink-blockdev) sudo mknod "$m/a/blockdev" b 1 5 ;;
 	esac
 }
 

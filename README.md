@@ -125,7 +125,7 @@ russet unmount ~/mnt
 Writing works on image files.
 
 - A mount can create files, directories and symlinks. On what it created, it can write, truncate, `chmod`, `touch`, rename (also over another file it created), and set and remove extended attributes of up to 3,804 bytes.
-- A mount can unlink regular files and symlinks and remove empty directories, including pre-existing entries. Deletion returns `EPERM` for objects under directory statistics, special files, and dataless or purgeable objects. An unlink whose cleanup exceeds one checkpoint returns `ENOSPC`.
+- A mount can unlink regular files, symlinks, FIFOs, sockets and device nodes and remove empty directories, including pre-existing entries. Deletion returns `EPERM` for objects under directory statistics and for dataless or purgeable objects. An unlink whose cleanup exceeds one checkpoint returns `ENOSPC`.
 - Other changes to pre-existing entries return `EPERM`, as do creating hard links, device nodes or FIFOs, `fallocate` and `copy_file_range`.
 - New files are stored with owner and group 99, which macOS shows as whoever looks. A `chown` of them succeeds and changes nothing.
 - An encrypted volume is written once it is unlocked with its password, as for a read-only mount, if it is encrypted in software with one key, as "APFS (Encrypted)" volumes are. New data and catalog nodes are encrypted as macOS encrypts them, and the keybags are never changed.
