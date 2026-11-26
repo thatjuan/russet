@@ -8,7 +8,7 @@ use rayon::prelude::*;
 use russet_model::Op;
 use russet_opfuzz::crash::Recorded;
 use russet_opfuzz::{Case, Fixture, Outcome, Suite};
-use russet_write::crash::RunReport;
+use russet_write::crash::{ReleaseReport, RunReport};
 use russet_write::device::{Log, Op as DeviceOp};
 
 #[derive(Parser)]
@@ -424,16 +424,27 @@ fn crash_gate(
         workloads
             .par_iter()
             .enumerate()
-            .map(|(i, ops)| (i, suite.crash(fixture, ops, delete)))
+            .map(|(i, ops)| {
+                let run = suite
+                    .crash(fixture, ops, delete)
+                    .and_then(|(recorded, reports)| {
+                        let release = suite.crash_release(fixture, &recorded)?;
+                        Ok((recorded, reports, release))
+                    });
+                (i, run)
+            })
             .collect()
     });
     let mut total = Totals::default();
+    let mut order = ReleaseReport::default();
     let mut errors = 0;
     for (i, result) in results {
         match result {
-            Ok((recorded, reports)) => {
+            Ok((recorded, reports, release)) => {
                 total.add(&reports);
-                if reports.iter().any(|r| r.failed != 0) {
+                let breach = release.breaches.first().cloned();
+                order = order.combine(release);
+                if reports.iter().any(|r| r.failed != 0) || breach.is_some() {
                     let dir = out.join(format!("{}-{i}", fixture.name()));
                     std::fs::create_dir_all(&dir)?;
                     recorded
@@ -442,10 +453,11 @@ fn crash_gate(
                     let saved = SavedCrash { fixture, recorded };
                     let file = std::fs::File::create(dir.join("recorded.json"))?;
                     serde_json::to_writer_pretty(file, &saved)?;
+                    let why = breach.unwrap_or_else(|| first_failure(&reports));
                     eprintln!(
                         "workload {i} failed, saved in {}: {}",
                         dir.display(),
-                        first_failure(&reports).lines().next().unwrap_or_default()
+                        why.lines().next().unwrap_or_default()
                     );
                 }
             }
@@ -460,7 +472,15 @@ fn crash_gate(
         fixture.name(),
         start.elapsed().as_secs_f64()
     );
-    if total.failed != 0 || errors != 0 {
+    println!(
+        "{}: release order over {} commits: {} blocks released, {} reused, {} breaches",
+        fixture.name(),
+        order.commits,
+        order.released,
+        order.reused,
+        order.breaches.len()
+    );
+    if total.failed != 0 || errors != 0 || !order.breaches.is_empty() {
         return Err("crash states failed".into());
     }
     Ok(())

@@ -7,7 +7,7 @@ repository.workspace = true
 description = "Writes APFS volumes: the layers between the writer and the medium"
 
 [features]
-crash = ["dep:memchr", "dep:rayon", "dep:russet-model"]
+crash = ["dep:memchr", "dep:rayon", "dep:russet-model", "russet-core/crash"]
 
 [dependencies]
 libc = "0.2"

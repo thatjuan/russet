@@ -174,6 +174,15 @@ impl Suite {
         Ok((recorded, reports))
     }
 
+    /// The release order of `recorded`'s session on `fixture`, proved over its log.
+    pub fn crash_release(
+        &self,
+        fixture: Fixture,
+        recorded: &crash::Recorded,
+    ) -> Result<russet_write::crash::ReleaseReport, String> {
+        crash::release(self.template(fixture)?, recorded)
+    }
+
     /// `crash` with step D's overwrites of existing files, compressed ones included.
     pub fn crash_overwrite(
         &self,

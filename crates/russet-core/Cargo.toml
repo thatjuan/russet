@@ -23,6 +23,10 @@ zerocopy = { version = "0.8", features = ["derive"] }
 zeroize = "1.9.2"
 libc = "0.2"
 
+[features]
+# The crash harness's read-only views of a checkpoint (check::allocation).
+crash = []
+
 [lints]
 workspace = true
 
