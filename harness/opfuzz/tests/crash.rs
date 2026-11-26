@@ -146,6 +146,46 @@ fn every_state_of_a_preexisting_delete_is_before_or_after_its_commit() {
     }
 }
 
+/// A deleted file's blocks leave the main queue from F+2 and may be reused then, the
+/// starting checkpoint's metadata stays pinned, and every block a commit writes was free
+/// in the durable checkpoint before it: proved over the session's whole log.
+#[test]
+fn a_deleted_files_blocks_are_released_from_f_plus_two_and_reused_in_order() {
+    let write = |path: &str, len| Op::Write {
+        path: path.into(),
+        offset: 0,
+        len,
+        seed: 7,
+    };
+    let create = |path: &str| Op::Create {
+        path: path.into(),
+        mode: 0o644,
+    };
+    let fsync = |path: &str| Op::Fsync { path: path.into() };
+    // Commit F frees the sparse file's data; F+1 and F+2 make and fill new files.
+    let ops = vec![
+        Op::Unlink {
+            path: "sparse/8m-hole".into(),
+        },
+        create("a"),
+        fsync("a"),
+        create("b"),
+        write("b", 4096),
+        fsync("b"),
+        create("c"),
+        write("c", 1 << 20),
+        fsync("c"),
+    ];
+    let suite = Suite::default();
+    let (recorded, reports) = suite.crash(Fixture::Gpt, &ops, true).unwrap();
+    for report in &reports {
+        assert_eq!(report.failed, 0, "{:?}", report.first_failure);
+    }
+    let order = suite.crash_release(Fixture::Gpt, &recorded).unwrap();
+    assert!(order.breaches.is_empty(), "{:?}", order.breaches);
+    assert!(order.commits >= 3 && order.released > 0, "{order:?}");
+}
+
 #[test]
 fn every_state_of_a_compressed_rewrite_holds_the_original_or_the_ordinary_file() {
     // A fork-form file gets a byte appended and is synced; an inline-form file is cut.

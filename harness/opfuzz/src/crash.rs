@@ -13,7 +13,9 @@ use std::sync::Arc;
 use russet_core::{MemDevice, WritableDevice};
 use russet_model::Model;
 use russet_model::Op;
-use russet_write::crash::{CrashPoint, Persistence, RunReport, judge_log_forbidding};
+use russet_write::crash::{
+    CrashPoint, Persistence, ReleaseReport, RunReport, judge_log_forbidding, release_order,
+};
 use russet_write::device::{Log, Op as DeviceOp, RecordingDevice};
 use serde::{Deserialize, Serialize};
 
@@ -304,6 +306,12 @@ pub(crate) fn pieces<'a>(
         model = after;
     }
     Ok(out)
+}
+
+/// Proves the release order of `recorded`'s whole session, and so of all its crash
+/// states: `russet_write::crash::release_order`.
+pub(crate) fn release(template: &Template, recorded: &Recorded) -> Result<ReleaseReport, String> {
+    release_order(&recorded.log, &template.image, &template.keys())
 }
 
 /// Judges every crash state of every piece of `recorded`. On an encrypted fixture a
