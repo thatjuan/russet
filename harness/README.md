@@ -65,7 +65,7 @@ harness/census-russet.sh
 
 `census.sh` performs each operation `guest/census-op.sh` lists on macOS (all of them when none is named), in `russet-macos27` and then `russet-macos26` (`RUSSET_CENSUS_VMS`), under the lock. For each, the guest makes a fresh 40 MiB raw image formatted by `newfs_apfs`, lays down a small baseline, and copies the image once the baseline is unmounted. It then mounts the image again, performs the operation, unmounts and copies it again, and checks both copies with `fsck_apfs -n`. Back on this host, `russet census` compares the two states. Results go to `target/harness/census/<vm>/<op>/`. `census-pages.py` turns them into [docs/format/census/](../docs/format/census/README.md), keeping each page's hand-written comparison with the write-path note. All 18 operations of the first run on both VMs took about 3 minutes on 2026-11-24: about 2 s per operation, judging by when the results arrived, and the rest booting and shutting down.
 
-`census-russet.sh`, run after `census.sh create mkdir symlink unlink-fifo unlink-socket unlink-chardev unlink-blockdev` on the same host, performs each of those operations with russet's writer on a copy of macOS's baseline and runs `russet census --compare` of russet's change against macOS's. The pages record what differs and why.
+`census-russet.sh`, run after `census.sh` on the same host, repeats the operations listed in `crates/russet-write/tests/census.rs` with russet's writer on copies of macOS's baselines. It runs the full checker and `russet census --compare` against macOS's changes. The pages record what differs and why.
 
 ### Checking many creations on macOS
 
@@ -210,7 +210,7 @@ vmpal set russet-macos26 --display 1280x800@1x --unshare Downloads
 
 The install takes about 10 minutes. macOS 26 then sets its account up in Setup Assistant, in the VM's window (VMPal's `vmpal ui` or MCP tools can drive it): language English, country Canada, set up as new, the default languages, no accessibility features, then the account, full name and account name `russet`, with a generated password of 20 letters and digits and the Apple Account reset box cleared; sign in later, skip, agree to the licence, adult, no Location Services, the default time zone, no analytics, Screen Time later, no FileVault, the default look, and updates only downloaded. Give VMPal the password with `vmpal set russet-macos26 --user russet --account-password-file <file>`. VMPal Tools do not install themselves in an account made by hand: open My Shared Files › VMPal Tools › Install VMPal Tools in the guest's Finder, and deny the Accessibility request that follows (the harness does not use the screen). About 5 minutes in all.
 
-For `russet-macos15`, check the available space on ExtendedStorage first. Use Apple's 15.6.1 restore image and the same Setup Assistant and VMPal Tools steps as macOS 26. Hold all three VM locks during installation and setup, including the first boot.
+For `russet-macos15`, check the available space on ExtendedStorage first. Use Apple's 15.6.1 restore image and the same Setup Assistant and VMPal Tools steps as macOS 26, substituting the VM name. Start a shell on main-mac with `harness/locked.sh --target russet-macos15 /bin/bash -i` and keep it open through installation and setup, including the first boot.
 
 ```sh
 cd /Volumes/ExtendedStorage/development/installers
@@ -218,8 +218,10 @@ curl -fC - -O https://updates.cdn-apple.com/2025SummerFCS/fullrestores/093-10809
 printf '%s  %s\n' 3d87686b691ac765eb6a6b3082b2334e2af9710096a00432dd519af89ff2ea78 UniversalMac_15.6.1_24G90_Restore.ipsw | shasum -a 256 -c -
 vmpal create --file UniversalMac_15.6.1_24G90_Restore.ipsw --name russet-macos15 --cpus 4 --memory 8 --disk 50 \
   --location /Volumes/ExtendedStorage/VMPal
-vmpal set russet-macos15 --display 1280x800@1x --unshare Downloads
+vmpal set russet-macos15 --display 1280x800@1x --local-network on --unshare Downloads
 ```
+
+Installation took about five minutes. Setup Assistant and VMPal Tools took another four, and `setup-guest.sh` took about two. The guest reported build `24G90` and kernel extension `com.apple.filesystems.apfs (2332.140.13)`.
 
 Then, for each VM:
 

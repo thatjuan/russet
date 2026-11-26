@@ -1,22 +1,19 @@
 #!/bin/bash
-# census-russet.sh: compare russet's create, mkdir and symlink, its special-node link, rename and unlink,
-# its append to and truncate to zero of compressed files, step D's renames, links,
-# attribute, mode and time changes, and its renames and unlink of files with document ids
-# with macOS's. Run after harness/census.sh with those ops,
-# on the same host.
+# census-russet.sh: compare russet's operations in tests/census.rs with macOS's.
+# Run after harness/census.sh on the same host.
 #
 # For each VM's results in target/harness/census/<vm>/<op>/, tests/census.rs performs the
 # op with russet on a copy of macOS's baseline (russet.img), and `russet census --compare`
 # lists every record and field in which russet's change differs from macOS's, leaving out
 # block addresses, xids, checksums and times. Results go to <op>/russet-compare.txt.
-set -uo pipefail
+set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/.." && pwd)
 results=$root/target/harness/census
 PATH=$PATH:$HOME/.cargo/bin
 (cd "$root" && cargo build -q -p russet &&
-	RUSSET_CENSUS=$results cargo test -q -p russet-write --test census -- --ignored) || exit 1
+	RUSSET_CENSUS=$results cargo test -q -p russet-write --test census -- --ignored)
 russet=$root/target/debug/russet
 # Each op tests/census.rs performs leaves a russet.img; the others are skipped.
 for out in "$results"/*/*; do
