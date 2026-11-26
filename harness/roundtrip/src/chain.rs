@@ -187,6 +187,7 @@ impl<'a> Chain<'a> {
         // 1. On Linux: the writer's operations, the checker, the expected manifest.
         let first = newest_xid(&self.image)?;
         let mut ops = generate_from(&self.model, linux_seed, self.cfg.linux_ops);
+        ops.retain(|op| !into_fseventsd(op));
         if vm.is_host() {
             ops.retain(|op| !hidden_from_the_walk(op));
             ops.iter_mut().for_each(keep_searchable);
@@ -242,7 +243,11 @@ impl<'a> Chain<'a> {
             let _ = free.apply(op);
         }
         let mut mac_ops = directed.clone();
-        mac_ops.extend(generate_from(&free, macos_seed, self.cfg.macos_ops));
+        mac_ops.extend(
+            generate_from(&free, macos_seed, self.cfg.macos_ops)
+                .into_iter()
+                .filter(|op| !into_fseventsd(op)),
+        );
         // What the rewritten file must hold after macOS's later operations, which can reach
         // it through a case or normalisation alias or a directory above it, so the model
         // applies them rather than matching names.
@@ -621,6 +626,14 @@ fn hidden_from_the_walk(op: &Op) -> bool {
     op.path().into_iter().chain(to).any(allowed_path)
 }
 
+/// Whether `op` renames something into `.fseventsd`, under any case. fseventsd reopens
+/// its newest log there by name, and with a FIFO renamed over that log macOS's own
+/// unmount waits forever (the step B gate met it on macOS 27, and a run of macOS alone
+/// on the fixture shows it), so neither side's operations do this.
+fn into_fseventsd(op: &Op) -> bool {
+    matches!(op, Op::Rename { to, .. } if to.to_ascii_lowercase().starts_with(".fseventsd/"))
+}
+
 /// On a host target macOS's walk runs as the user, who cannot look inside a directory
 /// left without u+rx (`apply-ops.py` skips such a chmod for the same reason). There the
 /// Linux operations keep those bits in every mode they give, so a directory keeps them.
@@ -659,6 +672,26 @@ mod tests {
         ];
         let kept: Vec<_> = ops.iter().filter(|op| !hidden_from_the_walk(op)).collect();
         assert_eq!(kept, [&ops[3], &ops[4]]);
+    }
+
+    /// The step B gate (#74) met macOS's unmount hung on a FIFO renamed over a log.
+    #[test]
+    fn nothing_is_renamed_into_fseventsd() {
+        let rename = |to: &str| Op::Rename {
+            from: "special/fifo".into(),
+            to: to.into(),
+        };
+        let ops = [
+            rename(".fseventsd/00000000002f1968"),
+            rename(".FSEventsD/x"),
+            rename("fseventsd/x"),
+            Op::Mkdir {
+                path: ".fseventsd/x y".into(),
+                mode: 0o755,
+            },
+        ];
+        let kept: Vec<_> = ops.iter().filter(|op| !into_fseventsd(op)).collect();
+        assert_eq!(kept, [&ops[2], &ops[3]]);
     }
 
     /// The gate (#72) met a directory chmodded to 0600 by russet, which the walk on
