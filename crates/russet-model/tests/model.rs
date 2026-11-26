@@ -56,7 +56,7 @@ fn the_same_seed_gives_the_same_sequence() {
     let digest = russet_model::content::sha256_hex(lines(42).as_bytes());
     assert_eq!(
         digest,
-        "ea1bae2480911d113c6e9ae1b151d56189b77598da621faff352e80b30e64f8e"
+        "af389ee96fed209c30b3fb103a9f4ccd3792490e6bc7f2954cc2ee07a6b25914"
     );
 }
 
@@ -142,39 +142,46 @@ fn names_collide_by_the_volumes_rule() {
 }
 
 /// Linux refuses a target of PATH_MAX bytes before it looks up the new path, and the
-/// filesystem refuses one that does not fit an embedded attribute after the lookup.
+/// filesystem refuses one that does not fit an embedded attribute after the lookup,
+/// including when it supports streams for ordinary attributes.
 #[test]
 fn a_symlink_target_is_checked_in_the_order_linux_checks_it() {
-    let mut m = Model::new(NameRule::CaseInsensitive, Step::A);
     let symlink = |path: &str, len: usize| Op::Symlink {
         path: path.into(),
         target: "t".repeat(len),
     };
-    m.apply(&Op::Create {
-        path: "f".into(),
-        mode: 0o644,
-    })
-    .unwrap();
-    let results: Vec<_> = [
-        symlink("missing/l", 4096),
-        symlink("missing/l", 3900),
-        symlink("f", 3900),
-        symlink("l", 3900),
-        symlink("l", 3803),
-    ]
-    .iter()
-    .map(|op| m.apply(op))
-    .collect();
-    assert_eq!(
-        results,
-        [
-            Err(Errno::ENAMETOOLONG),
-            Err(Errno::ENOENT),
-            Err(Errno::EEXIST),
-            Err(Errno::ENAMETOOLONG),
-            Ok(()),
+    for step in [Step::A, Step::D] {
+        let mut m = Model::new(NameRule::CaseInsensitive, step);
+        m.apply(&Op::Create {
+            path: "f".into(),
+            mode: 0o644,
+        })
+        .unwrap();
+        let results: Vec<_> = [
+            symlink("missing/l", 4096),
+            symlink("missing/l", 4095),
+            symlink("f", 4095),
+            symlink("l", 4095),
+            symlink("l", 3804),
+            symlink("l", 3803),
+            symlink("m", 1024),
         ]
-    );
+        .iter()
+        .map(|op| m.apply(op))
+        .collect();
+        assert_eq!(
+            results,
+            [
+                Err(Errno::ENAMETOOLONG),
+                Err(Errno::ENOENT),
+                Err(Errno::EEXIST),
+                Err(Errno::ENAMETOOLONG),
+                Err(Errno::ENAMETOOLONG),
+                Ok(()),
+                Ok(()),
+            ]
+        );
+    }
 }
 
 /// Descriptors number from 0 in the order they open, outlive their file's name and

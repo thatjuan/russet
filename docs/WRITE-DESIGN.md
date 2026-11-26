@@ -184,7 +184,7 @@ A file that is still open for writing and has not been synced is left out of a t
 |---|---|
 | `create` | An inode (with its name field and `internal_flags` 0x8000) and a directory entry under the name's hash; the parent's child count and times; the volume's file count and next identifier |
 | `mkdir` | The same, with the directory count |
-| `symlink` | The same, plus the target attribute; the symlink count |
+| `symlink` | The same, plus the embedded target attribute and its NUL. Increments the symlink count. Targets longer than 3,803 bytes return `ENAMETOOLONG` because macOS returns stream metadata for a streamed target. [Long-target census](format/census/symlink.md#long-targets) |
 | `write` to a session-created file | A file extent and a physical-extent record with a reference count of one for each new run; the data stream's sizes; the allocation counters. A gap leaves a hole and sets the sparse flag and field |
 | `setxattr` on a session-created file | An embedded attribute. A value too large to embed is refused in step A |
 | `setattr` on a session-created file | Mode and times. Ownership stays 99:99 on disk |

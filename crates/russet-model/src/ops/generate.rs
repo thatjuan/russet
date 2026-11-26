@@ -25,12 +25,28 @@ pub fn generate_from(model: &Model, seed: u64, length: usize) -> Vec<Op> {
     generate_from_subset(model, seed, length, &SHARED)
 }
 
+/// Generates the operations performed by macOS in a round trip. Its `symlink` syscall
+/// can create targets of at most 1,023 bytes.
+pub fn generate_from_macos(model: &Model, seed: u64, length: usize) -> Vec<Op> {
+    generate_for(model, seed, length, &SHARED, true)
+}
+
 /// As `generate_from`, with weights for only the operations the caller supports.
 pub fn generate_from_subset(
     model: &Model,
     seed: u64,
     length: usize,
     operations: &[Operation],
+) -> Vec<Op> {
+    generate_for(model, seed, length, operations, false)
+}
+
+fn generate_for(
+    model: &Model,
+    seed: u64,
+    length: usize,
+    operations: &[Operation],
+    macos: bool,
 ) -> Vec<Op> {
     let d = model.step() >= Step::D;
     let mut weights = [
@@ -72,6 +88,7 @@ pub fn generate_from_subset(
         weights,
         rename_after_create: operations.contains(&Operation::Rename),
         write_after_sync: operations.contains(&Operation::Write),
+        macos,
     };
     (0..length)
         .map(|_| {
@@ -187,6 +204,7 @@ struct Generator {
     weights: [u64; PICKS.len()],
     rename_after_create: bool,
     write_after_sync: bool,
+    macos: bool,
 }
 
 /// The kinds of operation, in the order of `weights`.
@@ -356,16 +374,23 @@ impl Generator {
                 }
             }
             Pick::Symlink => {
-                let long = "t/".repeat(500);
-                let too_long = "t".repeat(4096);
-                let targets = [
-                    "target",
-                    "../up",
-                    "/absolute/path",
-                    long.as_str(),
-                    too_long.as_str(),
-                ];
-                let target = self.rng.pick(&targets).copied().unwrap_or("t").to_owned();
+                let short = ["target", "../up", "/absolute/path"];
+                let lengths: &[usize] = if self.macos {
+                    &[1023, 4096]
+                } else {
+                    &[1023, 1024, 2000, 3803, 3804, 4096]
+                };
+                let pick = self.rng.below((short.len() + lengths.len()) as u64) as usize;
+                let target = if let Some(short) = short.get(pick) {
+                    (*short).to_owned()
+                } else {
+                    let len = lengths[pick - short.len()];
+                    let mut long = "t/".repeat(len / 2);
+                    if !len.is_multiple_of(2) {
+                        long.push('t');
+                    }
+                    long
+                };
                 Op::Symlink {
                     path: self.new_path(),
                     target,
