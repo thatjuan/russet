@@ -13,6 +13,7 @@ fn content_is_checked_at_commit_and_after_reopening() {
         delete: false,
         overwrite: false,
         metadata: false,
+        stored_owner: false,
         ops: vec![
             Op::Create {
                 path: "payload".into(),
@@ -63,6 +64,7 @@ fn every_known_damaged_template_refuses_write_admission() {
         delete: false,
         overwrite: false,
         metadata: false,
+        stored_owner: false,
         ops: vec![Op::Create {
             path: "new-file".into(),
             mode: 0o600,
@@ -112,6 +114,7 @@ fn the_main_queue_bound_drops_the_mount_to_read_only() {
         delete: false,
         overwrite: false,
         metadata: false,
+        stored_owner: false,
         ops,
     };
     assert_eq!(suite.run(&case).unwrap(), Outcome::Bounded);
@@ -133,6 +136,7 @@ fn a_flipped_allocated_block_leaves_original_blocks_alone() {
                 delete: false,
                 overwrite: false,
                 metadata: false,
+                stored_owner: false,
                 ops: vec![
                     Op::Create {
                         path: "new-file".into(),
@@ -165,6 +169,7 @@ fn passes(fixture: Fixture, lines: &[&str]) {
         delete: false,
         overwrite: false,
         metadata: false,
+        stored_owner: false,
         ops,
     };
     assert_eq!(Suite::default().run(&case).unwrap(), Outcome::Passed);
@@ -293,4 +298,39 @@ fn open_files_outlive_unlink_and_rename_over() {
             r#"{"op":"close","handle":2}"#,
         ],
     );
+}
+
+/// Step D cases draw chown, and mount in both owner modes; a stored change passes the
+/// model comparison.
+#[test]
+fn step_d_cases_chown_in_both_owner_modes() {
+    let suite = Suite::default();
+    let cases: Vec<_> = (0..64)
+        .map(|seed| suite.generate_metadata(seed, Fixture::PlainCs, 24).unwrap())
+        .collect();
+    let chowns = |case: &Case| {
+        case.ops
+            .iter()
+            .filter(|op| matches!(op, Op::Chown { .. }))
+            .count()
+    };
+    for stored in [false, true] {
+        assert!(
+            cases
+                .iter()
+                .any(|c| c.stored_owner == stored && chowns(c) > 0),
+            "no chown with stored_owner {stored}"
+        );
+    }
+    let mut case = cases.into_iter().find(|c| c.stored_owner).unwrap();
+    case.ops = vec![
+        Op::Chown {
+            path: "files/size-1".into(),
+            uid: Some(501),
+            gid: None,
+        },
+        Op::Commit,
+        Op::Remount,
+    ];
+    assert_eq!(suite.run(&case).unwrap(), Outcome::Passed);
 }

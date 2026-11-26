@@ -256,6 +256,8 @@ impl<'a> Chain<'a> {
         // made, which macOS must read through the writer's extents to do.
         let mut free = self.model.clone();
         free.set_step(Step::D);
+        // macOS, mounting with owners, stores the ids a chown gives.
+        free.set_stores_owner(true);
         let directed = self.rewrite_of(&free, macos_seed);
         for op in &directed {
             let _ = free.apply(op);

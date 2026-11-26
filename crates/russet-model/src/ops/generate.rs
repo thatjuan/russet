@@ -52,6 +52,7 @@ pub fn generate_from_subset(
         1,
         4,
         3,
+        u64::from(d) * 3,
     ];
     for (op, weight) in PICKS.iter().zip(&mut weights) {
         if !operations.contains(op) {
@@ -207,6 +208,7 @@ pub enum Operation {
     Remount,
     Open,
     Close,
+    Chown,
 }
 
 use Operation as Pick;
@@ -214,7 +216,7 @@ use Operation as Pick;
 /// What `generate` and `generate_from` draw from: the operations every harness of the
 /// language applies, the macOS guest's included. Descriptors are left to callers that
 /// ask for them by `generate_from_subset`.
-const SHARED: [Pick; 16] = [
+const SHARED: [Pick; 17] = [
     Pick::Create,
     Pick::Mkdir,
     Pick::Symlink,
@@ -231,9 +233,10 @@ const SHARED: [Pick; 16] = [
     Pick::Fsync,
     Pick::Commit,
     Pick::Remount,
+    Pick::Chown,
 ];
 
-const PICKS: [Pick; 18] = [
+const PICKS: [Pick; 19] = [
     Pick::Create,
     Pick::Mkdir,
     Pick::Symlink,
@@ -252,6 +255,7 @@ const PICKS: [Pick; 18] = [
     Pick::Remount,
     Pick::Open,
     Pick::Close,
+    Pick::Chown,
 ];
 
 /// Short names, likely to meet again.
@@ -402,6 +406,19 @@ impl Generator {
                     mtime_ns: *self.rng.pick(&times).unwrap_or(&0),
                 }
             }
+            Pick::Chown => Op::Chown {
+                path: self.target(|_| true),
+                // Neither 99, which the comparisons take for any owner, nor always a
+                // change: -1 leaves an id.
+                uid: *self
+                    .rng
+                    .pick(&[None, Some(0), Some(501), Some(65534)])
+                    .unwrap_or(&None),
+                gid: *self
+                    .rng
+                    .pick(&[None, Some(0), Some(20), Some(65534)])
+                    .unwrap_or(&None),
+            },
             Pick::Rename => {
                 let from = self.target(|_| true);
                 let to = if self.rng.chance(30) {

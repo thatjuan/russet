@@ -210,6 +210,11 @@ pub struct Model {
     pub header: Header,
     pub(crate) rule: NameRule,
     step: Step,
+    /// Whether `chown` stores the ids it is given, as under `--owner=disk` and on macOS,
+    /// or leaves the stored ids alone, as by default. New objects keep `NEW_OWNER` either
+    /// way: the owner a creator gets is the mount's and macOS's to decide, and 99 matches
+    /// any owner in the comparisons.
+    stores_owner: bool,
     nodes: BTreeMap<NodeId, Node>,
     next: NodeId,
     /// Open descriptors by number and the node each holds. A node that loses its last
@@ -230,6 +235,7 @@ impl Model {
             header: Header::default(),
             rule,
             step,
+            stores_owner: false,
             nodes: BTreeMap::from([(ROOT, root)]),
             next: ROOT + 1,
             handles: BTreeMap::new(),
@@ -254,6 +260,15 @@ impl Model {
     /// none of a step's limits, may do to the same state.
     pub fn set_step(&mut self, step: Step) {
         self.step = step;
+    }
+
+    pub fn stores_owner(&self) -> bool {
+        self.stores_owner
+    }
+
+    /// Switches to the rules of a mount that stores owners, or of one that does not.
+    pub fn set_stores_owner(&mut self, stores: bool) {
+        self.stores_owner = stores;
     }
 
     pub fn node(&self, id: NodeId) -> Option<&Node> {
@@ -451,6 +466,39 @@ impl Model {
                 // before it (docs/format/census/utimens.md); unknown stays unknown.
                 if node.times.btime_ns.is_some_and(|b| *mtime_ns < b) {
                     node.times.btime_ns = Some(*mtime_ns);
+                }
+                node.changed();
+                Ok(())
+            }
+            Op::Chown { path, uid, gid } => {
+                let id = self.resolve(path)?;
+                if self.step < Step::D {
+                    self.modifiable(id)?;
+                }
+                let stores = self.stores_owner && (uid.is_some() || gid.is_some());
+                let node = self.node_mut(id)?;
+                // Linux drops set-user-ID, and set-group-ID with group execute, from
+                // anything but a directory on every chown, root's included; FUSE passes
+                // that on as a mode change.
+                let mode = if node.is_dir() {
+                    node.mode
+                } else {
+                    let mode = node.mode & !0o4000;
+                    if mode & 0o2010 == 0o2010 {
+                        mode & !0o2000
+                    } else {
+                        mode
+                    }
+                };
+                if mode == node.mode && !stores {
+                    return Ok(());
+                }
+                self.modifiable(id)?;
+                let node = self.node_mut(id)?;
+                node.mode = mode;
+                if stores {
+                    node.uid = uid.unwrap_or(node.uid);
+                    node.gid = gid.unwrap_or(node.gid);
                 }
                 node.changed();
                 Ok(())

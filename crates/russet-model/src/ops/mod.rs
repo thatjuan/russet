@@ -60,6 +60,12 @@ pub enum Op {
         atime_ns: i64,
         mtime_ns: i64,
     },
+    /// `lchown`; `None` leaves that id, as `-1` does.
+    Chown {
+        path: String,
+        uid: Option<u32>,
+        gid: Option<u32>,
+    },
     Rename {
         from: String,
         to: String,
@@ -117,6 +123,7 @@ impl Op {
             | Op::Removexattr { path, .. }
             | Op::Chmod { path, .. }
             | Op::Utimens { path, .. }
+            | Op::Chown { path, .. }
             | Op::Unlink { path }
             | Op::Rmdir { path }
             | Op::Fsync { path }

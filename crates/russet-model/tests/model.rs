@@ -56,7 +56,7 @@ fn the_same_seed_gives_the_same_sequence() {
     let digest = russet_model::content::sha256_hex(lines(42).as_bytes());
     assert_eq!(
         digest,
-        "f7c7bd37809fbd1a730734e2edec343f4c5bf701615279589022c600b10349a0"
+        "c3f4e00aef8c400bcfb672b12ce39bf5469fb3b2996f9acfc6ef5a7a19e3c5c4"
     );
 }
 
@@ -381,4 +381,41 @@ fn step_c_truncates_a_compressed_file_to_zero_and_refuses_other_changes() {
     let node = model.node(id).unwrap();
     assert_eq!(node.flags & 0x20, 0);
     assert!(matches!(&node.kind, russet_model::Kind::File(c) if c.size() == 0));
+}
+
+/// chown as the mount does it: by default the ids stay and only Linux's set-id rule acts;
+/// with stored owners the ids given go in. Before step D only what the session made.
+#[test]
+fn chown_follows_the_owner_mode_and_linuxs_set_id_rule() {
+    let ops = [
+        r#"{"op":"create","path":"f","mode":3565}"#,
+        r#"{"op":"mkdir","path":"d","mode":1517}"#,
+        r#"{"op":"chown","path":"f","uid":501,"gid":null}"#,
+        r#"{"op":"chown","path":"d","uid":null,"gid":20}"#,
+        r#"{"op":"chown","path":"missing","uid":0,"gid":0}"#,
+    ];
+    let owners = |m: &Model, path: &str| {
+        let node = m.node(m.resolve(path).unwrap()).unwrap();
+        (node.mode, node.uid, node.gid)
+    };
+    for stores in [false, true] {
+        let mut m = Model::new(NameRule::CaseInsensitive, Step::D);
+        m.set_stores_owner(stores);
+        let results = apply_all(&mut m, &ops);
+        assert_eq!(results[2..], [Ok(()), Ok(()), Err(Errno::ENOENT)]);
+        // 06755: set-user-ID always goes, set-group-ID with group execute; a directory
+        // keeps both.
+        let (f, d) = (owners(&m, "f"), owners(&m, "d"));
+        if stores {
+            assert_eq!((f, d), ((0o755, 501, 99), (0o2755, 99, 20)));
+        } else {
+            assert_eq!((f, d), ((0o755, 99, 99), (0o2755, 99, 99)));
+        }
+    }
+    let mut m = Model::new(NameRule::CaseInsensitive, Step::A);
+    m.set_stores_owner(true);
+    apply_all(&mut m, &[r#"{"op":"create","path":"f","mode":420}"#]);
+    apply_all(&mut m, &[r#"{"op":"remount"}"#]);
+    let refused = apply_all(&mut m, &[r#"{"op":"chown","path":"f","uid":0,"gid":0}"#]);
+    assert_eq!(refused, [Err(Errno::EPERM)]);
 }
