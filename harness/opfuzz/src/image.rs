@@ -202,9 +202,9 @@ impl Template {
 
     /// This template after the writer has grown its main free queue to at least `nodes`
     /// nodes: in rounds, it creates 4,000 files of one block and deletes every other one,
-    /// committing after every 250 creates or deletes. The session releases nothing it freed, so each deleted
-    /// file's block stays on the queue as an entry of its own. For checkpoints whose map
-    /// needs more than one block (#167).
+    /// committing after every 250 creates or deletes. The session releases nothing it
+    /// freed, so each deleted file's block stays on the queue as an entry of its own. For
+    /// checkpoints whose map needs more than one block (#167).
     pub fn with_queue(&self, nodes: u64) -> Result<Self, String> {
         let device = Arc::new(MemDevice::new(self.image.to_vec()));
         let mut writer = Writer::mount(device.clone(), self.floor, self.waive_floor, self.key())?;
