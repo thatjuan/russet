@@ -14,6 +14,12 @@ signature, and only an exact match counts:
   area; fsck_apfs fails on its checksum alone, and macOS mounts the earlier state.
 - "torn block 0, garbage tail": the torn write is block 0 at unmount, the sectors after
   the first are garbage, and macOS does not recognise the container.
+- "commit cut before its flush": the crash came before the commit's first flush, so none
+  of its checkpoint is durable, and the map blocks it had written into the descriptor
+  area (some, or one torn) leave an older checkpoint there with a broken map; fsck_apfs
+  fails on that older checkpoint's map or on the descriptor block's checksum alone, and
+  macOS mounts the earlier state. macOS's own commits cut the same way fail fsck_apfs the
+  same way (docs/format/commit.md, "A commit cut short before its flush").
 Anything else that is not accepted is rejected. Prints the counts, the first rejections,
 and writes verdicts.jsonl into the results dir; exits 1 if any state is rejected or
 missing.
@@ -79,6 +85,15 @@ with open(os.path.join(sample, "states.jsonl")) as f, open(os.path.join(results,
         if (state.get("torn") == "ring superblock" and verdict == "fsck, mounts as before"
                 and checksum_only):
             verdict = "known: torn ring superblock, mounts as before"
+        elif (state.get("before_flush") and verdict == "fsck, mounts as before" and errors
+                and all(
+                    "cpm: invalid" in e or "checkpoint map is invalid" in e
+                    or "fsck_obj_phys failed" in e
+                    or ("o_cksum" in e and "is invalid for object" in e)
+                    or "newer than" in e or "overallocation repairs" in e
+                    for e in errors
+                )):
+            verdict = "known: commit cut before its flush, older map broken, mounts as before"
         elif (state.get("torn") == "block 0" and state.get("garbage") and verdict == "fsck"
                 and r and not r.get("mounted")):
             verdict = "known: torn block 0, garbage tail, not recognised"

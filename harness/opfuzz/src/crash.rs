@@ -354,12 +354,28 @@ pub struct Sampled {
     pub point: String,
     pub around_superblock: bool,
     /// For a torn state, what the torn write held: `block 0`, `ring superblock` (a
-    /// checkpoint's superblock in the descriptor area) or `other`.
+    /// checkpoint's superblock in the descriptor area), `ring map` (a checkpoint-map
+    /// block) or `other`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub torn: Option<String>,
     /// Whether the torn write's unwritten sectors hold garbage rather than old data.
     #[serde(default)]
     pub garbage: bool,
+    /// Whether the crash came before the commit's first flush completed, so that none of
+    /// its checkpoint is durable and only some of its first writes reached the disk.
+    #[serde(default)]
+    pub before_flush: bool,
+}
+
+/// Whether `point` lies before the first flush of `log` completed.
+fn before_first_flush(log: &Log, point: &CrashPoint) -> bool {
+    let Some(flush) = log.ops.iter().position(|op| matches!(op, DeviceOp::Flush)) else {
+        return false;
+    };
+    match point.persistence {
+        Persistence::Torn { write, .. } => write < flush,
+        Persistence::Prefix | Persistence::Subset(_) => point.cut <= flush,
+    }
 }
 
 /// What the torn write of a torn state held, for the macOS verdicts.
@@ -374,6 +390,10 @@ fn torn_kind(log: &Log, point: &CrashPoint, block0: u64) -> (Option<String>, boo
             } else {
                 "ring superblock"
             }
+        }
+        // o_type's low half: OBJECT_TYPE_CHECKPOINT_MAP.
+        Some(DeviceOp::Write { data, .. }) if data.get(24..26) == Some([0x0c, 0].as_slice()) => {
+            "ring map"
         }
         _ => "other",
     };
@@ -529,6 +549,7 @@ pub(crate) fn sample_of(
                     point: format!("{:?}", state.point()),
                     torn,
                     garbage,
+                    before_flush: before_first_flush(&piece.log, state.point()),
                     around_superblock: around_superblock(
                         &piece.log,
                         state.point(),

@@ -154,13 +154,30 @@ def examine(img, bins):
     return r
 
 
+def mounts_read_only(img):
+    """Whether the first volume of `img`, attached read-only, mounts read-only."""
+    store = sh("hdiutil", "attach", "-readonly", "-nobrowse", "-nomount", "-imagekey",
+               "diskimage-class=CRawDiskImage", img).stdout.split()[0][5:]
+    try:
+        apfs = plistlib.loads(sh("diskutil", "apfs", "list", "-plist").stdout.encode())
+        container = next(c for c in apfs["Containers"]
+                         if any(p["DeviceIdentifier"] == store for p in c["PhysicalStores"]))
+        volume = container["Volumes"][0]["DeviceIdentifier"]
+        ok = sh("diskutil", "mount", "readOnly", "nobrowse", volume, check=False).returncode == 0
+        if ok:
+            sh("diskutil", "unmount", volume, check=False)
+        return ok
+    finally:
+        sh("hdiutil", "detach", f"/dev/{store}", check=False)
+
+
 def partial_states(images, results, run, limit=24):
     """macOS's own commits cut short before their first flush. For each pair of
     consecutive checkpoints N and N+1 where N+1 has more than one map block or a
     descriptor range of another length than N's, it copies clone N and writes into it
     some of the map blocks commit N+1 wrote, every non-empty subset of them, with and
-    without N+1's ephemeral objects in the data ring, and runs fsck_apfs -n -W on the
-    result. The superblock of N+1 is never copied: macOS writes it after the flush.
+    without N+1's ephemeral objects in the data ring, and each one alone torn after 512
+    or 3,584 bytes, and runs fsck_apfs -n -W on the result. The superblock of N+1 is never copied: macOS writes it after the flush.
     Results go to partial.json."""
     from itertools import combinations
     fsck = os.path.expanduser("~/harness/fsck-image.sh")
@@ -175,28 +192,32 @@ def partial_states(images, results, run, limit=24):
         rings = results[xid + 1]["rings"]
         maps = b["map_blocks"]
         data = [(b["data"]["data_index"] + i) % rings["data_blocks"] for i in range(b["data"]["data_len"])]
-        for n in range(1, len(maps) + 1):
-            for chosen in combinations(maps, n):
-                for with_data in (False, True):
-                    img = os.path.join(run, "partial.img")
-                    sh("cp", "-c", images[xid], img)
-                    blocks = [rings["desc_base"] + s for s in chosen]
-                    if with_data:
-                        blocks += [rings["data_base"] + s for s in data]
-                    with open(images[xid + 1], "rb") as src, open(img, "r+b") as dst:
-                        for blk in blocks:
-                            src.seek(blk * 4096)
-                            dst.seek(blk * 4096)
-                            dst.write(src.read(4096))
-                    fk = sh(fsck, img, check=False)
-                    status = next((line.split()[1] for line in reversed(fk.stdout.splitlines())
-                                   if line.startswith("exit ")), None)
-                    out.append({"xid": xid, "next": xid + 1, "older_desc": a["desc"],
-                                "next_desc": b["desc"], "maps_written": list(chosen),
-                                "with_data": with_data, "fsck_exit": status,
-                                "fsck": [l for l in fk.stdout.splitlines()
-                                         if "error" in l or "warning: checkpoint" in l][:6]})
-                    os.remove(img)
+        cases = [(chosen, with_data, None) for n in range(1, len(maps) + 1)
+                 for chosen in combinations(maps, n) for with_data in (False, True)]
+        # One map block torn: its first sectors new, the rest as they were.
+        cases += [((m,), False, landed) for m in maps for landed in (512, 3584)]
+        for chosen, with_data, torn in cases:
+            img = os.path.join(run, "partial.img")
+            sh("cp", "-c", images[xid], img)
+            blocks = [rings["desc_base"] + s for s in chosen]
+            if with_data:
+                blocks += [rings["data_base"] + s for s in data]
+            with open(images[xid + 1], "rb") as src, open(img, "r+b") as dst:
+                for blk in blocks:
+                    src.seek(blk * 4096)
+                    dst.seek(blk * 4096)
+                    dst.write(src.read(torn or 4096))
+            fk = sh(fsck, img, check=False)
+            status = next((line.split()[1] for line in reversed(fk.stdout.splitlines())
+                           if line.startswith("exit ")), None)
+            mounted = None if status == "0" else mounts_read_only(img)
+            out.append({"xid": xid, "next": xid + 1, "older_desc": a["desc"],
+                        "next_desc": b["desc"], "maps_written": list(chosen),
+                        "with_data": with_data, "torn": torn, "fsck_exit": status,
+                        "mounted_read_only": mounted,
+                        "fsck": [l for l in fk.stdout.splitlines()
+                                 if "error" in l or "warning: checkpoint" in l][:6]})
+            os.remove(img)
     with open(os.path.join(run, "partial.json"), "w") as f:
         json.dump(out, f, indent=1)
 
