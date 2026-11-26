@@ -106,8 +106,9 @@ pub struct Sealed {
     pub next_oid: u64,
 }
 
-/// The fewest entries a free-queue leaf holds once a split has made it: half of the 144
-/// its table has room for, less a margin for entries with values.
+/// The fewest entries a free-queue leaf holds once a split has made it, the newest leaf
+/// aside: half of the 144 its table has room for, less a margin for entries with values,
+/// where it split at its midpoint. A queue growing at its end fills each leaf instead.
 const QUEUE_LEAF_FLOOR: u64 = 64;
 /// `queue_room`'s answer, with the pending retirements (blocks and runs) it was for.
 type RoomAnswer = ((u64, u64), Option<u64>);
@@ -528,9 +529,9 @@ impl Allocator {
 
     /// How many more one-block entries the main free queue takes, beyond this
     /// transaction's retirements, before its bound refuses the commit; `None` when it
-    /// takes none. Far from the limit a quick bound answers: leaves split at their
-    /// midpoint, so each new leaf holds at least `QUEUE_LEAF_FLOOR` entries, and new
-    /// leaves may need a new root. Near it, rehearsals on a copy of the queue find the
+    /// takes none. Far from the limit a quick bound answers: every new leaf but the
+    /// newest holds at least `QUEUE_LEAF_FLOOR` entries, and new leaves may need a new
+    /// root. Near it, rehearsals on a copy of the queue find the
     /// exact room. The answer is kept until the pending retirements change.
     pub(crate) fn queue_room(&self) -> Result<Option<u64>, Error> {
         let key = (

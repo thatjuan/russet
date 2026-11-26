@@ -67,6 +67,21 @@ The [large-delete capture](large-delete.md#the-small-volume) did reach it. On a 
 
 A leaf holds about 144 entries with values (16-byte key, 8-byte value, 4-byte table entry, 4,040 usable bytes) and up to 202 when every entry is one block long and has no value. A tree within its node limit L holds about (L − 1) × 144 entries with a value each.
 
+## How full the main queue's nodes are
+
+macOS fills a queue node before it starts the next. The [large-delete](large-delete.md) and [checkpoint-map](commit.md#checkpoints-with-more-than-one-map-block) captures of #177 record every main-queue node's keys in each checkpoint, in key order (`results/` of [harness/experiments/checkpoint-map/](../../harness/experiments/checkpoint-map/), and the `nodes` of each checkpoint of the large-delete experiment):
+
+A leaf has 4,040 bytes for its entries: 28 for an entry with a value (key, value and table entry), 20 for a ghost, so 144 entries with values or 202 ghosts. Taking every leaf but the two oldest and the newest, in every checkpoint with more than ten leaves:
+
+| | Leaves | Bytes used, median | At least 95% full | Under 10% full |
+|---|---|---|---|---|
+| macOS 26.6.2, the 2 GiB fragmented delete (entries with values, 32 KiB each) | 1,119 | 99% | 73% | 10% |
+| macOS 27.2.1, 35,000 one-block deletes (ghosts, with some entries with values) | 6,131 | 93% | 47% | 9% |
+
+The nearly empty leaves hold one or two keys and sit between full ones, which is what splitting off an entry that lands at the end of a full leaf gives; the rest of the shortfall is the oldest entries thinning out as macOS releases the queue from its front. Index nodes fill the same way: an index node of the 4 GiB container held 142 of the 144 children it has room for. A writer that split an append-only queue at its midpoints would leave every leaf about half full.
+
+The writer does the same where its queues grow, at the end of the tree: when an entry added after every other one overflows the last node of its level, the node keeps its entries and a new node starts with the new entry. Elsewhere, and in every other tree, a full node still splits at its midpoint. Before #177 the writer split free-queue nodes at the midpoint too, and a delete that queued 60,700 entries needed 862 nodes, past the 4.5 GiB container's limit of 512; packed, it takes 431.
+
 ## How long a writer that never releases the main queue lasts
 
 A create-only commit frees the replaced copies of a catalog leaf, the volume's object-map root and object map, the volume superblock, the container's object-map root and object map, and the extent-reference root: seven blocks. Written side by side, as macOS writes them, they form one entry; scattered, seven.
