@@ -89,8 +89,12 @@ pub enum Mode {
     Create,
     /// Step C: also deletes of what existed before the mount, with queue release.
     Delete,
-    /// Step D: also writes and truncates of what existed before the mount (#87).
+    /// Step D's data changes: also writes and truncates of what existed before the
+    /// mount (#87).
     Overwrite,
+    /// All of step D: also renames over names, links, mode, time and attribute changes of
+    /// what existed before the mount (#85).
+    Metadata,
 }
 
 impl Mode {
@@ -99,14 +103,32 @@ impl Mode {
     }
 
     pub fn overwrite(self) -> bool {
-        self == Mode::Overwrite
+        matches!(self, Mode::Overwrite | Mode::Metadata)
+    }
+
+    /// The step whose rules the writer follows.
+    pub fn step(self) -> russet_model::Step {
+        match self {
+            Mode::Create => russet_model::Step::A,
+            Mode::Delete => russet_model::Step::C,
+            Mode::Overwrite => russet_model::Step::Overwrite,
+            Mode::Metadata => russet_model::Step::D,
+        }
+    }
+
+    fn of(recorded: &Recorded) -> Self {
+        match (recorded.metadata, recorded.overwrite, recorded.delete) {
+            (true, _, _) => Mode::Metadata,
+            (_, true, _) => Mode::Overwrite,
+            (_, _, true) => Mode::Delete,
+            _ => Mode::Create,
+        }
     }
 }
 
 /// Step D's changes to pre-existing files every full fixture holds: a write across a block
 /// boundary, writes inside a clone and its original, a write into a sparse file's hole,
-/// a shrink and a growth. #85's renames over names, links, attributes and ownership join
-/// this list once the writer offers them.
+/// a shrink and a growth.
 fn overwrites() -> Vec<Op> {
     let write = |path: &str, offset, len, seed| Op::Write {
         path: path.into(),
@@ -125,6 +147,45 @@ fn overwrites() -> Vec<Op> {
         write("sparse/8m-hole", 4 << 20, 4096, 14),
         truncate("files/size-4097", 1),
         truncate("files/size-1", 9000),
+    ]
+}
+
+/// #85's changes to pre-existing objects every full fixture holds: a rename over another
+/// pre-existing file, a hard link, a rename of a linked name, a mode and a time change, a
+/// large attribute replacing a small one, and a streamed attribute's removal.
+fn metadata_changes() -> Vec<Op> {
+    vec![
+        Op::Rename {
+            from: "files/size-1".into(),
+            to: "files/size-0".into(),
+        },
+        Op::Link {
+            from: "files/size-4097".into(),
+            to: "links/c".into(),
+        },
+        Op::Rename {
+            from: "links/a/file".into(),
+            to: "links/b/renamed".into(),
+        },
+        Op::Chmod {
+            path: "files/size-4097".into(),
+            mode: 0o600,
+        },
+        Op::Utimens {
+            path: "files/size-1".into(),
+            atime_ns: 1,
+            mtime_ns: 2,
+        },
+        Op::Setxattr {
+            path: "xattrs/small".into(),
+            name: "user.small".into(),
+            len: 5000,
+            seed: 31,
+        },
+        Op::Removexattr {
+            path: "xattrs/big".into(),
+            name: "user.big".into(),
+        },
     ]
 }
 
@@ -174,6 +235,9 @@ pub fn vocabulary(mode: Mode, compressed: bool) -> Vec<Op> {
         } else {
             overwrites()
         });
+    }
+    if mode == Mode::Metadata && !compressed {
+        ops.extend(metadata_changes());
     }
     if mode.delete() {
         if !compressed {
@@ -285,18 +349,16 @@ pub struct Recorded {
     /// Whether it could also overwrite existing files, as step D does.
     #[serde(default)]
     pub overwrite: bool,
+    /// Whether it followed all of step D's rules, renames and links included.
+    #[serde(default)]
+    pub metadata: bool,
 }
 
 /// Runs `ops` on a recording copy of `template` and returns the log, cut at commits.
 /// Every errno must be the model's. With `delete` the writer deletes pre-existing
 /// entries and releases main-queue entries as step C does, and the model is step C's;
 /// with `overwrite` too it changes existing files, and the model knows their content.
-pub(crate) fn record(
-    template: &Template,
-    ops: &[Op],
-    delete: bool,
-    overwrite: bool,
-) -> Result<Recorded, String> {
+pub(crate) fn record(template: &Template, ops: &[Op], mode: Mode) -> Result<Recorded, String> {
     let device = Arc::new(RecordingDevice::new(MemDevice::new(
         template.image.to_vec(),
     )));
@@ -305,19 +367,15 @@ pub(crate) fn record(
         template.floor,
         template.waive_floor,
         russet_write::commit::Options {
-            release_session_blocks: delete,
+            release_session_blocks: mode.delete(),
         },
         template.key(),
-        match (overwrite, delete) {
-            (true, _) => russet_model::Step::Overwrite,
-            (_, true) => russet_model::Step::C,
-            _ => russet_model::Step::A,
-        },
+        mode.step(),
     )?;
     if writer.read_only().is_some() {
         return Err("the template mounts read-only".into());
     }
-    let mut model = model_for(template, delete, overwrite)?;
+    let mut model = model_for(template, mode)?;
     let mut pieces = vec![(0, 0)];
     let mut cut = |device: &RecordingDevice<MemDevice>, next_op: usize| {
         let at = device.log().ops.len();
@@ -350,21 +408,21 @@ pub(crate) fn record(
         ops: ops.to_vec(),
         log,
         pieces,
-        delete,
-        overwrite,
+        delete: mode.delete(),
+        overwrite: mode.overwrite(),
+        metadata: mode == Mode::Metadata,
     })
 }
 
 /// The template's model, at step C for a delete workload, and at the overwrite step with
 /// the fixture's file contents for an overwrite one.
-fn model_for(template: &Template, delete: bool, overwrite: bool) -> Result<Model, String> {
-    if overwrite {
-        return template.overwrite_model().cloned();
-    }
-    let mut model = template.model.clone();
-    if delete {
-        model.set_step(russet_model::Step::C);
-    }
+fn model_for(template: &Template, mode: Mode) -> Result<Model, String> {
+    let mut model = if mode.overwrite() {
+        template.overwrite_model()?.clone()
+    } else {
+        template.model.clone()
+    };
+    model.set_step(mode.step());
     Ok(model)
 }
 
@@ -382,7 +440,7 @@ pub(crate) fn pieces<'a>(
     template: &Template,
     recorded: &'a Recorded,
 ) -> Result<Vec<Piece<'a>>, String> {
-    let mut model = model_for(template, recorded.delete, recorded.overwrite)?;
+    let mut model = model_for(template, Mode::of(recorded))?;
     let mut image = template.image.to_vec();
     let mut out = Vec::new();
     for (k, &(start, first)) in recorded.pieces.iter().enumerate() {
@@ -611,7 +669,7 @@ pub(crate) fn sample_of(
         .par_iter()
         .enumerate()
         .map(|(w, ops)| -> Result<Vec<_>, String> {
-            let recorded = record(template, ops, mode.delete(), mode.overwrite())?;
+            let recorded = record(template, ops, mode)?;
             let mut found = Vec::new();
             for (k, piece) in pieces(template, &recorded)?.iter().enumerate() {
                 for (i, state) in russet_write::crash::states(&piece.log, &piece.image).enumerate()
@@ -654,7 +712,7 @@ pub(crate) fn sample_of(
     bin.write_all(b"RCS1").map_err(show)?;
     let mut id = 0usize;
     for (w, group) in chosen.chunk_by(|a, b| a.0 == b.0).map(|g| (g[0].0, g)) {
-        let recorded = record(template, &workloads[w], mode.delete(), mode.overwrite())?;
+        let recorded = record(template, &workloads[w], mode)?;
         let pieces = pieces(template, &recorded)?;
         for (k, piece) in pieces.iter().enumerate() {
             let wanted: Vec<usize> = group.iter().filter(|s| s.1 == k).map(|s| s.2).collect();

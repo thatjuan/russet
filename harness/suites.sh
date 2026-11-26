@@ -12,6 +12,6 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/.." && pwd)
 docker image inspect russet-suites >/dev/null 2>&1 || docker build -q -t russet-suites "$here/suites"
-exec docker run --rm --privileged --device /dev/fuse -e HOST_UID="$(id -u)" \
+exec docker run --rm --privileged --device /dev/fuse -e HOST_UID="$(id -u)" -e RUSSET_PJD_OWNER \
 	-e CARGO_TARGET_DIR=/build -v russet-suites-build:/build -v russet-suites-cargo:/usr/local/cargo/registry \
 	-v "$root:$root" -w "$root" russet-suites "$here/suites/run.sh" "$@"

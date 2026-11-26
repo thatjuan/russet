@@ -44,7 +44,7 @@ enum Command {
         overwrite: bool,
         /// Generate step D's renames, links, mode, time and attribute changes of existing
         /// objects, beside data changes (#85).
-        #[arg(long, conflicts_with_all = ["delete", "damaged", "overwrite"])]
+        #[arg(long, conflicts_with_all = ["delete", "overwrite"])]
         metadata: bool,
         #[arg(long)]
         plant: bool,
@@ -57,8 +57,9 @@ enum Command {
     Replay { case: PathBuf },
     /// Apply ops.jsonl, one `russet_model::Op` per line, to an image file as
     /// `russet mount --read-write` would, printing each operation's result; for
-    /// replaying a round trip's Linux side (`roundtrip ops`). `--step Overwrite` adds step D's
-    /// writes to existing files and `--step D` all its changes of pre-existing objects; `--passphrase-file` unlocks an encrypted volume.
+    /// replaying a round trip's Linux side (`roundtrip ops`). `--step Overwrite` adds step
+    /// D's writes to existing files and `--step D` all its changes of pre-existing objects;
+    /// `--passphrase-file` unlocks an encrypted volume.
     Apply {
         image: PathBuf,
         ops: PathBuf,
@@ -78,12 +79,18 @@ enum Command {
         /// rewrites of compressed files (#87).
         #[arg(long, conflicts_with = "delete")]
         overwrite: bool,
+        /// Add all of step D: also #85's renames, links, mode, time and attribute changes.
+        #[arg(long, conflicts_with_all = ["delete", "overwrite"])]
+        metadata: bool,
         /// Also judge this many three-operation workloads, drawn from the vocabulary.
         #[arg(long, default_value_t = 0)]
         triples: usize,
         /// The seed of the three-operation workloads.
         #[arg(long, default_value_t = 0)]
         seed: u64,
+        /// Judge only the three-operation workloads, for a trial.
+        #[arg(long, requires = "triples")]
+        triples_only: bool,
         #[arg(long, default_value_t = default_threads())]
         threads: usize,
         /// Where each failing workload's operations and log are saved.
@@ -100,6 +107,9 @@ enum Command {
         /// Sample step D's workloads, overwrites included.
         #[arg(long, conflicts_with = "delete")]
         overwrite: bool,
+        /// Sample all of step D's workloads, #85's changes included.
+        #[arg(long, conflicts_with_all = ["delete", "overwrite"])]
+        metadata: bool,
         #[arg(long, default_value_t = 1000)]
         count: usize,
         #[arg(long, default_value_t = 0)]
@@ -148,13 +158,20 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
             fixture,
             delete,
             overwrite,
+            metadata,
             triples,
             seed,
+            triples_only,
             threads,
             out,
         } => {
             let workloads = Workloads {
-                mode: mode_of(delete, overwrite),
+                pairs: !triples_only,
+                mode: if metadata {
+                    Mode::Metadata
+                } else {
+                    mode_of(delete, overwrite)
+                },
                 triples,
                 seed,
             };
@@ -189,13 +206,18 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
             fixture,
             delete,
             overwrite,
+            metadata,
             count,
             seed,
             out,
-        } => println!(
-            "{}",
-            suite.crash_sample(fixture, count, seed, mode_of(delete, overwrite), &out)?
-        ),
+        } => {
+            let mode = if metadata {
+                Mode::Metadata
+            } else {
+                mode_of(delete, overwrite)
+            };
+            println!("{}", suite.crash_sample(fixture, count, seed, mode, &out)?);
+        }
         Command::CrashMap {
             nodes,
             threads,
@@ -305,7 +327,7 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
                     let seed = seed.wrapping_add(index);
                     let fixture = fixture.unwrap_or(cycle[(seed % cycle.len() as u64) as usize]);
                     let generated = if metadata {
-                        suite.generate_metadata(seed, fixture, length)
+                        suite.generate_metadata(seed, fixture, length, damaged)
                     } else if overwrite {
                         suite.generate_overwrite(seed, fixture, length, damaged)
                     } else {
@@ -443,6 +465,8 @@ fn mode_of(delete: bool, overwrite: bool) -> Mode {
 
 /// Which workloads a crash campaign judges.
 struct Workloads {
+    /// Every workload of one and two operations.
+    pairs: bool,
     mode: Mode,
     triples: usize,
     seed: u64,
@@ -460,7 +484,11 @@ fn crash_gate(
         .build()?;
     let compressed = matches!(fixture, Fixture::Compressed);
     let mode = chosen.mode;
-    let mut workloads = russet_opfuzz::crash::workloads(mode, compressed);
+    let mut workloads = if chosen.pairs {
+        russet_opfuzz::crash::workloads(mode, compressed)
+    } else {
+        Vec::new()
+    };
     workloads.extend(russet_opfuzz::crash::triples(
         mode,
         compressed,

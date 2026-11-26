@@ -8,7 +8,8 @@
 #
 # Builds the sample with `opfuzz crash-sample` on RUSSET_CRASH_FIXTURE (default gpt; half
 # of it around each commit's superblock; step C's workloads with RUSSET_CRASH_DELETE=1,
-# step D's with RUSSET_CRASH_OVERWRITE=1),
+# step D's data changes with RUSSET_CRASH_OVERWRITE=1, all of step D's with
+# RUSSET_CRASH_METADATA=1),
 # or, with RUSSET_CRASH_MAP=1, with `opfuzz crash-map` on plain-ci-1g grown to a checkpoint
 # map of several blocks (#167), then on each target, under its harness lock:
 # reverts it, pushes the template and states.bin, runs guest/crash-states.py (fsck_apfs
@@ -34,6 +35,7 @@ else
 	delete=()
 	[[ ${RUSSET_CRASH_DELETE:-0} == 1 ]] && delete=(--delete)
 	[[ ${RUSSET_CRASH_OVERWRITE:-0} == 1 ]] && delete=(--overwrite)
+	[[ ${RUSSET_CRASH_METADATA:-0} == 1 ]] && delete=(--metadata)
 	"$root/target/release/opfuzz" crash-sample --fixture "$fixture" "${delete[@]+"${delete[@]}"}" \
 		--count "${RUSSET_CRASH_SAMPLE:-1000}" --out "$out/sample"
 fi

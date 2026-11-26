@@ -31,16 +31,17 @@
 # plain-ci-1g on macOS 27 and enc-new-1g on 26. Every round's line records the blocks
 # queued, pinned and cleared on each side (roundtrip's results.jsonl).
 #
-# Step D overwrites existing files, clones and compressed files included. The round trips
-# follow RUSSET_GATE_D_RULES (Overwrite; D once #85 adds renames, links, attributes and
-# ownership) on all four templates, and every round compares whole files with the model,
-# which knows the templates' bytes. The fuzzer runs half its sequences with --overwrite on
+# Step D changes existing files and entries: overwrites, clones and compressed files
+# included, and #85's renames over names, links, attributes and ownership. The round trips
+# follow RUSSET_GATE_D_RULES (D; Overwrite for the data changes alone) on all four
+# templates, and every round compares whole files with the model,
+# which knows the templates' bytes. The fuzzer runs half its sequences with --metadata on
 # the plain fixtures and half on the encrypted ones, then 20,000 on the compressed fixture
 # and 100,000 on damaged images, where no block the original allocates may change. The
 # crash states cover step D's vocabulary on gpt, plain-cs, enc-new, enc-rolled and
 # compressed, plus RUSSET_GATE_TRIPLES (2,000) sampled three-operation workloads on each.
-# After the round trips: the macOS sample of overwrite crash states, compressed-batch.sh,
-# clone-batch.sh, the same-seed differential run against macOS (differential.sh), fsx for
+# After the round trips: the macOS sample of step D crash states, compressed-batch.sh,
+# clone-batch.sh, metadata-batch.sh, the same-seed differential run against macOS (differential.sh), fsx for
 # RUSSET_GATE_FSX_SECONDS (an hour) on plain-ci and enc-new-100, all of pjdfstest against
 # pjdfstest-expected-d.txt, the generic group of fstests less fstests-exclude.txt, all in
 # the suites image (suites.sh), and the soak.
@@ -84,18 +85,18 @@ C)
 		"opfuzz-encrypted:--sequences $((sequences - half)) --seed $half --delete --encrypted")
 	;;
 D)
-	# Overwrite until #85's renames, links, attributes and ownership land; then
-	# RUSSET_GATE_D_RULES=D, and RUSSET_GATE_D_FUZZ for the generator's options for them.
-	rules=${RUSSET_GATE_D_RULES:-Overwrite}
-	extra=${RUSSET_GATE_D_FUZZ:-}
+	# All of step D: data changes and #85's renames, links, attributes and ownership.
+	# RUSSET_GATE_D_RULES=Overwrite limits every part to the data changes.
+	rules=${RUSSET_GATE_D_RULES:-D}
+	if [[ $rules == D ]]; then kind=--metadata; else kind=--overwrite; fi
 	templates=plain-ci,plain-cs-100,enc-new-100,enc-rolled-100
 	crash=(gpt plain-cs enc-new enc-rolled compressed)
-	crash_args=(--overwrite --triples "${RUSSET_GATE_TRIPLES:-2000}" --seed 87)
+	crash_args=("$kind" --triples "${RUSSET_GATE_TRIPLES:-2000}" --seed 87)
 	half=$((sequences / 2))
-	fuzz=("opfuzz-plain:--sequences $half --seed 0 --overwrite $extra"
-		"opfuzz-encrypted:--sequences $((sequences - half)) --seed $half --overwrite --encrypted $extra"
-		"opfuzz-compressed:--sequences ${RUSSET_GATE_COMPRESSED_SEQUENCES:-20000} --seed 0 --overwrite --fixture compressed $extra"
-		"opfuzz-damaged:--sequences ${RUSSET_GATE_DAMAGED_SEQUENCES:-100000} --seed 0 --overwrite --damaged $extra")
+	fuzz=("opfuzz-plain:--sequences $half --seed 0 $kind"
+		"opfuzz-encrypted:--sequences $((sequences - half)) --seed $half $kind --encrypted"
+		"opfuzz-compressed:--sequences ${RUSSET_GATE_COMPRESSED_SEQUENCES:-20000} --seed 0 $kind --fixture compressed"
+		"opfuzz-damaged:--sequences ${RUSSET_GATE_DAMAGED_SEQUENCES:-100000} --seed 0 $kind --damaged")
 	;;
 *) echo "step-gate.sh: RUSSET_GATE_STEP is A, B, C or D" >&2; exit 2 ;;
 esac
@@ -152,17 +153,21 @@ C)
 	part delete-session env RUSSET_BIN_DIR="$bin" "$here/delete-session.sh" plain-ci enc-new-100 || status=1
 	;;
 D)
-	part crash-macos env RUSSET_CRASH_OVERWRITE=1 "$here/crash-macos.sh" "$target27" russet-macos26 || status=1
+	if [[ $rules == D ]]; then sample=RUSSET_CRASH_METADATA=1; else sample=RUSSET_CRASH_OVERWRITE=1; fi
+	part crash-macos env "$sample" "$here/crash-macos.sh" "$target27" russet-macos26 || status=1
 	cp -r "$root/target/crash-macos" "$out/crash-macos" 2>/dev/null
 	part compressed-batch env RUSSET_BIN_DIR="$bin" "$here/compressed-batch.sh" "$target27" russet-macos26 || status=1
 	part clone-batch env RUSSET_BIN_DIR="$bin" "$here/clone-batch.sh" "$target27" russet-macos26 || status=1
+	if [[ $rules == D ]]; then
+		part metadata-batch env RUSSET_BIN_DIR="$bin" "$here/metadata-batch.sh" "$target27" russet-macos26 || status=1
+	fi
 	part differential env RUSSET_BIN_DIR="$bin" RUSSET_DIFF_STEP="$rules" RUSSET_DIFF_SEED="$seed" \
 		"$here/differential.sh" "$target27" russet-macos26 || status=1
 	# The external suites, in the suites image (harness/suites.sh).
 	for fixture in plain-ci enc-new-100; do
 		part "fsx-$fixture" "$here/suites.sh" fsx "$fixture" "${RUSSET_GATE_FSX_SECONDS:-3600}" "$seed" || status=1
 	done
-	part pjdfstest "$here/suites.sh" pjdfstest plain-ci harness/pjdfstest-expected-d.txt all || status=1
+	part pjdfstest env RUSSET_PJD_OWNER=disk "$here/suites.sh" pjdfstest plain-ci harness/pjdfstest-expected-d.txt all || status=1
 	part fstests "$here/suites.sh" fstests plain-ci -g generic -E "$here/fstests-exclude.txt" || status=1
 	cp -r "$root/target/suites" "$out/suites" 2>/dev/null
 	;;

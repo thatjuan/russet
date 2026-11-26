@@ -182,7 +182,12 @@ impl Suite {
         delete: bool,
     ) -> Result<(crash::Recorded, Vec<russet_write::crash::RunReport>), String> {
         let template = self.template(fixture)?;
-        let recorded = crash::record(template, ops, delete, false)?;
+        let mode = if delete {
+            crash::Mode::Delete
+        } else {
+            crash::Mode::Create
+        };
+        let recorded = crash::record(template, ops, mode)?;
         let reports = crash::judge(template, &recorded)?;
         Ok((recorded, reports))
     }
@@ -213,7 +218,7 @@ impl Suite {
         mode: crash::Mode,
     ) -> Result<(crash::Recorded, Vec<russet_write::crash::RunReport>), String> {
         let template = self.template(fixture)?;
-        let recorded = crash::record(template, ops, mode.delete(), mode.overwrite())?;
+        let recorded = crash::record(template, ops, mode)?;
         let reports = crash::judge(template, &recorded)?;
         Ok((recorded, reports))
     }
@@ -249,7 +254,7 @@ impl Suite {
             },
             Op::Fsync { path },
         ];
-        let recorded = crash::record(&template, &ops, false, false)?;
+        let recorded = crash::record(&template, &ops, crash::Mode::Create)?;
         let mut maps = Vec::new();
         let device = russet_core::MemDevice::new(template.image.to_vec());
         for (k, &(start, _)) in recorded.pieces.iter().enumerate() {
@@ -358,12 +363,20 @@ impl Suite {
 
     /// A step D case: every operation, on pre-existing objects as on new ones, against
     /// the model with the fixture's captured file contents.
+    /// Step D's sequences on `fixture`, or with `damaged` on a damaged `plain-cs`, as
+    /// `generate_overwrite` makes them.
     pub fn generate_metadata(
         &self,
         seed: u64,
         fixture: Fixture,
         length: usize,
+        damaged: bool,
     ) -> Result<Case, String> {
+        let (fixture, damage) = if damaged {
+            (Fixture::PlainCs, Some(damage_for(seed)))
+        } else {
+            (fixture, None)
+        };
         let mut model = self.template(fixture)?.overwrite_model()?.clone();
         model.set_step(russet_model::Step::D);
         // Half the seeds mount as --owner=disk does, the rest with the default.
@@ -372,7 +385,7 @@ impl Suite {
         Ok(Case {
             seed,
             fixture,
-            damage: None,
+            damage,
             plant: false,
             delete: false,
             overwrite: false,

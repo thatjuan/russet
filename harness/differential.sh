@@ -5,7 +5,7 @@
 # (RUSSET_BIN_DIR, default target/release).
 #
 # `roundtrip ops --accepted` draws RUSSET_DIFF_OPS operations (default 60) from
-# RUSSET_DIFF_SEED under RUSSET_DIFF_STEP's rules (default Overwrite; D once #85 lands),
+# RUSSET_DIFF_SEED under RUSSET_DIFF_STEP's rules (default D; Overwrite for data changes),
 # keeping those the model accepts, on RUSSET_DIFF_TEMPLATE (default plain-cs-100). russet
 # applies them to one copy, every one must succeed, and `russet check` must find nothing.
 # In the VM macOS walks that copy, applies the same operations to the other with
@@ -25,7 +25,7 @@ bin=${RUSSET_BIN_DIR:-$root/target/release}
 [[ $# -gt 0 ]] || set -- russet-macos27 russet-macos26
 template=${RUSSET_DIFF_TEMPLATE:-plain-cs-100}
 seed=${RUSSET_DIFF_SEED:-$(date +%s)}
-step=${RUSSET_DIFF_STEP:-Overwrite}
+step=${RUSSET_DIFF_STEP:-D}
 work=$(mktemp -d "${TMPDIR:-/tmp}/russet-differential.XXXXXX")
 mnt=$work/mnt
 mkdir "$mnt"
