@@ -30,6 +30,10 @@ enum Command {
         length: usize,
         #[arg(long)]
         fixture: Option<Fixture>,
+        /// Cycle through the encrypted fixtures, enc-new and enc-rolled, instead of the
+        /// plain ones (the step B gate).
+        #[arg(long, conflicts_with = "fixture")]
+        encrypted: bool,
         #[arg(long)]
         damaged: bool,
         #[arg(long)]
@@ -156,11 +160,17 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
             seed,
             length,
             fixture,
+            encrypted,
             damaged,
             plant,
             threads,
             out,
         } => {
+            let cycle: &[Fixture] = if encrypted {
+                &Fixture::ENCRYPTED
+            } else {
+                &Fixture::ALL
+            };
             if threads == 0 {
                 return Err("threads must be positive".into());
             }
@@ -174,8 +184,7 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
             let failure = pool.install(|| {
                 (0..sequences).into_par_iter().find_map_first(|index| {
                     let seed = seed.wrapping_add(index);
-                    let fixture = fixture
-                        .unwrap_or(Fixture::ALL[(seed % Fixture::ALL.len() as u64) as usize]);
+                    let fixture = fixture.unwrap_or(cycle[(seed % cycle.len() as u64) as usize]);
                     let mut case = match suite.generate(seed, fixture, length, damaged) {
                         Ok(case) => case,
                         Err(e) => return Some(Err(e)),
@@ -241,6 +250,7 @@ struct Totals {
     both: u64,
     failed: u64,
     lost_sync: u64,
+    plaintext: u64,
     failing_workloads: u64,
 }
 
@@ -256,6 +266,7 @@ impl Totals {
             self.both += r.both as u64;
             self.failed += r.failed as u64;
             self.lost_sync += r.lost_sync as u64;
+            self.plaintext += r.plaintext as u64;
             failed |= r.failed != 0;
         }
         self.failing_workloads += u64::from(failed);
@@ -266,7 +277,7 @@ impl std::fmt::Display for Totals {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(
             f,
-            "{} workloads, {} commits, {} crash states: {} before, {} after, {} both, {} failed ({} lost an fsync) in {} workloads",
+            "{} workloads, {} commits, {} crash states: {} before, {} after, {} both, {} failed ({} lost an fsync, {} showed plaintext) in {} workloads",
             self.workloads,
             self.pieces,
             self.states,
@@ -275,6 +286,7 @@ impl std::fmt::Display for Totals {
             self.both,
             self.failed,
             self.lost_sync,
+            self.plaintext,
             self.failing_workloads
         )
     }

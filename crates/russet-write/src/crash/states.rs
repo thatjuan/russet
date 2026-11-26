@@ -61,6 +61,29 @@ impl CrashState<'_> {
             })
     }
 
+    /// The byte ranges in which this state differs from the start image, at most: the
+    /// writes it holds, whole or torn.
+    pub fn written(&self) -> Vec<(u64, usize)> {
+        let write = |i: usize| match self.log.ops.get(i) {
+            Some(Op::Write { offset, data }) => Some((*offset, data.len())),
+            _ => None,
+        };
+        let upto = |n: usize| (0..n).filter_map(write).collect::<Vec<_>>();
+        match &self.point.persistence {
+            Persistence::Prefix => upto(self.point.cut),
+            Persistence::Subset(writes) => {
+                let mut out = upto(self.durable);
+                out.extend(writes.iter().filter_map(|&i| write(i)));
+                out
+            }
+            Persistence::Torn { write: torn, .. } => {
+                let mut out = upto(*torn);
+                out.extend(write(*torn));
+                out
+            }
+        }
+    }
+
     pub fn materialize(&self) -> io::Result<Arc<MemDevice>> {
         Scratch::new(self.start_image).materialize(self)
     }

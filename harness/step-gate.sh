@@ -1,9 +1,17 @@
 #!/bin/bash
-# step-gate.sh: the step A gate at one commit (WRITE-DESIGN.md "Stages and gates", #72).
-# Run on spider from a clean copy of the commit, with RUSSET_COMMIT naming it when the
-# copy has no .git:
+# step-gate.sh: the step A gate (#72), or with RUSSET_GATE_STEP=B the step B gate on
+# encrypted volumes (#74), at one commit (WRITE-DESIGN.md "Stages and gates"). Run on
+# spider from a clean copy of the commit, with RUSSET_COMMIT naming it when the copy has
+# no .git:
 #
 #   RUSSET_COMMIT=<commit> harness/step-gate.sh
+#   RUSSET_COMMIT=<commit> RUSSET_GATE_STEP=B harness/step-gate.sh
+#
+# Step B runs the same parts on the encrypted templates: round trips on enc-new-100
+# and enc-rolled-100, unlocked by passphrase, with macOS's append and rewrite of a file
+# russet made and the crypto users compared in every round; fuzzed sequences on enc-new
+# and enc-rolled; and their crash states, each also searched for the plaintext its
+# workload wrote. The macOS crash-state sample is step A's (crash-macos.sh samples gpt).
 #
 # 1. 1,000 macOS round trips on each release in parallel (roundtrip run, russet's
 #    writer): macOS 27 in russet-macos27 and macOS 26 in russet-macos26. Both VMs walk
@@ -24,7 +32,14 @@ here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/.." && pwd)
 commit=${RUSSET_COMMIT:-$(git -C "$root" rev-parse --short HEAD 2>/dev/null || echo unknown)}
 export RUSSET_COMMIT=$commit
+step=${RUSSET_GATE_STEP:-A}
+case $step in
+A) templates=plain-ci,plain-cs-100 fuzz=() crash=(gpt plain-cs) ;;
+B) templates=enc-new-100,enc-rolled-100 fuzz=(--encrypted) crash=(enc-new enc-rolled) ;;
+*) echo "step-gate.sh: RUSSET_GATE_STEP is A or B" >&2; exit 2 ;;
+esac
 out=$root/target/step-gate/$commit
+[[ $step == A ]] || out=$out-$step
 mkdir -p "$out"
 PATH=$PATH:$HOME/.cargo/bin
 (cd "$root" && cargo build -q --release -p russet -p russet-roundtrip -p russet-opfuzz) || exit 1
@@ -44,19 +59,22 @@ part() {
 }
 
 seed=$(date +%s)
-echo "$(stamp) step A gate at $commit, round-trip seed $seed, macOS 27 on $target27" | tee "$out/gate.log"
+echo "$(stamp) step $step gate at $commit, round-trip seed $seed, macOS 27 on $target27" | tee "$out/gate.log"
 cd "$root" || exit 1
 part roundtrip "$bin/roundtrip" run --rounds "${RUSSET_GATE_ROUNDS:-1000}" \
-	--release 27 --release 26 --target "27=$target27" --seed "$seed" &
+	--release 27 --release 26 --target "27=$target27" --seed "$seed" \
+	--step "$step" --templates "$templates" &
 roundtrip=$!
 part opfuzz "$bin/opfuzz" run --sequences "${RUSSET_GATE_SEQUENCES:-1000000}" --seed 0 \
-	--threads "${RUSSET_GATE_FUZZ_THREADS:-24}" --out "$out/opfuzz"
+	--threads "${RUSSET_GATE_FUZZ_THREADS:-24}" --out "$out/opfuzz" "${fuzz[@]+"${fuzz[@]}"}"
 status=$?
-for fixture in gpt plain-cs; do
+for fixture in "${crash[@]}"; do
 	part "crash-$fixture" "$bin/opfuzz" crash --fixture "$fixture" --out "$out/crash-$fixture" || status=1
 done
 wait $roundtrip || status=1
-part crash-macos "$here/crash-macos.sh" "$target27" russet-macos26 || status=1
+if [[ $step == A ]]; then
+	part crash-macos "$here/crash-macos.sh" "$target27" russet-macos26 || status=1
+fi
 cp "$root/target/roundtrip/$seed/results.jsonl" "$out/roundtrip-results.jsonl" 2>/dev/null
 echo "$(stamp) gate done: exit $status" | tee -a "$out/gate.log"
 exit $status

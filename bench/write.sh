@@ -16,6 +16,8 @@
 #   small    read every file, 8 readers (readtree)                          files/s
 # Prints the median of <runs> (default 3) as a Markdown table, and every run's figure
 # with the one-minute load average at its start, which it waits to fall under 1.
+# RUSSET_BENCH_PASSPHRASE_FILE unlocks an encrypted image (make-write-image.sh with a
+# passphrase), for the step B figures.
 set -euo pipefail
 export LC_ALL=C
 [[ $# -ge 1 ]] || { sed -n '2,/^set /{/^set /d;s/^# \{0,1\}//;p}' "$0" >&2; exit 2; }
@@ -31,6 +33,8 @@ src=/tmp/russet-write-src
 # Ubuntu's AppArmor profile for fusermount3 allows mount points under /tmp, /mnt, /media
 # and home folders, not beside an image in /srv. Where the mount point is costs nothing.
 mnt=$(mktemp -d /tmp/russet-write-mnt.XXXXXX)
+secret=()
+[[ -n ${RUSSET_BENCH_PASSPHRASE_FILE:-} ]] && secret=(--passphrase-file "$RUSSET_BENCH_PASSPHRASE_FILE")
 mkdir -p "$work"
 cleanup() {
     if mountpoint -q "$mnt"; then "$russet" unmount "$mnt" || fusermount3 -u -z "$mnt"; fi
@@ -57,10 +61,10 @@ fresh() {
     "$russet" unmount "$mnt" 2>/dev/null || true
     cp --sparse=always "$blank" "$work/image.img"
     rm -f "$work/image.img.russet-rollback"
-    "$russet" mount "$work/image.img" "$mnt" --read-write=require 2>&1 | { grep -v hint: >&2 || true; }
+    "$russet" mount "${secret[@]+"${secret[@]}"}" "$work/image.img" "$mnt" --read-write=require 2>&1 | { grep -v hint: >&2 || true; }
 }
 reread() {
-    "$russet" mount "$work/image.img" "$mnt" 2>&1 | { grep -v hint: >&2 || true; }
+    "$russet" mount "${secret[@]+"${secret[@]}"}" "$work/image.img" "$mnt" 2>&1 | { grep -v hint: >&2 || true; }
     sudo sh -c 'echo 3 > /proc/sys/vm/drop_caches'
 }
 declare -A figures
@@ -114,7 +118,7 @@ for i in range(1000):
 PY
     record write-fsync "$(python3 -c "print(round(1000 / ($(now) - $t)))")"
     "$russet" unmount "$mnt"
-    "$russet" check "$work/image.img" | tail -1 | grep -q '^0 findings' || { echo "russet check failed" >&2; exit 1; }
+    "$russet" check "${secret[@]+"${secret[@]}"}" "$work/image.img" | tail -1 | grep -q '^0 findings' || { echo "russet check failed" >&2; exit 1; }
 done
 
 median() { tr ' ' '\n' <<<"$1" | grep . | sort -n | awk '{v[NR]=$1} END {print v[int((NR+1)/2)]}'; }

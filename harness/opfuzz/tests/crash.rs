@@ -83,3 +83,35 @@ fn block_zero_changes_only_its_first_sector_at_unmount() {
     let differs = (512..4096).find(|&i| new[i] != old[i]);
     assert_eq!(differs, None, "block 0 changes past its first sector");
 }
+
+/// A control for the encrypted fixtures: a write of one of the workload's markers in
+/// plaintext, planted before the first commit's flush, must show in the states that
+/// hold it.
+#[test]
+fn plaintext_planted_on_an_encrypted_volume_is_caught() {
+    let suite = Suite::default();
+    let (mut recorded, reports) = suite.crash(Fixture::EncNew, &workload()).unwrap();
+    assert!(reports.iter().all(|r| r.failed == 0), "{reports:?}");
+    let marker = russet_opfuzz::crash::markers(&workload()).remove(0);
+    let ops = &mut recorded.log.ops;
+    let flush = ops
+        .iter()
+        .position(|op| matches!(op, DeviceOp::Flush))
+        .unwrap();
+    // The last block of the 40 MiB image is free in enc-new.
+    let mut data = vec![0u8; 4096];
+    data[100..100 + marker.len()].copy_from_slice(&marker);
+    ops.insert(
+        flush,
+        DeviceOp::Write {
+            offset: 40 * 1024 * 1024 - 4096,
+            data,
+        },
+    );
+    // The pieces after the first start one operation later in the log.
+    for piece in recorded.pieces.iter_mut().skip(1) {
+        piece.0 += 1;
+    }
+    let reports = suite.crash_replay(Fixture::EncNew, &recorded).unwrap();
+    assert!(reports[0].plaintext > 0, "{reports:?}");
+}

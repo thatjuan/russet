@@ -12,7 +12,7 @@ use std::sync::Arc;
 use russet_core::{MemDevice, WritableDevice};
 use russet_model::Model;
 use russet_model::Op;
-use russet_write::crash::{CrashPoint, Persistence, RunReport, judge_log};
+use russet_write::crash::{CrashPoint, Persistence, RunReport, judge_log_forbidding};
 use russet_write::device::{Log, Op as DeviceOp, RecordingDevice};
 use serde::{Deserialize, Serialize};
 
@@ -24,6 +24,42 @@ use crate::writer::Writer;
 const DIRS: [&str; 2] = ["", "empty"];
 const NAMES: [&str; 3] = ["a", "A", "caf\u{e9}"];
 const SIZES: [u64; 2] = [100, 20_000];
+/// The symlinks' target, long and distinctive enough to search a crash state for: it is
+/// stored in a catalog node, so on an encrypted volume it must never appear on disk.
+const SYMLINK_TARGET: &str = "russet-crash-marker-symlink-target";
+/// The length of the plaintext samples searched for.
+const MARKER: usize = 32;
+
+/// What a workload writes in plaintext, which no crash state of an encrypted volume may
+/// show: the symlink target, and of each write's data the first `MARKER` bytes of every
+/// block it starts in.
+pub fn markers(ops: &[Op]) -> Vec<Vec<u8>> {
+    let mut out = Vec::new();
+    for op in ops {
+        match op {
+            Op::Symlink { target, .. } => out.push(target.as_bytes().to_vec()),
+            Op::Write {
+                offset, len, seed, ..
+            } => {
+                let bytes = russet_model::content::data(*seed, *len);
+                let mut at = 0usize;
+                while at < bytes.len() {
+                    let end = (at + MARKER).min(bytes.len());
+                    if end - at == MARKER {
+                        out.push(bytes[at..end].to_vec());
+                    }
+                    // The next block start of the file, as an offset into the write.
+                    let file = *offset + at as u64;
+                    at += (4096 - (file % 4096)) as usize;
+                }
+            }
+            _ => {}
+        }
+    }
+    out.sort();
+    out.dedup();
+    out
+}
 
 /// Every step-A operation of the vocabulary.
 pub fn vocabulary() -> Vec<Op> {
@@ -45,7 +81,7 @@ pub fn vocabulary() -> Vec<Op> {
             });
             ops.push(Op::Symlink {
                 path: path.clone(),
-                target: "a".into(),
+                target: SYMLINK_TARGET.into(),
             });
             for (seed, len) in (1..).zip(SIZES) {
                 ops.push(Op::Write {
@@ -205,11 +241,33 @@ pub(crate) fn pieces<'a>(
     Ok(out)
 }
 
-/// Judges every crash state of every piece of `recorded`.
+/// Judges every crash state of every piece of `recorded`. On an encrypted fixture a
+/// state that shows any of the workload's plaintext (`markers`) also fails.
 pub(crate) fn judge(template: &Template, recorded: &Recorded) -> Result<Vec<RunReport>, String> {
+    let markers = if template.key().is_some() {
+        markers(&recorded.ops)
+    } else {
+        Vec::new()
+    };
+    // The search covers what each state wrote; the template itself must hold none.
+    if let Some(m) = markers
+        .iter()
+        .find(|m| memchr::memmem::find(&template.image, m).is_some())
+    {
+        return Err(format!("the template already holds the marker {m:?}"));
+    }
     pieces(template, recorded)?
         .iter()
-        .map(|p| judge_log(&p.log, &p.image, &p.before, p.ops, &template.keys()))
+        .map(|p| {
+            judge_log_forbidding(
+                &p.log,
+                &p.image,
+                &p.before,
+                p.ops,
+                &template.keys(),
+                &markers,
+            )
+        })
         .collect()
 }
 

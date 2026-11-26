@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use rayon::prelude::*;
-use russet_core::{MemDevice, VolumeKey};
+use russet_core::{BlockDevice, MemDevice, VolumeKey};
 use russet_model::{Errno, Model, Op};
 
 use super::judge::Promise;
@@ -24,6 +24,8 @@ pub struct RunReport {
     pub both: usize,
     pub failed: usize,
     pub lost_sync: usize,
+    /// States in which a forbidden marker, written as plaintext, was found.
+    pub plaintext: usize,
     /// The earliest failure in generator order, independent of worker scheduling.
     pub first_failure: Option<Failure>,
 }
@@ -46,6 +48,9 @@ impl RunReport {
                 if matches!(verdict, Verdict::LostSync { .. }) {
                     self.lost_sync = self.lost_sync.saturating_add(1);
                 }
+                if matches!(verdict, Verdict::Plaintext { .. }) {
+                    self.plaintext = self.plaintext.saturating_add(1);
+                }
                 if self.first_failure.as_ref().is_none_or(|f| index < f.index) {
                     self.first_failure = Some(Failure {
                         index,
@@ -63,6 +68,7 @@ impl RunReport {
         self.both = self.both.saturating_add(other.both);
         self.failed = self.failed.saturating_add(other.failed);
         self.lost_sync = self.lost_sync.saturating_add(other.lost_sync);
+        self.plaintext = self.plaintext.saturating_add(other.plaintext);
         if let Some(first) = other.first_failure
             && self
                 .first_failure
@@ -108,7 +114,7 @@ pub fn run(
     }
     let log = recording.log();
     drop(recording);
-    let report = model.judge(&log, start_image, before, keys)?;
+    let report = model.judge(&log, start_image, before, keys, &[])?;
     Ok((log, report))
 }
 
@@ -121,7 +127,51 @@ pub fn judge_log(
     workload: &[Op],
     keys: &[(usize, VolumeKey)],
 ) -> Result<RunReport, String> {
-    Workload::new(before, workload)?.judge(log, start_image, before, keys)
+    judge_log_forbidding(log, start_image, before, workload, keys, &[])
+}
+
+/// `judge_log`, also failing every state whose bytes hold one of `forbidden`: markers the
+/// workload wrote as plaintext, which an encrypted volume must never show. Only what a
+/// state wrote is searched, widened by a marker's length on each side, so the start
+/// image must hold none; each later piece of a workload starts from a state of the one
+/// before, which was searched.
+pub fn judge_log_forbidding(
+    log: &Log,
+    start_image: &[u8],
+    before: &Model,
+    workload: &[Op],
+    keys: &[(usize, VolumeKey)],
+    forbidden: &[Vec<u8>],
+) -> Result<RunReport, String> {
+    Workload::new(before, workload)?.judge(log, start_image, before, keys, forbidden)
+}
+
+/// The offset of the first of `markers` in `device` within `ranges`, each widened by the
+/// longest marker less one byte on either side.
+fn find_marker(
+    device: &MemDevice,
+    ranges: &[(u64, usize)],
+    markers: &[memchr::memmem::Finder<'_>],
+) -> Option<u64> {
+    let widen = markers
+        .iter()
+        .map(|m| m.needle().len())
+        .max()?
+        .saturating_sub(1) as u64;
+    let mut window = Vec::new();
+    ranges.iter().find_map(|&(offset, len)| {
+        let start = offset.saturating_sub(widen);
+        let end = offset
+            .saturating_add(len as u64)
+            .saturating_add(widen)
+            .min(device.len());
+        window.resize(usize::try_from(end.saturating_sub(start)).ok()?, 0);
+        device.read_at(start, &mut window).ok()?;
+        markers
+            .iter()
+            .find_map(|m| m.find(&window))
+            .map(|at| start.saturating_add(at as u64))
+    })
 }
 
 struct Workload {
@@ -181,9 +231,15 @@ impl Workload {
         start_image: &[u8],
         before: &Model,
         keys: &[(usize, VolumeKey)],
+        forbidden: &[Vec<u8>],
     ) -> Result<RunReport, String> {
         self.validate_markers(log)?;
         let judge = Judge::new(before, &self.after).with_keys(keys);
+        let finders: Vec<_> = forbidden
+            .iter()
+            .filter(|m| !m.is_empty())
+            .map(memchr::memmem::Finder::new)
+            .collect();
         let report = states(log, start_image)
             .enumerate()
             .par_bridge()
@@ -195,8 +251,15 @@ impl Workload {
                         .synced()
                         .filter_map(|op| self.promises.get(&op).map(|p| (p.path.as_str(), p)))
                         .collect();
-                    let verdict =
-                        judge.judge_device(scratch.materialize(&state), promises.into_values());
+                    let device = scratch.materialize(&state);
+                    let leaked = match (&device, finders.is_empty()) {
+                        (Ok(device), false) => find_marker(device, &state.written(), &finders),
+                        _ => None,
+                    };
+                    let verdict = match leaked {
+                        Some(offset) => Verdict::Plaintext { offset },
+                        None => judge.judge_device(device, promises.into_values()),
+                    };
                     (index, state, verdict)
                 },
             )

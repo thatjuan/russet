@@ -69,6 +69,18 @@ pub struct Chain<'a> {
     queue: [Option<Queue>; 2],
     /// The xids of the writer's transactions in this chain, one range per round.
     written: Vec<RangeInclusive<u64>>,
+    /// An encrypted template's passphrase, from its manifest, and the file `russet
+    /// verify` reads it from.
+    passphrase: Option<String>,
+    secret: PathBuf,
+    /// Files the writer created in this chain, for macOS to append to and rewrite.
+    created: Vec<String>,
+    /// This round's append and rewrite by macOS: the file, and whether its content was
+    /// checked against the model.
+    rewrite: Option<(String, bool)>,
+    /// Whether `diskutil apfs listCryptoUsers` gave the same users before and after
+    /// macOS's session, on an encrypted volume.
+    crypto_users: Option<bool>,
 }
 
 impl<'a> Chain<'a> {
@@ -82,6 +94,11 @@ impl<'a> Chain<'a> {
             .map_err(|e| e.to_string())?;
         let model = Model::from_manifest(&text, cfg.step).map_err(|e| e.to_string())?;
         let offset = model.header.container_offset;
+        let passphrase = model.header.volume.passphrase.clone();
+        let secret = dir.join("passphrase.txt");
+        if let Some(p) = &passphrase {
+            std::fs::write(&secret, format!("{p}\n")).map_err(|e| e.to_string())?;
+        }
         Ok(Chain {
             cfg,
             plan,
@@ -92,6 +109,11 @@ impl<'a> Chain<'a> {
             saved_model: None,
             queue: [None, None],
             written: Vec::new(),
+            passphrase,
+            secret,
+            created: Vec::new(),
+            rewrite: None,
+            crypto_users: None,
         })
     }
 
@@ -104,6 +126,8 @@ impl<'a> Chain<'a> {
         let mut failures = Vec::new();
         let mut macos = Value::Null;
         self.queue = [None, None];
+        self.rewrite = None;
+        self.crypto_users = None;
         let result = self.round_inner(
             k,
             vm,
@@ -138,6 +162,10 @@ impl<'a> Chain<'a> {
             "queue_after_macos": self.queue[1].map(|q| q.blocks),
             "russet_queued_before_macos": self.queue[0].map(|q| q.written),
             "russet_queued_after_macos": self.queue[1].map(|q| q.written),
+            "encrypted": self.passphrase.is_some(),
+            "macos_rewrote": self.rewrite.as_ref().map(|(path, _)| path.clone()),
+            "macos_rewrite_checked": self.rewrite.as_ref().map(|(_, checked)| *checked),
+            "crypto_users_unchanged": self.crypto_users,
             "verdict": if failed { "fail" } else { "pass" },
             "failures": failures,
             "image": if failed { Value::from(self.image.to_string_lossy().into_owned()) } else { Value::Null },
@@ -159,6 +187,7 @@ impl<'a> Chain<'a> {
         // 1. On Linux: the writer's operations, the checker, the expected manifest.
         let first = newest_xid(&self.image)?;
         let mut ops = generate_from(&self.model, linux_seed, self.cfg.linux_ops);
+        ops.retain(|op| !into_fseventsd(op));
         if vm.is_host() {
             ops.retain(|op| !hidden_from_the_walk(op));
             ops.iter_mut().for_each(keep_searchable);
@@ -167,7 +196,10 @@ impl<'a> Chain<'a> {
         // `<name>.linux-ops.jsonl`: each operation and what the writer answered, for
         // replaying a failed round. A chain that passes removes it with the rest.
         let mut applied = String::new();
-        for (op, result) in writer.apply(&self.image, &ops)? {
+        for (op, result) in writer.apply(&self.image, &ops, self.passphrase.as_deref())? {
+            if let (Op::Create { path, .. }, Ok(())) = (&op, &result) {
+                self.created.push(path.clone());
+            }
             let modelled = self.model.apply(&op);
             if modelled != result {
                 failures.push(format!(
@@ -185,7 +217,11 @@ impl<'a> Chain<'a> {
         }
         std::fs::write(self.dir.join(format!("{name}.linux-ops.jsonl")), applied)
             .map_err(|e| e.to_string())?;
-        failures.extend(checker(&self.image, "before macOS"));
+        failures.extend(checker(
+            &self.image,
+            "before macOS",
+            self.passphrase.as_deref(),
+        ));
         let last = newest_xid(&self.image)?;
         if last > first {
             self.written.push(first + 1..=last);
@@ -198,9 +234,36 @@ impl<'a> Chain<'a> {
         }
 
         // 2. To the VM, with the macOS operations, generated as on any volume macOS writes.
+        // They begin with an append to and an unaligned rewrite of a file the writer
+        // made, which macOS must read through the writer's extents to do.
         let mut free = self.model.clone();
         free.set_step(Step::D);
-        let mac_ops = generate_from(&free, macos_seed, self.cfg.macos_ops);
+        let directed = self.rewrite_of(&free, macos_seed);
+        for op in &directed {
+            let _ = free.apply(op);
+        }
+        let mut mac_ops = directed.clone();
+        mac_ops.extend(
+            generate_from(&free, macos_seed, self.cfg.macos_ops)
+                .into_iter()
+                .filter(|op| !into_fseventsd(op)),
+        );
+        // What the rewritten file must hold after macOS's later operations, which can reach
+        // it through a case or normalisation alias or a directory above it, so the model
+        // applies them rather than matching names.
+        let rewritten = directed.first().and_then(Op::path).map(str::to_owned);
+        let mut after = free.clone();
+        for op in mac_ops.iter().skip(directed.len()) {
+            let _ = after.apply(op);
+        }
+        // The node must still be there, under whatever name, with the same content.
+        let promised = rewritten.as_ref().and_then(|p| {
+            let sha = |m: &Model, p: &str| m.entries().into_iter().find(|e| e.path == p)?.sha256;
+            let node = free.resolve(p).ok()?;
+            let (now, _) = after.paths().into_iter().find(|(_, id)| *id == node)?;
+            let content = sha(&free, p)?;
+            (sha(&after, &now).as_ref() == Some(&content)).then_some(content)
+        });
         let ops_file = self.dir.join(format!("{name}.ops.jsonl"));
         let lines: String = mac_ops.iter().map(|op| op.to_line() + "\n").collect();
         std::fs::write(&ops_file, lines).map_err(|e| e.to_string())?;
@@ -209,19 +272,25 @@ impl<'a> Chain<'a> {
 
         // 3 and 4. In the VM.
         let offset = self.offset.to_string();
-        let ran = vm.run(&[
+        let mut args = vec![
             "harness/roundtrip-guest.sh",
             &guest_image,
             &name,
             &offset,
             &guest_ops,
-        ]);
+        ];
+        if let Some(p) = &self.passphrase {
+            args.push(p);
+        }
+        let ran = vm.run(&args);
         for suffix in [
             "fsck1.txt",
             "manifest1.json",
             "ops-results.txt",
             "fsck2.txt",
             "manifest2.json",
+            "crypto1.txt",
+            "crypto2.txt",
         ] {
             let _ = vm.pull(&format!("out/{name}.{suffix}"), &self.dir);
         }
@@ -240,11 +309,62 @@ impl<'a> Chain<'a> {
             failures.push(format!("macOS read: {d}"));
         }
 
+        // The keys and their users are macOS's: the same before and after its session,
+        // and after russet's, which wrote none of them.
+        if self.passphrase.is_some() {
+            let (before, after) = (read("crypto1.txt")?, read("crypto2.txt")?);
+            let same = before == after && !before.trim().is_empty();
+            if !same {
+                failures.push(format!(
+                    "the volume's crypto users changed: {before:?} before, {after:?} after"
+                ));
+            }
+            self.crypto_users = Some(same);
+        }
+        // macOS's append and rewrite: both must succeed, and the file must then hold what
+        // the model says, when nothing later changed it. macOS's walks find it by inode,
+        // since its name can change in ways the model does not follow: macOS gives a
+        // directory renamed to its own other spelling that spelling, where Linux keeps
+        // the old one.
+        if let Some(path) = rewritten {
+            let results = read("ops-results.txt")?;
+            let answers: Vec<&str> = results.lines().take(directed.len()).collect();
+            if answers.iter().any(|a| *a != "ok") {
+                failures.push(format!("macOS append or rewrite of {path}: {answers:?}"));
+            }
+            let walk = |file: &str| -> Result<Value, String> {
+                serde_json::from_str(&read(file)?).map_err(|e| e.to_string())
+            };
+            let (first, second) = (walk("manifest1.json")?, walk("manifest2.json")?);
+            let entry = |m: &Value, key: &str, want: &Value| {
+                m["entries"]
+                    .as_array()
+                    .and_then(|e| e.iter().find(|e| &e[key] == want))
+                    .cloned()
+            };
+            let inode =
+                entry(&first, "path", &Value::from(path.as_str())).map(|e| e["inode"].clone());
+            let found = inode
+                .and_then(|i| entry(&second, "inode", &i))
+                .and_then(|e| e["sha256"].as_str().map(str::to_owned));
+            if let Some(want) = &promised
+                && found.as_ref() != Some(want)
+            {
+                failures.push(format!(
+                    "macOS's rewrite of {path} holds {found:?}, the model {want}"
+                ));
+            }
+            self.rewrite = Some((path, promised.is_some()));
+        }
+
         // 5. Back on Linux: russet reads what macOS wrote, and checks it.
         let second = self.dir.join(format!("{name}.manifest2.json"));
-        let verify = Command::new(&self.cfg.russet)
-            .args(["verify", "--manifest"])
-            .arg(&second)
+        let mut verify = Command::new(&self.cfg.russet);
+        verify.args(["verify", "--manifest"]).arg(&second);
+        if self.passphrase.is_some() {
+            verify.arg("--passphrase-file").arg(&self.secret);
+        }
+        let verify = verify
             .arg(&self.image)
             .output()
             .map_err(|e| format!("russet verify: {e}"))?;
@@ -267,11 +387,43 @@ impl<'a> Chain<'a> {
             };
             failures.extend(shown.iter().take(20).map(|l| format!("russet verify: {l}")));
         }
-        failures.extend(checker(&self.image, "after macOS"));
+        failures.extend(checker(
+            &self.image,
+            "after macOS",
+            self.passphrase.as_deref(),
+        ));
         self.queue[1] = Queue::of(&self.image, &self.written);
         self.model = Model::from_manifest(&read("manifest2.json")?, self.cfg.step)
             .map_err(|e| e.to_string())?;
         Ok(())
+    }
+
+    /// macOS's append to and unaligned rewrite of a regular file with data that the writer
+    /// created in this chain, the newest first; none when there is no such file.
+    fn rewrite_of(&self, model: &Model, seed: u64) -> Vec<Op> {
+        let entries = model.entries();
+        let Some(file) = self.created.iter().rev().find_map(|path| {
+            entries
+                .iter()
+                .find(|e| &e.path == path && e.kind == "file" && e.size.unwrap_or(0) > 0)
+        }) else {
+            return Vec::new();
+        };
+        let size = file.size.unwrap_or(0);
+        vec![
+            Op::Write {
+                path: file.path.clone(),
+                offset: size,
+                len: 5000,
+                seed: splitmix64(seed ^ 2),
+            },
+            Op::Write {
+                path: file.path.clone(),
+                offset: 1,
+                len: 4097,
+                seed: splitmix64(seed ^ 3),
+            },
+        ]
     }
 
     /// Keeps a copy of the image and model as they are before a round, for `restore`.
@@ -368,8 +520,9 @@ fn newest_xid(image: &Path) -> Result<u64, String> {
         .map_err(|e| e.to_string())
 }
 
-/// The full checker's findings on `image`, as failures.
-fn checker(image: &Path, when: &str) -> Vec<String> {
+/// The full checker's findings on `image`, as failures; `passphrase` unlocks an
+/// encrypted volume, which is then checked whole.
+fn checker(image: &Path, when: &str, passphrase: Option<&str>) -> Vec<String> {
     let container = match FileDevice::open(image)
         .map_err(|e| e.to_string())
         .and_then(|d| Container::open(Arc::new(d)).map_err(|e| e.to_string()))
@@ -377,7 +530,22 @@ fn checker(image: &Path, when: &str) -> Vec<String> {
         Ok(c) => c,
         Err(e) => return vec![format!("check {when}: {e}")],
     };
-    let report = check::full(&container, &[]);
+    let mut keys = Vec::new();
+    if let Some(passphrase) = passphrase {
+        match container
+            .volume_superblocks()
+            .map_err(|e| e.to_string())
+            .and_then(|v| {
+                let (index, sb) = v.into_iter().next().ok_or("no volume")?;
+                let key = russet_core::unlock(&container, &sb, passphrase.as_bytes(), None)
+                    .map_err(|e| e.to_string())?;
+                Ok((index, key))
+            }) {
+            Ok(key) => keys.push(key),
+            Err(e) => return vec![format!("check {when}: unlock: {e}")],
+        }
+    }
+    let report = check::full(&container, &keys);
     report
         .findings
         .iter()
@@ -458,6 +626,14 @@ fn hidden_from_the_walk(op: &Op) -> bool {
     op.path().into_iter().chain(to).any(allowed_path)
 }
 
+/// Whether `op` renames something into `.fseventsd`, under any case. fseventsd reopens
+/// its newest log there by name, and with a FIFO renamed over that log macOS's own
+/// unmount waits forever (the step B gate met it on macOS 27, and a run of macOS alone
+/// on the fixture shows it), so neither side's operations do this.
+fn into_fseventsd(op: &Op) -> bool {
+    matches!(op, Op::Rename { to, .. } if to.to_ascii_lowercase().starts_with(".fseventsd/"))
+}
+
 /// On a host target macOS's walk runs as the user, who cannot look inside a directory
 /// left without u+rx (`apply-ops.py` skips such a chmod for the same reason). There the
 /// Linux operations keep those bits in every mode they give, so a directory keeps them.
@@ -496,6 +672,26 @@ mod tests {
         ];
         let kept: Vec<_> = ops.iter().filter(|op| !hidden_from_the_walk(op)).collect();
         assert_eq!(kept, [&ops[3], &ops[4]]);
+    }
+
+    /// The step B gate (#74) met macOS's unmount hung on a FIFO renamed over a log.
+    #[test]
+    fn nothing_is_renamed_into_fseventsd() {
+        let rename = |to: &str| Op::Rename {
+            from: "special/fifo".into(),
+            to: to.into(),
+        };
+        let ops = [
+            rename(".fseventsd/00000000002f1968"),
+            rename(".FSEventsD/x"),
+            rename("fseventsd/x"),
+            Op::Mkdir {
+                path: ".fseventsd/x y".into(),
+                mode: 0o755,
+            },
+        ];
+        let kept: Vec<_> = ops.iter().filter(|op| !into_fseventsd(op)).collect();
+        assert_eq!(kept, [&ops[2], &ops[3]]);
     }
 
     /// The gate (#72) met a directory chmodded to 0600 by russet, which the walk on
