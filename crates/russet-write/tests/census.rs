@@ -10,9 +10,9 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use russet_core::{Container, FileDevice, FileKind, Volume};
+use russet_core::{Container, FileDevice, Volume};
 use russet_write::commit::{Session, rollback_path};
-use russet_write::ops::{self, AttrChange, XattrChange};
+use russet_write::ops::{self, AttrChange, SpecialNode, XattrChange};
 
 /// Writes `<vm>/<op>/russet.img`: `before.img` with the op as russet performs it, as
 /// `harness/guest/census-op.sh` does.
@@ -72,42 +72,26 @@ fn apply(dir: &Path, op: &str) {
                 &mut staged,
                 a,
                 b"newfifo",
-                FileKind::Fifo,
+                SpecialNode::Fifo,
                 0o644,
-                0,
                 now,
             )
             .map(drop),
-            "mknod-chardev" => ops::mknod(
-                tx,
-                &mut staged,
-                a,
-                b"newchar",
-                FileKind::CharDev,
-                0o644,
-                0x0300_0002,
-                now,
-            )
-            .map(drop),
-            "mknod-blockdev" => ops::mknod(
-                tx,
-                &mut staged,
-                a,
-                b"newblock",
-                FileKind::BlockDev,
-                0o644,
-                0x0100_0005,
-                now,
-            )
-            .map(drop),
+            "mknod-chardev" => {
+                let node = SpecialNode::CharDev(0x0300_0002);
+                ops::mknod(tx, &mut staged, a, b"newchar", node, 0o644, now).map(drop)
+            }
+            "mknod-blockdev" => {
+                let node = SpecialNode::BlockDev(0x0100_0005);
+                ops::mknod(tx, &mut staged, a, b"newblock", node, 0o644, now).map(drop)
+            }
             "socket" => ops::mknod(
                 tx,
                 &mut staged,
                 a,
                 b"newsocket",
-                FileKind::Socket,
+                SpecialNode::Socket,
                 0o755,
-                0,
                 now,
             )
             .map(drop),

@@ -273,23 +273,15 @@ impl<D: WritableDevice + 'static> Writer<D> {
                 if *major > 0xff || *minor > 0x00ff_ffff {
                     return Err(libc::EINVAL.into());
                 }
-                let kind = match kind {
-                    NodeKind::Fifo => FileKind::Fifo,
-                    NodeKind::Socket => FileKind::Socket,
-                    NodeKind::Chardev => FileKind::CharDev,
-                    NodeKind::Blockdev => FileKind::BlockDev,
+                let rdev = (major << 24) | minor;
+                let node = match kind {
+                    NodeKind::Fifo => ops::SpecialNode::Fifo,
+                    NodeKind::Socket => ops::SpecialNode::Socket,
+                    NodeKind::Chardev => ops::SpecialNode::CharDev(rdev),
+                    NodeKind::Blockdev => ops::SpecialNode::BlockDev(rdev),
                 };
                 let (dir, name) = new_entry(tx, path)?;
-                ops::mknod(
-                    tx,
-                    staged,
-                    dir,
-                    name,
-                    kind,
-                    *mode,
-                    (major << 24) | minor,
-                    NOW,
-                )?;
+                ops::mknod(tx, staged, dir, name, node, *mode, NOW)?;
             }
             Op::Symlink { path, target } => {
                 // The kernel copies the target in before it looks up the new path.

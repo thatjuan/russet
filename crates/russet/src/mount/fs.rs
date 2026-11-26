@@ -27,7 +27,7 @@ use fuser::{
 use log::{debug, warn};
 use russet_core::device::AlignedBuf;
 use russet_core::{DirCursor, Error, FileKind, Inode, InodeId, Volume};
-use russet_write::ops::{AttrChange, NAME_MAX, XattrChange};
+use russet_write::ops::{AttrChange, NAME_MAX, SpecialNode, XattrChange};
 use russet_write::txn::MAX_WRITE_BYTES;
 
 use super::writer::{Kind, Writer};
@@ -916,29 +916,21 @@ impl Filesystem for RussetFs {
         reply: ReplyEntry,
     ) {
         let perm = (mode & !umask & 0o7777) as u16;
-        let node = |kind| Kind::Node {
-            kind,
-            mode: perm,
-            rdev: 0,
+        let node = |node| Kind::Node { node, mode: perm };
+        let device = |make: fn(u32) -> SpecialNode| {
+            darwin_dev(rdev)
+                .map(|rdev| node(make(rdev)))
+                .ok_or(Errno::EINVAL)
         };
         let kind = match mode & libc::S_IFMT {
             libc::S_IFREG => Ok(Kind::File {
                 mode: perm,
                 writing: false,
             }),
-            libc::S_IFIFO => Ok(node(FileKind::Fifo)),
-            libc::S_IFSOCK => Ok(node(FileKind::Socket)),
-            libc::S_IFCHR | libc::S_IFBLK => darwin_dev(rdev)
-                .map(|rdev| Kind::Node {
-                    kind: if mode & libc::S_IFMT == libc::S_IFCHR {
-                        FileKind::CharDev
-                    } else {
-                        FileKind::BlockDev
-                    },
-                    mode: perm,
-                    rdev,
-                })
-                .ok_or(Errno::EINVAL),
+            libc::S_IFIFO => Ok(node(SpecialNode::Fifo)),
+            libc::S_IFSOCK => Ok(node(SpecialNode::Socket)),
+            libc::S_IFCHR => device(SpecialNode::CharDev),
+            libc::S_IFBLK => device(SpecialNode::BlockDev),
             _ => Err(Errno::EPERM),
         };
         match kind.and_then(|kind| self.make(req, parent, name, kind)) {

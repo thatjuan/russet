@@ -28,8 +28,8 @@ use russet_core::check::Created;
 use russet_core::device::ReadWrite;
 use russet_core::ondisk::catalog::{PRIV_DIR_INO_NUM, SYMLINK_EA_NAME, TYPE_DIR_REC, TYPE_INODE};
 use russet_core::{
-    BlockDevice, CacheSizes, DirCursor, DirEntry, FileDevice, FileKind, Inode, InodeId, Volume,
-    VolumeKey, WritableDevice,
+    BlockDevice, CacheSizes, DirCursor, DirEntry, FileDevice, Inode, InodeId, Volume, VolumeKey,
+    WritableDevice,
 };
 use russet_write::commit::{Options, Session};
 use russet_write::ops::{self, AttrChange, RenameOptions, SessionCreated, XattrChange};
@@ -63,11 +63,10 @@ pub enum Kind<'a> {
     Symlink {
         target: &'a [u8],
     },
-    /// A FIFO, socket or device node; a device's number in macOS's encoding.
+    /// A FIFO, socket or device node.
     Node {
-        kind: FileKind,
+        node: ops::SpecialNode,
         mode: u16,
-        rdev: u32,
     },
 }
 
@@ -384,9 +383,7 @@ impl Writer {
             Kind::File { mode, .. } => ops::create(tx, staged, parent, name, mode, now),
             Kind::Dir { mode } => ops::mkdir(tx, staged, parent, name, mode, now),
             Kind::Symlink { target } => ops::symlink(tx, staged, parent, name, target, now),
-            Kind::Node { kind, mode, rdev } => {
-                ops::mknod(tx, staged, parent, name, kind, mode, rdev, now)
-            }
+            Kind::Node { node, mode } => ops::mknod(tx, staged, parent, name, node, mode, now),
         };
         let id = made.map_err(op_errno)?;
         if state.store_owner

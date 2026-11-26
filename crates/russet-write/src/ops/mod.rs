@@ -188,8 +188,17 @@ pub fn create(
     stage(tx, staged, parent, name, mode, Special::None, now)
 }
 
+/// What `mknod` makes. A device's number is in macOS's encoding, major << 24 | minor.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SpecialNode {
+    Fifo,
+    Socket,
+    CharDev(u32),
+    BlockDev(u32),
+}
+
 /// Stages a new FIFO, socket, or character or block device node `name` in `parent`, with
-/// permission bits `mode`. A device's `rdev` is in macOS's encoding, major << 24 | minor.
+/// permission bits `mode`.
 /// macOS 27 and 26 give each no data stream, `default_protection_class` 4 and, for a
 /// device, an `INO_EXT_TYPE_RDEV` field after the name, and count it in
 /// `num_other_fsobjects` (docs/format/census/mkfifo.md, mknod-chardev.md,
@@ -200,17 +209,15 @@ pub fn mknod(
     staged: &mut Vec<Created>,
     parent: InodeId,
     name: &[u8],
-    kind: FileKind,
+    node: SpecialNode,
     mode: u16,
-    rdev: u32,
     now: u64,
 ) -> Result<InodeId, Error> {
-    let (dt, special) = match kind {
-        FileKind::Fifo => (DT_FIFO, Special::Node),
-        FileKind::Socket => (DT_SOCK, Special::Node),
-        FileKind::CharDev => (DT_CHR, Special::Device(rdev)),
-        FileKind::BlockDev => (DT_BLK, Special::Device(rdev)),
-        _ => return Err(Error::Invalid),
+    let (dt, special) = match node {
+        SpecialNode::Fifo => (DT_FIFO, Special::Node),
+        SpecialNode::Socket => (DT_SOCK, Special::Node),
+        SpecialNode::CharDev(rdev) => (DT_CHR, Special::Device(rdev)),
+        SpecialNode::BlockDev(rdev) => (DT_BLK, Special::Device(rdev)),
     };
     if tx.encrypted() {
         return Err(Error::NotPermitted);
