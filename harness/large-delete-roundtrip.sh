@@ -32,17 +32,24 @@ image=$out/frag.img
 gzip -dc "$base" | cp --sparse=always /dev/stdin "$image"
 
 shape() {
-	"$bin/probe" checkpoints "$1" | python3 -c '
+	"$bin/probe" checkpoints "$1" | python3 -c "$(
+		cat <<'PY'
 import json, sys
 v = json.load(sys.stdin)
 c = max((c for c in v["checkpoints"] if c["complete"]), key=lambda c: c["xid"])
-print(f"xid {c[\"xid\"]}: {len(c[\"map_blocks\"])} map blocks, {len(c[\"mappings\"])} ephemeral objects")'
-	"$bin/probe" spaceman "$1" | python3 -c '
+print("xid %d: %d map blocks, %d ephemeral objects" % (c["xid"], len(c["map_blocks"]), len(c["mappings"])))
+PY
+	)"
+	"$bin/probe" spaceman "$1" | python3 -c "$(
+		cat <<'PY'
 import json, sys
 q = next(q for q in json.load(sys.stdin)["queues"] if q["name"] == "main")
-leaves = [n["nkeys"] for n in q["nodes"] or [] if n["level"] == 0]
-print(f"main queue: {len(q[\"nodes\"] or [])} of {q[\"node_limit\"]} nodes, {q[\"count\"]} blocks; "
-      f"leaves {len(leaves)}, keys {min(leaves or [0])} to {max(leaves or [0])}")'
+nodes = q.get("nodes") or []
+leaves = [n["nkeys"] for n in nodes if n["level"] == 0]
+print("main queue: %d of %d nodes, %d blocks; %d leaves of %d to %d keys"
+      % (len(nodes), q["node_limit"], q["count"], len(leaves), min(leaves or [0]), max(leaves or [0])))
+PY
+	)"
 }
 echo "before: $(shape "$image" | tr '\n' ' ')"
 echo '{"op":"unlink","path":"big"}' >"$out/delete.jsonl"
