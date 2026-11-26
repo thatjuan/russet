@@ -396,6 +396,29 @@ with path.open("w+b", buffering=0) as old:
     os.fsync(old.fileno())
     assert os.pread(old.fileno(), 32, 0) == b"oldding"
     assert path.read_bytes() == b"replacement"
+
+old_dir = root / "old-dir"
+new_dir = root / "replacement-dir"
+old_dir.mkdir(mode=0o711)
+new_dir.mkdir()
+(new_dir / "marker").touch()
+os.fsync(parent)
+first = os.open(old_dir, os.O_DIRECTORY)
+second = os.open(old_dir, os.O_DIRECTORY)
+before = os.fstat(first)
+replacement = new_dir.stat().st_ino
+os.replace(new_dir, old_dir)
+assert old_dir.stat().st_ino == replacement and (old_dir / "marker").is_file()
+
+def check_replaced(fd):
+    after = os.fstat(fd)
+    assert (after.st_ino, after.st_mode, after.st_nlink) == (before.st_ino, before.st_mode, 0)
+
+check_replaced(first)
+os.fsync(second)
+os.close(first)
+check_replaced(second)
+os.close(second)
 os.close(parent)
 PY
 # RELEASE can reach the server after close returns. Force a commit while the
@@ -415,6 +438,7 @@ unmount_rw || fail "russet unmount after releasing unlinked files"
 check_image "open descriptors after unlink and rename-over"
 mount_rw
 [[ $(cat "$mnt/old") == replacement && ! -e $mnt/replacement ]] || fail "rename-over did not survive remount"
+[[ -f $mnt/old-dir/marker && ! -e $mnt/replacement-dir ]] || fail "directory rename-over did not survive remount"
 unmount_rw || fail "russet unmount after checking rename-over"
 
 echo "== cp -r of a tree of empty files"

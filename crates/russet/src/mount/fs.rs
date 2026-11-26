@@ -202,9 +202,8 @@ impl RussetFs {
             crtime: time(inode.crtime_ns),
             kind: file_type(inode.kind),
             perm: inode.mode & 0o7777,
-            // A directory's is its entry count plus two, as macOS reports it on APFS
-            // (docs/format/census/README.md). It is never below two plus its
-            // subdirectories, so find's leaf optimisation still visits every one.
+            // A named directory's is its entry count plus two, as macOS reports it
+            // on APFS (docs/format/census/README.md).
             nlink: inode.nlink,
             uid,
             gid,
@@ -573,10 +572,30 @@ impl Filesystem for RussetFs {
         self.sync(reply);
     }
 
-    /// Like `open`, for directories: listings stay cached across opens.
-    fn opendir(&self, _req: &Request, _ino: INodeNo, _flags: OpenFlags, reply: ReplyOpen) {
+    /// On a writable mount, keep track of directory handles across rename-over.
+    fn opendir(&self, _req: &Request, ino: INodeNo, _flags: OpenFlags, reply: ReplyOpen) {
         self.count();
-        reply.error(Errno::ENOSYS);
+        let Some(writer) = &self.writer else {
+            return reply.error(Errno::ENOSYS);
+        };
+        match writer.open_directory(inode_id(ino)) {
+            Ok(()) => reply.opened(FileHandle(0), FopenFlags::empty()),
+            Err(errno) => reply.error(errno),
+        }
+    }
+
+    fn releasedir(
+        &self,
+        _req: &Request,
+        ino: INodeNo,
+        _fh: FileHandle,
+        _flags: OpenFlags,
+        reply: ReplyEmpty,
+    ) {
+        if let Some(writer) = &self.writer {
+            writer.release(inode_id(ino), false);
+        }
+        reply.ok();
     }
 
     fn read(
