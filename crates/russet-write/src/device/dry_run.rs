@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 use std::io;
-use std::sync::{PoisonError, RwLock};
+use std::sync::{Arc, PoisonError, RwLock};
 
 use russet_core::device::{ALIGN, check_write};
 use russet_core::{BlockDevice, WritableDevice};
@@ -14,16 +14,47 @@ const ALIGN_U64: u64 = ALIGN as u64;
 /// `inner` may be a read-only device. Flushes do nothing.
 pub struct DryRunDevice<D> {
     inner: D,
-    /// Written pages by page number (byte offset / 4096).
-    overlay: RwLock<BTreeMap<u64, Box<[u8; ALIGN]>>>,
+    /// Written pages by page number (byte offset / 4096). A write replaces a page and
+    /// never changes one in place, so copies of the map share their pages.
+    overlay: RwLock<Pages>,
 }
+
+/// The pages a dry run has written, by page number.
+pub type Pages = BTreeMap<u64, Arc<[u8; ALIGN]>>;
 
 impl<D: BlockDevice> DryRunDevice<D> {
     pub fn new(inner: D) -> Self {
+        Self::with_pages(inner, Pages::new())
+    }
+
+    /// A dry run over `inner` that has already written `pages`.
+    pub fn with_pages(inner: D, pages: Pages) -> Self {
         Self {
             inner,
-            overlay: RwLock::new(BTreeMap::new()),
+            overlay: RwLock::new(pages),
         }
+    }
+
+    /// The device below.
+    pub fn inner(&self) -> &D {
+        &self.inner
+    }
+
+    /// A copy of the pages written so far, which shares their bytes.
+    pub fn pages(&self) -> Pages {
+        self.overlay
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    /// The device below and the pages written over it.
+    pub fn into_parts(self) -> (D, Pages) {
+        let pages = self
+            .overlay
+            .into_inner()
+            .unwrap_or_else(PoisonError::into_inner);
+        (self.inner, pages)
     }
 
     /// How many 4 KiB pages the run has written.
@@ -74,7 +105,7 @@ impl<D: BlockDevice> WritableDevice for DryRunDevice<D> {
         // `check_write` has made the length a multiple of the page.
         let (pages, _) = buf.as_chunks::<ALIGN>();
         for (page, data) in (offset / ALIGN_U64..).zip(pages) {
-            overlay.insert(page, Box::new(*data));
+            overlay.insert(page, Arc::new(*data));
         }
         Ok(())
     }

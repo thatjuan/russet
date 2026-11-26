@@ -120,8 +120,14 @@ enum Command {
     },
     /// Grow plain-ci-1g's main free queue past what one checkpoint-map block lists, then
     /// judge every crash state of a create and its fsync on it (#167). With --out, also
-    /// write a sample of --count of those states for macOS, as crash-sample does.
+    /// write a sample of --count of those states for macOS, as crash-sample does. With
+    /// --image and --manifest, start from that raw image instead, such as a sparse file
+    /// of the 2 TB container of #205, which is never written.
     CrashMap {
+        #[arg(long, requires = "manifest")]
+        image: Option<PathBuf>,
+        #[arg(long, requires = "image")]
+        manifest: Option<PathBuf>,
         #[arg(long, default_value_t = 104)]
         nodes: u64,
         #[arg(long, default_value_t = 4)]
@@ -220,6 +226,8 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
             println!("{}", suite.crash_sample(fixture, count, seed, mode, &out)?);
         }
         Command::CrashMap {
+            image,
+            manifest,
             nodes,
             threads,
             count,
@@ -230,12 +238,16 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
                 .num_threads(threads.max(1))
                 .build()?;
             let start = Instant::now();
+            let raw = image.as_deref().zip(manifest.as_deref());
             let (maps, reports) =
-                pool.install(|| suite.crash_map(nodes, count, seed, out.as_deref()))?;
+                pool.install(|| suite.crash_map(raw, nodes, count, seed, out.as_deref()))?;
             let mut total = Totals::default();
             total.add(&reports);
+            let name = image
+                .as_deref()
+                .map_or("plain-ci-1g".into(), |p| p.display().to_string());
             println!(
-                "plain-ci-1g, main queue of {nodes} nodes or more: map blocks per commit {maps:?}; {total}; {:.0}s",
+                "{name}, main queue of {nodes} nodes or more: map blocks per commit {maps:?}; {total}; {:.0}s",
                 start.elapsed().as_secs_f64()
             );
             if total.failed != 0 {

@@ -12,12 +12,13 @@
 
 use std::sync::Arc;
 
-use russet_core::{MemDevice, WritableDevice};
+use russet_core::{BlockDevice, WritableDevice};
 use russet_model::Model;
 use russet_model::Op;
 use russet_model::ops::NodeKind;
 use russet_write::crash::{
-    CrashPoint, Persistence, ReleaseReport, RunReport, judge_log_forbidding, release_order,
+    CrashPoint, Image, Overlay, Persistence, ReleaseReport, RunReport, judge_log_forbidding,
+    release_order,
 };
 use russet_write::device::{Log, Op as DeviceOp, RecordingDevice};
 use serde::{Deserialize, Serialize};
@@ -428,9 +429,7 @@ pub struct Recorded {
 /// entries and releases main-queue entries as step C does, and the model is step C's;
 /// with `overwrite` too it changes existing files, and the model knows their content.
 pub(crate) fn record(template: &Template, ops: &[Op], mode: Mode) -> Result<Recorded, String> {
-    let device = Arc::new(RecordingDevice::new(MemDevice::new(
-        template.image.to_vec(),
-    )));
+    let device = Arc::new(RecordingDevice::new(template.image.overlay()));
     let mut writer = Writer::mount_with_options(
         device.clone(),
         template.floor,
@@ -446,7 +445,7 @@ pub(crate) fn record(template: &Template, ops: &[Op], mode: Mode) -> Result<Reco
     }
     let mut model = model_for(template, mode)?;
     let mut pieces = vec![(0, 0)];
-    let mut cut = |device: &RecordingDevice<MemDevice>, next_op: usize| {
+    let mut cut = |device: &RecordingDevice<Overlay>, next_op: usize| {
         let at = device.log().ops.len();
         if pieces.last().is_some_and(|&(start, _)| start < at) {
             pieces.push((at, next_op));
@@ -505,7 +504,7 @@ fn model_for(template: &Template, mode: Mode) -> Result<Model, String> {
 /// operations it commits.
 pub(crate) struct Piece<'a> {
     pub log: Log,
-    pub image: Vec<u8>,
+    pub image: Image,
     pub before: Model,
     pub ops: &'a [Op],
 }
@@ -516,7 +515,7 @@ pub(crate) fn pieces<'a>(
     recorded: &'a Recorded,
 ) -> Result<Vec<Piece<'a>>, String> {
     let mut model = model_for(template, Mode::of(recorded))?;
-    let mut image = template.image.to_vec();
+    let mut image = template.image.clone();
     let mut out = Vec::new();
     for (k, &(start, first)) in recorded.pieces.iter().enumerate() {
         let (end, last) = recorded
@@ -544,9 +543,7 @@ pub(crate) fn pieces<'a>(
                 })
                 .collect(),
         };
-        let device = MemDevice::new(image.clone());
-        log.replay(&device).map_err(show)?;
-        let next = device.to_vec();
+        let next = image.after(&log).map_err(show)?;
         let mut after = model.clone();
         for op in ops {
             let _ = after.apply(op);
@@ -578,10 +575,7 @@ pub(crate) fn judge(template: &Template, recorded: &Recorded) -> Result<Vec<RunR
         Vec::new()
     };
     // The search covers what each state wrote; the template itself must hold none.
-    if let Some(m) = markers
-        .iter()
-        .find(|m| memchr::memmem::find(&template.image, m).is_some())
-    {
+    if let Some(m) = find_any(&template.image, &markers)? {
         return Err(format!("the template already holds the marker {m:?}"));
     }
     pieces(template, recorded)?
@@ -597,6 +591,26 @@ pub(crate) fn judge(template: &Template, recorded: &Recorded) -> Result<Vec<RunR
             )
         })
         .collect()
+}
+
+/// The first of `markers` that `image` holds anywhere, read a MiB at a time.
+fn find_any<'m>(image: &Image, markers: &'m [Vec<u8>]) -> Result<Option<&'m Vec<u8>>, String> {
+    const WINDOW: u64 = 1 << 20;
+    let Some(overlap) = markers.iter().map(|m| m.len() as u64).max() else {
+        return Ok(None);
+    };
+    let finders: Vec<_> = markers.iter().map(memchr::memmem::Finder::new).collect();
+    let mut buf = Vec::new();
+    // Each window reaches into the next by a marker's length, so none is missed at an edge.
+    for start in (0..image.len()).step_by(WINDOW as usize) {
+        let end = (start + WINDOW + overlap).min(image.len());
+        buf.resize((end - start) as usize, 0);
+        image.read_at(start, &mut buf).map_err(show)?;
+        if let Some(i) = finders.iter().position(|f| f.find(&buf).is_some()) {
+            return Ok(markers.get(i));
+        }
+    }
+    Ok(None)
 }
 
 /// Whether a crash state lies around its commit's superblock: past the flush that
@@ -782,7 +796,7 @@ pub(crate) fn sample_of(
     chosen.sort_unstable();
 
     std::fs::create_dir_all(out.join("expected")).map_err(show)?;
-    std::fs::write(out.join("template.img"), &*template.image).map_err(show)?;
+    write_sparse(&template.image, &out.join("template.img"))?;
     let mut bin =
         std::io::BufWriter::new(std::fs::File::create(out.join("states.bin")).map_err(show)?);
     let mut jsonl =
@@ -793,6 +807,15 @@ pub(crate) fn sample_of(
         let recorded = record(template, &workloads[w], mode)?;
         let pieces = pieces(template, &recorded)?;
         for (k, piece) in pieces.iter().enumerate() {
+            // What the earlier pieces wrote, which every state of this one holds.
+            let start = recorded.pieces.get(k).map_or(0, |p| p.0);
+            let earlier: Vec<_> = recorded.log.ops[..start]
+                .iter()
+                .filter_map(|op| match op {
+                    DeviceOp::Write { offset, data } => Some((*offset, data.len())),
+                    _ => None,
+                })
+                .collect();
             let wanted: Vec<usize> = group.iter().filter(|s| s.1 == k).map(|s| s.2).collect();
             if wanted.is_empty() {
                 continue;
@@ -808,20 +831,18 @@ pub(crate) fn sample_of(
                 if !wanted.contains(&i) {
                     continue;
                 }
-                let image = state.materialize().map_err(show)?.to_vec();
-                let blocks: Vec<_> = image
-                    .chunks(4096)
-                    .zip(template.image.chunks(4096))
-                    .enumerate()
-                    .filter(|(_, (a, b))| a != b)
-                    .map(|(n, (a, _))| (n as u64 * 4096, a))
-                    .collect();
+                let image = state.materialize().map_err(show)?;
+                let blocks = changed_blocks(
+                    &template.image,
+                    &*image,
+                    earlier.iter().copied().chain(state.written()),
+                )?;
                 bin.write_all(&(id as u32).to_le_bytes()).map_err(show)?;
                 bin.write_all(&(blocks.len() as u32).to_le_bytes())
                     .map_err(show)?;
                 for (offset, data) in blocks {
                     bin.write_all(&offset.to_le_bytes()).map_err(show)?;
-                    bin.write_all(data).map_err(show)?;
+                    bin.write_all(&data).map_err(show)?;
                 }
                 let (torn, garbage) = torn_kind(&piece.log, state.point(), template.offset);
                 let sampled = Sampled {
@@ -851,4 +872,44 @@ pub(crate) fn sample_of(
         all.len(),
         favoured.len()
     ))
+}
+
+/// The 4 KiB blocks of `ranges` where `state` differs from `template`, by byte offset in
+/// order, with the state's bytes.
+fn changed_blocks(
+    template: &Image,
+    state: &dyn BlockDevice,
+    ranges: impl IntoIterator<Item = (u64, usize)>,
+) -> Result<Vec<(u64, Vec<u8>)>, String> {
+    let blocks: std::collections::BTreeSet<u64> = ranges
+        .into_iter()
+        .flat_map(|(offset, len)| offset / 4096..(offset + len as u64).div_ceil(4096))
+        .collect();
+    let (mut old, mut new) = (vec![0; 4096], vec![0; 4096]);
+    let mut out = Vec::new();
+    for block in blocks {
+        template.read_at(block * 4096, &mut old).map_err(show)?;
+        state.read_at(block * 4096, &mut new).map_err(show)?;
+        if old != new {
+            out.push((block * 4096, new.clone()));
+        }
+    }
+    Ok(out)
+}
+
+/// Writes `image` to `path` as a sparse file: the MiB runs that hold only zeros are
+/// left as holes, so a 2 TB container takes the space of what it holds.
+fn write_sparse(image: &Image, path: &std::path::Path) -> Result<(), String> {
+    use std::os::unix::fs::FileExt;
+    const RUN: u64 = 1 << 20;
+    let file = std::fs::File::create(path).map_err(show)?;
+    let mut buf = Vec::new();
+    for start in (0..image.len()).step_by(RUN as usize) {
+        buf.resize(RUN.min(image.len() - start) as usize, 0);
+        image.read_at(start, &mut buf).map_err(show)?;
+        if buf.iter().any(|&b| b != 0) {
+            file.write_all_at(&buf, start).map_err(show)?;
+        }
+    }
+    file.set_len(image.len()).map_err(show)
 }

@@ -4,11 +4,11 @@ use std::sync::Arc;
 
 use russet_core::device::AlignedBuf;
 use russet_core::names::NameRule;
-use russet_core::{Container, FileKind, Inode, InodeId, MemDevice, Volume, VolumeKey, check};
+use russet_core::{Container, FileKind, Inode, InodeId, Volume, VolumeKey, check};
 use russet_model::{Kind, ManifestEntry, Model, NodeId, ROOT};
 use sha2::{Digest, Sha256};
 
-use super::CrashState;
+use super::{CrashState, Overlay};
 
 #[derive(Debug)]
 pub enum Verdict {
@@ -84,7 +84,7 @@ impl<'a> Judge<'a> {
 
     pub(super) fn judge_device<'p>(
         &self,
-        device: io::Result<Arc<MemDevice>>,
+        device: io::Result<Arc<Overlay>>,
         promises: impl IntoIterator<Item = &'p Promise>,
     ) -> Verdict {
         let device = match device {

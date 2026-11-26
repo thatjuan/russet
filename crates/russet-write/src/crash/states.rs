@@ -3,9 +3,10 @@ use std::io;
 use std::sync::Arc;
 
 use russet_core::device::AlignedBuf;
-use russet_core::{BlockDevice, MemDevice, WritableDevice};
+use russet_core::{BlockDevice, WritableDevice};
 use russet_model::content::{GOLDEN, splitmix64};
 
+use super::image::{Image, Overlay};
 use crate::device::{Log, Op};
 
 /// A write aligned to the device's 4 KiB I/O contract can still tear at 512-byte
@@ -39,7 +40,7 @@ pub enum Persistence {
 /// A lazy recipe for one image. `point` and the original log identify it for replay.
 pub struct CrashState<'a> {
     log: &'a Log,
-    start_image: &'a [u8],
+    start_image: &'a Image,
     durable: usize,
     point: CrashPoint,
 }
@@ -84,8 +85,9 @@ impl CrashState<'_> {
         }
     }
 
-    pub fn materialize(&self) -> io::Result<Arc<MemDevice>> {
-        Scratch::new(self.start_image).materialize(self)
+    /// The state's image, in an overlay of the start image.
+    pub fn materialize(&self) -> io::Result<Arc<Overlay>> {
+        materialize(self)
     }
 }
 
@@ -94,7 +96,7 @@ impl CrashState<'_> {
 /// before each flush, at each fsync return, and at the end. An earlier subset with
 /// the same promises is possible at the later cut by omitting the later writes.
 /// The explicit prefixes include both sides of every flush and fsync return.
-pub fn states<'a>(log: &'a Log, start_image: &'a [u8]) -> impl Iterator<Item = CrashState<'a>> {
+pub fn states<'a>(log: &'a Log, start_image: &'a Image) -> impl Iterator<Item = CrashState<'a>> {
     let mut durable = 0;
     let mut pending = Vec::new();
     (0..=log.ops.len()).flat_map(move |cut| {
@@ -212,89 +214,66 @@ fn subsets(pending: &[(usize, usize)], seed: u64) -> Vec<Vec<usize>> {
     subsets
 }
 
-/// Each worker copies the start image once and restores only ranges it wrote between
-/// states. The reader and all its caches are dropped before a worker does that.
-pub(super) struct Scratch<'a> {
-    image: &'a [u8],
-    device: Arc<MemDevice>,
-    touched: Vec<(u64, usize)>,
-}
-
-impl<'a> Scratch<'a> {
-    pub(super) fn new(image: &'a [u8]) -> Self {
-        Self {
-            image,
-            device: Arc::new(MemDevice::new(image)),
-            touched: Vec::new(),
-        }
+/// Builds a state in an overlay of its start image: the writes it holds, whole, in a
+/// subset or torn.
+fn materialize(state: &CrashState<'_>) -> io::Result<Arc<Overlay>> {
+    let device = state.start_image.overlay();
+    let prefix = match &state.point.persistence {
+        Persistence::Prefix => state.point.cut,
+        Persistence::Subset(_) => state.durable,
+        Persistence::Torn { write, .. } => *write,
+    };
+    for op in state.log.ops.iter().take(prefix) {
+        op.apply(&device)?;
     }
-
-    pub(super) fn materialize(&mut self, state: &CrashState<'_>) -> io::Result<Arc<MemDevice>> {
-        for (offset, len) in self.touched.drain(..) {
-            let start = usize::try_from(offset).map_err(io::Error::other)?;
-            let old = start
-                .checked_add(len)
-                .and_then(|end| self.image.get(start..end))
-                .ok_or(io::ErrorKind::UnexpectedEof)?;
-            let mut buf = AlignedBuf::zeroed(len);
-            buf.copy_from_slice(old);
-            self.device.write_at(offset, &buf)?;
-        }
-        let prefix = match &state.point.persistence {
-            Persistence::Prefix => state.point.cut,
-            Persistence::Subset(_) => state.durable,
-            Persistence::Torn { write, .. } => *write,
-        };
-        for op in state.log.ops.iter().take(prefix) {
-            self.apply(op)?;
-        }
-        match &state.point.persistence {
-            Persistence::Prefix => {}
-            Persistence::Subset(writes) => {
-                for &write in writes {
-                    self.apply(state.log.ops.get(write).ok_or(io::ErrorKind::InvalidData)?)?;
-                }
-            }
-            &Persistence::Torn {
-                write,
-                landed,
-                garbage,
-            } => {
-                let Some(Op::Write { offset, data }) = state.log.ops.get(write) else {
-                    return Err(io::ErrorKind::InvalidData.into());
-                };
-                // Write back through the normal aligned interface with the selected
-                // prefix replaced. The old tail can include earlier writes to this range.
-                let mut buf = AlignedBuf::zeroed(data.len());
-                if garbage {
-                    buf.fill(GARBAGE);
-                } else {
-                    self.device.read_at(*offset, &mut buf)?;
-                }
-                buf.get_mut(..landed)
-                    .zip(data.get(..landed))
-                    .ok_or(io::ErrorKind::InvalidData)
-                    .map(|(dst, src)| dst.copy_from_slice(src))?;
-                self.device.write_at(*offset, &buf)?;
-                self.touched.push((*offset, data.len()));
+    match &state.point.persistence {
+        Persistence::Prefix => {}
+        Persistence::Subset(writes) => {
+            for &write in writes {
+                state
+                    .log
+                    .ops
+                    .get(write)
+                    .ok_or(io::ErrorKind::InvalidData)?
+                    .apply(&device)?;
             }
         }
-        Ok(Arc::clone(&self.device))
-    }
-
-    fn apply(&mut self, op: &Op) -> io::Result<()> {
-        op.apply(self.device.as_ref())?;
-        if let Op::Write { offset, data } = op {
-            self.touched.push((*offset, data.len()));
+        &Persistence::Torn {
+            write,
+            landed,
+            garbage,
+        } => {
+            let Some(Op::Write { offset, data }) = state.log.ops.get(write) else {
+                return Err(io::ErrorKind::InvalidData.into());
+            };
+            // Write back through the normal aligned interface with the selected
+            // prefix replaced. The old tail can include earlier writes to this range.
+            let mut buf = AlignedBuf::zeroed(data.len());
+            if garbage {
+                buf.fill(GARBAGE);
+            } else {
+                device.read_at(*offset, &mut buf)?;
+            }
+            buf.get_mut(..landed)
+                .zip(data.get(..landed))
+                .ok_or(io::ErrorKind::InvalidData)
+                .map(|(dst, src)| dst.copy_from_slice(src))?;
+            device.write_at(*offset, &buf)?;
         }
-        Ok(())
     }
+    Ok(Arc::new(device))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use russet_core::device::ALIGN;
+
+    fn bytes(device: &Overlay) -> Vec<u8> {
+        let mut out = vec![0; device.len() as usize];
+        device.read_at(0, &mut out).unwrap();
+        out
+    }
 
     fn write(offset: usize, bytes: usize, value: u8) -> Op {
         Op::Write {
@@ -305,7 +284,7 @@ mod tests {
 
     #[test]
     fn flush_and_fsync_boundaries_preserve_the_right_bytes_and_promises() {
-        let image = vec![0; 3 * ALIGN];
+        let image = Image::from(vec![0; 3 * ALIGN]);
         let log = Log {
             ops: vec![
                 write(0, ALIGN, 1),
@@ -323,11 +302,10 @@ mod tests {
             .collect();
         assert_eq!(prefixes, (0..=5).collect::<Vec<_>>());
         let mut actual = Vec::new();
-        let mut scratch = Scratch::new(&image);
         for state in points.iter().filter(|s| s.point.cut == 5) {
             assert_eq!(state.synced().collect::<Vec<_>>(), [7]);
             if let Persistence::Subset(_) = state.point.persistence {
-                let b = scratch.materialize(state).unwrap().to_vec();
+                let b = bytes(&state.materialize().unwrap());
                 assert_eq!(b[0], 1);
                 actual.push((b[ALIGN], b[2 * ALIGN]));
             }
@@ -344,7 +322,7 @@ mod tests {
 
     #[test]
     fn tears_preserve_the_previous_write_in_the_old_tail() {
-        let image = vec![0; 2 * ALIGN];
+        let image = Image::from(vec![0; 2 * ALIGN]);
         let log = Log {
             ops: vec![write(0, 2 * ALIGN, 1), write(0, 2 * ALIGN, 2)],
         };
@@ -356,7 +334,7 @@ mod tests {
                 garbage,
             } = state.point.persistence
             {
-                let b = state.materialize().unwrap().to_vec();
+                let b = bytes(&state.materialize().unwrap());
                 assert!(b[..landed].iter().all(|&b| b == 2));
                 assert!(
                     b[landed..]

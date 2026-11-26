@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs::File;
 use std::io::{self, Read};
 use std::ops::Range;
+use std::path::Path;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use flate2::read::GzDecoder;
@@ -10,13 +11,12 @@ use russet_core::device::{ALIGN, AlignedBuf};
 use russet_core::gpt::{apfs_partition_range, container_device};
 use russet_core::ondisk::snapshot::SFQ_MAIN;
 use russet_core::ondisk::superblock::XP_NONCONTIGUOUS;
-use russet_core::{
-    BlockDevice, Container, InodeId, MemDevice, Volume, VolumeKey, WritableDevice, unlock,
-};
+use russet_core::{BlockDevice, Container, InodeId, Volume, VolumeKey, WritableDevice, unlock};
 use russet_damage::{Fault, damage};
 use russet_model::content::splitmix64;
 use russet_model::{Header, Kind, ManifestEntry, Model, Op, Step};
 use russet_write::alloc::{Allocator, free_space_floor};
+use russet_write::crash::{Image, Overlay};
 use russet_write::device::{Bitmap, DryRunDevice};
 use serde::Deserialize;
 
@@ -47,8 +47,8 @@ impl BlockDevice for Base {
 }
 
 pub(crate) struct Template {
-    /// The fixture's bytes, which `device` reads.
-    pub image: Arc<[u8]>,
+    /// The fixture's image, which `device` reads.
+    pub image: Image,
     pub device: Base,
     pub model: Model,
     overwrite: OnceLock<Result<Model, String>>,
@@ -86,15 +86,34 @@ impl Template {
 
     pub fn load(fixture: Fixture) -> Result<Self, String> {
         let path = format!("{FIXTURES}/{}", fixture.name());
-        let mut manifest: Manifest =
-            serde_json::from_reader(File::open(format!("{path}.manifest.json")).map_err(show)?)
-                .map_err(show)?;
         let mut bytes = Vec::new();
         GzDecoder::new(File::open(format!("{path}.img.gz")).map_err(show)?)
             .read_to_end(&mut bytes)
             .map_err(show)?;
-        let image: Arc<[u8]> = bytes.into();
-        let device: Arc<dyn BlockDevice> = Arc::new(MemDevice::new(image.to_vec()));
+        // The two 40 MiB fixtures predate the 64 MiB production reserve. The
+        // harness gives them enough space for commits while exercising the same floor.
+        let production_floor = matches!(fixture, Fixture::PlainCi | Fixture::PlainCi1g);
+        Self::from_image(
+            Image::from(bytes),
+            Path::new(&format!("{path}.manifest.json")),
+            production_floor,
+        )
+    }
+
+    /// A template of a raw image too large for memory, such as a sparse file of a 2 TB
+    /// container (#205), and the manifest of its walk. The file must not change while the
+    /// template is in use; the writer keeps its writes in memory.
+    pub fn load_raw(image: &Path, manifest: &Path) -> Result<Self, String> {
+        let device = russet_core::FileDevice::open_image(image).map_err(show)?;
+        Self::from_image(Image::new(Arc::new(device)), manifest, true)
+    }
+
+    /// `production_floor` keeps the writer's own free-space floor; otherwise the floor is
+    /// an eighth of the container, for the small fixtures below the production one.
+    fn from_image(image: Image, manifest: &Path, production_floor: bool) -> Result<Self, String> {
+        let mut manifest: Manifest =
+            serde_json::from_reader(File::open(manifest).map_err(show)?).map_err(show)?;
+        let device: Arc<dyn BlockDevice> = Arc::new(image.clone());
         let offset = apfs_partition_range(device.as_ref())
             .map_err(show)?
             .map_or(0, |p| p.start);
@@ -113,15 +132,10 @@ impl Template {
             None => None,
         };
         let allocator = Allocator::load(&container).map_err(show)?;
-        // The two 40 MiB fixtures predate the 64 MiB production reserve. The
-        // harness gives them enough space for commits while exercising the same floor.
-        let floor = match fixture {
-            Fixture::PlainCi | Fixture::PlainCi1g => free_space_floor(&container),
-            Fixture::PlainCs
-            | Fixture::Gpt
-            | Fixture::EncNew
-            | Fixture::EncRolled
-            | Fixture::Compressed => container.block_count() / 8,
+        let floor = if production_floor {
+            free_space_floor(&container)
+        } else {
+            container.block_count() / 8
         };
         let block_size = u64::from(container.block_size());
         let fixed = fixed_areas(&container)?;
@@ -153,7 +167,7 @@ impl Template {
             model,
             overwrite: OnceLock::new(),
             floor,
-            waive_floor: !matches!(fixture, Fixture::PlainCi | Fixture::PlainCi1g),
+            waive_floor: !production_floor,
             key,
             offset,
             bitmap: allocator.committed_bitmap().clone(),
@@ -208,10 +222,10 @@ impl Template {
     /// freed, so each deleted file's block stays on the queue as an entry of its own. For
     /// checkpoints whose map needs more than one block (#167).
     pub fn with_queue(&self, nodes: u64) -> Result<Self, String> {
-        let device = Arc::new(MemDevice::new(self.image.to_vec()));
+        let device = Arc::new(self.image.overlay());
         let mut writer = Writer::mount(device.clone(), self.floor, self.waive_floor, self.key())?;
         let mut model = self.model.clone();
-        let apply = |writer: &mut Writer<MemDevice>, model: &mut Model, op: Op| {
+        let apply = |writer: &mut Writer<Overlay>, model: &mut Model, op: Op| {
             let result = writer.apply_unchecked(&op).map_err(show)?;
             let expected = model.apply(&op).map_err(|e| e.code());
             if result != expected {
@@ -272,8 +286,9 @@ impl Template {
         }
         writer.close().map_err(show)?;
         drop(writer);
-        let image: Arc<[u8]> = device.to_vec().into();
-        let device: Arc<dyn BlockDevice> = Arc::new(MemDevice::new(image.to_vec()));
+        let device = Arc::into_inner(device).ok_or("the grown template is still in use")?;
+        let image = self.image.seal(device);
+        let device: Arc<dyn BlockDevice> = Arc::new(image.clone());
         let container = open(device.clone())?;
         Ok(Self {
             bitmap: Allocator::load(&container)
