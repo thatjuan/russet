@@ -1,0 +1,18 @@
+2026-11-26T00:43:51Z step B gate at 69daf5f, round-trip seed 1795653831, macOS 27 on russet-macos27
+2026-11-26T00:43:51Z start opfuzz
+2026-11-26T00:43:51Z start roundtrip
+2026-11-26T01:22:08Z end opfuzz: exit 0
+  opfuzz: 1000000 sequences, 0 refused, 0 at the main queue's bound, 2296.65s, 435.42 sequences/s with 24 workers (18.14/s per worker)
+2026-11-26T01:22:08Z start crash-enc-new
+2026-11-26T01:29:52Z end crash-enc-new: exit 0
+  crash-enc-new: enc-new: 1860 workloads, 2232 commits, 672136 crash states: 638712 before, 30564 after, 2860 both, 0 failed (0 lost an fsync, 0 showed plaintext) in 0 workloads; 0 workloads did not run; 464s
+2026-11-26T01:29:52Z start crash-enc-rolled
+2026-11-26T01:37:49Z end crash-enc-rolled: exit 0
+  crash-enc-rolled: enc-rolled: 1860 workloads, 2232 commits, 672136 crash states: 637164 before, 32112 after, 2860 both, 0 failed (0 lost an fsync, 0 showed plaintext) in 0 workloads; 0 workloads did not run; 477s
+2026-11-26T02:28:48Z end roundtrip: exit 0
+  roundtrip: roundtrip: 27 chain 199 round 3 (enc-rolled-100): pass in 5.6s
+  roundtrip: roundtrip: 27 chain 199 round 4 (enc-rolled-100): pass in 5.5s
+  roundtrip: roundtrip: 27 chain 199 round 5 (enc-rolled-100): pass in 5.4s
+  roundtrip: roundtrip: macOS 27: 1000 round trips, 0 failed, 0 interrupted and run again, 572 an hour
+  roundtrip: roundtrip: macOS 26: 1000 round trips, 0 failed, 0 interrupted and run again, 572 an hour
+2026-11-26T02:28:48Z gate done: exit 0
