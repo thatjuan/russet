@@ -245,41 +245,7 @@ impl Checkpoint {
             ephemeral.push((at, bytes));
         }
 
-        let mut maps = Vec::with_capacity(map_count);
-        for (i, (&at, chunk)) in descriptors
-            .iter()
-            .zip(records.chunks(per_block.max(1)))
-            .enumerate()
-        {
-            let header = CheckpointMap {
-                header: ObjHeader {
-                    checksum: 0.into(),
-                    oid: at.into(),
-                    xid: batch.xid.into(),
-                    type_and_flags: (OBJ_PHYSICAL | TYPE_CHECKPOINT_MAP).into(),
-                    subtype: 0.into(),
-                },
-                flags: if i.saturating_add(1) == map_count {
-                    MAP_LAST
-                } else {
-                    0
-                }
-                .into(),
-                count: (chunk.len() as u32).into(),
-            };
-            let mut bytes = AlignedBuf::zeroed(bs);
-            let mut cursor = header.as_bytes().to_vec();
-            cursor.extend(chunk.iter().flat_map(|m| m.as_bytes().iter().copied()));
-            bytes
-                .get_mut(..cursor.len())
-                .ok_or(Error::Invalid("checkpoint map size"))?
-                .copy_from_slice(&cursor);
-            stamp(&mut bytes)?;
-            maps.push((at, bytes));
-        }
-        if maps.len() != map_count {
-            return Err(Error::Invalid("checkpoint map blocks"));
-        }
+        let maps = map_blocks(&descriptors, &records, batch.xid, bs)?;
         let (nx, _) = NxSuperblock::mut_from_prefix(&mut batch.container_superblock)
             .map_err(|_| Error::Invalid("candidate superblock"))?;
         nx.xp_desc_index = (layout.descriptor.next as u32).into();
@@ -307,6 +273,54 @@ impl Checkpoint {
     }
 }
 
+/// The map blocks listing `records`, one at each of `descriptors` in turn: full blocks
+/// of `mappings_per_block`, the last with the remainder and `MAP_LAST`. There must be
+/// exactly as many descriptors as blocks.
+fn map_blocks(
+    descriptors: &[u64],
+    records: &[CheckpointMapping],
+    xid: u64,
+    bs: usize,
+) -> Result<Vec<(u64, AlignedBuf)>, Error> {
+    let per_block = mappings_per_block(bs).max(1);
+    let chunks: Vec<&[CheckpointMapping]> = if records.is_empty() {
+        vec![&[]]
+    } else {
+        records.chunks(per_block).collect()
+    };
+    if chunks.len() != descriptors.len() {
+        return Err(Error::Invalid("checkpoint map blocks"));
+    }
+    let last = chunks.len().saturating_sub(1);
+    descriptors
+        .iter()
+        .zip(chunks)
+        .enumerate()
+        .map(|(i, (&at, chunk))| {
+            let header = CheckpointMap {
+                header: ObjHeader {
+                    checksum: 0.into(),
+                    oid: at.into(),
+                    xid: xid.into(),
+                    type_and_flags: (OBJ_PHYSICAL | TYPE_CHECKPOINT_MAP).into(),
+                    subtype: 0.into(),
+                },
+                flags: if i == last { MAP_LAST } else { 0 }.into(),
+                count: (chunk.len() as u32).into(),
+            };
+            let mut bytes = AlignedBuf::zeroed(bs);
+            let mut record = header.as_bytes().to_vec();
+            record.extend(chunk.iter().flat_map(|m| m.as_bytes().iter().copied()));
+            bytes
+                .get_mut(..record.len())
+                .ok_or(Error::Invalid("checkpoint map size"))?
+                .copy_from_slice(&record);
+            stamp(&mut bytes)?;
+            Ok((at, bytes))
+        })
+        .collect()
+}
+
 /// `nx_counters[0]` of the superblock in block 0, if block 0 holds one.
 fn block_zero_checksum_count(container: &Container) -> Result<Option<u64>, Error> {
     let size = container.block_size() as usize;
@@ -323,4 +337,61 @@ pub(super) fn stamp(bytes: &mut [u8]) -> Result<(), Error> {
         .ok_or(Error::Invalid("missing object checksum field"))?;
     *head = checksum::fletcher64(rest).to_le_bytes();
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use zerocopy::FromZeros;
+
+    fn mapping(oid: u64) -> CheckpointMapping {
+        let mut m = CheckpointMapping::new_zeroed();
+        m.oid = oid.into();
+        m.paddr = (1000 + oid).into();
+        m
+    }
+
+    /// The count and flags of each map block, and the mappings' identifiers in order.
+    fn shape(maps: &[(u64, AlignedBuf)]) -> (Vec<(u64, u32, u32)>, Vec<u64>) {
+        let mut heads = Vec::new();
+        let mut oids = Vec::new();
+        for (at, bytes) in maps {
+            assert!(checksum::verify(bytes));
+            let (map, rest) = CheckpointMap::ref_from_prefix(bytes).unwrap();
+            assert_eq!(map.header.oid.get(), *at);
+            heads.push((*at, map.count.get(), map.flags.get()));
+            let (entries, _) =
+                <[CheckpointMapping]>::ref_from_prefix_with_elems(rest, map.count.get() as usize)
+                    .unwrap();
+            oids.extend(entries.iter().map(|m| m.oid.get()));
+        }
+        (heads, oids)
+    }
+
+    #[test]
+    fn mappings_fill_blocks_of_101_and_the_last_is_flagged() {
+        assert_eq!(mappings_per_block(4096), 101);
+        for (n, want) in [
+            (4, vec![(4, MAP_LAST)]),
+            (101, vec![(101, MAP_LAST)]),
+            (102, vec![(101, 0), (1, MAP_LAST)]),
+            (202, vec![(101, 0), (101, MAP_LAST)]),
+            (245, vec![(101, 0), (101, 0), (43, MAP_LAST)]),
+        ] {
+            let records: Vec<_> = (1..=n).map(mapping).collect();
+            let descriptors: Vec<u64> = (0..want.len() as u64).map(|i| 10 + i).collect();
+            let maps = map_blocks(&descriptors, &records, 7, 4096).unwrap();
+            let (heads, oids) = shape(&maps);
+            let counts: Vec<_> = heads.iter().map(|&(_, c, f)| (c, f)).collect();
+            assert_eq!(counts, want, "{n} mappings");
+            assert_eq!(oids, (1..=n).collect::<Vec<_>>());
+        }
+    }
+
+    #[test]
+    fn a_map_needs_as_many_descriptors_as_blocks() {
+        let records: Vec<_> = (1..=102).map(mapping).collect();
+        assert!(map_blocks(&[10], &records, 7, 4096).is_err());
+        assert!(map_blocks(&[10, 11, 12], &records, 7, 4096).is_err());
+    }
 }
