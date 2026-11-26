@@ -11,7 +11,8 @@
 # For each VM: revert it to "clean", push guest.py and the two binaries, run both layouts,
 # pull their folders back, shut the VM down and unpack into
 # target/experiments/large-delete/<vm>/<layout>/. Then analyze.py summarizes each run into
-# results/<vm>-<layout>.json and .txt beside this script.
+# results/<vm>-<layout>.json and .txt beside this script. LARGE_DELETE_KEEP=1 also brings back
+# each layout's image before the deletes, as base.img.gz, for running russet on it.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -40,7 +41,7 @@ for vm in "$@"; do
 	for layout in "${layouts[@]}"; do
 		[[ $ok == yes ]] || break
 		echo "$vm: $layout"
-		"$vmsh" run "$vm" python3 "$guest" "exp/$layout" "$layout" images || ok=no
+		"$vmsh" run "$vm" env LARGE_DELETE_KEEP="${LARGE_DELETE_KEEP:-0}" python3 "$guest" "exp/$layout" "$layout" images || ok=no
 	done
 	[[ $ok == yes ]] && { "$vmsh" run "$vm" tar -C exp --exclude mnt -czf - . | tar -C "$out" -xmzf - || ok=no; }
 	"$vmsh" stop "$vm"

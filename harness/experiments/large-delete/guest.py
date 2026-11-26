@@ -27,7 +27,8 @@ in <bin dir>: `probe spaceman` (queues and reaper), `russet check --json`, `russ
 ~/harness/fsck-image.sh. Results go to <run dir>/<case>/: steps.json (the timeline) and
 xid-<N>.json for each checkpoint, with the census summarized (see summarize()). recover()
 first mounts copies of two intermediate checkpoints read-write and examines what macOS leaves
-(rec-<N>.json). Clones are deleted at the end; only JSON stays.
+(rec-<N>.json). Clones are deleted at the end; only JSON stays, and base.img.gz, the image
+before the deletes, when LARGE_DELETE_KEEP=1.
 """
 import errno
 import fcntl
@@ -374,6 +375,8 @@ def main():
             json.dump(steps, f, indent=1)
         recover(out, steps, bins)
         examine(out, steps, bins)
+    if os.environ.get("LARGE_DELETE_KEEP") == "1":
+        sh("gzip", "-1", "-k", base)
     os.remove(base)
 
 
