@@ -11,7 +11,7 @@ use std::time::Instant;
 
 use russet_core::btree::{FixedSizes, Node};
 use russet_core::ondisk::snapshot::SFQ_MAIN;
-use russet_core::{Container, FileDevice, check};
+use russet_core::{Container, FileDevice, FileKind, Mapping, Volume, check};
 use russet_model::content::splitmix64;
 use russet_model::ops::generate_from;
 use russet_model::{Model, Op, Step};
@@ -162,7 +162,7 @@ impl<'a> Chain<'a> {
             "queue_after_macos": self.queue[1].map(|q| q.blocks),
             "russet_queued_before_macos": self.queue[0].map(|q| q.written),
             "russet_queued_after_macos": self.queue[1].map(|q| q.written),
-            "space_after_round": space(&self.image),
+            "space_after_round": space(&self.image, self.passphrase.as_deref()),
             "encrypted": self.passphrase.is_some(),
             "macos_rewrote": self.rewrite.as_ref().map(|(path, _)| path.clone()),
             "macos_rewrite_checked": self.rewrite.as_ref().map(|(_, checked)| *checked),
@@ -477,21 +477,68 @@ impl Queue {
 
 /// The space counters of `image`'s newest checkpoint, for the soak (#75) to follow from
 /// round to round: the main device's free blocks (with its queue), the internal pool's
-/// queue, the space manager's reserve allocation count and the transaction id.
-fn space(image: &Path) -> Value {
+/// queue, the space manager's reserve allocation count, the transaction id, the volume's
+/// own allocation count, and the blocks its files' data streams map (`data_blocks`). The
+/// volume is read through the key when `passphrase` is given.
+fn space(image: &Path, passphrase: Option<&str>) -> Value {
     // The internal pool's free queue comes before the main device's.
     const SFQ_IP: usize = 0;
     let read = || -> Option<Value> {
-        let container = Container::open(Arc::new(FileDevice::open(image).ok()?)).ok()?;
+        let container = Arc::new(Container::open(Arc::new(FileDevice::open(image).ok()?)).ok()?);
         let head = container.space_manager().ok()?;
+        let (_, sb) = container.volume_superblocks().ok()?.into_iter().next()?;
+        let key = match passphrase {
+            Some(p) => Some(russet_core::unlock(&container, &sb, p.as_bytes(), None).ok()?),
+            None => None,
+        };
+        let info = container.volumes().ok()?.into_iter().next()?;
+        let volume = Volume::open(Arc::clone(&container), &info, key, None).ok()?;
         Some(serde_json::json!({
             "free_blocks": container.free_blocks().ok()?,
             "ip_queue": head.free_queues.get(SFQ_IP)?.count.get(),
             "reserve_alloc": head.fs_reserve_alloc_count.get(),
             "xid": container.xid(),
+            "volume_alloc": volume.superblock().alloc_count.get(),
+            "data_blocks": data_blocks(&volume, u64::from(container.block_size()))?,
         }))
     };
     read().unwrap_or(Value::Null)
+}
+
+/// The blocks mapped by the data streams of the regular files reachable from the root,
+/// counted once per inode, holes left out. A clone's shared blocks count once for each
+/// file, and a compressed file's resource fork is not counted.
+fn data_blocks(volume: &Volume, block: u64) -> Option<u64> {
+    let mut seen = std::collections::BTreeSet::new();
+    let mut todo = vec![volume.root()];
+    let mut total = 0u64;
+    while let Some(dir) = todo.pop() {
+        let mut entries = Vec::new();
+        volume
+            .read_dir(dir, None, &mut |e, _| {
+                entries.push((e.id, e.kind));
+                true
+            })
+            .ok()?;
+        for (id, kind) in entries {
+            if !seen.insert(id) {
+                continue;
+            }
+            match kind {
+                FileKind::Dir => todo.push(id),
+                FileKind::File => {
+                    let stream = volume.inode(id).ok()?.stream();
+                    for m in volume.map(stream, 0, stream.size).ok()? {
+                        if let Mapping::Data { len, .. } = m {
+                            total = total.saturating_add(len.div_ceil(block));
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    Some(total)
 }
 
 /// The main free queue of `image`'s newest checkpoint: its block count, and each entry
