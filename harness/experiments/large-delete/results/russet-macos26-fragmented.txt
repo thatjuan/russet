@@ -1,0 +1,868 @@
+russet-macos26-fragmented: {"layout": "fragmented", "image": "4608m", "fill_files": 144106, "kept": 72053, "piece": 32768, "file_size": 2147483648, "free_blocks": 58674, "avail_blocks": 58674}
+
+== closed
+     0.00s before         phase=start      xid=1477 
+     1.74s w-1478         phase=unlink     xid=1478 {"previous": 1477, "copied_xid": 1478}
+     3.47s w-1479         phase=unlink     xid=1479 {"previous": 1478, "copied_xid": 1479}
+     5.25s w-1480         phase=unlink     xid=1480 {"previous": 1479, "copied_xid": 1480}
+     7.06s w-1481         phase=unlink     xid=1481 {"previous": 1480, "copied_xid": 1481}
+     8.85s w-1482         phase=unlink     xid=1482 {"previous": 1481, "copied_xid": 1482}
+    10.63s w-1483         phase=unlink     xid=1483 {"previous": 1482, "copied_xid": 1483}
+    12.01s w-1484         phase=unlink     xid=1484 {"previous": 1483, "copied_xid": 1484}
+    13.47s w-1485         phase=unlink     xid=1485 {"previous": 1484, "copied_xid": 1485}
+    14.46s w-1486         phase=unlink     xid=1486 {"previous": 1485, "copied_xid": 1486}
+    15.39s w-1487         phase=unlink     xid=1487 {"previous": 1486, "copied_xid": 1487}
+    16.75s w-1488         phase=unlink     xid=1488 {"previous": 1487, "copied_xid": 1488}
+    18.52s w-1489         phase=unlink     xid=1489 {"previous": 1488, "copied_xid": 1489}
+    19.32s w-1490         phase=unlink     xid=1490 {"previous": 1489, "copied_xid": 1490}
+    21.27s unlinked       phase=unlink     xid=1490 {"seconds": 20.495}
+    21.43s w-1491         phase=sync       xid=1491 {"previous": 1490, "copied_xid": 1491}
+    22.28s w-1492         phase=sync       xid=1492 {"previous": 1491, "copied_xid": 1492}
+    23.20s w-1493         phase=sync       xid=1493 {"previous": 1492, "copied_xid": 1493}
+    23.20s synced         phase=sync       xid=1493 
+    53.22s idle           phase=idle       xid=1493 
+    58.36s w-1494         phase=unmount    xid=1494 {"previous": 1493, "copied_xid": 1494}
+    59.87s w-1495         phase=unmount    xid=1495 {"previous": 1494, "copied_xid": 1495}
+    60.00s w-1496         phase=unmount    xid=1496 {"previous": 1495, "copied_xid": 1496}
+    60.57s unmounted      phase=unmount    xid=1496 
+
+  xid 1477 (before): main queue 1159 entries, 1993 blocks, 9/512 nodes; free 60519; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 0; fsck exit 0
+
+  xid 1478 (w-1478): main queue 6373 entries, 42063 blocks, 55/512 nodes; free 60231; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 1; fsck exit 0
+    volume: {'alloc_count': '1112589 → 1072807', 'num_files': '72137 → 72136', 'total_blocks_freed': '576465 → 616127'}
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1, 'container omap/removed/oid': 1, 'container omap/added/oid': 1, 'volume/changed/volume': 1, 'volume omap/removed/oid': 66, 'volume omap/added/oid': 6, 'catalog/changed/inode': 3, 'catalog/removed/drec': 1, 'catalog/added/drec': 1, 'catalog/removed/extent': 5000, 'extent refs/removed/phys': 5000}
+    ranges: {'catalog/removed/extent': [1985028096, 2147454976], 'extent refs/removed/phys': [11372, 1147699]}
+    changed inode 0x2: nchildren_or_nlink 3→2; write_generation_counter 6→7
+    removed drec 0x2 "big": date_added=1795665832451609494; file_id=144205; flags=8; key.name_len_and_hash=811163652
+    changed inode 0x3: nchildren_or_nlink 0→1; write_generation_counter 1→2
+    added drec 0x3 "0x2334d-dead": date_added=1795665869998647215; file_id=144205; flags=8; key.name_len_and_hash=1633088525
+    changed inode 0x2334d: nchildren_or_nlink 1→0; xf.8.alloced_size 2147483648→1985028096
+
+  xid 1479 (w-1479): main queue 5112 entries, 40140 blocks, 43/512 nodes; free 102107; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 1; fsck exit 0
+    volume: {'alloc_count': '1072807 → 1032854', 'total_blocks_freed': '616127 → 655948'}
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1, 'container omap/removed/oid': 1, 'container omap/added/oid': 1, 'volume/changed/volume': 1, 'volume omap/removed/oid': 66, 'volume omap/added/oid': 6, 'catalog/changed/inode': 1, 'catalog/removed/extent': 5000, 'extent refs/removed/phys': 5000}
+    ranges: {'catalog/removed/extent': [1821921280, 1984995328], 'extent refs/removed/phys': [10094, 1100216]}
+    changed inode 0x2334d: xf.8.alloced_size 1985028096→1821921280
+
+  xid 1480 (w-1480): main queue 5131 entries, 40149 blocks, 42/512 nodes; free 142065; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 1; fsck exit 0
+    volume: {'alloc_count': '1032854 → 992887', 'total_blocks_freed': '655948 → 695794'}
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1, 'container omap/removed/oid': 1, 'container omap/added/oid': 1, 'volume/changed/volume': 1, 'volume omap/removed/oid': 66, 'volume omap/added/oid': 4, 'catalog/changed/inode': 1, 'catalog/removed/extent': 5000, 'extent refs/removed/phys': 5000}
+    ranges: {'catalog/removed/extent': [1658712064, 1821888512], 'extent refs/removed/phys': [8844, 1066828]}
+    changed inode 0x2334d: xf.8.alloced_size 1821921280→1658712064
+
+  xid 1481 (w-1481): main queue 5252 entries, 40137 blocks, 45/512 nodes; free 181909; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 1; fsck exit 0
+    volume: {'alloc_count': '992887 → 953055', 'total_blocks_freed': '695794 → 735505'}
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1, 'container omap/removed/oid': 1, 'container omap/added/oid': 1, 'volume/changed/volume': 1, 'volume omap/removed/oid': 66, 'volume omap/added/oid': 6, 'catalog/changed/inode': 1, 'catalog/removed/extent': 5000, 'extent refs/removed/phys': 5000, 'extent refs/added/phys': 1}
+    ranges: {'catalog/removed/extent': [1496055808, 1658679296], 'extent refs/removed/phys': [7464, 1050734], 'extent refs/added/phys': [455334, 455334]}
+    changed inode 0x2334d: xf.8.alloced_size 1658712064→1496055808
+
+  xid 1482 (w-1482): main queue 5175 entries, 40223 blocks, 42/512 nodes; free 221855; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 1; fsck exit 0
+    volume: {'alloc_count': '953055 → 913023', 'total_blocks_freed': '735505 → 775406'}
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1, 'container omap/removed/oid': 1, 'container omap/added/oid': 1, 'volume/changed/volume': 1, 'volume omap/removed/oid': 66, 'volume omap/added/oid': 5, 'catalog/changed/inode': 1, 'catalog/removed/extent': 5000, 'extent refs/removed/phys': 5000, 'extent refs/added/phys': 1}
+    ranges: {'catalog/removed/extent': [1332621312, 1496023040], 'extent refs/removed/phys': [6458, 1050430], 'extent refs/added/phys': [636911, 636911]}
+    changed inode 0x2334d: xf.8.alloced_size 1496055808→1332621312
+
+  xid 1483 (w-1483): main queue 5269 entries, 39286 blocks, 43/512 nodes; free 261803; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 1; fsck exit 0
+    volume: {'alloc_count': '913023 → 874012', 'total_blocks_freed': '775406 → 814302'}
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1, 'container omap/removed/oid': 1, 'container omap/added/oid': 1, 'volume/changed/volume': 1, 'volume omap/removed/oid': 66, 'volume omap/added/oid': 6, 'catalog/changed/inode': 1, 'catalog/removed/extent': 5000, 'extent refs/removed/phys': 5000}
+    ranges: {'catalog/removed/extent': [1173303296, 1332588544], 'extent refs/removed/phys': [4564, 1050222]}
+    changed inode 0x2334d: xf.8.alloced_size 1332621312→1173303296
+
+  xid 1484 (w-1484): main queue 5257 entries, 39748 blocks, 43/512 nodes; free 300751; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 1; fsck exit 0
+    volume: {'alloc_count': '874012 → 834602', 'total_blocks_freed': '814302 → 853589'}
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1, 'container omap/removed/oid': 1, 'container omap/added/oid': 1, 'volume/changed/volume': 1, 'volume omap/removed/oid': 66, 'volume omap/added/oid': 4, 'catalog/changed/inode': 1, 'catalog/removed/extent': 5000, 'extent refs/removed/phys': 5000}
+    ranges: {'catalog/removed/extent': [1012383744, 1173278720], 'extent refs/removed/phys': [4613, 1049781]}
+    changed inode 0x2334d: xf.8.alloced_size 1173303296→1012383744
+
+  xid 1485 (w-1485): main queue 5178 entries, 40269 blocks, 44/512 nodes; free 340298; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 1; fsck exit 0
+    volume: {'alloc_count': '834602 → 794534', 'total_blocks_freed': '853589 → 893523'}
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1, 'container omap/removed/oid': 1, 'container omap/added/oid': 1, 'volume/changed/volume': 1, 'volume omap/removed/oid': 65, 'volume omap/added/oid': 6, 'catalog/changed/inode': 1, 'catalog/removed/extent': 5000, 'extent refs/removed/phys': 5000}
+    ranges: {'catalog/removed/extent': [848814080, 1012350976], 'extent refs/removed/phys': [205416, 1049556]}
+    changed inode 0x2334d: xf.8.alloced_size 1012383744→848814080
+
+  xid 1486 (w-1486): main queue 5168 entries, 40270 blocks, 44/512 nodes; free 380375; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 1; fsck exit 0
+    volume: {'alloc_count': '794534 → 754456', 'total_blocks_freed': '893523 → 933470'}
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1, 'container omap/removed/oid': 1, 'container omap/added/oid': 1, 'volume/changed/volume': 1, 'volume omap/removed/oid': 67, 'volume omap/added/oid': 5, 'catalog/changed/inode': 1, 'catalog/removed/extent': 5000, 'extent refs/removed/phys': 5000}
+    ranges: {'catalog/removed/extent': [685191168, 848781312], 'extent refs/removed/phys': [158828, 1049348]}
+    changed inode 0x2334d: xf.8.alloced_size 848814080→685191168
+
+  xid 1487 (w-1487): main queue 5167 entries, 40253 blocks, 45/512 nodes; free 420464; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 1; fsck exit 0
+    volume: {'alloc_count': '754456 → 714384', 'total_blocks_freed': '933470 → 973430'}
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1, 'container omap/removed/oid': 1, 'container omap/added/oid': 1, 'volume/changed/volume': 1, 'volume omap/removed/oid': 66, 'volume omap/added/oid': 6, 'catalog/changed/inode': 1, 'catalog/removed/extent': 5000, 'extent refs/removed/phys': 5000}
+    ranges: {'catalog/removed/extent': [521515008, 685158400], 'extent refs/removed/phys': [98749, 1049028]}
+    changed inode 0x2334d: xf.8.alloced_size 685191168→521515008
+
+  xid 1488 (w-1488): main queue 5641 entries, 43442 blocks, 50/512 nodes; free 459622; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 1; fsck exit 0
+    volume: {'alloc_count': '714384 → 672037', 'total_blocks_freed': '973430 → 1015686'}
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1, 'container omap/removed/oid': 1, 'container omap/added/oid': 1, 'volume/changed/volume': 1, 'volume omap/removed/oid': 66, 'volume omap/added/oid': 4, 'catalog/changed/inode': 1, 'catalog/removed/extent': 5000, 'extent refs/removed/phys': 5000}
+    ranges: {'catalog/removed/extent': [348434432, 521482240], 'extent refs/removed/phys': [4595, 1179441]}
+    changed inode 0x2334d: xf.8.alloced_size 521515008→348434432
+
+  xid 1489 (w-1489): main queue 2583 entries, 21206 blocks, 26/512 nodes; free 502146; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 1; fsck exit 0
+    volume: {'alloc_count': '672037 → 651749', 'total_blocks_freed': '1015686 → 1035927'}
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1, 'container omap/removed/oid': 1, 'container omap/added/oid': 1, 'volume/changed/volume': 1, 'volume omap/removed/oid': 29, 'volume omap/added/oid': 6, 'catalog/changed/inode': 1, 'catalog/removed/extent': 2000, 'extent refs/removed/phys': 2000, 'extent refs/added/phys': 1}
+    ranges: {'catalog/removed/extent': [265527296, 348397568], 'extent refs/removed/phys': [17090, 1178512], 'extent refs/added/phys': [685286, 685286]}
+    changed inode 0x2334d: xf.8.alloced_size 348434432→265527296
+
+  xid 1490 (w-1490, unlinked): main queue 5067 entries, 49244 blocks, 48/512 nodes; free 501275; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 1; fsck exit 0
+    volume: {'alloc_count': '651749 → 624582', 'total_blocks_freed': '1035927 → 1063058'}
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1, 'container omap/removed/oid': 1, 'container omap/added/oid': 1, 'volume/changed/volume': 1, 'volume omap/removed/oid': 28, 'volume omap/added/oid': 4, 'catalog/changed/inode': 1, 'catalog/removed/extent': 2000, 'extent refs/removed/phys': 2000, 'extent refs/added/phys': 1}
+    ranges: {'catalog/removed/extent': [154398720, 265482240], 'extent refs/removed/phys': [22510, 1179634], 'extent refs/added/phys': [257192, 257192]}
+    changed inode 0x2334d: xf.8.alloced_size 265527296→154398720
+
+  xid 1491 (w-1491): main queue 1417 entries, 19852 blocks, 15/512 nodes; free 549862; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 1; fsck exit 0
+    volume: {'alloc_count': '624582 → 605387', 'total_blocks_freed': '1063058 → 1082235'}
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1, 'container omap/removed/oid': 1, 'container omap/added/oid': 1, 'volume/changed/volume': 1, 'volume omap/removed/oid': 16, 'volume omap/added/oid': 4, 'catalog/changed/inode': 1, 'catalog/removed/extent': 1000, 'extent refs/removed/phys': 1000}
+    ranges: {'catalog/removed/extent': [75849728, 154349568], 'extent refs/removed/phys': [47723, 1176994]}
+    changed inode 0x2334d: xf.8.alloced_size 154398720→75849728
+
+  xid 1492 (w-1492): main queue 2462 entries, 38887 blocks, 25/512 nodes; free 549357; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 1; fsck exit 0
+    volume: {'alloc_count': '605387 → 586857', 'total_blocks_freed': '1082235 → 1100753'}
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1, 'container omap/removed/oid': 1, 'container omap/added/oid': 1, 'volume/changed/volume': 1, 'volume omap/removed/oid': 12, 'volume omap/added/oid': 3, 'catalog/changed/inode': 1, 'catalog/removed/extent': 675, 'extent refs/removed/phys': 675}
+    ranges: {'catalog/removed/extent': [0, 75751424], 'extent refs/removed/phys': [19942, 1178699]}
+    changed inode 0x2334d: xf.8.alloced_size 75849728→0
+
+  xid 1493 (w-1493, synced, idle): main queue 7 entries, 10 blocks, 1/512 nodes; free 588234; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 0; fsck exit 0
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1, 'container omap/removed/oid': 1, 'container omap/added/oid': 1, 'volume/changed/volume': 1, 'volume omap/removed/oid': 3, 'volume omap/added/oid': 3, 'catalog/changed/inode': 1, 'catalog/removed/drec': 1, 'catalog/removed/inode': 1, 'catalog/removed/dstream': 1}
+    changed inode 0x3: nchildren_or_nlink 1→0; write_generation_counter 2→3
+    removed drec 0x3 "0x2334d-dead": date_added=1795665869998647215; file_id=144205; flags=8; key.name_len_and_hash=1633088525
+    removed inode 0x2334d: access_time=1795665832451609494; bsd_flags=0; change_time=1795665869998644049; create_time=1795665832451609494; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665868549169510
+    removed dstream 0x2334d: refcnt=1
+
+  xid 1494 (w-1494): main queue 22 entries, 28 blocks, 1/512 nodes; free 588214; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 0; fsck exit 0
+    volume: {'alloc_count': '586857 → 586859', 'num_files': '72136 → 72138'}
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1, 'container omap/removed/oid': 1, 'container omap/added/oid': 1, 'volume/changed/volume': 1, 'volume omap/removed/oid': 6, 'volume omap/added/oid': 6, 'catalog/changed/inode': 2, 'catalog/added/drec': 2, 'catalog/added/inode': 2, 'catalog/added/dstream': 2, 'catalog/added/extent': 2, 'extent refs/added/phys': 2}
+    ranges: {'catalog/added/extent': [0, 0], 'extent refs/added/phys': [154104, 154108]}
+    changed inode 0xa2: access_time 1795665604069110297→1795665923314590128; nchildren_or_nlink 82→84; write_generation_counter 83→85
+    added drec 0xa2 "00000000003f56dd": date_added=1795665923313931586; file_id=144209; flags=8; key.name_len_and_hash=2468314129
+    added drec 0xa2 "00000000003f56de": date_added=1795665923316762710; file_id=144210; flags=8; key.name_len_and_hash=2243271697
+    changed inode 0xa3: access_time 1795665869017462000→1795665923316832000; xf.8.total_bytes_read 0→36
+    added inode 0x23351: access_time=1795665923313931586; bsd_flags=0; change_time=1795665923316671502; create_time=1795665923313931586; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665923316671502
+    added dstream 0x23351: refcnt=1
+    added inode 0x23352: access_time=1795665923316762710; bsd_flags=0; change_time=1795665923316820877; create_time=1795665923316762710; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665923316820877
+    added dstream 0x23352: refcnt=1
+
+  xid 1495 (w-1495): main queue 25 entries, 35 blocks, 1/512 nodes; free 588207; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 0; fsck exit 0
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1, 'container omap/removed/oid': 1, 'container omap/added/oid': 1, 'volume/changed/volume': 1, 'volume omap/removed/oid': 1, 'volume omap/added/oid': 1, 'catalog/changed/inode': 1}
+    changed inode 0x23350: access_time 1795665869017400694→1795665926938230016; xf.8.total_bytes_read 0→70
+
+  xid 1496 (w-1496, unmounted): main queue 26 entries, 38 blocks, 1/512 nodes; free 588204; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 0; fsck exit 0
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1, 'container omap/removed/oid': 1, 'container omap/added/oid': 1, 'volume/changed/volume': 1}
+
+  recovery from w-1478: now xid 1496, free 588204 (final 588204); check 0; fsck exit 0
+    versus final: {'container/changed/container': 1, 'volume/changed/volume': 1, 'volume omap/changed/oid': 2, 'catalog/changed/inode': 6, 'catalog/added/drec': 2, 'catalog/removed/drec': 2}
+    changed inode 0x3: 
+    changed inode 0xa2: access_time 1795665923314590128→1795665953611802114
+    added drec 0xa2 "00000000003f5a4d": date_added=1795665953612131072; file_id=144210; flags=8; key.name_len_and_hash=642144273
+    added drec 0xa2 "00000000003f5a4c": date_added=1795665953611785572; file_id=144209; flags=8; key.name_len_and_hash=614821905
+    removed drec 0xa2 "00000000003f56dd": date_added=1795665923313931586; file_id=144209; flags=8; key.name_len_and_hash=2468314129
+    removed drec 0xa2 "00000000003f56de": date_added=1795665923316762710; file_id=144210; flags=8; key.name_len_and_hash=2243271697
+    changed inode 0xa3: access_time 1795665923316832000→1795665953612230000
+    changed inode 0x23350: access_time 1795665926938230016→1795665953697546128
+    changed inode 0x23351: access_time 1795665923313931586→1795665953611785572; create_time 1795665923313931586→1795665953611785572; xf.4 "00000000003f56dd"→"00000000003f5a4c"
+    changed inode 0x23352: access_time 1795665923316762710→1795665953612131072; create_time 1795665923316762710→1795665953612131072; xf.4 "00000000003f56de"→"00000000003f5a4d"; xf.8.size 71→70; xf.8.total_bytes_written 71→70
+
+  recovery from w-1484: now xid 1496, free 588204 (final 588204); check 0; fsck exit 0
+    versus final: {'container/changed/container': 1, 'volume/changed/volume': 1, 'volume omap/changed/oid': 6, 'catalog/changed/inode': 6, 'catalog/added/drec': 2, 'catalog/removed/drec': 2}
+    changed inode 0x3: 
+    changed inode 0xa2: access_time 1795665923314590128→1795665983273716844
+    added drec 0xa2 "00000000003f5b4a": date_added=1795665983273700593; file_id=144209; flags=8; key.name_len_and_hash=4057609233
+    removed drec 0xa2 "00000000003f56dd": date_added=1795665923313931586; file_id=144209; flags=8; key.name_len_and_hash=2468314129
+    removed drec 0xa2 "00000000003f56de": date_added=1795665923316762710; file_id=144210; flags=8; key.name_len_and_hash=2243271697
+    added drec 0xa2 "00000000003f5b4b": date_added=1795665983274057968; file_id=144210; flags=8; key.name_len_and_hash=2080296977
+    changed inode 0xa3: access_time 1795665923316832000→1795665983274162000
+    changed inode 0x23350: access_time 1795665926938230016→1795665983340442072
+    changed inode 0x23351: access_time 1795665923313931586→1795665983273700593; create_time 1795665923313931586→1795665983273700593; xf.4 "00000000003f56dd"→"00000000003f5b4a"
+    changed inode 0x23352: access_time 1795665923316762710→1795665983274057968; create_time 1795665923316762710→1795665983274057968; xf.4 "00000000003f56de"→"00000000003f5b4b"
+
+  whole delete: {'container/changed/container': 1, 'space manager/changed/space': 1, 'container omap/removed/oid': 1, 'container omap/added/oid': 1, 'volume/changed/volume': 1, 'volume omap/removed/oid': 746, 'volume omap/added/oid': 10, 'catalog/changed/inode': 5, 'catalog/removed/drec': 1, 'catalog/added/drec': 2, 'catalog/removed/inode': 1, 'catalog/removed/dstream': 1, 'catalog/removed/extent': 60675, 'catalog/added/inode': 2, 'catalog/added/dstream': 2, 'catalog/added/extent': 2, 'extent refs/removed/phys': 60670, 'extent refs/changed/phys': 1, 'extent refs/added/phys': 1}
+
+== open
+     0.00s before         phase=start      xid=1477 
+     0.01s unlinked       phase=unlink     xid=1477 {"seconds": 0.0}
+     1.14s w-1478         phase=sync       xid=1478 {"previous": 1477, "copied_xid": 1478}
+     1.17s synced         phase=sync       xid=1478 
+    31.19s idle           phase=idle       xid=1478 
+    31.95s closed         phase=close      xid=1478 {"seconds": 0.0, "tail_ok": true}
+    32.75s closed-synced  phase=close-sync xid=1479 
+    32.75s w-1479         phase=close-sync xid=1479 {"previous": 1478, "copied_xid": 1479}
+    33.78s w-1480         phase=close-idle xid=1480 {"previous": 1479, "copied_xid": 1480}
+    34.71s w-1481         phase=close-idle xid=1481 {"previous": 1480, "copied_xid": 1481}
+    35.68s w-1482         phase=close-idle xid=1482 {"previous": 1481, "copied_xid": 1482}
+    36.54s w-1483         phase=close-idle xid=1483 {"previous": 1482, "copied_xid": 1483}
+    37.53s w-1484         phase=close-idle xid=1484 {"previous": 1483, "copied_xid": 1484}
+    38.48s w-1485         phase=close-idle xid=1485 {"previous": 1484, "copied_xid": 1485}
+    39.50s w-1486         phase=close-idle xid=1486 {"previous": 1485, "copied_xid": 1486}
+    40.52s w-1487         phase=close-idle xid=1487 {"previous": 1486, "copied_xid": 1487}
+    41.48s w-1488         phase=close-idle xid=1488 {"previous": 1487, "copied_xid": 1488}
+    42.41s w-1489         phase=close-idle xid=1489 {"previous": 1488, "copied_xid": 1489}
+    43.36s w-1490         phase=close-idle xid=1490 {"previous": 1489, "copied_xid": 1490}
+    44.74s w-1491         phase=close-idle xid=1491 {"previous": 1490, "copied_xid": 1491}
+    46.54s w-1492         phase=close-idle xid=1492 {"previous": 1491, "copied_xid": 1492}
+    47.32s w-1493         phase=close-idle xid=1493 {"previous": 1492, "copied_xid": 1493}
+    48.61s w-1494         phase=close-idle xid=1494 {"previous": 1493, "copied_xid": 1494}
+    62.76s closed-idle    phase=close-idle xid=1494 
+    64.43s w-1495         phase=unmount    xid=1495 {"previous": 1494, "copied_xid": 1495}
+    65.27s w-1496         phase=unmount    xid=1496 {"previous": 1495, "copied_xid": 1496}
+    66.17s w-1497         phase=unmount    xid=1497 {"previous": 1496, "copied_xid": 1497}
+    66.34s w-1498         phase=unmount    xid=1498 {"previous": 1497, "copied_xid": 1498}
+    66.95s unmounted      phase=unmount    xid=1498 
+
+  xid 1477 (before, unlinked): main queue 1159 entries, 1993 blocks, 9/512 nodes; free 60519; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 0; fsck exit 0
+
+  xid 1478 (w-1478, synced, idle, closed): main queue 1161 entries, 1989 blocks, 10/512 nodes; free 60523; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 0; fsck exit 0
+    volume: {'num_files': '72137 → 72136'}
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1, 'container omap/removed/oid': 1, 'container omap/added/oid': 1, 'volume/changed/volume': 1, 'volume omap/removed/oid': 3, 'volume omap/added/oid': 3, 'catalog/changed/inode': 3, 'catalog/removed/drec': 1, 'catalog/added/drec': 1}
+    changed inode 0x2: nchildren_or_nlink 3→2; write_generation_counter 6→7
+    removed drec 0x2 "big": date_added=1795665832451609494; file_id=144205; flags=8; key.name_len_and_hash=811163652
+    changed inode 0x3: nchildren_or_nlink 0→1; write_generation_counter 1→2
+    added drec 0x3 "0x2334d-dead": date_added=1795666125900011052; file_id=144205; flags=8; key.name_len_and_hash=1633088525
+    changed inode 0x2334d: nchildren_or_nlink 1→0
+
+  xid 1479 (closed-synced, w-1479): main queue 1382 entries, 3637 blocks, 11/512 nodes; free 60510; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 1; fsck exit 0
+    volume: {'alloc_count': '1112589 → 1110954', 'total_blocks_freed': '576465 → 578097'}
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1, 'container omap/removed/oid': 1, 'container omap/added/oid': 1, 'volume/changed/volume': 1, 'volume omap/removed/oid': 7, 'volume omap/added/oid': 4, 'catalog/changed/inode': 1, 'catalog/removed/extent': 205, 'extent refs/removed/phys': 205}
+    ranges: {'catalog/removed/extent': [2140798976, 2147454976], 'extent refs/removed/phys': [13938, 1147699]}
+    changed inode 0x2334d: access_time 1795665832451609494→1795666157099824459; write_generation_counter 2049→2050; xf.8.alloced_size 2147483648→2140798976; xf.8.total_bytes_read 0→4096; xf.8.total_bytes_written 2147483648→2147487744
+
+  xid 1480 (w-1480): main queue 6607 entries, 43712 blocks, 56/512 nodes; free 60219; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 1; fsck exit 0
+    volume: {'alloc_count': '1110954 → 1071170', 'total_blocks_freed': '578097 → 617757'}
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1, 'container omap/removed/oid': 1, 'container omap/added/oid': 1, 'volume/changed/volume': 1, 'volume omap/removed/oid': 64, 'volume omap/added/oid': 4, 'catalog/changed/inode': 1, 'catalog/removed/extent': 5000, 'extent refs/removed/phys': 5000}
+    ranges: {'catalog/removed/extent': [1978351616, 2140766208], 'extent refs/removed/phys': [11358, 1144915]}
+    changed inode 0x2334d: xf.8.alloced_size 2140798976→1978351616
+
+  xid 1481 (w-1481): main queue 5117 entries, 40144 blocks, 42/512 nodes; free 103742; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 1; fsck exit 0
+    volume: {'alloc_count': '1071170 → 1031215', 'total_blocks_freed': '617757 → 657581'}
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1, 'container omap/removed/oid': 1, 'container omap/added/oid': 1, 'volume/changed/volume': 1, 'volume omap/removed/oid': 65, 'volume omap/added/oid': 5, 'catalog/changed/inode': 1, 'catalog/removed/extent': 5000, 'extent refs/removed/phys': 5000}
+    ranges: {'catalog/removed/extent': [1815232512, 1978318848], 'extent refs/removed/phys': [10094, 1097608]}
+    changed inode 0x2334d: xf.8.alloced_size 1978351616→1815232512
+
+  xid 1482 (w-1482): main queue 5136 entries, 40151 blocks, 42/512 nodes; free 143703; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 1; fsck exit 0
+    volume: {'alloc_count': '1031215 → 991247', 'total_blocks_freed': '657581 → 697428'}
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1, 'container omap/removed/oid': 1, 'container omap/added/oid': 1, 'volume/changed/volume': 1, 'volume omap/removed/oid': 66, 'volume omap/added/oid': 5, 'catalog/changed/inode': 1, 'catalog/removed/extent': 5000, 'extent refs/removed/phys': 5000}
+    ranges: {'catalog/removed/extent': [1652019200, 1815199744], 'extent refs/removed/phys': [8779, 1065693]}
+    changed inode 0x2334d: xf.8.alloced_size 1815232512→1652019200
+
+  xid 1483 (w-1483): main queue 31 entries, 201 blocks, 1/512 nodes; free 183838; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 1; fsck exit 0
+    volume: {'alloc_count': '991247 → 991062', 'total_blocks_freed': '697428 → 697612'}
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1, 'container omap/removed/oid': 1, 'container omap/added/oid': 1, 'volume/changed/volume': 1, 'volume omap/removed/oid': 5, 'volume omap/added/oid': 4, 'catalog/changed/inode': 1, 'catalog/removed/extent': 23, 'extent refs/removed/phys': 23}
+    ranges: {'catalog/removed/extent': [1651265536, 1651986432], 'extent refs/removed/phys': [869599, 869967]}
+    changed inode 0x2334d: xf.8.alloced_size 1652019200→1651265536
+
+  xid 1484 (w-1484): main queue 5275 entries, 40332 blocks, 45/512 nodes; free 183539; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 1; fsck exit 0
+    volume: {'alloc_count': '991062 → 951230', 'total_blocks_freed': '697612 → 737325'}
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1, 'container omap/removed/oid': 1, 'container omap/added/oid': 1, 'volume/changed/volume': 1, 'volume omap/removed/oid': 65, 'volume omap/added/oid': 6, 'catalog/changed/inode': 1, 'catalog/removed/extent': 5000, 'extent refs/removed/phys': 5000, 'extent refs/added/phys': 1}
+    ranges: {'catalog/removed/extent': [1488601088, 1651232768], 'extent refs/removed/phys': [7435, 1050686], 'extent refs/added/phys': [455334, 455334]}
+    changed inode 0x2334d: xf.8.alloced_size 1651265536→1488601088
+
+  xid 1485 (w-1485): main queue 5174 entries, 40225 blocks, 45/512 nodes; free 223681; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 1; fsck exit 0
+    volume: {'alloc_count': '951230 → 911195', 'total_blocks_freed': '737325 → 777228'}
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1, 'container omap/removed/oid': 1, 'container omap/added/oid': 1, 'volume/changed/volume': 1, 'volume omap/removed/oid': 66, 'volume omap/added/oid': 4, 'catalog/changed/inode': 1, 'catalog/removed/extent': 5000, 'extent refs/removed/phys': 5000, 'extent refs/added/phys': 1}
+    ranges: {'catalog/removed/extent': [1325158400, 1488568320], 'extent refs/removed/phys': [6458, 1050414], 'extent refs/added/phys': [636911, 636911]}
+    changed inode 0x2334d: xf.8.alloced_size 1488601088→1325158400
+
+  xid 1486 (w-1486): main queue 5271 entries, 39177 blocks, 45/512 nodes; free 263624; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 1; fsck exit 0
+    volume: {'alloc_count': '911195 → 872300', 'total_blocks_freed': '777228 → 816006'}
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1, 'container omap/removed/oid': 1, 'container omap/added/oid': 1, 'volume/changed/volume': 1, 'volume omap/removed/oid': 66, 'volume omap/added/oid': 6, 'catalog/changed/inode': 1, 'catalog/removed/extent': 5000, 'extent refs/removed/phys': 5000}
+    ranges: {'catalog/removed/extent': [1166323712, 1325125632], 'extent refs/removed/phys': [4564, 1050222]}
+    changed inode 0x2334d: xf.8.alloced_size 1325158400→1166323712
+
+  xid 1487 (w-1487): main queue 5237 entries, 39857 blocks, 45/512 nodes; free 302468; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 1; fsck exit 0
+    volume: {'alloc_count': '872300 → 832776', 'total_blocks_freed': '816006 → 855409'}
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1, 'container omap/removed/oid': 1, 'container omap/added/oid': 1, 'volume/changed/volume': 1, 'volume omap/removed/oid': 66, 'volume omap/added/oid': 5, 'catalog/changed/inode': 1, 'catalog/removed/extent': 5000, 'extent refs/removed/phys': 5000}
+    ranges: {'catalog/removed/extent': [1004929024, 1166290944], 'extent refs/removed/phys': [4613, 1049765]}
+    changed inode 0x2334d: xf.8.alloced_size 1166323712→1004929024
+
+  xid 1488 (w-1488): main queue 5177 entries, 40271 blocks, 43/512 nodes; free 342123; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 1; fsck exit 0
+    volume: {'alloc_count': '832776 → 792707', 'total_blocks_freed': '855409 → 895345'}
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1, 'container omap/removed/oid': 1, 'container omap/added/oid': 1, 'volume/changed/volume': 1, 'volume omap/removed/oid': 66, 'volume omap/added/oid': 6, 'catalog/changed/inode': 1, 'catalog/removed/extent': 5000, 'extent refs/removed/phys': 5000}
+    ranges: {'catalog/removed/extent': [841351168, 1004896256], 'extent refs/removed/phys': [203292, 1049540]}
+    changed inode 0x2334d: xf.8.alloced_size 1004929024→841351168
+
+  xid 1489 (w-1489): main queue 5161 entries, 40264 blocks, 44/512 nodes; free 382207; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 1; fsck exit 0
+    volume: {'alloc_count': '792707 → 752630', 'total_blocks_freed': '895345 → 935292'}
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1, 'container omap/removed/oid': 1, 'container omap/added/oid': 1, 'volume/changed/volume': 1, 'volume omap/removed/oid': 66, 'volume omap/added/oid': 4, 'catalog/changed/inode': 1, 'catalog/removed/extent': 5000, 'extent refs/removed/phys': 5000}
+    ranges: {'catalog/removed/extent': [677728256, 841318400], 'extent refs/removed/phys': [157017, 1049316]}
+    changed inode 0x2334d: xf.8.alloced_size 841351168→677728256
+
+  xid 1490 (w-1490): main queue 5171 entries, 40260 blocks, 45/512 nodes; free 422284; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 1; fsck exit 0
+    volume: {'alloc_count': '752630 → 712557', 'total_blocks_freed': '935292 → 975253'}
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1, 'container omap/removed/oid': 1, 'container omap/added/oid': 1, 'volume/changed/volume': 1, 'volume omap/removed/oid': 66, 'volume omap/added/oid': 6, 'catalog/changed/inode': 1, 'catalog/removed/extent': 5000, 'extent refs/removed/phys': 5000}
+    ranges: {'catalog/removed/extent': [514048000, 677695488], 'extent refs/removed/phys': [98652, 1049012]}
+    changed inode 0x2334d: xf.8.alloced_size 677728256→514048000
+
+  xid 1491 (w-1491): main queue 5615 entries, 43822 blocks, 56/512 nodes; free 461373; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 1; fsck exit 0
+    volume: {'alloc_count': '712557 → 669906', 'total_blocks_freed': '975253 → 1017808'}
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1, 'container omap/removed/oid': 1, 'container omap/added/oid': 1, 'volume/changed/volume': 1, 'volume omap/removed/oid': 66, 'volume omap/added/oid': 5, 'catalog/changed/inode': 1, 'catalog/removed/extent': 5000, 'extent refs/removed/phys': 5000}
+    ranges: {'catalog/removed/extent': [339742720, 514015232], 'extent refs/removed/phys': [4595, 1179441]}
+    changed inode 0x2334d: xf.8.alloced_size 514048000→339742720
+
+  xid 1492 (w-1492): main queue 2566 entries, 21533 blocks, 25/512 nodes; free 504324; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 1; fsck exit 0
+    volume: {'alloc_count': '669906 → 649244', 'total_blocks_freed': '1017808 → 1038428'}
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1, 'container omap/removed/oid': 1, 'container omap/added/oid': 1, 'volume/changed/volume': 1, 'volume omap/removed/oid': 30, 'volume omap/added/oid': 6, 'catalog/changed/inode': 1, 'catalog/removed/extent': 2000, 'extent refs/removed/phys': 2000, 'extent refs/added/phys': 1}
+    ranges: {'catalog/removed/extent': [255283200, 339701760], 'extent refs/removed/phys': [17090, 1178512], 'extent refs/added/phys': [685286, 685286]}
+    changed inode 0x2334d: xf.8.alloced_size 339742720→255283200
+
+  xid 1493 (w-1493): main queue 5069 entries, 50928 blocks, 49/512 nodes; free 503449; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 1; fsck exit 0
+    volume: {'alloc_count': '649244 → 620724', 'total_blocks_freed': '1038428 → 1066911'}
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1, 'container omap/removed/oid': 1, 'container omap/added/oid': 1, 'volume/changed/volume': 1, 'volume omap/removed/oid': 28, 'volume omap/added/oid': 4, 'catalog/changed/inode': 1, 'catalog/removed/extent': 2000, 'extent refs/removed/phys': 2000, 'extent refs/added/phys': 1}
+    ranges: {'catalog/removed/extent': [138616832, 255238144], 'extent refs/removed/phys': [34608, 1179634], 'extent refs/added/phys': [257192, 257192]}
+    changed inode 0x2334d: xf.8.alloced_size 255283200→138616832
+
+  xid 1494 (w-1494, closed-idle): main queue 1389 entries, 21520 blocks, 14/512 nodes; free 553738; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 1; fsck exit 0
+    volume: {'alloc_count': '620724 → 599843', 'total_blocks_freed': '1066911 → 1087775'}
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1, 'container omap/removed/oid': 1, 'container omap/added/oid': 1, 'volume/changed/volume': 1, 'volume omap/removed/oid': 16, 'volume omap/added/oid': 4, 'catalog/changed/inode': 1, 'catalog/removed/extent': 1000, 'extent refs/removed/phys': 1000}
+    ranges: {'catalog/removed/extent': [53157888, 138543104], 'extent refs/removed/phys': [46865, 1176994]}
+    changed inode 0x2334d: xf.8.alloced_size 138616832→53157888
+
+  xid 1495 (w-1495): main queue 2123 entries, 34869 blocks, 20/512 nodes; free 553375; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 1; fsck exit 0
+    volume: {'alloc_count': '599843 → 586857', 'total_blocks_freed': '1087775 → 1100753'}
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1, 'container omap/removed/oid': 1, 'container omap/added/oid': 1, 'volume/changed/volume': 1, 'volume omap/removed/oid': 9, 'volume omap/added/oid': 3, 'catalog/changed/inode': 1, 'catalog/removed/extent': 447, 'extent refs/removed/phys': 447}
+    ranges: {'catalog/removed/extent': [0, 53043200], 'extent refs/removed/phys': [19942, 1178699]}
+    changed inode 0x2334d: xf.8.alloced_size 53157888→0
+
+  xid 1496 (w-1496): main queue 2141 entries, 34892 blocks, 20/512 nodes; free 553350; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 0; fsck exit 0
+    volume: {'alloc_count': '586857 → 586859', 'num_files': '72136 → 72138'}
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1, 'container omap/removed/oid': 1, 'container omap/added/oid': 1, 'volume/changed/volume': 1, 'volume omap/removed/oid': 8, 'volume omap/added/oid': 8, 'catalog/changed/inode': 3, 'catalog/removed/drec': 1, 'catalog/added/drec': 2, 'catalog/removed/inode': 1, 'catalog/removed/dstream': 1, 'catalog/added/inode': 2, 'catalog/added/dstream': 2, 'catalog/added/extent': 2, 'extent refs/added/phys': 2}
+    ranges: {'catalog/added/extent': [0, 0], 'extent refs/added/phys': [148344, 875874]}
+    changed inode 0x3: nchildren_or_nlink 1→0; write_generation_counter 2→3
+    removed drec 0x3 "0x2334d-dead": date_added=1795666125900011052; file_id=144205; flags=8; key.name_len_and_hash=1633088525
+    changed inode 0xa2: access_time 1795665604069110297→1795666188781319131; nchildren_or_nlink 82→84; write_generation_counter 83→85
+    added drec 0xa2 "00000000003f6fba": date_added=1795666188781302964; file_id=144209; flags=8; key.name_len_and_hash=1139829777
+    added drec 0xa2 "00000000003f6fbb": date_added=1795666188781668297; file_id=144210; flags=8; key.name_len_and_hash=3386148881
+    changed inode 0xa3: access_time 1795665869017462000→1795666188781808000; xf.8.total_bytes_read 0→36
+    removed inode 0x2334d: access_time=1795666157099824459; bsd_flags=0; change_time=1795666157099674543; create_time=1795665832451609494; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795666157099674543
+    removed dstream 0x2334d: refcnt=1
+    added inode 0x23351: access_time=1795666188781302964; bsd_flags=0; change_time=1795666188781563547; create_time=1795666188781302964; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795666188781563547
+    added dstream 0x23351: refcnt=1
+    added inode 0x23352: access_time=1795666188781668297; bsd_flags=0; change_time=1795666188781788130; create_time=1795666188781668297; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795666188781788130
+    added dstream 0x23352: refcnt=1
+
+  xid 1497 (w-1497): main queue 2144 entries, 34899 blocks, 20/512 nodes; free 553343; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 0; fsck exit 0
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1, 'container omap/removed/oid': 1, 'container omap/added/oid': 1, 'volume/changed/volume': 1, 'volume omap/removed/oid': 1, 'volume omap/added/oid': 1, 'catalog/changed/inode': 1}
+    changed inode 0x23350: access_time 1795665869017400694→1795666190379872789; xf.8.total_bytes_read 0→70
+
+  xid 1498 (w-1498, unmounted): main queue 2147 entries, 34902 blocks, 20/512 nodes; free 553340; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 0; fsck exit 0
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1, 'container omap/removed/oid': 1, 'container omap/added/oid': 1, 'volume/changed/volume': 1}
+
+  recovery from w-1479: now xid 1499, free 555257 (final 553340); check 0; fsck exit 0
+    versus final: {'container/changed/container': 1, 'space manager/changed/space': 1, 'container omap/removed/oid': 1, 'container omap/added/oid': 1, 'volume/changed/volume': 1, 'volume omap/removed/oid': 107, 'volume omap/added/oid': 84, 'volume omap/changed/oid': 1, 'catalog/changed/inode': 4, 'catalog/changed/drec': 1, 'catalog/added/drec': 2, 'catalog/removed/drec': 83, 'catalog/removed/inode': 82, 'catalog/removed/dstream': 82, 'catalog/removed/extent': 156, 'catalog/changed/extent': 2, 'catalog/added/inode': 1, 'catalog/added/dstream': 1, 'catalog/added/extent': 1, 'extent refs/removed/phys': 158, 'extent refs/added/phys': 3}
+    volume versus final: {'alloc_count': '586859 → 586514', 'num_files': '72138 → 72057', 'total_blocks_freed': '1100753 → 1101072'}
+    changed inode 0x3: 
+    changed inode 0xa2: access_time 1795666188781319131→1795666194835445705; nchildren_or_nlink 84→3; write_generation_counter 85→168
+    changed drec 0xa2 "fseventsd-uuid": date_added 1795665604069236921→1795666195138370733; file_id 163→144209
+    added drec 0xa2 "00000000003f70b1": date_added=1795666215908123417; file_id=144210; flags=8; key.name_len_and_hash=3514761233
+    removed drec 0xa2 "0000000000353962": date_added=1795665669021855516; file_id=73869; flags=8; key.name_len_and_hash=2563834897
+    removed drec 0xa2 "00000000003f567b": date_added=1795665869016990653; file_id=144207; flags=8; key.name_len_and_hash=1312884753
+    removed drec 0xa2 "0000000000387979": date_added=1795665704439093310; file_id=106733; flags=8; key.name_len_and_hash=531892241
+    removed drec 0xa2 "00000000002ef918": date_added=1795665606752818198; file_id=4115; flags=8; key.name_len_and_hash=3057061905
+    removed drec 0xa2 "000000000036796f": date_added=1795665682537012438; file_id=86180; flags=8; key.name_len_and_hash=427626513
+    removed drec 0xa2 "00000000003e242d": date_added=1795665813248167645; file_id=144195; flags=8; key.name_len_and_hash=2953253905
+    removed drec 0xa2 "00000000003d7746": date_added=1795665807432663079; file_id=144190; flags=8; key.name_len_and_hash=3598259217
+    removed drec 0xa2 "0000000000307927": date_added=1795665617407072657; file_id=20549; flags=8; key.name_len_and_hash=1386419217
+    removed drec 0xa2 "000000000033b941": date_added=1795665652208679273; file_id=57478; flags=8; key.name_len_and_hash=465835025
+    removed drec 0xa2 "00000000003ee820": date_added=1795665822524155569; file_id=144201; flags=8; key.name_len_and_hash=2893813777
+    removed drec 0xa2 "000000000038f983": date_added=1795665714193779289; file_id=114905; flags=8; key.name_len_and_hash=3500939281
+    removed drec 0xa2 "00000000003c150d": date_added=1795665792209983005; file_id=144179; flags=8; key.name_len_and_hash=1442519057
+    removed drec 0xa2 "000000000033793f": date_added=1795665647816107375; file_id=53372; flags=8; key.name_len_and_hash=2921667601
+    removed drec 0xa2 "000000000030b929": date_added=1795665620871675932; file_id=24644; flags=8; key.name_len_and_hash=2412256273
+    removed drec 0xa2 "000000000039f985": date_added=1795665724631173884; file_id=123107; flags=8; key.name_len_and_hash=3409650705
+    removed drec 0xa2 "00000000003d5588": date_added=1795665805353896490; file_id=144189; flags=8; key.name_len_and_hash=380644369
+    removed drec 0xa2 "00000000003db7a8": date_added=1795665809385359499; file_id=144192; flags=8; key.name_len_and_hash=1474636817
+    removed drec 0xa2 "00000000003af98d": date_added=1795665741361285392; file_id=134719; flags=8; key.name_len_and_hash=961687569
+    removed drec 0xa2 "000000000035f96b": date_added=1795665678067473669; file_id=82078; flags=8; key.name_len_and_hash=1271346193
+    removed drec 0xa2 "0000000000363967": date_added=1795665678119108110; file_id=82090; flags=8; key.name_len_and_hash=383726609
+    removed drec 0xa2 "00000000003bf2f6": date_added=1795665792207026965; file_id=144178; flags=8; key.name_len_and_hash=3729864721
+    removed drec 0xa2 "0000000000333937": date_added=1795665643998047102; file_id=49293; flags=8; key.name_len_and_hash=2709993489
+    removed drec 0xa2 "00000000003c5550": date_added=1795665795562445897; file_id=144181; flags=8; key.name_len_and_hash=1137260561
+    removed drec 0xa2 "00000000003c3517": date_added=1795665793928511708; file_id=144180; flags=8; key.name_len_and_hash=4096015377
+    removed drec 0xa2 "000000000037f97b": date_added=1795665700068658372; file_id=102610; flags=8; key.name_len_and_hash=2777563153
+    removed drec 0xa2 "000000000031f933": date_added=1795665631995087201; file_id=36963; flags=8; key.name_len_and_hash=3998237713
+    removed drec 0xa2 "00000000002f391a": date_added=1795665609093044721; file_id=8240; flags=8; key.name_len_and_hash=1919370257
+    removed drec 0xa2 "00000000003ab991": date_added=1795665741355641811; file_id=134711; flags=8; key.name_len_and_hash=1338197009
+    removed drec 0xa2 "00000000003ea43d": date_added=1795665819918951731; file_id=144199; flags=8; key.name_len_and_hash=1515800593
+    removed drec 0xa2 "0000000000357961": date_added=1795665669075021040; file_id=73936; flags=8; key.name_len_and_hash=4606993
+    removed drec 0xa2 "00000000003e4431": date_added=1795665815348178686; file_id=144196; flags=8; key.name_len_and_hash=388125713
+    removed drec 0xa2 "0000000000373975": date_added=1795665691020365218; file_id=94388; flags=8; key.name_len_and_hash=1954240529
+    removed drec 0xa2 "00000000003bb993": date_added=1795665757494090717; file_id=142280; flags=8; key.name_len_and_hash=3274595345
+    removed drec 0xa2 "00000000003b3995": date_added=1795665748229600665; file_id=138801; flags=8; key.name_len_and_hash=494493713
+    removed drec 0xa2 "000000000037b973": date_added=1795665695537740025; file_id=98575; flags=8; key.name_len_and_hash=2855035921
+    removed drec 0xa2 "00000000003d356f": date_added=1795665803328942176; file_id=144188; flags=8; key.name_len_and_hash=2721671185
+    removed drec 0xa2 "000000000031792f": date_added=1795665628225625446; file_id=32860; flags=8; key.name_len_and_hash=1080846353
+    removed drec 0xa2 "000000000032b939": date_added=1795665639930579211; file_id=45179; flags=8; key.name_len_and_hash=1635870737
+    removed drec 0xa2 "00000000003a398d": date_added=1795665730183220491; file_id=127195; flags=8; key.name_len_and_hash=3791611921
+    removed drec 0xa2 "00000000003f4867": date_added=1795665855501455327; file_id=144206; flags=8; key.name_len_and_hash=48983057
+    removed drec 0xa2 "00000000003f6fba": date_added=1795666188781302964; file_id=144209; flags=8; key.name_len_and_hash=1139829777
+    removed drec 0xa2 "000000000038397d": date_added=1795665704435629020; file_id=106710; flags=8; key.name_len_and_hash=2304669713
+    removed drec 0xa2 "0000000000343957": date_added=1795665656536736930; file_id=61574; flags=8; key.name_len_and_hash=461338641
+    removed drec 0xa2 "00000000002fb921": date_added=1795665611432984505; file_id=12339; flags=8; key.name_len_and_hash=2715778065
+    removed drec 0xa2 "00000000003d1571": date_added=1795665803317721763; file_id=144187; flags=8; key.name_len_and_hash=2334228497
+    removed drec 0xa2 "0000000000347959": date_added=1795665660939212337; file_id=65673; flags=8; key.name_len_and_hash=202015761
+    removed drec 0xa2 "000000000039397f": date_added=1795665714197764746; file_id=114923; flags=8; key.name_len_and_hash=437159953
+    removed drec 0xa2 "00000000003f6fbb": date_added=1795666188781668297; file_id=144210; flags=8; key.name_len_and_hash=3386148881
+    removed drec 0xa2 "000000000034b955": date_added=1795665660945091418; file_id=65678; flags=8; key.name_len_and_hash=1307543569
+    removed drec 0xa2 "000000000035b969": date_added=1795665673541930631; file_id=77980; flags=8; key.name_len_and_hash=3378809873
+    removed drec 0xa2 "00000000003cd563": date_added=1795665799226773148; file_id=144185; flags=8; key.name_len_and_hash=300846097
+    removed drec 0xa2 "00000000003c9558": date_added=1795665797304296676; file_id=144183; flags=8; key.name_len_and_hash=3561590801
+    removed drec 0xa2 "000000000030391f": date_added=1795665614274908902; file_id=16476; flags=8; key.name_len_and_hash=1327272977
+    removed drec 0xa2 "000000000036b971": date_added=1795665686637641205; file_id=90283; flags=8; key.name_len_and_hash=964465681
+    removed drec 0xa2 "00000000002f7916": date_added=1795665609095442470; file_id=8282; flags=8; key.name_len_and_hash=1770825745
+    removed drec 0xa2 "0000000000327931": date_added=1795665636078232126; file_id=41071; flags=8; key.name_len_and_hash=2829297681
+    removed drec 0xa2 "000000000034f95d": date_added=1795665664969298799; file_id=69773; flags=8; key.name_len_and_hash=1112386577
+    removed drec 0xa2 "000000000038b981": date_added=1795665709235718784; file_id=110808; flags=8; key.name_len_and_hash=1586606097
+    removed drec 0xa2 "00000000003ec43b": date_added=1795665819927020354; file_id=144200; flags=8; key.name_len_and_hash=2678371345
+    removed drec 0xa2 "00000000003e642f": date_added=1795665815350300477; file_id=144197; flags=8; key.name_len_and_hash=1044036625
+    removed drec 0xa2 "000000000031392d": date_added=1795665624587870272; file_id=28768; flags=8; key.name_len_and_hash=3461464081
+    removed drec 0xa2 "00000000003ddd9f": date_added=1795665811159164643; file_id=144193; flags=8; key.name_len_and_hash=3734421521
+    removed drec 0xa2 "00000000003a798f": date_added=1795665734906022238; file_id=130605; flags=8; key.name_len_and_hash=1875034129
+    removed drec 0xa2 "00000000003e01f5": date_added=1795665811169204807; file_id=144194; flags=8; key.name_len_and_hash=196264977
+    removed drec 0xa2 "00000000003b7997": date_added=1795665757487075761; file_id=142278; flags=8; key.name_len_and_hash=2470758417
+    removed drec 0xa2 "0000000000323935": date_added=1795665636075159585; file_id=41063; flags=8; key.name_len_and_hash=853002257
+    removed drec 0xa2 "000000000032f93b": date_added=1795665643995505437; file_id=49273; flags=8; key.name_len_and_hash=3810709521
+    removed drec 0xa2 "00000000003c754e": date_added=1795665795575404185; file_id=144182; flags=8; key.name_len_and_hash=4133475345
+    removed drec 0xa2 "0000000000397987": date_added=1795665719139242258; file_id=118994; flags=8; key.name_len_and_hash=2645283857
+    removed drec 0xa2 "00000000002ff923": date_added=1795665614272504528; file_id=16445; flags=8; key.name_len_and_hash=803394577
+    removed drec 0xa2 "00000000003cb55c": date_added=1795665799218972317; file_id=144184; flags=8; key.name_len_and_hash=3411007505
+    removed drec 0xa2 "00000000003f285d": date_added=1795665825514866159; file_id=144203; flags=8; key.name_len_and_hash=1382997009
+    removed drec 0xa2 "000000000039b989": date_added=1795665724625884844; file_id=123104; flags=8; key.name_len_and_hash=1086381073
+    removed drec 0xa2 "000000000036f96d": date_added=1795665686641403412; file_id=90289; flags=8; key.name_len_and_hash=1340989457
+    removed drec 0xa2 "000000000030f925": date_added=1795665620894868754; file_id=24698; flags=8; key.name_len_and_hash=70509585
+    added drec 0xa2 "00000000003f70b2": date_added=1795666215908500417; file_id=144211; flags=8; key.name_len_and_hash=1532748817
+    removed drec 0xa2 "00000000003f567c": date_added=1795665869017400694; file_id=144208; flags=8; key.name_len_and_hash=1491855377
+    removed drec 0xa2 "00000000003f085f": date_added=1795665825498911873; file_id=144202; flags=8; key.name_len_and_hash=525659153
+    removed drec 0xa2 "000000000033f93d": date_added=1795665652212506688; file_id=57485; flags=8; key.name_len_and_hash=4172672017
+    removed drec 0xa2 "0000000000377977": date_added=1795665695495404247; file_id=98501; flags=8; key.name_len_and_hash=4198952977
+    removed drec 0xa2 "00000000003d979b": date_added=1795665807446806824; file_id=144191; flags=8; key.name_len_and_hash=1766913041
+    removed drec 0xa2 "00000000003cf56d": date_added=1795665801350604222; file_id=144186; flags=8; key.name_len_and_hash=3372414993
+    removed drec 0xa2 "000000000031b92b": date_added=1795665628229085320; file_id=32874; flags=8; key.name_len_and_hash=268893201
+    removed drec 0xa2 "00000000003e8439": date_added=1795665817474886217; file_id=144198; flags=8; key.name_len_and_hash=2158165009
+    removed inode 0xa3: access_time=1795666188781808000; bsd_flags=0; change_time=1795666188781822131; create_time=1795665604069236921; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795666188781808000
+    removed dstream 0xa3: refcnt=1
+    removed inode 0x1013: access_time=1795665606752818198; bsd_flags=0; change_time=1795665606753782447; create_time=1795665606752818198; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665606753782447
+    removed dstream 0x1013: refcnt=1
+    removed inode 0x2030: access_time=1795665609093044721; bsd_flags=0; change_time=1795665609094216845; create_time=1795665609093044721; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665609094216845
+    removed dstream 0x2030: refcnt=1
+    removed inode 0x205a: access_time=1795665609095442470; bsd_flags=0; change_time=1795665609096388469; create_time=1795665609095442470; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665609096388469
+    removed dstream 0x205a: refcnt=1
+    removed inode 0x3033: access_time=1795665611432984505; bsd_flags=0; change_time=1795665611434037129; create_time=1795665611432984505; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665611434037129
+    removed dstream 0x3033: refcnt=1
+    removed inode 0x403d: access_time=1795665614272504528; bsd_flags=0; change_time=1795665614273695902; create_time=1795665614272504528; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665614273695902
+    removed dstream 0x403d: refcnt=1
+    removed inode 0x405c: access_time=1795665614274908902; bsd_flags=0; change_time=1795665614275962026; create_time=1795665614274908902; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665614275962026
+    removed dstream 0x405c: refcnt=1
+    removed inode 0x5045: access_time=1795665617407072657; bsd_flags=0; change_time=1795665617446323302; create_time=1795665617407072657; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665617446323302
+    removed dstream 0x5045: refcnt=1
+    removed inode 0x6044: access_time=1795665620871675932; bsd_flags=0; change_time=1795665620893235546; create_time=1795665620871675932; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665620893235546
+    removed dstream 0x6044: refcnt=1
+    removed inode 0x607a: access_time=1795665620894868754; bsd_flags=0; change_time=1795665620895826878; create_time=1795665620894868754; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665620895826878
+    removed dstream 0x607a: refcnt=1
+    removed inode 0x7060: access_time=1795665624587870272; bsd_flags=0; change_time=1795665624589053855; create_time=1795665624587870272; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665624589053855
+    removed dstream 0x7060: refcnt=1
+    removed inode 0x805c: access_time=1795665628225625446; bsd_flags=0; change_time=1795665628226839946; create_time=1795665628225625446; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665628226839946
+    removed dstream 0x805c: refcnt=1
+    removed inode 0x806a: access_time=1795665628229085320; bsd_flags=0; change_time=1795665628230204402; create_time=1795665628229085320; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665628230204402
+    removed dstream 0x806a: refcnt=1
+    removed inode 0x9063: access_time=1795665631995087201; bsd_flags=0; change_time=1795665631996255784; create_time=1795665631995087201; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665631996255784
+    removed dstream 0x9063: refcnt=1
+    removed inode 0xa067: access_time=1795665636075159585; bsd_flags=0; change_time=1795665636076232043; create_time=1795665636075159585; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665636076232043
+    removed dstream 0xa067: refcnt=1
+    removed inode 0xa06f: access_time=1795665636078232126; bsd_flags=0; change_time=1795665636079221209; create_time=1795665636078232126; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665636079221209
+    removed dstream 0xa06f: refcnt=1
+    removed inode 0xb07b: access_time=1795665639930579211; bsd_flags=0; change_time=1795665639931612002; create_time=1795665639930579211; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665639931612002
+    removed dstream 0xb07b: refcnt=1
+    removed inode 0xc079: access_time=1795665643995505437; bsd_flags=0; change_time=1795665643996650811; create_time=1795665643995505437; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665643996650811
+    removed dstream 0xc079: refcnt=1
+    removed inode 0xc08d: access_time=1795665643998047102; bsd_flags=0; change_time=1795665643999058560; create_time=1795665643998047102; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665643999058560
+    removed dstream 0xc08d: refcnt=1
+    removed inode 0xd07c: access_time=1795665647816107375; bsd_flags=0; change_time=1795665647817183833; create_time=1795665647816107375; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665647817183833
+    removed dstream 0xd07c: refcnt=1
+    removed inode 0xe086: access_time=1795665652208679273; bsd_flags=0; change_time=1795665652209687106; create_time=1795665652208679273; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665652209687106
+    removed dstream 0xe086: refcnt=1
+    removed inode 0xe08d: access_time=1795665652212506688; bsd_flags=0; change_time=1795665652213465688; create_time=1795665652212506688; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665652213465688
+    removed dstream 0xe08d: refcnt=1
+    removed inode 0xf086: access_time=1795665656536736930; bsd_flags=0; change_time=1795665656537761430; create_time=1795665656536736930; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665656537761430
+    removed dstream 0xf086: refcnt=1
+    removed inode 0x10089: access_time=1795665660939212337; bsd_flags=0; change_time=1795665660940689711; create_time=1795665660939212337; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665660940689711
+    removed dstream 0x10089: refcnt=1
+    removed inode 0x1008e: access_time=1795665660945091418; bsd_flags=0; change_time=1795665660946105251; create_time=1795665660945091418; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665660946105251
+    removed dstream 0x1008e: refcnt=1
+    removed inode 0x1108d: access_time=1795665664969298799; bsd_flags=0; change_time=1795665664970383424; create_time=1795665664969298799; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665664970383424
+    removed dstream 0x1108d: refcnt=1
+    removed inode 0x1208d: access_time=1795665669021855516; bsd_flags=0; change_time=1795665669022856557; create_time=1795665669021855516; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665669022856557
+    removed dstream 0x1208d: refcnt=1
+    removed inode 0x120d0: access_time=1795665669075021040; bsd_flags=0; change_time=1795665669108870488; create_time=1795665669075021040; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665669108870488
+    removed dstream 0x120d0: refcnt=1
+    removed inode 0x1309c: access_time=1795665673541930631; bsd_flags=0; change_time=1795665673542931672; create_time=1795665673541930631; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665673542931672
+    removed dstream 0x1309c: refcnt=1
+    removed inode 0x1409e: access_time=1795665678067473669; bsd_flags=0; change_time=1795665678068430668; create_time=1795665678067473669; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665678068430668
+    removed dstream 0x1409e: refcnt=1
+    removed inode 0x140aa: access_time=1795665678119108110; bsd_flags=0; change_time=1795665678124317192; create_time=1795665678119108110; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665678124317192
+    removed dstream 0x140aa: refcnt=1
+    removed inode 0x150a4: access_time=1795665682537012438; bsd_flags=0; change_time=1795665682586821630; create_time=1795665682537012438; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665682586821630
+    removed dstream 0x150a4: refcnt=1
+    removed inode 0x160ab: access_time=1795665686637641205; bsd_flags=0; change_time=1795665686638612246; create_time=1795665686637641205; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665686638612246
+    removed dstream 0x160ab: refcnt=1
+    removed inode 0x160b1: access_time=1795665686641403412; bsd_flags=0; change_time=1795665686681691482; create_time=1795665686641403412; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665686681691482
+    removed dstream 0x160b1: refcnt=1
+    removed inode 0x170b4: access_time=1795665691020365218; bsd_flags=0; change_time=1795665691064381163; create_time=1795665691020365218; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665691064381163
+    removed dstream 0x170b4: refcnt=1
+    removed inode 0x180c5: access_time=1795665695495404247; bsd_flags=0; change_time=1795665695535134818; create_time=1795665695495404247; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665695535134818
+    removed dstream 0x180c5: refcnt=1
+    removed inode 0x1810f: access_time=1795665695537740025; bsd_flags=0; change_time=1795665695538676275; create_time=1795665695537740025; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665695538676275
+    removed dstream 0x1810f: refcnt=1
+    removed inode 0x190d2: access_time=1795665700068658372; bsd_flags=0; change_time=1795665700103675110; create_time=1795665700068658372; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665700103675110
+    removed dstream 0x190d2: refcnt=1
+    removed inode 0x1a0d6: access_time=1795665704435629020; bsd_flags=0; change_time=1795665704436667186; create_time=1795665704435629020; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665704436667186
+    removed dstream 0x1a0d6: refcnt=1
+    removed inode 0x1a0ed: access_time=1795665704439093310; bsd_flags=0; change_time=1795665704440085060; create_time=1795665704439093310; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665704440085060
+    removed dstream 0x1a0ed: refcnt=1
+    removed inode 0x1b0d8: access_time=1795665709235718784; bsd_flags=0; change_time=1795665709236878242; create_time=1795665709235718784; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665709236878242
+    removed dstream 0x1b0d8: refcnt=1
+    removed inode 0x1c0d9: access_time=1795665714193779289; bsd_flags=0; change_time=1795665714194869581; create_time=1795665714193779289; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665714194869581
+    removed dstream 0x1c0d9: refcnt=1
+    removed inode 0x1c0eb: access_time=1795665714197764746; bsd_flags=0; change_time=1795665714198774079; create_time=1795665714197764746; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665714198774079
+    removed dstream 0x1c0eb: refcnt=1
+    removed inode 0x1d0d2: access_time=1795665719139242258; bsd_flags=0; change_time=1795665719140269716; create_time=1795665719139242258; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665719140269716
+    removed dstream 0x1d0d2: refcnt=1
+    removed inode 0x1e0e0: access_time=1795665724625884844; bsd_flags=0; change_time=1795665724626833094; create_time=1795665724625884844; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665724626833094
+    removed dstream 0x1e0e0: refcnt=1
+    removed inode 0x1e0e3: access_time=1795665724631173884; bsd_flags=0; change_time=1795665724632157550; create_time=1795665724631173884; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665724632157550
+    removed dstream 0x1e0e3: refcnt=1
+    removed inode 0x1f0db: access_time=1795665730183220491; bsd_flags=0; change_time=1795665730191427364; create_time=1795665730183220491; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665730191427364
+    removed dstream 0x1f0db: refcnt=1
+    removed inode 0x1fe2d: access_time=1795665734906022238; bsd_flags=0; change_time=1795665734907263571; create_time=1795665734906022238; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665734907263571
+    removed dstream 0x1fe2d: refcnt=1
+    removed inode 0x20e37: access_time=1795665741355641811; bsd_flags=0; change_time=1795665741357081477; create_time=1795665741355641811; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665741357081477
+    removed dstream 0x20e37: refcnt=1
+    removed inode 0x20e3f: access_time=1795665741361285392; bsd_flags=0; change_time=1795665741362345684; create_time=1795665741361285392; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665741362345684
+    removed dstream 0x20e3f: refcnt=1
+    removed inode 0x21e31: access_time=1795665748229600665; bsd_flags=0; change_time=1795665748230566456; create_time=1795665748229600665; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665748230566456
+    removed dstream 0x21e31: refcnt=1
+    removed inode 0x22bc6: access_time=1795665757487075761; bsd_flags=0; change_time=1795665757492923843; create_time=1795665757487075761; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665757492923843
+    removed dstream 0x22bc6: refcnt=1
+    removed inode 0x22bc8: access_time=1795665757494090717; bsd_flags=0; change_time=1795665757495055425; create_time=1795665757494090717; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665757495055425
+    removed dstream 0x22bc8: refcnt=1
+    removed inode 0x23332: access_time=1795665792207026965; bsd_flags=0; change_time=1795665792208492297; create_time=1795665792207026965; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665792208492297
+    removed dstream 0x23332: refcnt=1
+    removed inode 0x23333: access_time=1795665792209983005; bsd_flags=0; change_time=1795665792218237794; create_time=1795665792209983005; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665792218237794
+    removed dstream 0x23333: refcnt=1
+    removed inode 0x23334: access_time=1795665793928511708; bsd_flags=0; change_time=1795665793929586750; create_time=1795665793928511708; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665793929586750
+    removed dstream 0x23334: refcnt=1
+    removed inode 0x23335: access_time=1795665795562445897; bsd_flags=0; change_time=1795665795572647727; create_time=1795665795562445897; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665795572647727
+    removed dstream 0x23335: refcnt=1
+    removed inode 0x23336: access_time=1795665795575404185; bsd_flags=0; change_time=1795665795577447392; create_time=1795665795575404185; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665795577447392
+    removed dstream 0x23336: refcnt=1
+    removed inode 0x23337: access_time=1795665797304296676; bsd_flags=0; change_time=1795665797305398926; create_time=1795665797304296676; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665797305398926
+    removed dstream 0x23337: refcnt=1
+    removed inode 0x23338: access_time=1795665799218972317; bsd_flags=0; change_time=1795665799225630232; create_time=1795665799218972317; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665799225630232
+    removed dstream 0x23338: refcnt=1
+    removed inode 0x23339: access_time=1795665799226773148; bsd_flags=0; change_time=1795665799228988856; create_time=1795665799226773148; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665799228988856
+    removed dstream 0x23339: refcnt=1
+    removed inode 0x2333a: access_time=1795665801350604222; bsd_flags=0; change_time=1795665801362782968; create_time=1795665801350604222; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665801362782968
+    removed dstream 0x2333a: refcnt=1
+    removed inode 0x2333b: access_time=1795665803317721763; bsd_flags=0; change_time=1795665803327796510; create_time=1795665803317721763; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665803327796510
+    removed dstream 0x2333b: refcnt=1
+    removed inode 0x2333c: access_time=1795665803328942176; bsd_flags=0; change_time=1795665803330328468; create_time=1795665803328942176; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665803330328468
+    removed dstream 0x2333c: refcnt=1
+    removed inode 0x2333d: access_time=1795665805353896490; bsd_flags=0; change_time=1795665805363589737; create_time=1795665805353896490; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665805363589737
+    removed dstream 0x2333d: refcnt=1
+    removed inode 0x2333e: access_time=1795665807432663079; bsd_flags=0; change_time=1795665807445343658; create_time=1795665807432663079; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665807445343658
+    removed dstream 0x2333e: refcnt=1
+    removed inode 0x2333f: access_time=1795665807446806824; bsd_flags=0; change_time=1795665807447806158; create_time=1795665807446806824; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665807447806158
+    removed dstream 0x2333f: refcnt=1
+    removed inode 0x23340: access_time=1795665809385359499; bsd_flags=0; change_time=1795665809393197330; create_time=1795665809385359499; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665809393197330
+    removed dstream 0x23340: refcnt=1
+    removed inode 0x23341: access_time=1795665811159164643; bsd_flags=0; change_time=1795665811167714516; create_time=1795665811159164643; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665811167714516
+    removed dstream 0x23341: refcnt=1
+    removed inode 0x23342: access_time=1795665811169204807; bsd_flags=0; change_time=1795665811170147306; create_time=1795665811169204807; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665811170147306
+    removed dstream 0x23342: refcnt=1
+    removed inode 0x23343: access_time=1795665813248167645; bsd_flags=0; change_time=1795665813259057392; create_time=1795665813248167645; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665813259057392
+    removed dstream 0x23343: refcnt=1
+    removed inode 0x23344: access_time=1795665815348178686; bsd_flags=0; change_time=1795665815349194685; create_time=1795665815348178686; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665815349194685
+    removed dstream 0x23344: refcnt=1
+    removed inode 0x23345: access_time=1795665815350300477; bsd_flags=0; change_time=1795665815361946806; create_time=1795665815350300477; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665815361946806
+    removed dstream 0x23345: refcnt=1
+    removed inode 0x23346: access_time=1795665817474886217; bsd_flags=0; change_time=1795665817493403587; create_time=1795665817474886217; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665817493403587
+    removed dstream 0x23346: refcnt=1
+    removed inode 0x23347: access_time=1795665819918951731; bsd_flags=0; change_time=1795665819925341104; create_time=1795665819918951731; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665819925341104
+    removed dstream 0x23347: refcnt=1
+    removed inode 0x23348: access_time=1795665819927020354; bsd_flags=0; change_time=1795665819927963353; create_time=1795665819927020354; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665819927963353
+    removed dstream 0x23348: refcnt=1
+    removed inode 0x23349: access_time=1795665822524155569; bsd_flags=0; change_time=1795665822530201567; create_time=1795665822524155569; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665822530201567
+    removed dstream 0x23349: refcnt=1
+    removed inode 0x2334a: access_time=1795665825498911873; bsd_flags=0; change_time=1795665825513388952; create_time=1795665825498911873; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665825513388952
+    removed dstream 0x2334a: refcnt=1
+    removed inode 0x2334b: access_time=1795665825514866159; bsd_flags=0; change_time=1795665825523631573; create_time=1795665825514866159; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665825523631573
+    removed dstream 0x2334b: refcnt=1
+    removed inode 0x2334e: access_time=1795665855501455327; bsd_flags=0; change_time=1795665855502421119; create_time=1795665855501455327; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665855502421119
+    removed dstream 0x2334e: refcnt=1
+    removed inode 0x2334f: access_time=1795665869016990653; bsd_flags=0; change_time=1795665869017302069; create_time=1795665869016990653; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665869017302069
+    removed dstream 0x2334f: refcnt=1
+    removed inode 0x23350: access_time=1795666190379872789; bsd_flags=0; change_time=1795665869017443611; create_time=1795665869017400694; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665869017443611
+    removed dstream 0x23350: refcnt=1
+    changed inode 0x23351: access_time 1795666188781302964→1795666215908648000; create_time 1795666188781302964→1795666195138370733; write_generation_counter 3→2; xf.4 "00000000003f6fba"→"fseventsd-uuid"; xf.8.size 62→36; xf.8.total_bytes_read 0→36; xf.8.total_bytes_written 62→36
+    changed inode 0x23352: access_time 1795666188781668297→1795666215908123417; create_time 1795666188781668297→1795666215908123417; xf.4 "00000000003f6fbb"→"00000000003f70b1"; xf.8.size 70→47; xf.8.total_bytes_written 70→47
+    added inode 0x23353: access_time=1795666215908500417; bsd_flags=0; change_time=1795666215908625751; create_time=1795666215908500417; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795666215908625751
+    added dstream 0x23353: refcnt=1
+
+  recovery from w-1486: now xid 1499, free 553688 (final 553340); check 0; fsck exit 0
+    versus final: {'container/changed/container': 1, 'space manager/changed/space': 1, 'container omap/removed/oid': 1, 'container omap/added/oid': 1, 'volume/changed/volume': 1, 'volume omap/removed/oid': 107, 'volume omap/added/oid': 84, 'volume omap/changed/oid': 1, 'catalog/changed/inode': 4, 'catalog/changed/drec': 1, 'catalog/removed/drec': 83, 'catalog/added/drec': 2, 'catalog/removed/inode': 82, 'catalog/removed/dstream': 82, 'catalog/removed/extent': 156, 'catalog/changed/extent': 2, 'catalog/added/inode': 1, 'catalog/added/dstream': 1, 'catalog/added/extent': 1, 'extent refs/removed/phys': 157, 'extent refs/added/phys': 2, 'extent refs/changed/phys': 1}
+    volume versus final: {'alloc_count': '586859 → 586512', 'num_files': '72138 → 72057', 'total_blocks_freed': '1100753 → 1101072'}
+    changed inode 0x3: 
+    changed inode 0xa2: access_time 1795666188781319131→1795666224681320876; nchildren_or_nlink 84→3; write_generation_counter 85→168
+    changed drec 0xa2 "fseventsd-uuid": date_added 1795665604069236921→1795666224827533330; file_id 163→144209
+    removed drec 0xa2 "0000000000353962": date_added=1795665669021855516; file_id=73869; flags=8; key.name_len_and_hash=2563834897
+    removed drec 0xa2 "00000000003f567b": date_added=1795665869016990653; file_id=144207; flags=8; key.name_len_and_hash=1312884753
+    removed drec 0xa2 "0000000000387979": date_added=1795665704439093310; file_id=106733; flags=8; key.name_len_and_hash=531892241
+    removed drec 0xa2 "00000000002ef918": date_added=1795665606752818198; file_id=4115; flags=8; key.name_len_and_hash=3057061905
+    removed drec 0xa2 "000000000036796f": date_added=1795665682537012438; file_id=86180; flags=8; key.name_len_and_hash=427626513
+    removed drec 0xa2 "00000000003e242d": date_added=1795665813248167645; file_id=144195; flags=8; key.name_len_and_hash=2953253905
+    removed drec 0xa2 "00000000003d7746": date_added=1795665807432663079; file_id=144190; flags=8; key.name_len_and_hash=3598259217
+    removed drec 0xa2 "0000000000307927": date_added=1795665617407072657; file_id=20549; flags=8; key.name_len_and_hash=1386419217
+    removed drec 0xa2 "000000000033b941": date_added=1795665652208679273; file_id=57478; flags=8; key.name_len_and_hash=465835025
+    removed drec 0xa2 "00000000003ee820": date_added=1795665822524155569; file_id=144201; flags=8; key.name_len_and_hash=2893813777
+    removed drec 0xa2 "000000000038f983": date_added=1795665714193779289; file_id=114905; flags=8; key.name_len_and_hash=3500939281
+    removed drec 0xa2 "00000000003c150d": date_added=1795665792209983005; file_id=144179; flags=8; key.name_len_and_hash=1442519057
+    removed drec 0xa2 "000000000033793f": date_added=1795665647816107375; file_id=53372; flags=8; key.name_len_and_hash=2921667601
+    removed drec 0xa2 "000000000030b929": date_added=1795665620871675932; file_id=24644; flags=8; key.name_len_and_hash=2412256273
+    removed drec 0xa2 "000000000039f985": date_added=1795665724631173884; file_id=123107; flags=8; key.name_len_and_hash=3409650705
+    removed drec 0xa2 "00000000003d5588": date_added=1795665805353896490; file_id=144189; flags=8; key.name_len_and_hash=380644369
+    removed drec 0xa2 "00000000003db7a8": date_added=1795665809385359499; file_id=144192; flags=8; key.name_len_and_hash=1474636817
+    removed drec 0xa2 "00000000003af98d": date_added=1795665741361285392; file_id=134719; flags=8; key.name_len_and_hash=961687569
+    removed drec 0xa2 "000000000035f96b": date_added=1795665678067473669; file_id=82078; flags=8; key.name_len_and_hash=1271346193
+    removed drec 0xa2 "0000000000363967": date_added=1795665678119108110; file_id=82090; flags=8; key.name_len_and_hash=383726609
+    removed drec 0xa2 "00000000003bf2f6": date_added=1795665792207026965; file_id=144178; flags=8; key.name_len_and_hash=3729864721
+    removed drec 0xa2 "0000000000333937": date_added=1795665643998047102; file_id=49293; flags=8; key.name_len_and_hash=2709993489
+    removed drec 0xa2 "00000000003c5550": date_added=1795665795562445897; file_id=144181; flags=8; key.name_len_and_hash=1137260561
+    removed drec 0xa2 "00000000003c3517": date_added=1795665793928511708; file_id=144180; flags=8; key.name_len_and_hash=4096015377
+    removed drec 0xa2 "000000000037f97b": date_added=1795665700068658372; file_id=102610; flags=8; key.name_len_and_hash=2777563153
+    removed drec 0xa2 "000000000031f933": date_added=1795665631995087201; file_id=36963; flags=8; key.name_len_and_hash=3998237713
+    removed drec 0xa2 "00000000002f391a": date_added=1795665609093044721; file_id=8240; flags=8; key.name_len_and_hash=1919370257
+    removed drec 0xa2 "00000000003ab991": date_added=1795665741355641811; file_id=134711; flags=8; key.name_len_and_hash=1338197009
+    removed drec 0xa2 "00000000003ea43d": date_added=1795665819918951731; file_id=144199; flags=8; key.name_len_and_hash=1515800593
+    removed drec 0xa2 "0000000000357961": date_added=1795665669075021040; file_id=73936; flags=8; key.name_len_and_hash=4606993
+    removed drec 0xa2 "00000000003e4431": date_added=1795665815348178686; file_id=144196; flags=8; key.name_len_and_hash=388125713
+    removed drec 0xa2 "0000000000373975": date_added=1795665691020365218; file_id=94388; flags=8; key.name_len_and_hash=1954240529
+    removed drec 0xa2 "00000000003bb993": date_added=1795665757494090717; file_id=142280; flags=8; key.name_len_and_hash=3274595345
+    removed drec 0xa2 "00000000003b3995": date_added=1795665748229600665; file_id=138801; flags=8; key.name_len_and_hash=494493713
+    removed drec 0xa2 "000000000037b973": date_added=1795665695537740025; file_id=98575; flags=8; key.name_len_and_hash=2855035921
+    removed drec 0xa2 "00000000003d356f": date_added=1795665803328942176; file_id=144188; flags=8; key.name_len_and_hash=2721671185
+    removed drec 0xa2 "000000000031792f": date_added=1795665628225625446; file_id=32860; flags=8; key.name_len_and_hash=1080846353
+    removed drec 0xa2 "000000000032b939": date_added=1795665639930579211; file_id=45179; flags=8; key.name_len_and_hash=1635870737
+    removed drec 0xa2 "00000000003a398d": date_added=1795665730183220491; file_id=127195; flags=8; key.name_len_and_hash=3791611921
+    removed drec 0xa2 "00000000003f4867": date_added=1795665855501455327; file_id=144206; flags=8; key.name_len_and_hash=48983057
+    removed drec 0xa2 "00000000003f6fba": date_added=1795666188781302964; file_id=144209; flags=8; key.name_len_and_hash=1139829777
+    added drec 0xa2 "00000000003f72ff": date_added=1795666245842378770; file_id=144211; flags=8; key.name_len_and_hash=546272273
+    removed drec 0xa2 "000000000038397d": date_added=1795665704435629020; file_id=106710; flags=8; key.name_len_and_hash=2304669713
+    removed drec 0xa2 "0000000000343957": date_added=1795665656536736930; file_id=61574; flags=8; key.name_len_and_hash=461338641
+    removed drec 0xa2 "00000000002fb921": date_added=1795665611432984505; file_id=12339; flags=8; key.name_len_and_hash=2715778065
+    removed drec 0xa2 "00000000003d1571": date_added=1795665803317721763; file_id=144187; flags=8; key.name_len_and_hash=2334228497
+    removed drec 0xa2 "0000000000347959": date_added=1795665660939212337; file_id=65673; flags=8; key.name_len_and_hash=202015761
+    removed drec 0xa2 "000000000039397f": date_added=1795665714197764746; file_id=114923; flags=8; key.name_len_and_hash=437159953
+    removed drec 0xa2 "00000000003f6fbb": date_added=1795666188781668297; file_id=144210; flags=8; key.name_len_and_hash=3386148881
+    removed drec 0xa2 "000000000034b955": date_added=1795665660945091418; file_id=65678; flags=8; key.name_len_and_hash=1307543569
+    removed drec 0xa2 "000000000035b969": date_added=1795665673541930631; file_id=77980; flags=8; key.name_len_and_hash=3378809873
+    removed drec 0xa2 "00000000003cd563": date_added=1795665799226773148; file_id=144185; flags=8; key.name_len_and_hash=300846097
+    removed drec 0xa2 "00000000003c9558": date_added=1795665797304296676; file_id=144183; flags=8; key.name_len_and_hash=3561590801
+    added drec 0xa2 "00000000003f72fe": date_added=1795666245842013728; file_id=144210; flags=8; key.name_len_and_hash=2863370257
+    removed drec 0xa2 "000000000030391f": date_added=1795665614274908902; file_id=16476; flags=8; key.name_len_and_hash=1327272977
+    removed drec 0xa2 "000000000036b971": date_added=1795665686637641205; file_id=90283; flags=8; key.name_len_and_hash=964465681
+    removed drec 0xa2 "00000000002f7916": date_added=1795665609095442470; file_id=8282; flags=8; key.name_len_and_hash=1770825745
+    removed drec 0xa2 "0000000000327931": date_added=1795665636078232126; file_id=41071; flags=8; key.name_len_and_hash=2829297681
+    removed drec 0xa2 "000000000034f95d": date_added=1795665664969298799; file_id=69773; flags=8; key.name_len_and_hash=1112386577
+    removed drec 0xa2 "000000000038b981": date_added=1795665709235718784; file_id=110808; flags=8; key.name_len_and_hash=1586606097
+    removed drec 0xa2 "00000000003ec43b": date_added=1795665819927020354; file_id=144200; flags=8; key.name_len_and_hash=2678371345
+    removed drec 0xa2 "00000000003e642f": date_added=1795665815350300477; file_id=144197; flags=8; key.name_len_and_hash=1044036625
+    removed drec 0xa2 "000000000031392d": date_added=1795665624587870272; file_id=28768; flags=8; key.name_len_and_hash=3461464081
+    removed drec 0xa2 "00000000003ddd9f": date_added=1795665811159164643; file_id=144193; flags=8; key.name_len_and_hash=3734421521
+    removed drec 0xa2 "00000000003a798f": date_added=1795665734906022238; file_id=130605; flags=8; key.name_len_and_hash=1875034129
+    removed drec 0xa2 "00000000003e01f5": date_added=1795665811169204807; file_id=144194; flags=8; key.name_len_and_hash=196264977
+    removed drec 0xa2 "00000000003b7997": date_added=1795665757487075761; file_id=142278; flags=8; key.name_len_and_hash=2470758417
+    removed drec 0xa2 "0000000000323935": date_added=1795665636075159585; file_id=41063; flags=8; key.name_len_and_hash=853002257
+    removed drec 0xa2 "000000000032f93b": date_added=1795665643995505437; file_id=49273; flags=8; key.name_len_and_hash=3810709521
+    removed drec 0xa2 "00000000003c754e": date_added=1795665795575404185; file_id=144182; flags=8; key.name_len_and_hash=4133475345
+    removed drec 0xa2 "0000000000397987": date_added=1795665719139242258; file_id=118994; flags=8; key.name_len_and_hash=2645283857
+    removed drec 0xa2 "00000000002ff923": date_added=1795665614272504528; file_id=16445; flags=8; key.name_len_and_hash=803394577
+    removed drec 0xa2 "00000000003cb55c": date_added=1795665799218972317; file_id=144184; flags=8; key.name_len_and_hash=3411007505
+    removed drec 0xa2 "00000000003f285d": date_added=1795665825514866159; file_id=144203; flags=8; key.name_len_and_hash=1382997009
+    removed drec 0xa2 "000000000039b989": date_added=1795665724625884844; file_id=123104; flags=8; key.name_len_and_hash=1086381073
+    removed drec 0xa2 "000000000036f96d": date_added=1795665686641403412; file_id=90289; flags=8; key.name_len_and_hash=1340989457
+    removed drec 0xa2 "000000000030f925": date_added=1795665620894868754; file_id=24698; flags=8; key.name_len_and_hash=70509585
+    removed drec 0xa2 "00000000003f567c": date_added=1795665869017400694; file_id=144208; flags=8; key.name_len_and_hash=1491855377
+    removed drec 0xa2 "00000000003f085f": date_added=1795665825498911873; file_id=144202; flags=8; key.name_len_and_hash=525659153
+    removed drec 0xa2 "000000000033f93d": date_added=1795665652212506688; file_id=57485; flags=8; key.name_len_and_hash=4172672017
+    removed drec 0xa2 "0000000000377977": date_added=1795665695495404247; file_id=98501; flags=8; key.name_len_and_hash=4198952977
+    removed drec 0xa2 "00000000003d979b": date_added=1795665807446806824; file_id=144191; flags=8; key.name_len_and_hash=1766913041
+    removed drec 0xa2 "00000000003cf56d": date_added=1795665801350604222; file_id=144186; flags=8; key.name_len_and_hash=3372414993
+    removed drec 0xa2 "000000000031b92b": date_added=1795665628229085320; file_id=32874; flags=8; key.name_len_and_hash=268893201
+    removed drec 0xa2 "00000000003e8439": date_added=1795665817474886217; file_id=144198; flags=8; key.name_len_and_hash=2158165009
+    removed inode 0xa3: access_time=1795666188781808000; bsd_flags=0; change_time=1795666188781822131; create_time=1795665604069236921; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795666188781808000
+    removed dstream 0xa3: refcnt=1
+    removed inode 0x1013: access_time=1795665606752818198; bsd_flags=0; change_time=1795665606753782447; create_time=1795665606752818198; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665606753782447
+    removed dstream 0x1013: refcnt=1
+    removed inode 0x2030: access_time=1795665609093044721; bsd_flags=0; change_time=1795665609094216845; create_time=1795665609093044721; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665609094216845
+    removed dstream 0x2030: refcnt=1
+    removed inode 0x205a: access_time=1795665609095442470; bsd_flags=0; change_time=1795665609096388469; create_time=1795665609095442470; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665609096388469
+    removed dstream 0x205a: refcnt=1
+    removed inode 0x3033: access_time=1795665611432984505; bsd_flags=0; change_time=1795665611434037129; create_time=1795665611432984505; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665611434037129
+    removed dstream 0x3033: refcnt=1
+    removed inode 0x403d: access_time=1795665614272504528; bsd_flags=0; change_time=1795665614273695902; create_time=1795665614272504528; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665614273695902
+    removed dstream 0x403d: refcnt=1
+    removed inode 0x405c: access_time=1795665614274908902; bsd_flags=0; change_time=1795665614275962026; create_time=1795665614274908902; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665614275962026
+    removed dstream 0x405c: refcnt=1
+    removed inode 0x5045: access_time=1795665617407072657; bsd_flags=0; change_time=1795665617446323302; create_time=1795665617407072657; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665617446323302
+    removed dstream 0x5045: refcnt=1
+    removed inode 0x6044: access_time=1795665620871675932; bsd_flags=0; change_time=1795665620893235546; create_time=1795665620871675932; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665620893235546
+    removed dstream 0x6044: refcnt=1
+    removed inode 0x607a: access_time=1795665620894868754; bsd_flags=0; change_time=1795665620895826878; create_time=1795665620894868754; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665620895826878
+    removed dstream 0x607a: refcnt=1
+    removed inode 0x7060: access_time=1795665624587870272; bsd_flags=0; change_time=1795665624589053855; create_time=1795665624587870272; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665624589053855
+    removed dstream 0x7060: refcnt=1
+    removed inode 0x805c: access_time=1795665628225625446; bsd_flags=0; change_time=1795665628226839946; create_time=1795665628225625446; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665628226839946
+    removed dstream 0x805c: refcnt=1
+    removed inode 0x806a: access_time=1795665628229085320; bsd_flags=0; change_time=1795665628230204402; create_time=1795665628229085320; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665628230204402
+    removed dstream 0x806a: refcnt=1
+    removed inode 0x9063: access_time=1795665631995087201; bsd_flags=0; change_time=1795665631996255784; create_time=1795665631995087201; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665631996255784
+    removed dstream 0x9063: refcnt=1
+    removed inode 0xa067: access_time=1795665636075159585; bsd_flags=0; change_time=1795665636076232043; create_time=1795665636075159585; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665636076232043
+    removed dstream 0xa067: refcnt=1
+    removed inode 0xa06f: access_time=1795665636078232126; bsd_flags=0; change_time=1795665636079221209; create_time=1795665636078232126; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665636079221209
+    removed dstream 0xa06f: refcnt=1
+    removed inode 0xb07b: access_time=1795665639930579211; bsd_flags=0; change_time=1795665639931612002; create_time=1795665639930579211; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665639931612002
+    removed dstream 0xb07b: refcnt=1
+    removed inode 0xc079: access_time=1795665643995505437; bsd_flags=0; change_time=1795665643996650811; create_time=1795665643995505437; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665643996650811
+    removed dstream 0xc079: refcnt=1
+    removed inode 0xc08d: access_time=1795665643998047102; bsd_flags=0; change_time=1795665643999058560; create_time=1795665643998047102; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665643999058560
+    removed dstream 0xc08d: refcnt=1
+    removed inode 0xd07c: access_time=1795665647816107375; bsd_flags=0; change_time=1795665647817183833; create_time=1795665647816107375; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665647817183833
+    removed dstream 0xd07c: refcnt=1
+    removed inode 0xe086: access_time=1795665652208679273; bsd_flags=0; change_time=1795665652209687106; create_time=1795665652208679273; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665652209687106
+    removed dstream 0xe086: refcnt=1
+    removed inode 0xe08d: access_time=1795665652212506688; bsd_flags=0; change_time=1795665652213465688; create_time=1795665652212506688; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665652213465688
+    removed dstream 0xe08d: refcnt=1
+    removed inode 0xf086: access_time=1795665656536736930; bsd_flags=0; change_time=1795665656537761430; create_time=1795665656536736930; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665656537761430
+    removed dstream 0xf086: refcnt=1
+    removed inode 0x10089: access_time=1795665660939212337; bsd_flags=0; change_time=1795665660940689711; create_time=1795665660939212337; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665660940689711
+    removed dstream 0x10089: refcnt=1
+    removed inode 0x1008e: access_time=1795665660945091418; bsd_flags=0; change_time=1795665660946105251; create_time=1795665660945091418; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665660946105251
+    removed dstream 0x1008e: refcnt=1
+    removed inode 0x1108d: access_time=1795665664969298799; bsd_flags=0; change_time=1795665664970383424; create_time=1795665664969298799; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665664970383424
+    removed dstream 0x1108d: refcnt=1
+    removed inode 0x1208d: access_time=1795665669021855516; bsd_flags=0; change_time=1795665669022856557; create_time=1795665669021855516; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665669022856557
+    removed dstream 0x1208d: refcnt=1
+    removed inode 0x120d0: access_time=1795665669075021040; bsd_flags=0; change_time=1795665669108870488; create_time=1795665669075021040; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665669108870488
+    removed dstream 0x120d0: refcnt=1
+    removed inode 0x1309c: access_time=1795665673541930631; bsd_flags=0; change_time=1795665673542931672; create_time=1795665673541930631; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665673542931672
+    removed dstream 0x1309c: refcnt=1
+    removed inode 0x1409e: access_time=1795665678067473669; bsd_flags=0; change_time=1795665678068430668; create_time=1795665678067473669; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665678068430668
+    removed dstream 0x1409e: refcnt=1
+    removed inode 0x140aa: access_time=1795665678119108110; bsd_flags=0; change_time=1795665678124317192; create_time=1795665678119108110; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665678124317192
+    removed dstream 0x140aa: refcnt=1
+    removed inode 0x150a4: access_time=1795665682537012438; bsd_flags=0; change_time=1795665682586821630; create_time=1795665682537012438; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665682586821630
+    removed dstream 0x150a4: refcnt=1
+    removed inode 0x160ab: access_time=1795665686637641205; bsd_flags=0; change_time=1795665686638612246; create_time=1795665686637641205; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665686638612246
+    removed dstream 0x160ab: refcnt=1
+    removed inode 0x160b1: access_time=1795665686641403412; bsd_flags=0; change_time=1795665686681691482; create_time=1795665686641403412; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665686681691482
+    removed dstream 0x160b1: refcnt=1
+    removed inode 0x170b4: access_time=1795665691020365218; bsd_flags=0; change_time=1795665691064381163; create_time=1795665691020365218; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665691064381163
+    removed dstream 0x170b4: refcnt=1
+    removed inode 0x180c5: access_time=1795665695495404247; bsd_flags=0; change_time=1795665695535134818; create_time=1795665695495404247; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665695535134818
+    removed dstream 0x180c5: refcnt=1
+    removed inode 0x1810f: access_time=1795665695537740025; bsd_flags=0; change_time=1795665695538676275; create_time=1795665695537740025; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665695538676275
+    removed dstream 0x1810f: refcnt=1
+    removed inode 0x190d2: access_time=1795665700068658372; bsd_flags=0; change_time=1795665700103675110; create_time=1795665700068658372; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665700103675110
+    removed dstream 0x190d2: refcnt=1
+    removed inode 0x1a0d6: access_time=1795665704435629020; bsd_flags=0; change_time=1795665704436667186; create_time=1795665704435629020; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665704436667186
+    removed dstream 0x1a0d6: refcnt=1
+    removed inode 0x1a0ed: access_time=1795665704439093310; bsd_flags=0; change_time=1795665704440085060; create_time=1795665704439093310; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665704440085060
+    removed dstream 0x1a0ed: refcnt=1
+    removed inode 0x1b0d8: access_time=1795665709235718784; bsd_flags=0; change_time=1795665709236878242; create_time=1795665709235718784; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665709236878242
+    removed dstream 0x1b0d8: refcnt=1
+    removed inode 0x1c0d9: access_time=1795665714193779289; bsd_flags=0; change_time=1795665714194869581; create_time=1795665714193779289; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665714194869581
+    removed dstream 0x1c0d9: refcnt=1
+    removed inode 0x1c0eb: access_time=1795665714197764746; bsd_flags=0; change_time=1795665714198774079; create_time=1795665714197764746; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665714198774079
+    removed dstream 0x1c0eb: refcnt=1
+    removed inode 0x1d0d2: access_time=1795665719139242258; bsd_flags=0; change_time=1795665719140269716; create_time=1795665719139242258; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665719140269716
+    removed dstream 0x1d0d2: refcnt=1
+    removed inode 0x1e0e0: access_time=1795665724625884844; bsd_flags=0; change_time=1795665724626833094; create_time=1795665724625884844; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665724626833094
+    removed dstream 0x1e0e0: refcnt=1
+    removed inode 0x1e0e3: access_time=1795665724631173884; bsd_flags=0; change_time=1795665724632157550; create_time=1795665724631173884; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665724632157550
+    removed dstream 0x1e0e3: refcnt=1
+    removed inode 0x1f0db: access_time=1795665730183220491; bsd_flags=0; change_time=1795665730191427364; create_time=1795665730183220491; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665730191427364
+    removed dstream 0x1f0db: refcnt=1
+    removed inode 0x1fe2d: access_time=1795665734906022238; bsd_flags=0; change_time=1795665734907263571; create_time=1795665734906022238; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665734907263571
+    removed dstream 0x1fe2d: refcnt=1
+    removed inode 0x20e37: access_time=1795665741355641811; bsd_flags=0; change_time=1795665741357081477; create_time=1795665741355641811; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665741357081477
+    removed dstream 0x20e37: refcnt=1
+    removed inode 0x20e3f: access_time=1795665741361285392; bsd_flags=0; change_time=1795665741362345684; create_time=1795665741361285392; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665741362345684
+    removed dstream 0x20e3f: refcnt=1
+    removed inode 0x21e31: access_time=1795665748229600665; bsd_flags=0; change_time=1795665748230566456; create_time=1795665748229600665; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665748230566456
+    removed dstream 0x21e31: refcnt=1
+    removed inode 0x22bc6: access_time=1795665757487075761; bsd_flags=0; change_time=1795665757492923843; create_time=1795665757487075761; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665757492923843
+    removed dstream 0x22bc6: refcnt=1
+    removed inode 0x22bc8: access_time=1795665757494090717; bsd_flags=0; change_time=1795665757495055425; create_time=1795665757494090717; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665757495055425
+    removed dstream 0x22bc8: refcnt=1
+    removed inode 0x23332: access_time=1795665792207026965; bsd_flags=0; change_time=1795665792208492297; create_time=1795665792207026965; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665792208492297
+    removed dstream 0x23332: refcnt=1
+    removed inode 0x23333: access_time=1795665792209983005; bsd_flags=0; change_time=1795665792218237794; create_time=1795665792209983005; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665792218237794
+    removed dstream 0x23333: refcnt=1
+    removed inode 0x23334: access_time=1795665793928511708; bsd_flags=0; change_time=1795665793929586750; create_time=1795665793928511708; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665793929586750
+    removed dstream 0x23334: refcnt=1
+    removed inode 0x23335: access_time=1795665795562445897; bsd_flags=0; change_time=1795665795572647727; create_time=1795665795562445897; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665795572647727
+    removed dstream 0x23335: refcnt=1
+    removed inode 0x23336: access_time=1795665795575404185; bsd_flags=0; change_time=1795665795577447392; create_time=1795665795575404185; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665795577447392
+    removed dstream 0x23336: refcnt=1
+    removed inode 0x23337: access_time=1795665797304296676; bsd_flags=0; change_time=1795665797305398926; create_time=1795665797304296676; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665797305398926
+    removed dstream 0x23337: refcnt=1
+    removed inode 0x23338: access_time=1795665799218972317; bsd_flags=0; change_time=1795665799225630232; create_time=1795665799218972317; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665799225630232
+    removed dstream 0x23338: refcnt=1
+    removed inode 0x23339: access_time=1795665799226773148; bsd_flags=0; change_time=1795665799228988856; create_time=1795665799226773148; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665799228988856
+    removed dstream 0x23339: refcnt=1
+    removed inode 0x2333a: access_time=1795665801350604222; bsd_flags=0; change_time=1795665801362782968; create_time=1795665801350604222; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665801362782968
+    removed dstream 0x2333a: refcnt=1
+    removed inode 0x2333b: access_time=1795665803317721763; bsd_flags=0; change_time=1795665803327796510; create_time=1795665803317721763; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665803327796510
+    removed dstream 0x2333b: refcnt=1
+    removed inode 0x2333c: access_time=1795665803328942176; bsd_flags=0; change_time=1795665803330328468; create_time=1795665803328942176; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665803330328468
+    removed dstream 0x2333c: refcnt=1
+    removed inode 0x2333d: access_time=1795665805353896490; bsd_flags=0; change_time=1795665805363589737; create_time=1795665805353896490; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665805363589737
+    removed dstream 0x2333d: refcnt=1
+    removed inode 0x2333e: access_time=1795665807432663079; bsd_flags=0; change_time=1795665807445343658; create_time=1795665807432663079; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665807445343658
+    removed dstream 0x2333e: refcnt=1
+    removed inode 0x2333f: access_time=1795665807446806824; bsd_flags=0; change_time=1795665807447806158; create_time=1795665807446806824; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665807447806158
+    removed dstream 0x2333f: refcnt=1
+    removed inode 0x23340: access_time=1795665809385359499; bsd_flags=0; change_time=1795665809393197330; create_time=1795665809385359499; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665809393197330
+    removed dstream 0x23340: refcnt=1
+    removed inode 0x23341: access_time=1795665811159164643; bsd_flags=0; change_time=1795665811167714516; create_time=1795665811159164643; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665811167714516
+    removed dstream 0x23341: refcnt=1
+    removed inode 0x23342: access_time=1795665811169204807; bsd_flags=0; change_time=1795665811170147306; create_time=1795665811169204807; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665811170147306
+    removed dstream 0x23342: refcnt=1
+    removed inode 0x23343: access_time=1795665813248167645; bsd_flags=0; change_time=1795665813259057392; create_time=1795665813248167645; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665813259057392
+    removed dstream 0x23343: refcnt=1
+    removed inode 0x23344: access_time=1795665815348178686; bsd_flags=0; change_time=1795665815349194685; create_time=1795665815348178686; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665815349194685
+    removed dstream 0x23344: refcnt=1
+    removed inode 0x23345: access_time=1795665815350300477; bsd_flags=0; change_time=1795665815361946806; create_time=1795665815350300477; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665815361946806
+    removed dstream 0x23345: refcnt=1
+    removed inode 0x23346: access_time=1795665817474886217; bsd_flags=0; change_time=1795665817493403587; create_time=1795665817474886217; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665817493403587
+    removed dstream 0x23346: refcnt=1
+    removed inode 0x23347: access_time=1795665819918951731; bsd_flags=0; change_time=1795665819925341104; create_time=1795665819918951731; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665819925341104
+    removed dstream 0x23347: refcnt=1
+    removed inode 0x23348: access_time=1795665819927020354; bsd_flags=0; change_time=1795665819927963353; create_time=1795665819927020354; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665819927963353
+    removed dstream 0x23348: refcnt=1
+    removed inode 0x23349: access_time=1795665822524155569; bsd_flags=0; change_time=1795665822530201567; create_time=1795665822524155569; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665822530201567
+    removed dstream 0x23349: refcnt=1
+    removed inode 0x2334a: access_time=1795665825498911873; bsd_flags=0; change_time=1795665825513388952; create_time=1795665825498911873; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665825513388952
+    removed dstream 0x2334a: refcnt=1
+    removed inode 0x2334b: access_time=1795665825514866159; bsd_flags=0; change_time=1795665825523631573; create_time=1795665825514866159; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665825523631573
+    removed dstream 0x2334b: refcnt=1
+    removed inode 0x2334e: access_time=1795665855501455327; bsd_flags=0; change_time=1795665855502421119; create_time=1795665855501455327; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665855502421119
+    removed dstream 0x2334e: refcnt=1
+    removed inode 0x2334f: access_time=1795665869016990653; bsd_flags=0; change_time=1795665869017302069; create_time=1795665869016990653; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665869017302069
+    removed dstream 0x2334f: refcnt=1
+    removed inode 0x23350: access_time=1795666190379872789; bsd_flags=0; change_time=1795665869017443611; create_time=1795665869017400694; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795665869017443611
+    removed dstream 0x23350: refcnt=1
+    changed inode 0x23351: access_time 1795666188781302964→1795666245842510000; create_time 1795666188781302964→1795666224827533330; write_generation_counter 3→2; xf.4 "00000000003f6fba"→"fseventsd-uuid"; xf.8.size 62→36; xf.8.total_bytes_read 0→36; xf.8.total_bytes_written 62→36
+    changed inode 0x23352: access_time 1795666188781668297→1795666245842013728; create_time 1795666188781668297→1795666245842013728; xf.4 "00000000003f6fbb"→"00000000003f72fe"; xf.8.size 70→47; xf.8.total_bytes_written 70→47
+    added inode 0x23353: access_time=1795666245842378770; bsd_flags=0; change_time=1795666245842493394; create_time=1795666245842378770; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795666245842493394
+    added dstream 0x23353: refcnt=1
+
+  whole delete: {'container/changed/container': 1, 'space manager/changed/space': 1, 'container omap/removed/oid': 1, 'container omap/added/oid': 1, 'volume/changed/volume': 1, 'volume omap/removed/oid': 746, 'volume omap/added/oid': 10, 'catalog/changed/inode': 5, 'catalog/removed/drec': 1, 'catalog/added/drec': 2, 'catalog/removed/inode': 1, 'catalog/removed/dstream': 1, 'catalog/removed/extent': 60675, 'catalog/added/inode': 2, 'catalog/added/dstream': 2, 'catalog/added/extent': 2, 'extent refs/removed/phys': 60669, 'extent refs/changed/phys': 2}

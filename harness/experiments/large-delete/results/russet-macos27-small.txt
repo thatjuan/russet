@@ -1,0 +1,585 @@
+russet-macos27-small: {"layout": "small", "image": "128m", "fill_files": 28766, "kept": 14383, "piece": 4096, "file_size": 39301120, "free_blocks": 6173, "avail_blocks": 6173}
+
+== closed
+     0.00s before         phase=start      xid=703 
+     0.16s w-704          phase=unlink     xid=704 {"previous": 703, "copied_xid": 704}
+     0.22s w-705          phase=unlink     xid=705 {"previous": 704, "copied_xid": 705}
+     0.34s w-706          phase=unlink     xid=706 {"previous": 705, "copied_xid": 706}
+     0.42s w-707          phase=unlink     xid=707 {"previous": 706, "copied_xid": 707}
+     0.48s w-708          phase=unlink     xid=708 {"previous": 707, "copied_xid": 708}
+     0.56s w-709          phase=unlink     xid=709 {"previous": 708, "copied_xid": 709}
+     0.67s w-710          phase=unlink     xid=710 {"previous": 709, "copied_xid": 710}
+     0.73s w-711          phase=unlink     xid=711 {"previous": 710, "copied_xid": 711}
+     0.81s w-712          phase=unlink     xid=712 {"previous": 711, "copied_xid": 712}
+     0.91s w-713          phase=unlink     xid=713 {"previous": 712, "copied_xid": 713}
+     1.02s w-714          phase=unlink     xid=714 {"previous": 713, "copied_xid": 714}
+     1.10s w-715          phase=unlink     xid=715 {"previous": 714, "copied_xid": 715}
+     1.18s w-716          phase=unlink     xid=716 {"previous": 715, "copied_xid": 716}
+     1.24s w-717          phase=unlink     xid=717 {"previous": 716, "copied_xid": 717}
+     1.33s w-718          phase=unlink     xid=718 {"previous": 717, "copied_xid": 718}
+     1.46s w-719          phase=unlink     xid=719 {"previous": 718, "copied_xid": 719}
+     1.54s w-720          phase=unlink     xid=720 {"previous": 719, "copied_xid": 720}
+     1.63s w-721          phase=unlink     xid=721 {"previous": 720, "copied_xid": 721}
+     1.69s w-722          phase=unlink     xid=722 {"previous": 721, "copied_xid": 722}
+     1.80s w-723          phase=unlink     xid=723 {"previous": 722, "copied_xid": 723}
+     1.89s w-724          phase=unlink     xid=724 {"previous": 723, "copied_xid": 724}
+     1.98s w-725          phase=unlink     xid=725 {"previous": 724, "copied_xid": 725}
+     2.06s w-726          phase=unlink     xid=726 {"previous": 725, "copied_xid": 726}
+     2.13s w-727          phase=unlink     xid=727 {"previous": 726, "copied_xid": 727}
+     2.21s w-728          phase=unlink     xid=728 {"previous": 727, "copied_xid": 728}
+     2.32s w-729          phase=unlink     xid=729 {"previous": 728, "copied_xid": 729}
+     2.39s w-730          phase=unlink     xid=730 {"previous": 729, "copied_xid": 730}
+     2.44s w-731          phase=unlink     xid=731 {"previous": 730, "copied_xid": 731}
+     2.56s w-732          phase=unlink     xid=732 {"previous": 731, "copied_xid": 732}
+     2.66s w-733          phase=unlink     xid=733 {"previous": 732, "copied_xid": 733}
+     2.77s w-734          phase=unlink     xid=734 {"previous": 733, "copied_xid": 734}
+     2.88s w-735          phase=unlink     xid=735 {"previous": 734, "copied_xid": 735}
+     3.01s w-736          phase=unlink     xid=736 {"previous": 735, "copied_xid": 736}
+     3.23s w-737          phase=unlink     xid=737 {"previous": 736, "copied_xid": 737}
+     3.26s unlinked       phase=unlink     xid=737 {"seconds": 3.209}
+     3.37s w-738          phase=sync       xid=738 {"previous": 737, "copied_xid": 738}
+     3.46s w-739          phase=sync       xid=739 {"previous": 738, "copied_xid": 739}
+     3.46s synced         phase=sync       xid=739 
+    33.48s idle           phase=idle       xid=739 
+    33.66s w-740          phase=unmount    xid=740 {"previous": 739, "copied_xid": 740}
+    33.77s w-741          phase=unmount    xid=741 {"previous": 740, "copied_xid": 741}
+    33.89s w-742          phase=unmount    xid=742 {"previous": 741, "copied_xid": 742}
+    34.50s unmounted      phase=unmount    xid=742 
+
+  xid 703 (before): main queue 565 entries, 671 blocks, 5/8 nodes; free 5626; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 0; fsck exit 0
+
+  xid 704 (w-704): main queue 556 entries, 654 blocks, 5/8 nodes; free 5643; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 0; fsck exit 0
+    volume: {'num_files': '14403 → 14402'}
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1, 'container omap/removed/oid': 1, 'container omap/added/oid': 1, 'volume/changed/volume': 1, 'volume omap/removed/oid': 3, 'volume omap/added/oid': 3, 'catalog/changed/inode': 3, 'catalog/removed/drec': 1, 'catalog/added/drec': 1}
+    changed inode 0x2: nchildren_or_nlink 3→2; write_generation_counter 6→7
+    removed drec 0x2 "big": date_added=1795672481725992410; file_id=28801; flags=8; key.name_len_and_hash=811163652
+    changed inode 0x3: nchildren_or_nlink 0→1; write_generation_counter 1→2
+    added drec 0x3 "0x7081-dead": date_added=1795672495073809760; file_id=28801; flags=8; key.name_len_and_hash=1655992332
+    changed inode 0x7081: nchildren_or_nlink 1→0
+
+  xid 705 (w-705): main queue 546 entries, 640 blocks, 5/8 nodes; free 5657; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 0; fsck exit 0
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1}
+
+  xid 706 (w-706): main queue 537 entries, 626 blocks, 5/8 nodes; free 5671; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 0; fsck exit 0
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1}
+
+  xid 707 (w-707): main queue 528 entries, 612 blocks, 4/8 nodes; free 5685; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 0; fsck exit 0
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1}
+
+  xid 708 (w-708): main queue 518 entries, 598 blocks, 4/8 nodes; free 5699; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 0; fsck exit 0
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1}
+
+  xid 709 (w-709): main queue 512 entries, 585 blocks, 4/8 nodes; free 5712; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 0; fsck exit 0
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1}
+
+  xid 710 (w-710): main queue 504 entries, 571 blocks, 4/8 nodes; free 5726; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 0; fsck exit 0
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1}
+
+  xid 711 (w-711): main queue 495 entries, 557 blocks, 4/8 nodes; free 5740; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 0; fsck exit 0
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1}
+
+  xid 712 (w-712): main queue 484 entries, 543 blocks, 4/8 nodes; free 5754; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 0; fsck exit 0
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1}
+
+  xid 713 (w-713): main queue 473 entries, 529 blocks, 4/8 nodes; free 5768; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 0; fsck exit 0
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1}
+
+  xid 714 (w-714): main queue 461 entries, 513 blocks, 4/8 nodes; free 5784; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 0; fsck exit 0
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1}
+
+  xid 715 (w-715): main queue 455 entries, 499 blocks, 4/8 nodes; free 5798; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 0; fsck exit 0
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1}
+
+  xid 716 (w-716): main queue 445 entries, 486 blocks, 4/8 nodes; free 5811; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 0; fsck exit 0
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1}
+
+  xid 717 (w-717): main queue 434 entries, 472 blocks, 4/8 nodes; free 5825; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 0; fsck exit 0
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1}
+
+  xid 718 (w-718): main queue 424 entries, 459 blocks, 4/8 nodes; free 5838; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 0; fsck exit 0
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1}
+
+  xid 719 (w-719): main queue 414 entries, 445 blocks, 4/8 nodes; free 5852; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 0; fsck exit 0
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1}
+
+  xid 720 (w-720): main queue 404 entries, 431 blocks, 4/8 nodes; free 5866; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 0; fsck exit 0
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1}
+
+  xid 721 (w-721): main queue 394 entries, 418 blocks, 4/8 nodes; free 5879; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 0; fsck exit 0
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1}
+
+  xid 722 (w-722): main queue 389 entries, 404 blocks, 4/8 nodes; free 5893; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 0; fsck exit 0
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1}
+
+  xid 723 (w-723): main queue 375 entries, 390 blocks, 4/8 nodes; free 5907; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 0; fsck exit 0
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1}
+
+  xid 724 (w-724): main queue 361 entries, 376 blocks, 4/8 nodes; free 5921; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 0; fsck exit 0
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1}
+
+  xid 725 (w-725): main queue 350 entries, 363 blocks, 4/8 nodes; free 5934; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 0; fsck exit 0
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1}
+
+  xid 726 (w-726): main queue 340 entries, 349 blocks, 4/8 nodes; free 5948; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 0; fsck exit 0
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1}
+
+  xid 727 (w-727): main queue 326 entries, 335 blocks, 3/8 nodes; free 5962; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 0; fsck exit 0
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1}
+
+  xid 728 (w-728): main queue 312 entries, 321 blocks, 3/8 nodes; free 5976; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 0; fsck exit 0
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1}
+
+  xid 729 (w-729): main queue 298 entries, 307 blocks, 3/8 nodes; free 5990; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 0; fsck exit 0
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1}
+
+  xid 730 (w-730): main queue 283 entries, 292 blocks, 3/8 nodes; free 6005; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 0; fsck exit 0
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1}
+
+  xid 731 (w-731): main queue 269 entries, 278 blocks, 3/8 nodes; free 6019; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 0; fsck exit 0
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1}
+
+  xid 732 (w-732): main queue 1051 entries, 1056 blocks, 9/8 nodes; free 6257; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 2; fsck exit 0
+    volume: {'alloc_count': '26133 → 25117', 'total_blocks_freed': '14423 → 15423'}
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1, 'container omap/removed/oid': 1, 'container omap/added/oid': 1, 'volume/changed/volume': 1, 'volume omap/removed/oid': 16, 'volume omap/added/oid': 5, 'catalog/changed/inode': 1, 'catalog/removed/extent': 1000, 'extent refs/removed/phys': 1000}
+    ranges: {'catalog/removed/extent': [35205120, 39297024], 'extent refs/removed/phys': [12659, 15116]}
+    changed inode 0x7081: xf.8.alloced_size 39301120→35205120
+
+  xid 733 (w-733): main queue 1050 entries, 1050 blocks, 9/8 nodes; free 7276; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 2; fsck exit 0
+    volume: {'alloc_count': '25117 → 24104', 'total_blocks_freed': '15423 → 16423'}
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1, 'container omap/removed/oid': 1, 'container omap/added/oid': 1, 'volume/changed/volume': 1, 'volume omap/removed/oid': 17, 'volume omap/added/oid': 5, 'catalog/changed/inode': 1, 'catalog/removed/extent': 1000, 'extent refs/removed/phys': 1000}
+    ranges: {'catalog/removed/extent': [31109120, 35201024], 'extent refs/removed/phys': [10250, 12657]}
+    changed inode 0x7081: xf.8.alloced_size 35205120→31109120
+
+  xid 734 (w-734): main queue 1051 entries, 1054 blocks, 9/8 nodes; free 8287; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 2; fsck exit 0
+    volume: {'alloc_count': '24104 → 23089', 'total_blocks_freed': '16423 → 17423'}
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1, 'container omap/removed/oid': 1, 'container omap/added/oid': 1, 'volume/changed/volume': 1, 'volume omap/removed/oid': 17, 'volume omap/added/oid': 5, 'catalog/changed/inode': 1, 'catalog/removed/extent': 1000, 'extent refs/removed/phys': 1000}
+    ranges: {'catalog/removed/extent': [27013120, 31105024], 'extent refs/removed/phys': [7463, 10248]}
+    changed inode 0x7081: xf.8.alloced_size 31109120→27013120
+
+  xid 735 (w-735): main queue 1070 entries, 1074 blocks, 10/8 nodes; free 9284; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 2; fsck exit 0
+    volume: {'alloc_count': '23089 → 22072', 'total_blocks_freed': '17423 → 18423'}
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1, 'container omap/removed/oid': 1, 'container omap/added/oid': 1, 'volume/changed/volume': 1, 'volume omap/removed/oid': 16, 'volume omap/added/oid': 4, 'catalog/changed/inode': 1, 'catalog/removed/extent': 1000, 'extent refs/removed/phys': 1000}
+    ranges: {'catalog/removed/extent': [22917120, 27009024], 'extent refs/removed/phys': [1823, 7461]}
+    changed inode 0x7081: xf.8.alloced_size 27013120→22917120
+
+  xid 736 (w-736): main queue 1076 entries, 1473 blocks, 10/8 nodes; free 10288; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 2; fsck exit 0
+    volume: {'alloc_count': '22072 → 20669', 'total_blocks_freed': '18423 → 19812'}
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1, 'container omap/removed/oid': 1, 'container omap/added/oid': 1, 'volume/changed/volume': 1, 'volume omap/removed/oid': 16, 'volume omap/added/oid': 4, 'catalog/changed/inode': 1, 'catalog/removed/extent': 1000, 'extent refs/removed/phys': 1000}
+    ranges: {'catalog/removed/extent': [17227776, 22913024], 'extent refs/removed/phys': [348, 32766]}
+    changed inode 0x7081: xf.8.alloced_size 22917120→17227776
+
+  xid 737 (w-737, unlinked): main queue 1211 entries, 2826 blocks, 11/8 nodes; free 11551; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 2; fsck exit 0
+    volume: {'alloc_count': '20669 → 18053', 'total_blocks_freed': '19812 → 22411'}
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1, 'container omap/removed/oid': 1, 'container omap/added/oid': 1, 'volume/changed/volume': 1, 'volume omap/removed/oid': 16, 'volume omap/added/oid': 4, 'catalog/changed/inode': 1, 'catalog/removed/extent': 1000, 'extent refs/removed/phys': 1000}
+    ranges: {'catalog/removed/extent': [6582272, 17219584], 'extent refs/removed/phys': [336, 32693]}
+    changed inode 0x7081: xf.8.alloced_size 17227776→6582272
+
+  xid 738 (w-738): main queue 426 entries, 1760 blocks, 6/8 nodes; free 14228; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 1; fsck exit 0
+    volume: {'alloc_count': '18053 → 16442', 'total_blocks_freed': '22411 → 24018'}
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1, 'container omap/removed/oid': 1, 'container omap/added/oid': 1, 'volume/changed/volume': 1, 'volume omap/removed/oid': 6, 'volume omap/added/oid': 3, 'catalog/changed/inode': 1, 'catalog/removed/extent': 274, 'extent refs/removed/phys': 274}
+    ranges: {'catalog/removed/extent': [0, 6565888], 'extent refs/removed/phys': [1404, 32754]}
+    changed inode 0x7081: xf.8.alloced_size 6582272→0
+
+  xid 739 (w-739, synced, idle): main queue 8 entries, 10 blocks, 1/8 nodes; free 15978; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 0; fsck exit 0
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1, 'container omap/removed/oid': 1, 'container omap/added/oid': 1, 'volume/changed/volume': 1, 'volume omap/removed/oid': 3, 'volume omap/added/oid': 3, 'catalog/changed/inode': 1, 'catalog/removed/drec': 1, 'catalog/removed/inode': 1, 'catalog/removed/dstream': 1}
+    changed inode 0x3: nchildren_or_nlink 1→0; write_generation_counter 2→3
+    removed drec 0x3 "0x7081-dead": date_added=1795672495073809760; file_id=28801; flags=8; key.name_len_and_hash=1655992332
+    removed inode 0x7081: access_time=1795672481725992410; bsd_flags=0; change_time=1795672495073806551; create_time=1795672481725992410; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795672482788737916
+    removed dstream 0x7081: refcnt=1
+
+  xid 740 (w-740): main queue 21 entries, 23 blocks, 1/8 nodes; free 15963; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 0; fsck exit 0
+    volume: {'alloc_count': '16442 → 16444', 'num_files': '14402 → 14404'}
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1, 'container omap/removed/oid': 1, 'container omap/added/oid': 1, 'volume/changed/volume': 1, 'volume omap/removed/oid': 3, 'volume omap/added/oid': 3, 'catalog/changed/inode': 2, 'catalog/added/drec': 2, 'catalog/added/inode': 2, 'catalog/added/dstream': 2, 'catalog/added/extent': 2, 'extent refs/added/phys': 2}
+    ranges: {'catalog/added/extent': [0, 0], 'extent refs/added/phys': [1410, 1414]}
+    changed inode 0x10: access_time 1795672420392660779→1795672528652828509; nchildren_or_nlink 18→20; write_generation_counter 19→21
+    added drec 0x10 "00000000003249dc": date_added=1795672528652816384; file_id=28805; flags=8; key.name_len_and_hash=1628110865
+    added drec 0x10 "00000000003249dd": date_added=1795672528653041634; file_id=28806; flags=8; key.name_len_and_hash=1676158993
+    changed inode 0x11: access_time 1795672484077861000→1795672528653117000; xf.8.total_bytes_read 0→36
+    added inode 0x7085: access_time=1795672528652816384; bsd_flags=0; change_time=1795672528652948426; create_time=1795672528652816384; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795672528652948426
+    added dstream 0x7085: refcnt=1
+    added inode 0x7086: access_time=1795672528653041634; bsd_flags=0; change_time=1795672528653100259; create_time=1795672528653041634; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795672528653100259
+    added dstream 0x7086: refcnt=1
+
+  xid 741 (w-741): main queue 26 entries, 30 blocks, 1/8 nodes; free 15956; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 0; fsck exit 0
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1, 'container omap/removed/oid': 1, 'container omap/added/oid': 1, 'volume/changed/volume': 1, 'volume omap/removed/oid': 1, 'volume omap/added/oid': 1, 'catalog/changed/inode': 1}
+    changed inode 0x7084: access_time 1795672484077811489→1795672528755015433; xf.8.total_bytes_read 0→71
+
+  xid 742 (w-742, unmounted): main queue 29 entries, 33 blocks, 1/8 nodes; free 15953; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 0; fsck exit 0
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1, 'container omap/removed/oid': 1, 'container omap/added/oid': 1, 'volume/changed/volume': 1}
+
+  recovery from w-704: now xid 742, free 15953 (final 15953); check 0; fsck exit 0
+    versus final: {'container/changed/container': 1, 'container omap/changed/oid': 1, 'volume/changed/volume': 1, 'volume omap/changed/oid': 2, 'catalog/changed/inode': 6, 'catalog/removed/drec': 2, 'catalog/added/drec': 2}
+    changed inode 0x3: 
+    changed inode 0x10: access_time 1795672528652828509→1795672550960442609
+    removed drec 0x10 "00000000003249dc": date_added=1795672528652816384; file_id=28805; flags=8; key.name_len_and_hash=1628110865
+    added drec 0x10 "00000000003252d3": date_added=1795672550960712567; file_id=28806; flags=8; key.name_len_and_hash=2552960017
+    removed drec 0x10 "00000000003249dd": date_added=1795672528653041634; file_id=28806; flags=8; key.name_len_and_hash=1676158993
+    added drec 0x10 "00000000003252d2": date_added=1795672550960427525; file_id=28805; flags=8; key.name_len_and_hash=2390881297
+    changed inode 0x11: access_time 1795672528653117000→1795672550960809000
+    changed inode 0x7084: access_time 1795672528755015433→1795672551021439846
+    changed inode 0x7085: access_time 1795672528652816384→1795672550960427525; create_time 1795672528652816384→1795672550960427525; xf.4 "00000000003249dc"→"00000000003252d2"; xf.8.size 62→47; xf.8.total_bytes_written 62→47
+    changed inode 0x7086: access_time 1795672528653041634→1795672550960712567; create_time 1795672528653041634→1795672550960712567; xf.4 "00000000003249dd"→"00000000003252d3"
+
+  recovery from w-720: now xid 742, free 15953 (final 15953); check 0; fsck exit 0
+    versus final: {'container/changed/container': 1, 'container omap/changed/oid': 1, 'volume/changed/volume': 1, 'volume omap/changed/oid': 2, 'catalog/changed/inode': 6, 'catalog/removed/drec': 2, 'catalog/added/drec': 2}
+    changed inode 0x3: 
+    changed inode 0x10: access_time 1795672528652828509→1795672574290458985
+    removed drec 0x10 "00000000003249dc": date_added=1795672528652816384; file_id=28805; flags=8; key.name_len_and_hash=1628110865
+    added drec 0x10 "000000000032532c": date_added=1795672574290641610; file_id=28806; flags=8; key.name_len_and_hash=438970385
+    removed drec 0x10 "00000000003249dd": date_added=1795672528653041634; file_id=28806; flags=8; key.name_len_and_hash=1676158993
+    added drec 0x10 "000000000032532b": date_added=1795672574290450360; file_id=28805; flags=8; key.name_len_and_hash=209766417
+    changed inode 0x11: access_time 1795672528653117000→1795672574290695000
+    changed inode 0x7084: access_time 1795672528755015433→1795672574350127680
+    changed inode 0x7085: access_time 1795672528652816384→1795672574290450360; create_time 1795672528652816384→1795672574290450360; xf.4 "00000000003249dc"→"000000000032532b"; xf.8.size 62→47; xf.8.total_bytes_written 62→47
+    changed inode 0x7086: access_time 1795672528653041634→1795672574290641610; create_time 1795672528653041634→1795672574290641610; xf.4 "00000000003249dd"→"000000000032532c"
+
+  whole delete: {'container/changed/container': 1, 'space manager/changed/space': 1, 'container omap/removed/oid': 1, 'container omap/added/oid': 1, 'volume/changed/volume': 1, 'volume omap/removed/oid': 80, 'volume omap/added/oid': 6, 'catalog/changed/inode': 5, 'catalog/removed/drec': 1, 'catalog/added/drec': 2, 'catalog/removed/inode': 1, 'catalog/removed/dstream': 1, 'catalog/removed/extent': 6274, 'catalog/added/inode': 2, 'catalog/added/dstream': 2, 'catalog/added/extent': 2, 'extent refs/removed/phys': 6273, 'extent refs/changed/phys': 1, 'extent refs/added/phys': 1}
+
+== open
+     0.00s before         phase=start      xid=703 
+     0.00s unlinked       phase=unlink     xid=703 {"seconds": 0.0}
+     0.09s w-704          phase=sync       xid=704 {"previous": 703, "copied_xid": 704}
+     0.09s synced         phase=sync       xid=704 
+    30.11s idle           phase=idle       xid=704 
+    30.16s closed         phase=close      xid=704 {"seconds": 0.0, "tail_ok": true}
+    30.27s w-705          phase=close-sync xid=705 {"previous": 704, "copied_xid": 705}
+    30.35s w-706          phase=close-sync xid=706 {"previous": 705, "copied_xid": 706}
+    30.37s closed-synced  phase=close-sync xid=706 
+    30.44s w-707          phase=close-idle xid=707 {"previous": 706, "copied_xid": 707}
+    30.54s w-708          phase=close-idle xid=708 {"previous": 707, "copied_xid": 708}
+    30.61s w-709          phase=close-idle xid=709 {"previous": 708, "copied_xid": 709}
+    30.71s w-710          phase=close-idle xid=710 {"previous": 709, "copied_xid": 710}
+    30.79s w-711          phase=close-idle xid=711 {"previous": 710, "copied_xid": 711}
+    30.87s w-712          phase=close-idle xid=712 {"previous": 711, "copied_xid": 712}
+    30.95s w-713          phase=close-idle xid=713 {"previous": 712, "copied_xid": 713}
+    31.01s w-714          phase=close-idle xid=714 {"previous": 713, "copied_xid": 714}
+    31.12s w-715          phase=close-idle xid=715 {"previous": 714, "copied_xid": 715}
+    31.20s w-716          phase=close-idle xid=716 {"previous": 715, "copied_xid": 716}
+    31.28s w-717          phase=close-idle xid=717 {"previous": 716, "copied_xid": 717}
+    31.34s w-718          phase=close-idle xid=718 {"previous": 717, "copied_xid": 718}
+    31.44s w-719          phase=close-idle xid=719 {"previous": 718, "copied_xid": 719}
+    31.53s w-720          phase=close-idle xid=720 {"previous": 719, "copied_xid": 720}
+    31.60s w-721          phase=close-idle xid=721 {"previous": 720, "copied_xid": 721}
+    31.69s w-722          phase=close-idle xid=722 {"previous": 721, "copied_xid": 722}
+    31.77s w-723          phase=close-idle xid=723 {"previous": 722, "copied_xid": 723}
+    31.84s w-724          phase=close-idle xid=724 {"previous": 723, "copied_xid": 724}
+    31.95s w-725          phase=close-idle xid=725 {"previous": 724, "copied_xid": 725}
+    32.03s w-726          phase=close-idle xid=726 {"previous": 725, "copied_xid": 726}
+    32.09s w-727          phase=close-idle xid=727 {"previous": 726, "copied_xid": 727}
+    32.18s w-728          phase=close-idle xid=728 {"previous": 727, "copied_xid": 728}
+    32.26s w-729          phase=close-idle xid=729 {"previous": 728, "copied_xid": 729}
+    32.35s w-730          phase=close-idle xid=730 {"previous": 729, "copied_xid": 730}
+    32.39s w-731          phase=close-idle xid=731 {"previous": 730, "copied_xid": 731}
+    32.52s w-732          phase=close-idle xid=732 {"previous": 731, "copied_xid": 732}
+    32.63s w-733          phase=close-idle xid=733 {"previous": 732, "copied_xid": 733}
+    32.73s w-734          phase=close-idle xid=734 {"previous": 733, "copied_xid": 734}
+    32.84s w-735          phase=close-idle xid=735 {"previous": 734, "copied_xid": 735}
+    32.96s w-736          phase=close-idle xid=736 {"previous": 735, "copied_xid": 736}
+    33.15s w-737          phase=close-idle xid=737 {"previous": 736, "copied_xid": 737}
+    33.27s w-738          phase=close-idle xid=738 {"previous": 737, "copied_xid": 738}
+    57.63s w-739          phase=close-idle xid=739 {"previous": 738, "copied_xid": 739}
+    60.39s closed-idle    phase=close-idle xid=739 
+    60.60s w-740          phase=unmount    xid=740 {"previous": 739, "copied_xid": 740}
+    60.69s w-741          phase=unmount    xid=741 {"previous": 740, "copied_xid": 741}
+    60.79s w-742          phase=unmount    xid=742 {"previous": 741, "copied_xid": 742}
+    61.41s unmounted      phase=unmount    xid=742 
+
+  xid 703 (before, unlinked): main queue 565 entries, 671 blocks, 5/8 nodes; free 5626; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 0; fsck exit 0
+
+  xid 704 (w-704, synced, idle, closed): main queue 563 entries, 667 blocks, 5/8 nodes; free 5630; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 0; fsck exit 0
+    volume: {'num_files': '14403 → 14402'}
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1, 'container omap/removed/oid': 1, 'container omap/added/oid': 1, 'volume/changed/volume': 1, 'volume omap/removed/oid': 3, 'volume omap/added/oid': 3, 'catalog/changed/inode': 3, 'catalog/removed/drec': 1, 'catalog/added/drec': 1}
+    changed inode 0x2: nchildren_or_nlink 3→2; write_generation_counter 6→7
+    removed drec 0x2 "big": date_added=1795672481725992410; file_id=28801; flags=8; key.name_len_and_hash=811163652
+    changed inode 0x3: nchildren_or_nlink 0→1; write_generation_counter 1→2
+    added drec 0x3 "0x7081-dead": date_added=1795672612647716251; file_id=28801; flags=8; key.name_len_and_hash=1655992332
+    changed inode 0x7081: nchildren_or_nlink 1→0
+
+  xid 705 (w-705): main queue 551 entries, 647 blocks, 5/8 nodes; free 5650; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 0; fsck exit 0
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1, 'container omap/removed/oid': 1, 'container omap/added/oid': 1, 'volume/changed/volume': 1, 'volume omap/removed/oid': 1, 'volume omap/added/oid': 1, 'catalog/changed/inode': 1}
+    changed inode 0x7081: access_time 1795672481725992410→1795672642759091350; write_generation_counter 39→40; xf.8.total_bytes_read 0→4096; xf.8.total_bytes_written 39301120→39305216
+
+  xid 706 (w-706, closed-synced): main queue 542 entries, 633 blocks, 5/8 nodes; free 5664; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 0; fsck exit 0
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1}
+
+  xid 707 (w-707): main queue 533 entries, 619 blocks, 4/8 nodes; free 5678; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 0; fsck exit 0
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1}
+
+  xid 708 (w-708): main queue 523 entries, 605 blocks, 4/8 nodes; free 5692; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 0; fsck exit 0
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1}
+
+  xid 709 (w-709): main queue 517 entries, 592 blocks, 4/8 nodes; free 5705; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 0; fsck exit 0
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1}
+
+  xid 710 (w-710): main queue 509 entries, 578 blocks, 4/8 nodes; free 5719; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 0; fsck exit 0
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1}
+
+  xid 711 (w-711): main queue 500 entries, 564 blocks, 4/8 nodes; free 5733; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 0; fsck exit 0
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1}
+
+  xid 712 (w-712): main queue 489 entries, 550 blocks, 4/8 nodes; free 5747; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 0; fsck exit 0
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1}
+
+  xid 713 (w-713): main queue 478 entries, 536 blocks, 4/8 nodes; free 5761; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 0; fsck exit 0
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1}
+
+  xid 714 (w-714): main queue 466 entries, 520 blocks, 4/8 nodes; free 5777; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 0; fsck exit 0
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1}
+
+  xid 715 (w-715): main queue 460 entries, 506 blocks, 4/8 nodes; free 5791; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 0; fsck exit 0
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1}
+
+  xid 716 (w-716): main queue 450 entries, 493 blocks, 4/8 nodes; free 5804; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 0; fsck exit 0
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1}
+
+  xid 717 (w-717): main queue 439 entries, 479 blocks, 4/8 nodes; free 5818; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 0; fsck exit 0
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1}
+
+  xid 718 (w-718): main queue 429 entries, 466 blocks, 4/8 nodes; free 5831; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 0; fsck exit 0
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1}
+
+  xid 719 (w-719): main queue 419 entries, 452 blocks, 4/8 nodes; free 5845; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 0; fsck exit 0
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1}
+
+  xid 720 (w-720): main queue 409 entries, 438 blocks, 4/8 nodes; free 5859; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 0; fsck exit 0
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1}
+
+  xid 721 (w-721): main queue 399 entries, 425 blocks, 4/8 nodes; free 5872; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 0; fsck exit 0
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1}
+
+  xid 722 (w-722): main queue 394 entries, 411 blocks, 4/8 nodes; free 5886; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 0; fsck exit 0
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1}
+
+  xid 723 (w-723): main queue 380 entries, 397 blocks, 4/8 nodes; free 5900; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 0; fsck exit 0
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1}
+
+  xid 724 (w-724): main queue 366 entries, 383 blocks, 4/8 nodes; free 5914; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 0; fsck exit 0
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1}
+
+  xid 725 (w-725): main queue 355 entries, 370 blocks, 4/8 nodes; free 5927; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 0; fsck exit 0
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1}
+
+  xid 726 (w-726): main queue 345 entries, 356 blocks, 4/8 nodes; free 5941; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 0; fsck exit 0
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1}
+
+  xid 727 (w-727): main queue 331 entries, 342 blocks, 3/8 nodes; free 5955; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 0; fsck exit 0
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1}
+
+  xid 728 (w-728): main queue 317 entries, 328 blocks, 3/8 nodes; free 5969; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 0; fsck exit 0
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1}
+
+  xid 729 (w-729): main queue 303 entries, 314 blocks, 3/8 nodes; free 5983; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 0; fsck exit 0
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1}
+
+  xid 730 (w-730): main queue 288 entries, 299 blocks, 3/8 nodes; free 5998; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 0; fsck exit 0
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1}
+
+  xid 731 (w-731): main queue 274 entries, 285 blocks, 3/8 nodes; free 6012; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 0; fsck exit 0
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1}
+
+  xid 732 (w-732): main queue 1054 entries, 1056 blocks, 9/8 nodes; free 6257; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 2; fsck exit 0
+    volume: {'alloc_count': '26133 → 25117', 'total_blocks_freed': '14423 → 15423'}
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1, 'container omap/removed/oid': 1, 'container omap/added/oid': 1, 'volume/changed/volume': 1, 'volume omap/removed/oid': 16, 'volume omap/added/oid': 5, 'catalog/changed/inode': 1, 'catalog/removed/extent': 1000, 'extent refs/removed/phys': 1000}
+    ranges: {'catalog/removed/extent': [35205120, 39297024], 'extent refs/removed/phys': [12659, 15116]}
+    changed inode 0x7081: xf.8.alloced_size 39301120→35205120
+
+  xid 733 (w-733): main queue 1050 entries, 1050 blocks, 9/8 nodes; free 7276; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 2; fsck exit 0
+    volume: {'alloc_count': '25117 → 24104', 'total_blocks_freed': '15423 → 16423'}
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1, 'container omap/removed/oid': 1, 'container omap/added/oid': 1, 'volume/changed/volume': 1, 'volume omap/removed/oid': 17, 'volume omap/added/oid': 5, 'catalog/changed/inode': 1, 'catalog/removed/extent': 1000, 'extent refs/removed/phys': 1000}
+    ranges: {'catalog/removed/extent': [31109120, 35201024], 'extent refs/removed/phys': [10250, 12657]}
+    changed inode 0x7081: xf.8.alloced_size 35205120→31109120
+
+  xid 734 (w-734): main queue 1051 entries, 1054 blocks, 9/8 nodes; free 8287; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 2; fsck exit 0
+    volume: {'alloc_count': '24104 → 23089', 'total_blocks_freed': '16423 → 17423'}
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1, 'container omap/removed/oid': 1, 'container omap/added/oid': 1, 'volume/changed/volume': 1, 'volume omap/removed/oid': 17, 'volume omap/added/oid': 5, 'catalog/changed/inode': 1, 'catalog/removed/extent': 1000, 'extent refs/removed/phys': 1000}
+    ranges: {'catalog/removed/extent': [27013120, 31105024], 'extent refs/removed/phys': [7463, 10248]}
+    changed inode 0x7081: xf.8.alloced_size 31109120→27013120
+
+  xid 735 (w-735): main queue 1070 entries, 1074 blocks, 10/8 nodes; free 9284; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 2; fsck exit 0
+    volume: {'alloc_count': '23089 → 22072', 'total_blocks_freed': '17423 → 18423'}
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1, 'container omap/removed/oid': 1, 'container omap/added/oid': 1, 'volume/changed/volume': 1, 'volume omap/removed/oid': 16, 'volume omap/added/oid': 4, 'catalog/changed/inode': 1, 'catalog/removed/extent': 1000, 'extent refs/removed/phys': 1000}
+    ranges: {'catalog/removed/extent': [22917120, 27009024], 'extent refs/removed/phys': [1823, 7461]}
+    changed inode 0x7081: xf.8.alloced_size 27013120→22917120
+
+  xid 736 (w-736): main queue 1076 entries, 1473 blocks, 10/8 nodes; free 10288; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 2; fsck exit 0
+    volume: {'alloc_count': '22072 → 20669', 'total_blocks_freed': '18423 → 19812'}
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1, 'container omap/removed/oid': 1, 'container omap/added/oid': 1, 'volume/changed/volume': 1, 'volume omap/removed/oid': 16, 'volume omap/added/oid': 4, 'catalog/changed/inode': 1, 'catalog/removed/extent': 1000, 'extent refs/removed/phys': 1000}
+    ranges: {'catalog/removed/extent': [17227776, 22913024], 'extent refs/removed/phys': [348, 32766]}
+    changed inode 0x7081: xf.8.alloced_size 22917120→17227776
+
+  xid 737 (w-737): main queue 1211 entries, 2826 blocks, 11/8 nodes; free 11551; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 2; fsck exit 0
+    volume: {'alloc_count': '20669 → 18053', 'total_blocks_freed': '19812 → 22411'}
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1, 'container omap/removed/oid': 1, 'container omap/added/oid': 1, 'volume/changed/volume': 1, 'volume omap/removed/oid': 16, 'volume omap/added/oid': 4, 'catalog/changed/inode': 1, 'catalog/removed/extent': 1000, 'extent refs/removed/phys': 1000}
+    ranges: {'catalog/removed/extent': [6582272, 17219584], 'extent refs/removed/phys': [336, 32693]}
+    changed inode 0x7081: xf.8.alloced_size 17227776→6582272
+
+  xid 738 (w-738): main queue 426 entries, 1760 blocks, 6/8 nodes; free 14228; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 1; fsck exit 0
+    volume: {'alloc_count': '18053 → 16442', 'total_blocks_freed': '22411 → 24018'}
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1, 'container omap/removed/oid': 1, 'container omap/added/oid': 1, 'volume/changed/volume': 1, 'volume omap/removed/oid': 6, 'volume omap/added/oid': 3, 'catalog/changed/inode': 1, 'catalog/removed/extent': 274, 'extent refs/removed/phys': 274}
+    ranges: {'catalog/removed/extent': [0, 6565888], 'extent refs/removed/phys': [1404, 32754]}
+    changed inode 0x7081: xf.8.alloced_size 6582272→0
+
+  xid 739 (w-739, closed-idle): main queue 8 entries, 10 blocks, 1/8 nodes; free 15978; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 0; fsck exit 0
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1, 'container omap/removed/oid': 1, 'container omap/added/oid': 1, 'volume/changed/volume': 1, 'volume omap/removed/oid': 3, 'volume omap/added/oid': 3, 'catalog/changed/inode': 1, 'catalog/removed/drec': 1, 'catalog/removed/inode': 1, 'catalog/removed/dstream': 1}
+    changed inode 0x3: nchildren_or_nlink 1→0; write_generation_counter 2→3
+    removed drec 0x3 "0x7081-dead": date_added=1795672612647716251; file_id=28801; flags=8; key.name_len_and_hash=1655992332
+    removed inode 0x7081: access_time=1795672642759091350; bsd_flags=0; change_time=1795672642759005558; create_time=1795672481725992410; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795672642759005558
+    removed dstream 0x7081: refcnt=1
+
+  xid 740 (w-740): main queue 21 entries, 23 blocks, 1/8 nodes; free 15963; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 0; fsck exit 0
+    volume: {'alloc_count': '16442 → 16444', 'num_files': '14402 → 14404'}
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1, 'container omap/removed/oid': 1, 'container omap/added/oid': 1, 'volume/changed/volume': 1, 'volume omap/removed/oid': 3, 'volume omap/added/oid': 3, 'catalog/changed/inode': 2, 'catalog/added/drec': 2, 'catalog/added/inode': 2, 'catalog/added/dstream': 2, 'catalog/added/extent': 2, 'extent refs/added/phys': 2}
+    ranges: {'catalog/added/extent': [0, 0], 'extent refs/added/phys': [1410, 1414]}
+    changed inode 0x10: access_time 1795672420392660779→1795672673141411535; nchildren_or_nlink 18→20; write_generation_counter 19→21
+    added drec 0x10 "00000000003283e7": date_added=1795672673141648785; file_id=28806; flags=8; key.name_len_and_hash=2423278609
+    added drec 0x10 "00000000003283e6": date_added=1795672673141396868; file_id=28805; flags=8; key.name_len_and_hash=2262477841
+    changed inode 0x11: access_time 1795672484077861000→1795672673141730000; xf.8.total_bytes_read 0→36
+    added inode 0x7085: access_time=1795672673141396868; bsd_flags=0; change_time=1795672673141552660; create_time=1795672673141396868; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795672673141552660
+    added dstream 0x7085: refcnt=1
+    added inode 0x7086: access_time=1795672673141648785; bsd_flags=0; change_time=1795672673141711369; create_time=1795672673141648785; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795672673141711369
+    added dstream 0x7086: refcnt=1
+
+  xid 741 (w-741): main queue 26 entries, 30 blocks, 1/8 nodes; free 15956; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 0; fsck exit 0
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1, 'container omap/removed/oid': 1, 'container omap/added/oid': 1, 'volume/changed/volume': 1, 'volume omap/removed/oid': 1, 'volume omap/added/oid': 1, 'catalog/changed/inode': 1}
+    changed inode 0x7084: access_time 1795672484077811489→1795672673244258667; xf.8.total_bytes_read 0→71
+
+  xid 742 (w-742, unmounted): main queue 29 entries, 33 blocks, 1/8 nodes; free 15953; reaper next=1 completed=0 flags=1 rlcount=0 head=0 tail=0 state_buffer_nonzero=False; reap lists 0; check 0; fsck exit 0
+    census: {'container/changed/container': 1, 'space manager/changed/space': 1, 'container omap/removed/oid': 1, 'container omap/added/oid': 1, 'volume/changed/volume': 1}
+
+  recovery from w-705: now xid 746, free 16028 (final 15953); check 0; fsck exit 0
+    versus final: {'container/changed/container': 1, 'space manager/changed/space': 1, 'container omap/removed/oid': 1, 'container omap/added/oid': 1, 'volume/changed/volume': 1, 'volume omap/removed/oid': 24, 'volume omap/added/oid': 22, 'catalog/changed/inode': 4, 'catalog/changed/drec': 1, 'catalog/removed/drec': 19, 'catalog/added/drec': 2, 'catalog/removed/inode': 18, 'catalog/removed/dstream': 18, 'catalog/removed/extent': 37, 'catalog/changed/extent': 2, 'catalog/added/inode': 1, 'catalog/added/dstream': 1, 'catalog/added/extent': 1, 'extent refs/removed/phys': 39, 'extent refs/added/phys': 3}
+    volume versus final: {'alloc_count': '16444 → 16376', 'num_files': '14404 → 14387', 'total_blocks_freed': '24018 → 24084'}
+    changed inode 0x3: 
+    changed inode 0x10: access_time 1795672673141411535→1795672674395272964; nchildren_or_nlink 20→3; write_generation_counter 21→40
+    changed drec 0x10 "fseventsd-uuid": date_added 1795672420394188947→1795672675670106695; file_id 17→28805
+    removed drec 0x10 "00000000002fcef9": date_added=1795672426995274033; file_id=11825; flags=8; key.name_len_and_hash=2174421009
+    removed drec 0x10 "0000000000315c24": date_added=1795672468164054273; file_id=28794; flags=8; key.name_len_and_hash=972032017
+    removed drec 0x10 "0000000000305284": date_added=1795672430426200010; file_id=16916; flags=8; key.name_len_and_hash=3294957585
+    added drec 0x10 "0000000000328d46": date_added=1795672695426372707; file_id=28806; flags=8; key.name_len_and_hash=3262583825
+    removed drec 0x10 "0000000000322a29": date_added=1795672484021617003; file_id=28802; flags=8; key.name_len_and_hash=3688906769
+    removed drec 0x10 "00000000003283e7": date_added=1795672673141648785; file_id=28806; flags=8; key.name_len_and_hash=2423278609
+    removed drec 0x10 "00000000002f0740": date_added=1795672422699129479; file_id=3959; flags=8; key.name_len_and_hash=297233425
+    removed drec 0x10 "00000000003095e9": date_added=1795672434448369880; file_id=21214; flags=8; key.name_len_and_hash=702450705
+    removed drec 0x10 "000000000031c83d": date_added=1795672474086726893; file_id=28797; flags=8; key.name_len_and_hash=48009233
+    removed drec 0x10 "00000000003283e6": date_added=1795672673141396868; file_id=28805; flags=8; key.name_len_and_hash=2262477841
+    removed drec 0x10 "0000000000311a25": date_added=1795672438160497192; file_id=25144; flags=8; key.name_len_and_hash=3007890449
+    removed drec 0x10 "00000000003246a3": date_added=1795672484076787696; file_id=28803; flags=8; key.name_len_and_hash=849527825
+    removed drec 0x10 "0000000000300fc3": date_added=1795672429285759342; file_id=15809; flags=8; key.name_len_and_hash=3869557777
+    removed drec 0x10 "000000000030d853": date_added=1795672438157058940; file_id=25139; flags=8; key.name_len_and_hash=1653262353
+    removed drec 0x10 "0000000000320987": date_added=1795672476806830108; file_id=28799; flags=8; key.name_len_and_hash=2983513105
+    removed drec 0x10 "000000000031a7db": date_added=1795672471737393772; file_id=28796; flags=8; key.name_len_and_hash=2815483921
+    removed drec 0x10 "00000000003246a4": date_added=1795672484077811489; file_id=28804; flags=8; key.name_len_and_hash=809626641
+    removed drec 0x10 "00000000002f8b72": date_added=1795672426991176489; file_id=11816; flags=8; key.name_len_and_hash=3949653009
+    removed drec 0x10 "00000000002f4939": date_added=1795672424856555205; file_id=7882; flags=8; key.name_len_and_hash=2022370321
+    removed drec 0x10 "000000000031e8e6": date_added=1795672474088773311; file_id=28798; flags=8; key.name_len_and_hash=402976785
+    added drec 0x10 "0000000000328d47": date_added=1795672695426731540; file_id=28807; flags=8; key.name_len_and_hash=3571315729
+    removed inode 0x11: access_time=1795672673141730000; bsd_flags=0; change_time=1795672673141751494; create_time=1795672420394188947; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795672673141730000
+    removed dstream 0x11: refcnt=1
+    removed inode 0xf77: access_time=1795672422699129479; bsd_flags=0; change_time=1795672422700259105; create_time=1795672422699129479; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795672422700259105
+    removed dstream 0xf77: refcnt=1
+    removed inode 0x1eca: access_time=1795672424856555205; bsd_flags=0; change_time=1795672424857670414; create_time=1795672424856555205; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795672424857670414
+    removed dstream 0x1eca: refcnt=1
+    removed inode 0x2e28: access_time=1795672426991176489; bsd_flags=0; change_time=1795672426992287989; create_time=1795672426991176489; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795672426992287989
+    removed dstream 0x2e28: refcnt=1
+    removed inode 0x2e31: access_time=1795672426995274033; bsd_flags=0; change_time=1795672426996321825; create_time=1795672426995274033; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795672426996321825
+    removed dstream 0x2e31: refcnt=1
+    removed inode 0x3dc1: access_time=1795672429285759342; bsd_flags=0; change_time=1795672429286989926; create_time=1795672429285759342; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795672429286989926
+    removed dstream 0x3dc1: refcnt=1
+    removed inode 0x4214: access_time=1795672430426200010; bsd_flags=0; change_time=1795672430432185096; create_time=1795672430426200010; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795672430432185096
+    removed dstream 0x4214: refcnt=1
+    removed inode 0x52de: access_time=1795672434448369880; bsd_flags=0; change_time=1795672434449522464; create_time=1795672434448369880; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795672434449522464
+    removed dstream 0x52de: refcnt=1
+    removed inode 0x6233: access_time=1795672438157058940; bsd_flags=0; change_time=1795672438158133899; create_time=1795672438157058940; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795672438158133899
+    removed dstream 0x6233: refcnt=1
+    removed inode 0x6238: access_time=1795672438160497192; bsd_flags=0; change_time=1795672438161553193; create_time=1795672438160497192; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795672438161553193
+    removed dstream 0x6238: refcnt=1
+    removed inode 0x707a: access_time=1795672468164054273; bsd_flags=0; change_time=1795672468281321079; create_time=1795672468164054273; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795672468281321079
+    removed dstream 0x707a: refcnt=1
+    removed inode 0x707c: access_time=1795672471737393772; bsd_flags=0; change_time=1795672471738608939; create_time=1795672471737393772; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795672471738608939
+    removed dstream 0x707c: refcnt=1
+    removed inode 0x707d: access_time=1795672474086726893; bsd_flags=0; change_time=1795672474087780977; create_time=1795672474086726893; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795672474087780977
+    removed dstream 0x707d: refcnt=1
+    removed inode 0x707e: access_time=1795672474088773311; bsd_flags=0; change_time=1795672474089825770; create_time=1795672474088773311; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795672474089825770
+    removed dstream 0x707e: refcnt=1
+    removed inode 0x707f: access_time=1795672476806830108; bsd_flags=0; change_time=1795672476807935692; create_time=1795672476806830108; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795672476807935692
+    removed dstream 0x707f: refcnt=1
+    removed inode 0x7082: access_time=1795672484021617003; bsd_flags=0; change_time=1795672484022726337; create_time=1795672484021617003; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795672484022726337
+    removed dstream 0x7082: refcnt=1
+    removed inode 0x7083: access_time=1795672484076787696; bsd_flags=0; change_time=1795672484077645864; create_time=1795672484076787696; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795672484077645864
+    removed dstream 0x7083: refcnt=1
+    removed inode 0x7084: access_time=1795672673244258667; bsd_flags=0; change_time=1795672484077851697; create_time=1795672484077811489; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795672484077851697
+    removed dstream 0x7084: refcnt=1
+    changed inode 0x7085: access_time 1795672673141396868→1795672695426827000; create_time 1795672673141396868→1795672675670106695; write_generation_counter 3→2; xf.4 "00000000003283e6"→"fseventsd-uuid"; xf.8.size 63→36; xf.8.total_bytes_read 0→36; xf.8.total_bytes_written 63→36
+    changed inode 0x7086: access_time 1795672673141648785→1795672695426372707; create_time 1795672673141648785→1795672695426372707; xf.4 "00000000003283e7"→"0000000000328d46"; xf.8.size 71→47; xf.8.total_bytes_written 71→47
+    added inode 0x7087: access_time=1795672695426731540; bsd_flags=0; change_time=1795672695426807040; create_time=1795672695426731540; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795672695426807040
+    added dstream 0x7087: refcnt=1
+
+  recovery from w-722: now xid 744, free 16028 (final 15953); check 0; fsck exit 0
+    versus final: {'container/changed/container': 1, 'space manager/changed/space': 1, 'container omap/removed/oid': 1, 'container omap/added/oid': 1, 'volume/changed/volume': 1, 'volume omap/removed/oid': 24, 'volume omap/added/oid': 22, 'catalog/changed/inode': 4, 'catalog/changed/drec': 1, 'catalog/removed/drec': 19, 'catalog/added/drec': 2, 'catalog/removed/inode': 18, 'catalog/removed/dstream': 18, 'catalog/removed/extent': 37, 'catalog/changed/extent': 2, 'catalog/added/inode': 1, 'catalog/added/dstream': 1, 'catalog/added/extent': 1, 'extent refs/removed/phys': 38, 'extent refs/added/phys': 2, 'extent refs/changed/phys': 1}
+    volume versus final: {'alloc_count': '16444 → 16376', 'num_files': '14404 → 14387', 'total_blocks_freed': '24018 → 24084'}
+    changed inode 0x3: 
+    changed inode 0x10: access_time 1795672673141411535→1795672696805662154; nchildren_or_nlink 20→3; write_generation_counter 21→40
+    changed drec 0x10 "fseventsd-uuid": date_added 1795672420394188947→1795672697349424662; file_id 17→28805
+    removed drec 0x10 "00000000002fcef9": date_added=1795672426995274033; file_id=11825; flags=8; key.name_len_and_hash=2174421009
+    removed drec 0x10 "0000000000315c24": date_added=1795672468164054273; file_id=28794; flags=8; key.name_len_and_hash=972032017
+    removed drec 0x10 "0000000000305284": date_added=1795672430426200010; file_id=16916; flags=8; key.name_len_and_hash=3294957585
+    removed drec 0x10 "0000000000322a29": date_added=1795672484021617003; file_id=28802; flags=8; key.name_len_and_hash=3688906769
+    removed drec 0x10 "00000000003283e7": date_added=1795672673141648785; file_id=28806; flags=8; key.name_len_and_hash=2423278609
+    added drec 0x10 "0000000000328f37": date_added=1795672717824616890; file_id=28806; flags=8; key.name_len_and_hash=1047028753
+    removed drec 0x10 "00000000002f0740": date_added=1795672422699129479; file_id=3959; flags=8; key.name_len_and_hash=297233425
+    removed drec 0x10 "00000000003095e9": date_added=1795672434448369880; file_id=21214; flags=8; key.name_len_and_hash=702450705
+    removed drec 0x10 "000000000031c83d": date_added=1795672474086726893; file_id=28797; flags=8; key.name_len_and_hash=48009233
+    removed drec 0x10 "00000000003283e6": date_added=1795672673141396868; file_id=28805; flags=8; key.name_len_and_hash=2262477841
+    removed drec 0x10 "0000000000311a25": date_added=1795672438160497192; file_id=25144; flags=8; key.name_len_and_hash=3007890449
+    removed drec 0x10 "00000000003246a3": date_added=1795672484076787696; file_id=28803; flags=8; key.name_len_and_hash=849527825
+    removed drec 0x10 "0000000000300fc3": date_added=1795672429285759342; file_id=15809; flags=8; key.name_len_and_hash=3869557777
+    removed drec 0x10 "000000000030d853": date_added=1795672438157058940; file_id=25139; flags=8; key.name_len_and_hash=1653262353
+    removed drec 0x10 "0000000000320987": date_added=1795672476806830108; file_id=28799; flags=8; key.name_len_and_hash=2983513105
+    added drec 0x10 "0000000000328f38": date_added=1795672717824857099; file_id=28807; flags=8; key.name_len_and_hash=755291153
+    removed drec 0x10 "000000000031a7db": date_added=1795672471737393772; file_id=28796; flags=8; key.name_len_and_hash=2815483921
+    removed drec 0x10 "00000000003246a4": date_added=1795672484077811489; file_id=28804; flags=8; key.name_len_and_hash=809626641
+    removed drec 0x10 "00000000002f8b72": date_added=1795672426991176489; file_id=11816; flags=8; key.name_len_and_hash=3949653009
+    removed drec 0x10 "00000000002f4939": date_added=1795672424856555205; file_id=7882; flags=8; key.name_len_and_hash=2022370321
+    removed drec 0x10 "000000000031e8e6": date_added=1795672474088773311; file_id=28798; flags=8; key.name_len_and_hash=402976785
+    removed inode 0x11: access_time=1795672673141730000; bsd_flags=0; change_time=1795672673141751494; create_time=1795672420394188947; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795672673141730000
+    removed dstream 0x11: refcnt=1
+    removed inode 0xf77: access_time=1795672422699129479; bsd_flags=0; change_time=1795672422700259105; create_time=1795672422699129479; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795672422700259105
+    removed dstream 0xf77: refcnt=1
+    removed inode 0x1eca: access_time=1795672424856555205; bsd_flags=0; change_time=1795672424857670414; create_time=1795672424856555205; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795672424857670414
+    removed dstream 0x1eca: refcnt=1
+    removed inode 0x2e28: access_time=1795672426991176489; bsd_flags=0; change_time=1795672426992287989; create_time=1795672426991176489; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795672426992287989
+    removed dstream 0x2e28: refcnt=1
+    removed inode 0x2e31: access_time=1795672426995274033; bsd_flags=0; change_time=1795672426996321825; create_time=1795672426995274033; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795672426996321825
+    removed dstream 0x2e31: refcnt=1
+    removed inode 0x3dc1: access_time=1795672429285759342; bsd_flags=0; change_time=1795672429286989926; create_time=1795672429285759342; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795672429286989926
+    removed dstream 0x3dc1: refcnt=1
+    removed inode 0x4214: access_time=1795672430426200010; bsd_flags=0; change_time=1795672430432185096; create_time=1795672430426200010; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795672430432185096
+    removed dstream 0x4214: refcnt=1
+    removed inode 0x52de: access_time=1795672434448369880; bsd_flags=0; change_time=1795672434449522464; create_time=1795672434448369880; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795672434449522464
+    removed dstream 0x52de: refcnt=1
+    removed inode 0x6233: access_time=1795672438157058940; bsd_flags=0; change_time=1795672438158133899; create_time=1795672438157058940; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795672438158133899
+    removed dstream 0x6233: refcnt=1
+    removed inode 0x6238: access_time=1795672438160497192; bsd_flags=0; change_time=1795672438161553193; create_time=1795672438160497192; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795672438161553193
+    removed dstream 0x6238: refcnt=1
+    removed inode 0x707a: access_time=1795672468164054273; bsd_flags=0; change_time=1795672468281321079; create_time=1795672468164054273; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795672468281321079
+    removed dstream 0x707a: refcnt=1
+    removed inode 0x707c: access_time=1795672471737393772; bsd_flags=0; change_time=1795672471738608939; create_time=1795672471737393772; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795672471738608939
+    removed dstream 0x707c: refcnt=1
+    removed inode 0x707d: access_time=1795672474086726893; bsd_flags=0; change_time=1795672474087780977; create_time=1795672474086726893; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795672474087780977
+    removed dstream 0x707d: refcnt=1
+    removed inode 0x707e: access_time=1795672474088773311; bsd_flags=0; change_time=1795672474089825770; create_time=1795672474088773311; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795672474089825770
+    removed dstream 0x707e: refcnt=1
+    removed inode 0x707f: access_time=1795672476806830108; bsd_flags=0; change_time=1795672476807935692; create_time=1795672476806830108; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795672476807935692
+    removed dstream 0x707f: refcnt=1
+    removed inode 0x7082: access_time=1795672484021617003; bsd_flags=0; change_time=1795672484022726337; create_time=1795672484021617003; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795672484022726337
+    removed dstream 0x7082: refcnt=1
+    removed inode 0x7083: access_time=1795672484076787696; bsd_flags=0; change_time=1795672484077645864; create_time=1795672484076787696; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795672484077645864
+    removed dstream 0x7083: refcnt=1
+    removed inode 0x7084: access_time=1795672673244258667; bsd_flags=0; change_time=1795672484077851697; create_time=1795672484077811489; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795672484077851697
+    removed dstream 0x7084: refcnt=1
+    changed inode 0x7085: access_time 1795672673141396868→1795672717824913000; create_time 1795672673141396868→1795672697349424662; write_generation_counter 3→2; xf.4 "00000000003283e6"→"fseventsd-uuid"; xf.8.size 63→36; xf.8.total_bytes_read 0→36; xf.8.total_bytes_written 63→36
+    changed inode 0x7086: access_time 1795672673141648785→1795672717824616890; create_time 1795672673141648785→1795672717824616890; xf.4 "00000000003283e7"→"0000000000328f37"; xf.8.size 71→47; xf.8.total_bytes_written 71→47
+    added inode 0x7087: access_time=1795672717824857099; bsd_flags=0; change_time=1795672717824902141; create_time=1795672717824857099; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795672717824902141
+    added dstream 0x7087: refcnt=1
+
+  whole delete: {'container/changed/container': 1, 'space manager/changed/space': 1, 'container omap/removed/oid': 1, 'container omap/added/oid': 1, 'volume/changed/volume': 1, 'volume omap/removed/oid': 80, 'volume omap/added/oid': 6, 'catalog/changed/inode': 5, 'catalog/removed/drec': 1, 'catalog/added/drec': 2, 'catalog/removed/inode': 1, 'catalog/removed/dstream': 1, 'catalog/removed/extent': 6274, 'catalog/added/inode': 2, 'catalog/added/dstream': 2, 'catalog/added/extent': 2, 'extent refs/removed/phys': 6273, 'extent refs/changed/phys': 1, 'extent refs/added/phys': 1}
