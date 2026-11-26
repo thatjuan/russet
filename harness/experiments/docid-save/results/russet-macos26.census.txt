@@ -1,0 +1,141 @@
+container      changed  container superblock
+    counters[0]: 44 -> 47
+    header.checksum: 7503820413923509758 -> 7503898384759783169
+    header.xid: 4 -> 5
+    next_xid: 5 -> 6
+    omap_oid: 374 -> 384
+    xp_data_index: 10 -> 14
+    xp_data_next: 14 -> 18
+    xp_desc_index: 6 -> 0
+    xp_desc_next: 0 -> 2
+space manager  changed  space manager
+    free_queues[0].oldest_xid: 2 -> 3
+    free_queues[1].oldest_xid: 2 -> 4
+    header.checksum: 6863287435234133811 -> 7128729402046168356
+    header.xid: 4 -> 5
+container omap removed  oid 0x402 xid 4
+    flags: 0
+    paddr: 373
+    size: 4096
+container omap added    oid 0x402 xid 5
+    flags: 0
+    paddr: 382
+    size: 4096
+volume         changed  volume superblock
+    extentref_tree_oid: 365 -> 379
+    header.checksum: 7458947893284314089 -> 7837584402163374413
+    header.xid: 4 -> 5
+    last_mod_time: 1795702413621843236 -> 1795702401266115670
+    modified_by[0].id: "apfs_kext (2811.160.7.0.4)" -> "russet (0.1.0)"
+    modified_by[0].last_xid: 4 -> 5
+    modified_by[0].timestamp: 1795702413826291707 -> 1795702401266115670
+    modified_by[1].id: 0000000000000000000000000000000000000000000000000000000000000000 -> "apfs_kext (2811.160.7.0.4)"
+    modified_by[1].last_xid: 0 -> 4
+    modified_by[1].timestamp: 0 -> 1795702413826291707
+    next_obj_id: 20 -> 21
+    omap_oid: 367 -> 381
+    total_blocks_alloced: 1 -> 2
+    total_blocks_freed: 0 -> 1
+    xid_copy: 4 -> 5
+volume omap    removed  oid 0x404 xid 3
+    flags: 0
+    paddr: 366
+    size: 4096
+volume omap    added    oid 0x404 xid 5
+    flags: 0
+    paddr: 377
+    size: 4096
+volume omap    removed  oid 0x406 xid 3
+    flags: 0
+    paddr: 369
+    size: 4096
+volume omap    added    oid 0x406 xid 5
+    flags: 0
+    paddr: 378
+    size: 4096
+catalog        changed  inode 0x11
+    change_time: 1795702413588205041 -> 1795702401242681942
+    mod_time: 1795702413588205041 -> 1795702401242681942
+    write_generation_counter: 2 -> 4
+catalog        changed  drec 0x11 "file"
+    date_added: 1795702413588204457 -> 1795702401242681942
+    file_id: 19 -> 20
+catalog        removed  inode 0x13
+    access_time: 1795702413588204457
+    bsd_flags: 64
+    change_time: 1795702413621842610
+    create_time: 1795702413588204457
+    default_protection_class: 0
+    group: 0
+    internal_flags: 32768
+    mod_time: 1795702413588587520
+    mode: 33188
+    nchildren_or_nlink: 1
+    owner: 0
+    pad1: 0
+    parent_id: 17
+    private_id: 19
+    uncompressed_size: 0
+    write_generation_counter: 2
+    xf.3: 03000000
+    xf.3.flags: 34
+    xf.4: "file"
+    xf.4.flags: 2
+    xf.8.alloced_size: 4096
+    xf.8.default_crypto_id: 0
+    xf.8.flags: 32
+    xf.8.size: 7
+    xf.8.total_bytes_read: 0
+    xf.8.total_bytes_written: 7
+catalog        removed  dstream 0x13
+    refcnt: 1
+catalog        removed  extent 0x13 @0
+    crypto_id: 0
+    len_and_flags: 4096
+    phys_block_num: 364
+catalog        added    inode 0x14
+    access_time: 1795702401214380025
+    bsd_flags: 64
+    change_time: 1795702401242681942
+    create_time: 1795702401214380025
+    default_protection_class: 0
+    group: 99
+    internal_flags: 32768
+    mod_time: 1795702401218607876
+    mode: 33188
+    nchildren_or_nlink: 1
+    owner: 99
+    pad1: 0
+    parent_id: 17
+    private_id: 20
+    uncompressed_size: 0
+    write_generation_counter: 2
+    xf.3: 03000000
+    xf.3.flags: 34
+    xf.4: "file"
+    xf.4.flags: 2
+    xf.8.alloced_size: 4096
+    xf.8.default_crypto_id: 0
+    xf.8.flags: 32
+    xf.8.size: 19
+    xf.8.total_bytes_read: 0
+    xf.8.total_bytes_written: 19
+catalog        added    dstream 0x14
+    refcnt: 1
+catalog        added    extent 0x14 @0
+    crypto_id: 0
+    len_and_flags: 4096
+    phys_block_num: 376
+document ids   changed  document id 3
+    inode: 0x13 -> 0x14
+extent refs    removed  phys 364
+    kind: 1
+    len: 1
+    owning_obj_id: 19
+    refcnt: 1
+extent refs    added    phys 376
+    kind: 1
+    len: 1
+    owning_obj_id: 20
+    refcnt: 1
+20 records differ
