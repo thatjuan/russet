@@ -15,7 +15,7 @@ use russet_core::ondisk::catalog::{FILE_EXTENT_LEN_MASK, TYPE_FILE_EXTENT};
 use russet_core::ondisk::snapshot::SFQ_MAIN;
 use russet_core::{Container, FileDevice, FileKind, Mapping, Volume, check};
 use russet_model::content::splitmix64;
-use russet_model::ops::generate_from;
+use russet_model::ops::{NodeKind, generate_from};
 use russet_model::{Model, Op, Step};
 use russet_write::alloc::Allocator;
 use russet_write::device::Bitmap;
@@ -284,7 +284,7 @@ impl<'a> Chain<'a> {
         mac_ops.extend(
             generate_from(&free, macos_seed, self.cfg.macos_ops)
                 .into_iter()
-                .filter(|op| !into_fseventsd(op)),
+                .filter(|op| !into_fseventsd(op) && !beyond_macos_dev_t(op)),
         );
         // What the rewritten file must hold after macOS's later operations, which can reach
         // it through a case or normalisation alias or a directory above it, so the model
@@ -881,6 +881,16 @@ fn into_fseventsd(op: &Op) -> bool {
     matches!(op, Op::Rename { to, .. } if to.to_ascii_lowercase().starts_with(".fseventsd/"))
 }
 
+/// Whether `op` makes a device node whose number macOS's `dev_t`, an 8-bit major and a
+/// 24-bit minor, cannot hold. The Linux side keeps such operations, which the mount must
+/// refuse with EINVAL, as the model says. On macOS `makedev` wraps the number instead, so
+/// `mknod` makes a device of another number, such as 0 for major 256, and macOS's own
+/// `fsck_apfs -W` then warns of a zero device number: the stage 1 gate (#75) met it.
+fn beyond_macos_dev_t(op: &Op) -> bool {
+    matches!(op, Op::Mknod { kind: NodeKind::Chardev | NodeKind::Blockdev, major, minor, .. }
+        if *major > 0xff || *minor > 0x00ff_ffff)
+}
+
 /// On a host target macOS's walk runs as the user, who cannot look inside a directory
 /// left without u+rx (`apply-ops.py` skips such a chmod for the same reason). There the
 /// Linux operations keep those bits in every mode they give, so a directory keeps them.
@@ -938,6 +948,26 @@ mod tests {
             },
         ];
         let kept: Vec<_> = ops.iter().filter(|op| !into_fseventsd(op)).collect();
+        assert_eq!(kept, [&ops[2], &ops[3]]);
+    }
+
+    /// The stage 1 gate (#75) met a char device of major 256 that macOS made as 0.
+    #[test]
+    fn macos_is_given_no_device_number_its_dev_t_cannot_hold() {
+        let node = |kind, major, minor| Op::Mknod {
+            path: "n".into(),
+            kind,
+            mode: 0o666,
+            major,
+            minor,
+        };
+        let ops = [
+            node(NodeKind::Chardev, 256, 0),
+            node(NodeKind::Blockdev, 1, 0x0100_0000),
+            node(NodeKind::Chardev, 255, 0x00ff_ffff),
+            node(NodeKind::Fifo, 0, 0),
+        ];
+        let kept: Vec<_> = ops.iter().filter(|op| !beyond_macos_dev_t(op)).collect();
         assert_eq!(kept, [&ops[2], &ops[3]]);
     }
 
