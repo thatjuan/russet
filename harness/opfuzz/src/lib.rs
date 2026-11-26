@@ -194,7 +194,7 @@ impl Suite {
             },
             Op::Fsync { path },
         ];
-        let recorded = crash::record(&template, &ops, false)?;
+        let recorded = crash::record(&template, &ops, false, false)?;
         let mut maps = Vec::new();
         let device = russet_core::MemDevice::new(template.image.to_vec());
         for (k, &(start, _)) in recorded.pieces.iter().enumerate() {
