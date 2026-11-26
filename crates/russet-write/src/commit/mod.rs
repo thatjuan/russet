@@ -583,6 +583,14 @@ impl<D: WritableDevice + 'static> Session<D> {
         self.current = candidate.into_container();
         self.mount.mark_durable();
         self.created.extend(created);
+        // The data this commit retired may leave the queue two transactions on.
+        if let Some(allocation) = &self.allocation
+            && !prepared.data_retired.is_empty()
+        {
+            self.allocation = Some(Arc::new(
+                allocation.with_retired_data(&prepared.data_retired)?,
+            ));
+        }
         self.latest = Some(prepared.container_superblock);
         Ok(CommitReport {
             xid: prepared.xid,

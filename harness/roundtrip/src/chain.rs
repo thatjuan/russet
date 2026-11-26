@@ -10,6 +10,8 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use russet_core::btree::{FixedSizes, Node};
+use russet_core::catalog::{key_header, split_key};
+use russet_core::ondisk::catalog::{FILE_EXTENT_LEN_MASK, TYPE_FILE_EXTENT};
 use russet_core::ondisk::snapshot::SFQ_MAIN;
 use russet_core::{Container, FileDevice, FileKind, Mapping, Volume, check};
 use russet_model::content::splitmix64;
@@ -170,6 +172,7 @@ impl<'a> Chain<'a> {
             "russet_queued_before_macos": self.queue[0].map(|q| q.written),
             "russet_queued_after_macos": self.queue[1].map(|q| q.written),
             "pinned_before_macos": self.queue[0].map(|q| q.pinned),
+            "releasing_before_macos": self.queue[0].map(|q| q.releasing),
             "cleared_by_linux": self.cleared[0],
             "cleared_by_macos": self.cleared[1],
             "space_after_round": space(&self.image, self.passphrase.as_deref()),
@@ -198,6 +201,7 @@ impl<'a> Chain<'a> {
         // 1. On Linux: the writer's operations, the checker, the expected manifest.
         let first = newest_xid(&self.image)?;
         let start = allocated(&self.image);
+        let start_data = data_bitmap(&self.image, self.passphrase.as_deref());
         let mut ops = generate_from(&self.model, linux_seed, self.cfg.linux_ops);
         ops.retain(|op| !into_fseventsd(op));
         if vm.is_host() {
@@ -242,7 +246,10 @@ impl<'a> Chain<'a> {
         self.queue[0] = Queue::of(
             &self.image,
             &self.written,
-            start.as_ref().map(|s| (first, s)),
+            start
+                .as_ref()
+                .zip(start_data.as_ref())
+                .map(|(s, d)| (first, s, d)),
         );
         self.cleared[0] = cleared(start.as_ref(), after_linux.as_ref());
         let mut expected: Value =
@@ -481,18 +488,22 @@ struct Queue {
     blocks: u64,
     /// Blocks queued by the writer's transactions in this chain (`Chain::written`).
     written: u64,
-    /// Blocks the session that began after xid `start.0` queued and the bitmap
-    /// `start.1` held allocated then: blocks of its starting checkpoint, which step C
-    /// keeps queued until the session ends (WRITE-DESIGN.md "Main-queue release in step
-    /// C"). Zero when no start is given.
+    /// Blocks the session that began after xid `start.0` queued that its starting
+    /// checkpoint's metadata held, allocated in the bitmap `start.1` and mapped by no
+    /// file extent then: these stay queued until the session ends (WRITE-DESIGN.md
+    /// "Main-queue release in step C", #168). Zero when no start is given.
     pinned: u64,
+    /// The rest of what that session queued: its own allocations and the data its
+    /// starting checkpoint's files held, which it releases two transactions on (#109,
+    /// #168), unless the pool's budget holds them a little longer.
+    releasing: u64,
 }
 
 impl Queue {
     fn of(
         image: &Path,
         written: &[RangeInclusive<u64>],
-        start: Option<(u64, &Bitmap)>,
+        start: Option<(u64, &Bitmap, &Bitmap)>,
     ) -> Option<Queue> {
         let (blocks, entries) = queue_entries(image)?;
         let written = entries
@@ -500,17 +511,21 @@ impl Queue {
             .filter(|(xid, _, _)| written.iter().any(|r| r.contains(xid)))
             .map(|(_, _, len)| len)
             .sum();
-        let pinned = start.map_or(0, |(xid, bitmap)| {
-            entries
-                .iter()
-                .filter(|&&(x, paddr, _)| x > xid && bitmap.get(paddr))
-                .map(|(_, _, len)| len)
-                .sum()
-        });
+        let (mut pinned, mut releasing) = (0, 0);
+        if let Some((xid, bitmap, data)) = start {
+            for &(_, paddr, len) in entries.iter().filter(|&&(x, _, _)| x > xid) {
+                if bitmap.get(paddr) && !data.get(paddr) {
+                    pinned += len;
+                } else {
+                    releasing += len;
+                }
+            }
+        }
         Some(Queue {
             blocks,
             written,
             pinned,
+            releasing,
         })
     }
 }
@@ -520,6 +535,39 @@ fn allocated(image: &Path) -> Option<Bitmap> {
     let container = Container::open(Arc::new(FileDevice::open(image).ok()?)).ok()?;
     let allocator = Allocator::load_with_floor(&container, 0).ok()?;
     Some(allocator.committed_bitmap().clone())
+}
+
+/// The blocks the file extents of `image`'s newest checkpoint map, attribute streams'
+/// included: the data a session may release once it deletes it (#168).
+fn data_bitmap(image: &Path, passphrase: Option<&str>) -> Option<Bitmap> {
+    let container = Arc::new(Container::open(Arc::new(FileDevice::open(image).ok()?)).ok()?);
+    let (_, sb) = container.volume_superblocks().ok()?.into_iter().next()?;
+    let key = match passphrase {
+        Some(p) => Some(russet_core::unlock(&container, &sb, p.as_bytes(), None).ok()?),
+        None => None,
+    };
+    let info = container.volumes().ok()?.into_iter().next()?;
+    let volume = Volume::open(Arc::clone(&container), &info, key, None).ok()?;
+    let mut bitmap = Bitmap::new(container.block_count());
+    let bs = u64::from(container.block_size());
+    volume
+        .catalog()
+        .scan(&key_header(0, 0), |key, value, _| {
+            // A file extent's value: its length and flags, then its first block.
+            let word =
+                |at: usize| Some(u64::from_le_bytes(value.get(at..at + 8)?.try_into().ok()?));
+            if let (Some((_, TYPE_FILE_EXTENT, _)), Some(len), Some(start)) =
+                (split_key(key), word(0), word(8))
+            {
+                let blocks = (len & FILE_EXTENT_LEN_MASK).div_ceil(bs);
+                if start != 0 {
+                    bitmap.set_range(start..start.saturating_add(blocks));
+                }
+            }
+            Ok(true)
+        })
+        .ok()?;
+    Some(bitmap)
 }
 
 /// The blocks allocated in `before` and free in `after`: those a session released.

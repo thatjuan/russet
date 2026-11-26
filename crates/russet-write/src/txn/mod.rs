@@ -126,6 +126,9 @@ pub struct Prepared {
     pub retired_extents: Vec<Extent>,
     pub(crate) deleted: BTreeSet<u64>,
     pub(crate) changes: russet_core::check::MetadataChanges,
+    /// The committed file data this transaction retires, which the session may release
+    /// once it is two transactions old.
+    pub(crate) data_retired: Vec<Extent>,
     /// The candidate's container superblock. Its checkpoint indices and object
     /// count still need placement, and its checksum is zero until then.
     pub container_superblock: AlignedBuf,
@@ -430,6 +433,12 @@ impl Txn {
         result
     }
 
+    /// The data blocks this transaction has reserved so far.
+    #[cfg(test)]
+    pub(crate) fn data_extents(&self) -> &[Extent] {
+        &self.data_extents
+    }
+
     pub fn is_empty(&self) -> bool {
         self.catalog.changed_nodes().next().is_none()
             && self.extentref.changed_nodes().next().is_none()
@@ -538,6 +547,7 @@ impl Txn {
         self.container_omap.stage(self.volume_oid, xid)?;
         let data_added = blocks(&self.data_extents)?;
         let data_retired = blocks(&self.data_retired)?;
+        let retired_data = self.data_retired.clone();
         let mut plan = Plan {
             retired: std::mem::take(&mut self.data_retired),
             ..Plan::default()
@@ -630,6 +640,7 @@ impl Txn {
             retired_extents: plan.retired,
             deleted: self.deleted,
             changes: self.changes,
+            data_retired: retired_data,
             container_superblock,
         })
     }

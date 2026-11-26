@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::io::Read;
 
 use russet_core::InodeId;
@@ -190,4 +191,120 @@ fn writes_a_gibibyte_twice_with_a_delete_in_between() {
     let report = check::full(session.committed(), &[]);
     assert!(report.is_clean(), "{report:?}");
     session.close_clean().unwrap();
+}
+
+/// #168: the data of a file from before the mount, once its delete is two transactions
+/// old, leaves the queue and is written again, and rollback still restores the image
+/// byte for byte. The deleted file's metadata stays pinned.
+#[test]
+fn releases_a_deleted_files_data_reuses_it_and_rolls_back_exactly() {
+    use russet_core::data::Mapping;
+    use russet_core::{Container, Volume};
+
+    let mut original = Vec::new();
+    flate2::read::GzDecoder::new(
+        &include_bytes!("../../../../fixtures/out/plain-cs-100.img.gz")[..],
+    )
+    .read_to_end(&mut original)
+    .unwrap();
+    let temp = Temp::new();
+    let image = temp.image();
+    std::fs::write(&image, &original).unwrap();
+    let mut session = open(&image);
+    let starting_xid = session.committed().xid();
+    let initial = Allocator::load(session.committed()).unwrap();
+
+    // The file's data blocks, as the committed volume maps them.
+    let container = Arc::new(Container::open(Arc::new(FileDevice::open(&image).unwrap())).unwrap());
+    let info = container.volumes().unwrap().remove(0);
+    let volume = Volume::open(Arc::clone(&container), &info, None, None).unwrap();
+    let sparse = volume.lookup(ROOT, b"sparse").unwrap().unwrap().id;
+    let file = volume
+        .inode(volume.lookup(sparse, b"8m-hole").unwrap().unwrap().id)
+        .unwrap();
+    let bs = u64::from(container.block_size());
+    let mut deleted = BTreeSet::new();
+    for mapping in volume.map(file.stream(), 0, file.size).unwrap() {
+        if let Mapping::Data {
+            device_offset, len, ..
+        } = mapping
+        {
+            deleted.extend(device_offset / bs..(device_offset + len).div_ceil(bs));
+        }
+    }
+    assert!(!deleted.is_empty());
+    drop((volume, container));
+
+    let commit = |session: &mut Session<FileDevice<ReadWrite>>, tx, created: &[Created]| {
+        let prepared = session.prepare(tx, NOW).unwrap();
+        let bitmap = prepared.allocation.bitmap.clone();
+        session.commit(prepared, created, &[]).unwrap();
+        bitmap
+    };
+    // The fixture is below the production floor.
+    let begin = |session: &Session<FileDevice<ReadWrite>>| session.begin_with_floor(0).unwrap();
+    let mut tx = begin(&session);
+    ops::unlink(&session, &mut tx, &mut Vec::new(), sparse, b"8m-hole", NOW).unwrap();
+    let bitmap = commit(&mut session, tx, &[]);
+    assert!(
+        deleted.iter().all(|&b| bitmap.get(b)),
+        "queued, not yet released"
+    );
+    // Two commits later the data leaves the queue.
+    let mut released = false;
+    let mut bitmap = bitmap;
+    for i in 0..2 {
+        let mut tx = begin(&session);
+        let mut created = Vec::new();
+        let name = format!("tick{i}");
+        ops::create(&mut tx, &mut created, ROOT, name.as_bytes(), 0o644, NOW).unwrap();
+        bitmap = commit(&mut session, tx, &created);
+        released = deleted.iter().all(|&b| !bitmap.get(b));
+    }
+    assert!(released, "the deleted file's data was not released at F+2");
+    // Everything else the starting checkpoint held, its metadata included, stays.
+    let before = initial.committed_bitmap();
+    for block in 0..before.len() {
+        if before.get(block) && !initial.queued_at_mount(block) && !deleted.contains(&block) {
+            assert!(bitmap.get(block), "initial block {block} was released");
+        }
+    }
+    drop(initial);
+
+    // Write until the allocator, first fit from the start, hands some of those blocks
+    // out again: a MiB at a time, then a block at a time once larger runs are gone,
+    // committing every 16 writes.
+    let mut reused = false;
+    let mut at = 0u64;
+    for round in 0.. {
+        let mut tx = begin(&session);
+        let mut created = Vec::new();
+        let new = if round == 0 {
+            ops::create(&mut tx, &mut created, ROOT, b"reuse", 0o644, NOW).unwrap()
+        } else {
+            ops::lookup_entry(&tx, ROOT, b"reuse").unwrap().unwrap().id
+        };
+        let free = Allocator::load(session.committed()).unwrap().free_blocks();
+        let chunk = vec![0xa5; if free > 8192 { 1 << 20 } else { 4096 }];
+        for _ in 0..16 {
+            ops::write(&mut session, &mut tx, &mut created, new, at, &chunk, NOW).unwrap();
+            at += chunk.len() as u64;
+        }
+        reused = tx.data_extents().iter().any(|e| {
+            e.range()
+                .is_some_and(|r| r.into_iter().any(|b| deleted.contains(&b)))
+        });
+        commit(&mut session, tx, &created);
+        if reused || free < 64 {
+            break;
+        }
+    }
+    assert!(reused, "no released block was written again");
+    let report = check::full(session.committed(), &[]);
+    assert!(report.is_clean(), "{report:?}");
+
+    session.close_clean().unwrap();
+    drop(session);
+    assert_eq!(rollback_image(&image).unwrap(), starting_xid);
+    assert!(std::fs::read(&image).unwrap() == original);
 }

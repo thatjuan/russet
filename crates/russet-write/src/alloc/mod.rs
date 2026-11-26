@@ -123,12 +123,17 @@ pub fn free_space_floor(container: &Container) -> u64 {
     reserve.max(container.block_count().div_ceil(50))
 }
 
-/// Only free blocks and checked queue blocks from mount may be reused.
-/// Blocks reachable from that checkpoint stay pinned.
+/// What a session may release from the main queue once it is two transactions old:
+/// blocks free or queued at mount, and file data the session's committed transactions
+/// retired (#168). Other blocks reachable from the starting checkpoint, its metadata,
+/// stay pinned. Rollback stays exact: every write saves a block's original bytes
+/// before it first changes (`rollback::Journal`).
+#[derive(Clone)]
 pub(crate) struct SessionAllocation {
     start_xid: u64,
     reusable: Runs,
     initially_queued: Runs,
+    released_data: Runs,
 }
 
 impl SessionAllocation {
@@ -136,25 +141,48 @@ impl SessionAllocation {
         if xid <= self.start_xid {
             self.initially_queued.covers(range)
         } else {
-            self.reusable.covers(range)
+            self.reusable.covers(range) || self.released_data.covers(range)
         }
     }
 
-    /// Queue records are released whole, so separate session allocations from
-    /// blocks that belonged to the initial checkpoint even when they touch.
-    fn split_retirements(&self, runs: &Runs) -> Vec<Range<u64>> {
+    /// The same, after a committed transaction that retired the data blocks `data`.
+    pub fn with_retired_data(&self, data: &[Extent]) -> Result<Self, Error> {
+        let mut next = self.clone();
+        for range in data.iter().filter_map(|e| e.range()) {
+            // A block may be retired again after its release and reuse.
+            let known: Vec<_> = next.released_data.intersections(range.clone()).collect();
+            let mut start = range.start;
+            for seen in known
+                .into_iter()
+                .chain(std::iter::once(range.end..range.end))
+            {
+                if start < seen.start {
+                    next.released_data.insert(start..seen.start)?;
+                }
+                start = start.max(seen.end);
+            }
+        }
+        Ok(next)
+    }
+
+    /// Queue records are released whole, so separate session allocations and retired
+    /// data, `data` the transaction's own, from blocks that belonged to the initial
+    /// checkpoint even when they touch.
+    fn split_retirements(&self, runs: &Runs, data: &Runs) -> Vec<Range<u64>> {
         let mut pieces = Vec::new();
         for range in runs.iter() {
+            let mut cuts: Vec<u64> = [&self.reusable, &self.released_data, data]
+                .into_iter()
+                .flat_map(|set| set.intersections(range.clone()))
+                .flat_map(|r| [r.start, r.end])
+                .filter(|&at| range.start < at && at < range.end)
+                .collect();
+            cuts.sort_unstable();
+            cuts.dedup();
             let mut start = range.start;
-            for free in self.reusable.intersections(range.clone()) {
-                if start < free.start {
-                    pieces.push(start..free.start);
-                }
-                start = free.end;
-                pieces.push(free);
-            }
-            if start < range.end {
-                pieces.push(start..range.end);
+            for at in cuts.into_iter().chain([range.end]) {
+                pieces.push(start..at);
+                start = at;
             }
         }
         pieces
@@ -183,6 +211,8 @@ pub struct Allocator {
     counts: AllocationCounts,
     taken: Runs,
     retired: Runs,
+    /// The file data among `retired`.
+    retired_data: Runs,
     free_count: u64,
     pending_checked: bool,
     /// `queue_room`'s last answer, and the pending retirements it was for.
@@ -294,6 +324,7 @@ impl Allocator {
             counts,
             taken: Runs::default(),
             retired: Runs::default(),
+            retired_data: Runs::default(),
             free_count,
             pending_checked: false,
             room: std::cell::Cell::new(None),
@@ -309,6 +340,7 @@ impl Allocator {
             start_xid,
             reusable,
             initially_queued: self.queued_main.clone(),
+            released_data: Runs::default(),
         })
     }
 
@@ -474,10 +506,13 @@ impl Allocator {
             None
         } else {
             let mut candidate = self.retired.clone();
+            let mut data = self.retired_data.clone();
             for &extent in retire {
-                candidate.insert(self.retirable(extent)?)?;
+                let range = self.retirable(extent)?;
+                candidate.insert(range.clone())?;
+                data.insert(range)?;
             }
-            Some(candidate)
+            Some((candidate, data))
         };
         if !release.is_empty() {
             let mut taken = self.taken.clone();
@@ -495,8 +530,9 @@ impl Allocator {
             self.main.free = free;
             self.free_count = count;
         }
-        if let Some(retired) = retired {
+        if let Some((retired, data)) = retired {
             self.retired = retired;
+            self.retired_data = data;
             self.pending_checked = false;
         }
         Ok(())
@@ -521,7 +557,12 @@ impl Allocator {
             )?;
             runs.insert(start..add(start, 1)?)?;
         }
-        candidate.append_main(self.xid, &runs, &self.queue_source, self.session.as_deref())?;
+        candidate.append_main(
+            self.xid,
+            &runs,
+            &self.queue_source,
+            self.session.as_deref().map(|s| (s, &self.retired_data)),
+        )?;
         Ok((candidate.nodes(), candidate.reference.tree_node_limit.get()))
     }
 
@@ -535,7 +576,7 @@ impl Allocator {
     /// the queue has no tree and nothing to append, so no nodes.
     fn pending_edge(&self) -> Result<Option<crate::btree::AppendEdge>, Error> {
         let pieces: Vec<Range<u64>> = match self.session.as_deref() {
-            Some(session) => session.split_retirements(&self.retired),
+            Some(session) => session.split_retirements(&self.retired, &self.retired_data),
             None => self.retired.iter().collect(),
         };
         if pieces.is_empty() && !self.main_queue.has_tree() {
@@ -603,7 +644,9 @@ impl Allocator {
             .saturating_sub(self.main_queue.nodes())
             .saturating_sub(1);
         let pending_runs = self.session.as_ref().map_or(key.1, |session| {
-            session.split_retirements(&self.retired).len() as u64
+            session
+                .split_retirements(&self.retired, &self.retired_data)
+                .len() as u64
         });
         let quick = spare
             .saturating_mul(QUEUE_LEAF_FLOOR)
@@ -685,7 +728,7 @@ impl Allocator {
             self.xid,
             &self.retired,
             &self.queue_source,
-            self.session.as_deref(),
+            self.session.as_deref().map(|s| (s, &self.retired_data)),
         )?;
         self.main_queue.check_main_limit()?;
         // Keep these blocks unavailable to allocations and the guard until the
