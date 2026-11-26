@@ -3,6 +3,7 @@
 //! ordinary data stream on fresh blocks, and `com.apple.decmpfs` and a resource fork that
 //! held the payload go with their storage, all in the transaction the change is in.
 
+use russet_core::ondisk::catalog::{CRYPTO_SW_ID, TYPE_DSTREAM_ID};
 use russet_core::ondisk::catalog::{
     DECMPFS_EA_NAME, INODE_HAS_RSRC_FORK, INODE_HAS_UNCOMPRESSED_SIZE, INODE_NO_RSRC_FORK,
     INODE_WAS_CLONED, INODE_WAS_EVER_CLONED, RESOURCE_FORK_EA_NAME, UF_COMPRESSED,
@@ -53,53 +54,8 @@ pub(super) fn decompress<D: WritableDevice + 'static>(
     change: Change<'_>,
     now: u64,
 ) -> Result<FileData, Error> {
-    let raw = names::inode_value(tx, id)?;
-    let (ino, extras) =
-        InodeVal::read_from_prefix(&raw).map_err(|_| Error::Corrupt("compressed inode"))?;
-    let internal = ino.internal_flags.get();
-    let fields = inode_fields(extras)?;
-    // A compressed clone needs format evidence of its own (WRITE-DESIGN.md "Refusals").
-    if internal & (INODE_WAS_CLONED | INODE_WAS_EVER_CLONED) != 0
-        || ino.private_id.get() != id.0
-        || fields.iter().any(|(f, _)| f.x_type == INO_EXT_TYPE_DSTREAM)
-    {
-        return Err(Error::UnsupportedFileData);
-    }
     let volume = committed_volume(session)?;
-    let inode = volume.inode(id)?;
-    let kind = inode
-        .compression
-        .ok_or(Error::Corrupt("compressed inode"))?;
-    let in_fork = payload_in_fork(kind).map_err(|_| Error::UnsupportedFileData)?;
-    if ino.uncompressed_size.get() != inode.size {
-        return Err(Error::Corrupt("compressed size disagrees with its header"));
-    }
-    let mut attrs = Vec::new();
-    for name in std::iter::once(DECMPFS_EA_NAME).chain(in_fork.then_some(RESOURCE_FORK_EA_NAME)) {
-        let key = super::xattr::key(id, name)?;
-        attrs.push(tx.catalog().get(&key)?.ok_or(Error::Corrupt(
-            "compressed file without its payload attribute",
-        ))?);
-    }
-    for attr in &attrs {
-        tx.catalog_mut().remove(&attr.key)?;
-    }
-    remove_inode_data(tx, &inode, false, &attrs)?;
-
-    let mut ordinary = ino;
-    ordinary.bsd_flags = (ino.bsd_flags.get() & !UF_COMPRESSED).into();
-    let mut flags = internal & !INODE_HAS_UNCOMPRESSED_SIZE;
-    if in_fork {
-        flags = (flags & !INODE_HAS_RSRC_FORK) | INODE_NO_RSRC_FORK;
-    }
-    ordinary.internal_flags = flags.into();
-    ordinary.uncompressed_size = 0.into();
-    ordinary.change_time = now.into();
-    let mut value = ordinary.as_bytes().to_vec();
-    value.extend_from_slice(extras);
-    tx.catalog_mut()
-        .replace(&key_header(id.0, TYPE_INODE), Some(value))?;
-
+    let inode = strip(&volume, tx, id, now)?;
     let mut file = FileData::load(tx, id, tx.block_size())?;
     file.mark_decompressed();
     let old = inode.size;
@@ -147,6 +103,101 @@ pub(super) fn decompress<D: WritableDevice + 'static>(
         file.resize(session, tx, id, size, now)?;
     }
     Ok(file)
+}
+
+/// Truncates compressed file `id` to zero in `tx` without decoding it (#160), and returns
+/// its staged data. As macOS does (docs/format/census/compressed-truncate-zero-lzvn.md),
+/// the inode is left an ordinary file with a data stream of size 0 and no extents, whose
+/// `total_bytes_written` is the old size, and a stream-id record with one reference.
+pub(super) fn empty<D: WritableDevice + 'static>(
+    session: &mut Session<D>,
+    tx: &mut Txn,
+    id: InodeId,
+    now: u64,
+) -> Result<FileData, Error> {
+    let volume = committed_volume(session)?;
+    let inode = strip(&volume, tx, id, now)?;
+    let key = key_header(id.0, TYPE_INODE);
+    let raw = names::inode_value(tx, id)?;
+    let (mut ino, extras) =
+        InodeVal::read_from_prefix(&raw).map_err(|_| Error::Corrupt("compressed inode"))?;
+    ino.mod_time = now.into();
+    ino.write_generation_counter = ino
+        .write_generation_counter
+        .get()
+        .checked_add(1)
+        .ok_or(Error::Overflow)?
+        .into();
+    let stream = Dstream {
+        size: 0.into(),
+        alloced_size: 0.into(),
+        default_crypto_id: if tx.encrypted() { CRYPTO_SW_ID } else { 0 }.into(),
+        total_bytes_written: inode.size.into(),
+        total_bytes_read: 0.into(),
+    };
+    let mut value = ino.as_bytes().to_vec();
+    value.extend(data_fields(extras, Some(&stream), 0)?);
+    tx.catalog_mut().replace(&key, Some(value))?;
+    tx.catalog_mut().insert(
+        &key_header(ino.private_id.get(), TYPE_DSTREAM_ID),
+        Some(1u32.to_le_bytes().to_vec()),
+    )?;
+    let mut file = FileData::load(tx, id, tx.block_size())?;
+    file.mark_decompressed();
+    Ok(file)
+}
+
+/// Removes compressed file `id`'s compression from `tx`: `com.apple.decmpfs`, the resource
+/// fork when it held the payload, both with their storage, and the compression flags and
+/// size, leaving an ordinary inode with no data stream. Returns the file as the
+/// committed volume `volume` reads it.
+fn strip(volume: &Volume, tx: &mut Txn, id: InodeId, now: u64) -> Result<Inode, Error> {
+    let raw = names::inode_value(tx, id)?;
+    let (ino, extras) =
+        InodeVal::read_from_prefix(&raw).map_err(|_| Error::Corrupt("compressed inode"))?;
+    let internal = ino.internal_flags.get();
+    let fields = inode_fields(extras)?;
+    // A compressed clone needs format evidence of its own (WRITE-DESIGN.md "Refusals").
+    if internal & (INODE_WAS_CLONED | INODE_WAS_EVER_CLONED) != 0
+        || ino.private_id.get() != id.0
+        || fields.iter().any(|(f, _)| f.x_type == INO_EXT_TYPE_DSTREAM)
+    {
+        return Err(Error::UnsupportedFileData);
+    }
+    let inode = volume.inode(id)?;
+    let kind = inode
+        .compression
+        .ok_or(Error::Corrupt("compressed inode"))?;
+    let in_fork = payload_in_fork(kind).map_err(|_| Error::UnsupportedFileData)?;
+    if ino.uncompressed_size.get() != inode.size {
+        return Err(Error::Corrupt("compressed size disagrees with its header"));
+    }
+    let mut attrs = Vec::new();
+    for name in std::iter::once(DECMPFS_EA_NAME).chain(in_fork.then_some(RESOURCE_FORK_EA_NAME)) {
+        let key = super::xattr::key(id, name)?;
+        attrs.push(tx.catalog().get(&key)?.ok_or(Error::Corrupt(
+            "compressed file without its payload attribute",
+        ))?);
+    }
+    for attr in &attrs {
+        tx.catalog_mut().remove(&attr.key)?;
+    }
+    remove_inode_data(tx, &inode, false, &attrs)?;
+
+    let mut ordinary = ino;
+    ordinary.bsd_flags = (ino.bsd_flags.get() & !UF_COMPRESSED).into();
+    let mut flags = internal & !INODE_HAS_UNCOMPRESSED_SIZE;
+    if in_fork {
+        flags = (flags & !INODE_HAS_RSRC_FORK) | INODE_NO_RSRC_FORK;
+    }
+    ordinary.internal_flags = flags.into();
+    ordinary.uncompressed_size = 0.into();
+    ordinary.change_time = now.into();
+    let mut value = ordinary.as_bytes().to_vec();
+    value.extend_from_slice(extras);
+    tx.catalog_mut()
+        .replace(&key_header(id.0, TYPE_INODE), Some(value))?;
+    Ok(inode)
 }
 
 /// Copies the part of `bytes`, written at file offset `offset`, that falls in `chunk`,

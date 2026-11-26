@@ -173,3 +173,41 @@ fn a_size_changing_truncate_rewrites_the_file_with_the_cut_or_grown_content() {
     let report = check::full(session.committed(), &[]);
     assert!(report.is_clean(), "{report:?}");
 }
+
+#[test]
+fn a_truncate_to_zero_leaves_an_empty_stream_without_decoding_and_takes_new_data() {
+    let image = Image::new("zero");
+    let mut session = Session::open_image(&image.0).unwrap();
+    let before = volume(session.committed());
+    let paths = ["aa-lzvn/text-3k", "aa-zlib/text-200k", "aa-lzfse/text-5m"];
+    let ids: Vec<_> = paths.iter().map(|p| resolve(&before, p)).collect();
+    for &id in &ids {
+        commit_change(&mut session, id, |session, tx| {
+            ops::truncate(session, tx, &mut [], id, 0, NOW).unwrap();
+        });
+    }
+    let emptied = volume(session.committed());
+    for (path, &id) in paths.iter().zip(&ids) {
+        let inode = emptied.inode(id).unwrap();
+        assert!(!inode.is_compressed(), "{path}");
+        assert_eq!((inode.size, inode.allocated), (0, 0), "{path}");
+        // As macOS leaves it: a stream of size 0 with no extents.
+        let stream = inode.stream();
+        assert_eq!((stream.id, stream.size), (id.0, 0), "{path}");
+        assert!(emptied.map(stream, 0, 4096).unwrap().is_empty(), "{path}");
+    }
+    let report = check::full(session.committed(), &[]);
+    assert!(report.is_clean(), "{report:?}");
+    // Ordinary data written back to the emptied inodes, as macOS does after #160.
+    for &id in &ids {
+        commit_change(&mut session, id, |session, tx| {
+            ops::write(session, tx, &mut [], id, 0, b"ordinary again", NOW).unwrap();
+        });
+    }
+    let after = volume(session.committed());
+    for &id in &ids {
+        assert_eq!(content(&after, id), b"ordinary again");
+    }
+    let report = check::full(session.committed(), &[]);
+    assert!(report.is_clean(), "{report:?}");
+}

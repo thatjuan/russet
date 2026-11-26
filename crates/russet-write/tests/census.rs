@@ -1,5 +1,5 @@
 //! Applies russet's own create, mkdir and symlink, its unlink of each special file and
-//! its append to compressed files,
+//! its append to and truncate to zero of compressed files,
 //! to the baselines `harness/census.sh` leaves, so that `harness/census-russet.sh` can compare russet's census of each with
 //! macOS's. Ignored unless `RUSSET_CENSUS` names the census results
 //! (`target/harness/census`).
@@ -47,6 +47,9 @@ fn apply(dir: &Path, op: &str) {
                 ops::write(&mut session, &mut tx, &mut staged, id, size, b"!", now).map(drop)
             })
         }
+        "compressed-truncate-zero-lzvn" | "compressed-truncate-zero-zlib" => compressed
+            .iter()
+            .try_for_each(|&(id, _)| ops::truncate(&mut session, &mut tx, &mut staged, id, 0, now)),
         op => match op.strip_prefix("unlink-") {
             Some(name) => {
                 ops::unlink(&session, &mut tx, &mut staged, a, name.as_bytes(), now).map(drop)
@@ -63,7 +66,7 @@ fn apply(dir: &Path, op: &str) {
 }
 
 /// The census operations russet performs, as `harness/guest/census-op.sh` names them.
-const OPS: [&str; 9] = [
+const OPS: [&str; 11] = [
     "create",
     "mkdir",
     "symlink",
@@ -73,6 +76,8 @@ const OPS: [&str; 9] = [
     "unlink-blockdev",
     "compressed-append-lzvn",
     "compressed-append-zlib",
+    "compressed-truncate-zero-lzvn",
+    "compressed-truncate-zero-zlib",
 ];
 
 #[test]

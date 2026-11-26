@@ -6,6 +6,7 @@
 //! integer arithmetic on its own SplitMix64 stream and ordered collections.
 
 use russet_core::names::NameRule;
+use russet_core::ondisk::catalog::UF_COMPRESSED;
 
 use crate::content::{GOLDEN, splitmix64};
 use crate::model::{Kind, Model, Node, NodeId, ROOT, Step};
@@ -332,6 +333,16 @@ impl Generator {
                 self.write(path)
             }
             Pick::Truncate => {
+                // Step C truncates a pre-existing compressed file to zero (#160).
+                if self.model.step() == Step::C && self.rng.chance(30) {
+                    let compressed = self.paths_where(|node| node.flags & UF_COMPRESSED != 0);
+                    if let Some(path) = self.rng.pick(&compressed) {
+                        return Op::Truncate {
+                            path: path.clone(),
+                            size: 0,
+                        };
+                    }
+                }
                 let path = self.data_target();
                 let size = if self.model.step() == Step::Overwrite && self.rng.chance(60) {
                     let edge = (self.data_size(&path) / 4096).saturating_sub(1) * 4096;
