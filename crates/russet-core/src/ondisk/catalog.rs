@@ -44,6 +44,7 @@ pub const DT_LNK: u16 = 10;
 pub const DT_SOCK: u16 = 12;
 
 pub const S_IFMT: u16 = 0o170000;
+pub const S_ISGID: u16 = 0o2000;
 
 // Inode extended-field types (`INO_EXT_TYPE_*`).
 pub const DREC_EXT_TYPE_SIBLING_ID: u8 = 1;

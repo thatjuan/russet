@@ -421,8 +421,8 @@ impl Writer {
     }
 
     /// Creates `name` in `parent` for the caller `owner`, when the kernel knows it, and
-    /// returns its inode. Under `--owner=disk` it stores the caller's ids; otherwise
-    /// macOS's unknown owner, 99.
+    /// returns its inode. Under `--owner=disk` it uses the caller's ids and the
+    /// set-group-ID parent rule. Otherwise it stores macOS's unknown owner, 99.
     pub fn create(
         &self,
         parent: InodeId,
@@ -437,23 +437,19 @@ impl Writer {
         let tx = state.tx.as_mut().ok_or(Errno::EIO)?;
         let name = name.as_bytes();
         let staged = &mut state.staged;
-        let made = match kind {
-            Kind::File { mode, .. } => ops::create(tx, staged, parent, name, mode, now),
-            Kind::Dir { mode } => ops::mkdir(tx, staged, parent, name, mode, now),
-            Kind::Symlink { target } => ops::symlink(tx, staged, parent, name, target, now),
-            Kind::Node { node, mode } => ops::mknod(tx, staged, parent, name, node, mode, now),
+        let location = ops::CreateIn {
+            directory: parent,
+            owner: state
+                .store_owner
+                .then(|| owner.unwrap_or((ops::OWNER, ops::OWNER))),
         };
-        let id = made.map_err(op_errno)?;
-        if state.store_owner
-            && let Some((uid, gid)) = owner
-        {
-            let change = AttrChange {
-                uid: Some(uid),
-                gid: Some(gid),
-                ..AttrChange::default()
-            };
-            ops::setattr(tx, &mut state.staged, id, change, now).map_err(op_errno)?;
+        let id = match kind {
+            Kind::File { mode, .. } => ops::create(tx, staged, location, name, mode, now),
+            Kind::Dir { mode } => ops::mkdir(tx, staged, location, name, mode, now),
+            Kind::Symlink { target } => ops::symlink(tx, staged, location, name, target, now),
+            Kind::Node { node, mode } => ops::mknod(tx, staged, location, name, node, mode, now),
         }
+        .map_err(op_errno)?;
         state.touched.extend([parent.0, id.0]);
         state.names.insert((parent, name.to_vec()));
         let inode = state

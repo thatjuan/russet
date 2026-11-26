@@ -56,7 +56,7 @@ fn the_same_seed_gives_the_same_sequence() {
     let digest = russet_model::content::sha256_hex(lines(42).as_bytes());
     assert_eq!(
         digest,
-        "aa5f6525d8dd06c9f98f4ebb978cdcbea65b8059d52fd7cdee5a6bae92806240"
+        "ea1bae2480911d113c6e9ae1b151d56189b77598da621faff352e80b30e64f8e"
     );
 }
 
@@ -393,6 +393,10 @@ fn chown_follows_the_owner_mode_and_linuxs_set_id_rule() {
         r#"{"op":"chown","path":"f","uid":501,"gid":null}"#,
         r#"{"op":"chown","path":"d","uid":null,"gid":20}"#,
         r#"{"op":"chown","path":"missing","uid":0,"gid":0}"#,
+        r#"{"op":"mkdir","path":"d/sub","mode":493}"#,
+        r#"{"op":"create","path":"d/sub/file","mode":420}"#,
+        r#"{"op":"symlink","path":"d/link","target":"sub/file"}"#,
+        r#"{"op":"mknod","path":"d/fifo","kind":"fifo","mode":420}"#,
     ];
     let owners = |m: &Model, path: &str| {
         let node = m.node(m.resolve(path).unwrap()).unwrap();
@@ -402,7 +406,8 @@ fn chown_follows_the_owner_mode_and_linuxs_set_id_rule() {
         let mut m = Model::new(NameRule::CaseInsensitive, Step::D);
         m.set_stores_owner(stores);
         let results = apply_all(&mut m, &ops);
-        assert_eq!(results[2..], [Ok(()), Ok(()), Err(Errno::ENOENT)]);
+        assert_eq!(results[4], Err(Errno::ENOENT));
+        assert!(results[..4].iter().chain(&results[5..]).all(Result::is_ok));
         // 06755: set-user-ID always goes, set-group-ID with group execute; a directory
         // keeps both.
         let (f, d) = (owners(&m, "f"), owners(&m, "d"));
@@ -411,6 +416,12 @@ fn chown_follows_the_owner_mode_and_linuxs_set_id_rule() {
         } else {
             assert_eq!((f, d), ((0o755, 99, 99), (0o2755, 99, 99)));
         }
+        let gid = if stores { 20 } else { 99 };
+        assert_eq!(owners(&m, "d/sub"), (0o2755, 99, gid));
+        for path in ["d/sub/file", "d/fifo"] {
+            assert_eq!(owners(&m, path), (0o644, 99, gid));
+        }
+        assert_eq!(owners(&m, "d/link"), (0o755, 99, gid));
     }
     let mut m = Model::new(NameRule::CaseInsensitive, Step::A);
     m.set_stores_owner(true);

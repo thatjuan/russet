@@ -6,7 +6,7 @@
 //! integer arithmetic on its own SplitMix64 stream and ordered collections.
 
 use russet_core::names::NameRule;
-use russet_core::ondisk::catalog::UF_COMPRESSED;
+use russet_core::ondisk::catalog::{S_ISGID, UF_COMPRESSED};
 
 use crate::content::{GOLDEN, splitmix64};
 use crate::model::{Kind, Model, Node, NodeId, ROOT, Step};
@@ -422,6 +422,10 @@ impl Generator {
             Pick::Removexattr => Op::Removexattr {
                 path: self.target(|k| matches!(k, Kind::File(_) | Kind::Dir(_))),
                 name: self.xattr_name(),
+            },
+            Pick::Chmod if self.model.step() >= Step::D && self.rng.chance(20) => Op::Chmod {
+                path: self.target(|kind| matches!(kind, Kind::Dir(_))),
+                mode: 0o755 | S_ISGID,
             },
             Pick::Chmod => Op::Chmod {
                 path: self.target(|_| true),
