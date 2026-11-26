@@ -140,6 +140,17 @@ impl RussetFs {
         }
     }
 
+    /// The errno for an operation the writer does not offer at all, while it writes:
+    /// `ENOSYS`, which the kernel remembers and turns into what Linux filesystems without
+    /// the operation answer: `EOPNOTSUPP` for fallocate, an ordinary copy for
+    /// copy_file_range. `EROFS` once the mount is read-only.
+    fn not_offered(&self) -> Errno {
+        match self.refused() {
+            Errno::EPERM => Errno::ENOSYS,
+            errno => errno,
+        }
+    }
+
     /// The lifetime of a directory entry or an inode attribute.
     fn ttl(&self) -> Duration {
         if self.writer.is_some() {
@@ -971,8 +982,13 @@ impl Filesystem for RussetFs {
         reply: ReplyEmpty,
     ) {
         let no_replace = flags.contains(RenameFlags::RENAME_NOREPLACE);
+        // Exchange and whiteout are not offered: EINVAL, as from Linux filesystems
+        // without them, so that callers fall back.
         if !(flags - RenameFlags::RENAME_NOREPLACE).is_empty() {
-            return reply.error(self.refused());
+            return reply.error(match self.refused() {
+                Errno::EPERM => Errno::EINVAL,
+                errno => errno,
+            });
         }
         let result = self.writer.as_ref().ok_or(Errno::EROFS).and_then(|writer| {
             writer.rename(
@@ -1089,7 +1105,7 @@ impl Filesystem for RussetFs {
         _: i32,
         reply: ReplyEmpty,
     ) {
-        reply.error(self.refused());
+        reply.error(self.not_offered());
     }
 
     fn copy_file_range(
@@ -1105,7 +1121,7 @@ impl Filesystem for RussetFs {
         _: CopyFileRangeFlags,
         reply: ReplyWrite,
     ) {
-        reply.error(self.refused());
+        reply.error(self.not_offered());
     }
 }
 
