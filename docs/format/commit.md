@@ -78,6 +78,22 @@ Every one of those checkpoints has the same layout:
 
 `fsck_apfs -n -W` passed every checkpoint of both runs, `russet check` found nothing in any of them, and a writable mount of the first checkpoint with three map blocks went on normally on both releases. On a 2 GiB container (node limit 231, a 24-slot ring) with 36,000 files, macOS 27 and 26 both kept the queue at 97 nodes or fewer, so no checkpoint needed a second block.
 
+## A commit cut short before its flush
+
+A checkpoint's map blocks go into the descriptor ring before the first flush, and its superblock after it. When consecutive checkpoints take different numbers of descriptor slots, a new checkpoint's map blocks can land on the slots of more than one older checkpoint, overwriting the map of one whose superblock stays in the ring. A crash before the flush can leave any subset of those map blocks written, or one of them torn.
+
+To see what macOS makes of that, the checkpoint-map experiment (`partial_states` in its `guest.py`) takes pairs of consecutive checkpoints N and N+1 from its own run in which N+1 has more than one map block or another number of descriptor slots than N. It copies into a clone of N some of the map blocks N+1 wrote (every non-empty subset, with and without N+1's ephemeral objects in the data ring), or one of them torn after 512 or 3,584 bytes with the rest of the block as it was, and runs `fsck_apfs -n -W` on the result. It never copies N+1's superblock, which macOS writes after the flush.
+
+| States of macOS's own commits | macOS 26.6.2 | macOS 27.2.1 |
+|---|---|---|
+| Subsets of the map blocks written | 16, of which 4 fail `fsck_apfs` | 14, none of which fails |
+| One map block torn | 8, of which 7 fail | 10, of which 5 fail |
+| Failed states that mount read-only | all | all |
+
+The failures name an older checkpoint whose superblock is still in the ring, never the earlier state's own checkpoint. With subsets, it is "checkpoint 45 (xid 431) checkpoint map is invalid", after N+1's map overwrote that checkpoint's map. With a torn block it is "o_cksum ... is invalid for object" and "checkpoint 4 fsck_obj_phys failed" for the descriptor slot the torn write left. Every other subset passed, and none of macOS 27's pairs failed with a subset, though russet's states that did on macOS 26 failed the same way on macOS 27. The volume still mounts, in the earlier state. The cases are in `results/<vm>-4g-partial.json`. They are the same kind of hazard as a torn checkpoint superblock in the ring ([WRITE-DESIGN.md](../WRITE-DESIGN.md#the-commit), step 7), with a map block where that has a superblock.
+
+russet's crash states of a commit with two map blocks show the same failures in the same places, and `harness/crash-verdicts.py` counts them as this shared hazard when the state is from before the commit's first flush, mounts in its earlier state, and fsck_apfs reports nothing else.
+
 ## What changes in WRITE-DESIGN.md "The commit"
 
 The design's order is confirmed: everything but the superblock, then a flush, then the superblock, then a flush, with block 0 only at unmount. These points change or are added:
