@@ -4,11 +4,13 @@
 # macOS 27, and russet-macos26).
 #
 #   harness/crash-macos.sh
+#   RUSSET_CRASH_FIXTURE=enc-new harness/crash-macos.sh russet-macos27 russet-macos26
 #
-# Builds the sample with `opfuzz crash-sample` (half of it around each commit's
-# superblock), then on each target, under its harness lock: reverts it, pushes the gpt
-# template and states.bin, runs guest/crash-states.py (fsck_apfs -n -W, a read-only
-# mount and macOS's walk of each state), pulls the results and shuts it down. On this
+# Builds the sample with `opfuzz crash-sample` on RUSSET_CRASH_FIXTURE (default gpt; half
+# of it around each commit's superblock), then on each target, under its harness lock:
+# reverts it, pushes the template and states.bin, runs guest/crash-states.py (fsck_apfs
+# -n -W, a read-only mount and macOS's walk of each state, each unlocked first with the
+# fixture's passphrase if it is encrypted), pulls the results and shuts it down. On this
 # host, crash-verdicts.py accepts a state only as the earlier or the later state of its
 # commit, and counts apart the two torn-write hazards the writer shares with macOS.
 # Results go to target/crash-macos/<target>/. Exits 1 if any target rejects a state.
@@ -21,9 +23,11 @@ out=$root/target/crash-macos
 PATH=$PATH:$HOME/.cargo/bin
 (cd "$root" && cargo build -q --release -p russet-opfuzz)
 rm -rf "$out"
-"$root/target/release/opfuzz" crash-sample --count "${RUSSET_CRASH_SAMPLE:-1000}" --out "$out/sample"
-offset=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["container_offset"])' \
-	"$root/fixtures/out/gpt.manifest.json")
+fixture=${RUSSET_CRASH_FIXTURE:-gpt}
+"$root/target/release/opfuzz" crash-sample --fixture "$fixture" --count "${RUSSET_CRASH_SAMPLE:-1000}" --out "$out/sample"
+manifest=$root/fixtures/out/$fixture.manifest.json
+offset=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["container_offset"])' "$manifest")
+passphrase=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["volume"].get("passphrase") or "")' "$manifest")
 
 # shellcheck source-path=SCRIPTDIR source=lock.sh
 source "$here/lock.sh"
@@ -37,7 +41,7 @@ check() {
 	template=$("$here/vm.sh" push "$target" "$out/sample/template.img")
 	bundle=$("$here/vm.sh" push "$target" "$out/sample/states.bin")
 	local start=$SECONDS
-	"$here/vm.sh" run "$target" python3 harness/crash-states.py "$template" "$bundle" "$offset" ||
+	"$here/vm.sh" run "$target" python3 harness/crash-states.py "$template" "$bundle" "$offset" ${passphrase:+"$passphrase"} ||
 		echo "$target: crash-states.py failed" >&2
 	echo "$target: $((SECONDS - start)) s for the states"
 	"$here/vm.sh" pull "$target" out/crash "$dir"

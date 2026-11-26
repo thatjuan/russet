@@ -9,7 +9,7 @@
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
-all=(plain-ci plain-cs gpt enc-new enc-rolled compressed plain-cs-100 enc-new-100 enc-rolled-100)
+all=(plain-ci plain-cs gpt enc-new enc-rolled compressed plain-cs-100 enc-new-100 enc-rolled-100 plain-ci-1g enc-new-1g)
 # shellcheck source-path=SCRIPTDIR source=lib.sh
 source "$here/lib.sh"
 
@@ -20,6 +20,14 @@ build() {
 	case $name in
 	plain-ci)
 		udif 100m PlainCI "$img"
+		attach "$img"
+		mount_rw "$root"
+		python3 "$here/content.py" full "$root"
+		;;
+	plain-ci-1g)
+		# plain-ci at 1 GiB, for the stage 1 soak (#75): 500 rounds keep well above the
+		# writer's free-space floor.
+		udif 1g PlainCI1G "$img"
 		attach "$img"
 		mount_rw "$root"
 		python3 "$here/content.py" full "$root"
@@ -62,6 +70,16 @@ build() {
 		udif 100m Scratch "$img"
 		attach "$img"
 		replace_volume APFS EncNew100 -passphrase "$passphrase" -passphraseHint hint
+		mkdir -p "$root"
+		diskutil apfs unlockVolume "$volume" -user disk -passphrase "$passphrase" -mountpoint "$root" >/dev/null
+		python3 "$here/content.py" small "$root" --marker
+		;;
+	enc-new-1g)
+		# enc-new at 1 GiB, for the stage 1 soak (#75).
+		passphrase=test-passphrase-7
+		udif 1g Scratch "$img"
+		attach "$img"
+		replace_volume APFS EncNew1G -passphrase "$passphrase" -passphraseHint hint
 		mkdir -p "$root"
 		diskutil apfs unlockVolume "$volume" -user disk -passphrase "$passphrase" -mountpoint "$root" >/dev/null
 		python3 "$here/content.py" small "$root" --marker
