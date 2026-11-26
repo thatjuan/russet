@@ -949,7 +949,7 @@ impl Filesystem for RussetFs {
         reply.error(self.refused());
     }
 
-    /// Data for a file this mount created, written through to the device.
+    /// Writes file data through to the device.
     fn write(
         &self,
         _: &Request,
@@ -958,13 +958,14 @@ impl Filesystem for RussetFs {
         offset: u64,
         data: &[u8],
         _: WriteFlags,
-        _: OpenFlags,
+        flags: OpenFlags,
         _: Option<LockOwner>,
         reply: ReplyWrite,
     ) {
         let Some(writer) = &self.writer else {
             return reply.error(Errno::EROFS);
         };
+        let offset = (flags.0 & libc::O_APPEND == 0).then_some(offset);
         let written = writer
             .write(inode_id(ino), offset, data)
             .and_then(|n| u32::try_from(n).map_err(|_| Errno::EIO));

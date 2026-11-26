@@ -66,7 +66,7 @@ pub(super) fn remove_inode_data(
                 let blocks =
                     (extent.len_and_flags.get() & FILE_EXTENT_LEN_MASK).div_ceil(tx.block_size());
                 let end = start.checked_add(blocks).ok_or(Error::Overflow)?;
-                cut_physical(tx, &mut cuts, start..end)?;
+                cut_physical(tx, &mut cuts, start..end, 1)?;
             }
             tx.catalog_mut().remove(&record.key)?;
         }
@@ -94,15 +94,16 @@ pub(super) fn records_of_type(tx: &Txn, oid: u64, kind: u8) -> Result<Vec<Record
 
 /// Each range contributes one reference while it crosses a physical record. Store
 /// the changes at its boundaries so large contiguous allocations stay compact.
-struct PhysicalCut {
+pub(super) struct PhysicalCut {
     value: PhysicalExtentVal,
     changes: BTreeMap<u64, i64>,
 }
 
-fn cut_physical(
+pub(super) fn cut_physical(
     tx: &Txn,
     cuts: &mut BTreeMap<u64, PhysicalCut>,
     range: Range<u64>,
+    removed_refs: i64,
 ) -> Result<(), Error> {
     let mut at = range.start;
     while at < range.end {
@@ -137,7 +138,7 @@ fn cut_physical(
                 changes: BTreeMap::new(),
             })
             .changes;
-        for (pos, delta) in [(at, 1), (end, -1)] {
+        for (pos, delta) in [(at, removed_refs), (end, removed_refs.saturating_neg())] {
             let count = changes.entry(pos).or_default();
             *count = count.checked_add(delta).ok_or(Error::Overflow)?;
         }
@@ -147,7 +148,7 @@ fn cut_physical(
 }
 
 impl PhysicalCut {
-    fn apply(
+    pub(super) fn apply(
         mut self,
         tx: &mut Txn,
         start: u64,

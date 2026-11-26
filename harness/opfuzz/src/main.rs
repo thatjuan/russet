@@ -39,6 +39,9 @@ enum Command {
         /// Generate pre-existing unlink and rmdir operations (Step C).
         #[arg(long)]
         delete: bool,
+        /// Generate overwrites and truncates of existing files and both clone layouts.
+        #[arg(long, conflicts_with_all = ["delete", "damaged"])]
+        overwrite: bool,
         #[arg(long)]
         plant: bool,
         #[arg(long, default_value_t = default_threads())]
@@ -177,6 +180,7 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
             encrypted,
             damaged,
             delete,
+            overwrite,
             plant,
             threads,
             out,
@@ -200,7 +204,12 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
                 (0..sequences).into_par_iter().find_map_first(|index| {
                     let seed = seed.wrapping_add(index);
                     let fixture = fixture.unwrap_or(cycle[(seed % cycle.len() as u64) as usize]);
-                    let mut case = match suite.generate(seed, fixture, length, damaged, delete) {
+                    let generated = if overwrite {
+                        suite.generate_overwrite(seed, fixture, length)
+                    } else {
+                        suite.generate(seed, fixture, length, damaged, delete)
+                    };
+                    let mut case = match generated {
                         Ok(case) => case,
                         Err(e) => return Some(Err(e)),
                     };

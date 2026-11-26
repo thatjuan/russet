@@ -1,8 +1,8 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::File;
 use std::io::{self, Read};
 use std::ops::Range;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use flate2::read::GzDecoder;
 use russet_core::btree::{FixedSizes, Node};
@@ -15,12 +15,20 @@ use russet_core::{
 };
 use russet_damage::{Fault, damage};
 use russet_model::content::splitmix64;
-use russet_model::{Header, ManifestEntry, Model, Step};
+use russet_model::{Header, Kind, ManifestEntry, Model, Step};
 use russet_write::alloc::{Allocator, free_space_floor};
 use russet_write::device::{Bitmap, DryRunDevice};
 use serde::Deserialize;
 
 use crate::{Damage, Fixture};
+
+fn read_fixture(volume: &Volume, id: InodeId, size: u64, path: &str) -> Result<Arc<[u8]>, String> {
+    let mut bytes = vec![0; usize::try_from(size).map_err(show)?];
+    if volume.read(id, 0, &mut bytes).map_err(show)? != bytes.len() {
+        return Err(format!("{path}: short fixture read"));
+    }
+    Ok(bytes.into())
+}
 
 pub(crate) const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/out");
 
@@ -42,6 +50,7 @@ pub(crate) struct Template {
     pub image: Arc<[u8]>,
     pub device: Base,
     pub model: Model,
+    overwrite: OnceLock<Result<Model, String>>,
     pub floor: u64,
     /// Whether `floor` stands in for the production floor, which the fixture is below.
     pub waive_floor: bool,
@@ -139,6 +148,7 @@ impl Template {
             image,
             device: Base(device),
             model,
+            overwrite: OnceLock::new(),
             floor,
             waive_floor: !matches!(fixture, Fixture::PlainCi),
             key,
@@ -148,6 +158,45 @@ impl Template {
             block_size,
             checked_blocks: nodes.into_iter().collect(),
         })
+    }
+
+    pub fn overwrite_model(&self) -> Result<&Model, String> {
+        self.overwrite
+            .get_or_init(|| {
+                let volume = volume(open(self.device.0.clone())?, self.key())?;
+                let mut model = self.model.clone();
+                model.set_step(Step::Overwrite);
+                let mut seen = BTreeSet::new();
+                let mut contents = BTreeMap::<u64, Arc<[u8]>>::new();
+                for (path, id) in model.paths() {
+                    if !seen.insert(id) {
+                        continue;
+                    }
+                    let Some(node) = model.node(id) else {
+                        continue;
+                    };
+                    let Kind::File(content) = &node.kind else {
+                        continue;
+                    };
+                    let inode = node.inode.ok_or_else(|| format!("{path}: missing inode"))?;
+                    let inode = volume.inode(InodeId(inode)).map_err(show)?;
+                    let bytes = if inode.is_compressed() {
+                        read_fixture(&volume, inode.id, content.size(), &path)?
+                    } else if let Some(bytes) = contents.get(&inode.private_id) {
+                        Arc::clone(bytes)
+                    } else {
+                        let bytes = read_fixture(&volume, inode.id, content.size(), &path)?;
+                        contents.insert(inode.private_id, Arc::clone(&bytes));
+                        bytes
+                    };
+                    model
+                        .capture_file_data(id, bytes)
+                        .map_err(|_| format!("{path}: fixture contents differ from manifest"))?;
+                }
+                Ok(model)
+            })
+            .as_ref()
+            .map_err(Clone::clone)
     }
 
     pub fn corrupt(&self, kind: Damage, seed: u64) -> Result<Base, String> {

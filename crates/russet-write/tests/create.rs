@@ -179,6 +179,244 @@ fn reopen(image: &Path) -> (Arc<Container>, Volume) {
     (container, volume)
 }
 
+/// Test the two clone layouts from the fixture against an independent byte model.
+#[test]
+fn overwrite_existing_clones_on_plain_and_encrypted_images() {
+    use russet_core::data::Mapping;
+
+    let read = |volume: &Volume, id| {
+        let mut contents = vec![0; volume.inode(id).unwrap().size as usize];
+        assert_eq!(volume.read(id, 0, &mut contents).unwrap(), contents.len());
+        contents
+    };
+    let block = |volume: &Volume, id, offset| {
+        let inode = volume.inode(id).unwrap();
+        match volume.map(inode.stream(), offset, 4096).unwrap().as_slice() {
+            [Mapping::Data { device_offset, .. }] => device_offset / 4096,
+            other => panic!("expected one data block, got {other:?}"),
+        }
+    };
+    for template in ["plain-ci", "enc-new", "enc-rolled"] {
+        let (image, _) = start(&format!("overwrite-{template}"), template);
+        let (before, v) = reopen(&image);
+        let dir = v.lookup(ROOT, b"clones").unwrap().unwrap().id;
+        let id = |name: &[u8]| v.lookup(dir, name).unwrap().unwrap().id;
+        let (peer, edited) = if template == "enc-rolled" {
+            (id(b"clone"), id(b"original"))
+        } else {
+            (id(b"original"), id(b"clone"))
+        };
+        let diverged = id(b"diverged");
+        assert_eq!(
+            v.inode(edited).unwrap().private_id,
+            v.inode(peer).unwrap().private_id
+        );
+        let source = read(&v, peer);
+        let mut expected = read(&v, edited);
+        let mut changed = read(&v, diverged);
+        assert_eq!(source, expected);
+        let touched: Vec<_> = (61440..73728)
+            .step_by(4096)
+            .map(|offset| {
+                let phys = block(&v, edited, offset);
+                let bytes = before.blocks().read(phys, 4096, "old clone data").unwrap();
+                (offset, phys, bytes)
+            })
+            .collect();
+        let retained = [57344, 73728].map(|offset| (offset, block(&v, edited, offset)));
+        let mut session = session(&image);
+        let time = now();
+
+        let patch = data(84, 8193);
+        let mut tx = begin(&session, &image);
+        ops::write(&mut session, &mut tx, &mut [], edited, 65535, &patch, time).unwrap();
+        expected[65535..65535 + patch.len()].copy_from_slice(&patch);
+        let mut staged = vec![0; expected.len()];
+        assert_eq!(
+            ops::read_staged(&session, &tx, edited, 0, &mut staged).unwrap(),
+            Some(staged.len())
+        );
+        assert_eq!(staged, expected);
+        let prepared = session.prepare(tx, time).unwrap();
+        session.commit(prepared, &[], &[]).unwrap();
+        let (after, v) = reopen(&image);
+        for (offset, phys, bytes) in touched {
+            assert_ne!(block(&v, edited, offset), phys);
+            assert_eq!(block(&v, peer, offset), phys);
+            assert_eq!(
+                &*after.blocks().read(phys, 4096, "old clone data").unwrap(),
+                &*bytes,
+            );
+        }
+        for (offset, phys) in retained {
+            assert_eq!(block(&v, edited, offset), phys);
+        }
+        assert_ne!(
+            v.inode(edited).unwrap().private_id,
+            v.inode(peer).unwrap().private_id
+        );
+        assert_eq!(read(&v, edited), expected);
+        assert_eq!(read(&v, peer), source);
+
+        let patch = data(85, 65538);
+        let mut tx = begin(&session, &image);
+        let source_stream = v.inode(peer).unwrap().private_id;
+        ops::write(&mut session, &mut tx, &mut [], peer, 0, b"S", time).unwrap();
+        ops::write(
+            &mut session,
+            &mut tx,
+            &mut [],
+            diverged,
+            65535,
+            &patch,
+            time,
+        )
+        .unwrap();
+        changed[65535..65535 + patch.len()].copy_from_slice(&patch);
+        ops::truncate(&mut session, &mut tx, &mut [], edited, 8193, time).unwrap();
+        ops::truncate(&mut session, &mut tx, &mut [], edited, 20483, time).unwrap();
+        expected.truncate(8193);
+        expected.resize(20483, 0);
+        ops::write(&mut session, &mut tx, &mut [], edited, 20483, b"tail", time).unwrap();
+        expected.extend_from_slice(b"tail");
+        let sparse_size = 225279;
+        ops::truncate(&mut session, &mut tx, &mut [], edited, sparse_size, time).unwrap();
+        expected.resize(sparse_size as usize, 0);
+        let prepared = session.prepare(tx, time).unwrap();
+        session.commit(prepared, &[], &[]).unwrap();
+
+        // Growing then shrinking a trailing hole can leave the entire extent map
+        // unchanged while the two truncates still advance the inode's generation.
+        let mut tx = begin(&session, &image);
+        ops::truncate(
+            &mut session,
+            &mut tx,
+            &mut [],
+            edited,
+            sparse_size + 4097,
+            time,
+        )
+        .unwrap();
+        ops::truncate(&mut session, &mut tx, &mut [], edited, sparse_size, time).unwrap();
+        let prepared = session.prepare(tx, time).unwrap();
+        session.commit(prepared, &[], &[]).unwrap();
+        session.close_clean().unwrap();
+        drop(session);
+        let (_, v) = reopen(&image);
+        assert_eq!(read(&v, edited), expected);
+        assert_eq!(v.inode(peer).unwrap().private_id, source_stream);
+        assert_eq!(read(&v, peer), [&b"S"[..], &source[1..]].concat());
+        assert_eq!(read(&v, diverged), changed);
+        drop(v);
+        drop(after);
+        drop(before);
+        std::fs::remove_file(&image).unwrap();
+        for temporary in [rollback_path(&image), image.with_extension("passphrase")] {
+            let _ = std::fs::remove_file(temporary);
+        }
+    }
+}
+
+/// A write across three committed blocks of a file with no clone peer, and a byte
+/// into its hole, compared block by block: every touched block maps to a fresh
+/// allocation, the old blocks keep their bytes, and untouched blocks keep their
+/// addresses.
+#[test]
+fn overwrite_copies_each_touched_committed_block() {
+    use russet_core::data::Mapping;
+
+    const BS: u64 = 4096;
+    // The physical block behind each 4 KiB block of the file, `None` for a hole.
+    let blocks = |volume: &Volume, id| -> Vec<Option<u64>> {
+        let inode = volume.inode(id).unwrap();
+        let mut out = Vec::new();
+        for mapping in volume.map(inode.stream(), 0, inode.size).unwrap() {
+            let count = mapping.len().div_ceil(BS);
+            match mapping {
+                Mapping::Hole { .. } => out.extend((0..count).map(|_| None)),
+                Mapping::Data { device_offset, .. } => {
+                    out.extend((0..count).map(|i| Some(device_offset / BS + i)));
+                }
+            }
+        }
+        out
+    };
+    for (template, path) in [
+        ("plain-ci", "files/size-1048577"),
+        ("enc-new", "sparse/8m-hole"),
+    ] {
+        let (image, _) = start(&format!("overwrite-blocks-{template}"), template);
+        let (before, v) = reopen(&image);
+        let id = path.split('/').fold(ROOT, |dir, name| {
+            v.lookup(dir, name.as_bytes()).unwrap().unwrap().id
+        });
+        let mut expected = vec![0; v.inode(id).unwrap().size as usize];
+        v.read(id, 0, &mut expected).unwrap();
+        let old = blocks(&v, id);
+        let first = old.iter().position(Option::is_some).unwrap() as u64;
+        let hole = old.iter().position(Option::is_none);
+        let (patch_at, patch) = (first * BS + 100, data(86, 2 * BS));
+        let touched = [first, first + 1, first + 2];
+        let saved: Vec<_> = touched
+            .iter()
+            .map(|&b| {
+                let phys = old[b as usize].unwrap();
+                (
+                    b,
+                    phys,
+                    before.blocks().read(phys, 4096, "old data").unwrap(),
+                )
+            })
+            .collect();
+
+        let mut session = session(&image);
+        let time = now();
+        let mut tx = begin(&session, &image);
+        ops::write(&mut session, &mut tx, &mut [], id, patch_at, &patch, time).unwrap();
+        expected[patch_at as usize..patch_at as usize + patch.len()].copy_from_slice(&patch);
+        if let Some(hole) = hole {
+            let at = hole as u64 * BS + 2048;
+            ops::write(&mut session, &mut tx, &mut [], id, at, b"h", time).unwrap();
+            expected[at as usize] = b'h';
+        }
+        let prepared = session.prepare(tx, time).unwrap();
+        session.commit(prepared, &[], &[]).unwrap();
+        session.close_clean().unwrap();
+        drop(session);
+
+        let (after, v) = reopen(&image);
+        let new = blocks(&v, id);
+        assert_eq!(new.len(), old.len());
+        let previous: std::collections::BTreeSet<_> = old.iter().flatten().collect();
+        for (b, phys, bytes) in saved {
+            let moved = new[b as usize].unwrap();
+            assert!(!previous.contains(&moved), "block {b} reused {moved}");
+            assert_eq!(
+                &*after.blocks().read(phys, 4096, "old data").unwrap(),
+                &*bytes
+            );
+        }
+        for (b, (was, now)) in old.iter().zip(&new).enumerate() {
+            let b = b as u64;
+            if touched.contains(&b) || hole == Some(b as usize) {
+                continue;
+            }
+            assert_eq!(was, now, "untouched block {b} moved");
+        }
+        if let Some(hole) = hole {
+            assert!(new[hole].is_some_and(|phys| !previous.contains(&phys)));
+        }
+        let mut contents = vec![0; expected.len()];
+        v.read(id, 0, &mut contents).unwrap();
+        assert!(contents == expected, "{path} differs after the overwrite");
+        drop((v, after, before));
+        std::fs::remove_file(&image).unwrap();
+        for temporary in [rollback_path(&image), image.with_extension("passphrase")] {
+            let _ = std::fs::remove_file(temporary);
+        }
+    }
+}
+
 /// 1,000 creations: 100 directories two levels deep, 700 files and 200 symlinks spread
 /// over them, with names in both cases, in NFC and NFD, and of every length class.
 fn batch() -> Vec<Op> {

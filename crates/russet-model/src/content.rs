@@ -2,6 +2,7 @@
 //! which its bytes are regenerated, rather than the bytes.
 
 use sha2::{Digest, Sha256};
+use std::sync::Arc;
 
 /// The bytes a write or an attribute value of `len` bytes with `seed` carries. The
 /// fuzzer, the crash tests and the macOS harness all write these, so the model can
@@ -55,6 +56,8 @@ pub enum Base {
     /// A file from a manifest, known only by its size and hash; no hash when the
     /// manifest did not know it either.
     Recorded { size: u64, sha256: Option<String> },
+    /// Verified fixture bytes, shared across independent model copies.
+    Captured { bytes: Arc<[u8]>, sha256: String },
 }
 
 /// A file's data: a base and the changes since.
@@ -76,6 +79,7 @@ impl Content {
         let base = match &self.base {
             Base::Empty => 0,
             Base::Recorded { size, .. } => *size,
+            Base::Captured { bytes, .. } => bytes.len() as u64,
         };
         self.changes
             .iter()
@@ -85,13 +89,13 @@ impl Content {
             })
     }
 
-    /// The bytes, when the model knows them: always for a created file, and for a
-    /// recorded one only while it is unchanged (then see `sha256`).
+    /// The bytes, available for a created file or a captured fixture file.
     pub fn bytes(&self) -> Option<Vec<u8>> {
-        if self.base != Base::Empty {
-            return None;
-        }
-        let mut bytes = Vec::new();
+        let mut bytes = match &self.base {
+            Base::Empty => Vec::new(),
+            Base::Captured { bytes, .. } => bytes.to_vec(),
+            Base::Recorded { .. } => return None,
+        };
         for change in &self.changes {
             match *change {
                 Change::Write { offset, len, seed } => {
@@ -113,7 +117,8 @@ impl Content {
         match &self.base {
             Base::Recorded { sha256, .. } if self.changes.is_empty() => sha256.clone(),
             Base::Recorded { .. } => None,
-            Base::Empty => self.bytes().map(|b| sha256_hex(&b)),
+            Base::Captured { sha256, .. } if self.changes.is_empty() => Some(sha256.clone()),
+            Base::Empty | Base::Captured { .. } => self.bytes().map(|b| sha256_hex(&b)),
         }
     }
 }

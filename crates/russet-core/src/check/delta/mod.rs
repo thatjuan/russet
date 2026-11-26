@@ -101,6 +101,18 @@ pub struct WrittenRange {
     pub sha256: [u8; 32],
 }
 
+/// The staged file map, with retained blocks and tweaks derived from the old view.
+#[derive(Clone, Debug)]
+pub struct FileUpdate {
+    pub inode: InodeId,
+    pub original_stream: Option<u64>,
+    pub broke_clone: bool,
+    pub stream: u64,
+    pub size: u64,
+    pub extents: Vec<crate::data::Extent>,
+    pub retained: Vec<crate::data::Extent>,
+}
+
 /// What the writer staged. Block runs are pairs of (physical start, block count).
 pub struct Expectation<'a> {
     /// All actual pre-publication writes, including data, the pool, the map and
@@ -117,6 +129,7 @@ pub(in crate::check) struct SessionExpectation<'a> {
     pub operations: &'a Expectation<'a>,
     pub previously_created: &'a BTreeSet<u64>,
     pub deleted: &'a BTreeSet<u64>,
+    pub file_updates: &'a [FileUpdate],
 }
 
 /// The mounted writer's main-queue policy. A release-enabled session supplies
@@ -191,6 +204,111 @@ pub fn delta_for_session_with_deletes(
     deleted: &BTreeSet<u64>,
     release: MainQueueRelease<'_>,
 ) -> Report {
+    delta_with_updates(
+        candidate,
+        committed,
+        expectation,
+        previously_created,
+        deleted,
+        &[],
+        release,
+    )
+}
+
+/// Also checks stream identities, extent mappings and reference changes for overwrites.
+pub fn delta_for_session_with_file_updates(
+    candidate: &Candidate,
+    committed: &Arc<Container>,
+    expectation: &Expectation<'_>,
+    previously_created: &BTreeSet<u64>,
+    deleted: &BTreeSet<u64>,
+    file_updates: &[FileUpdate],
+    release: MainQueueRelease<'_>,
+) -> Report {
+    let mut report = delta_with_updates(
+        candidate,
+        committed,
+        expectation,
+        previously_created,
+        deleted,
+        file_updates,
+        release,
+    );
+    if report.is_clean()
+        && file_updates.iter().any(|file| !file.retained.is_empty())
+        && let Err(err) = retained_data(committed, expectation.keys, file_updates)
+    {
+        report.findings.push(super::Finding {
+            invariant: Invariant::Streams,
+            block: None,
+            object: None,
+            message: err.to_string(),
+        });
+    }
+    report
+}
+
+fn retained_data(
+    committed: &Arc<Container>,
+    keys: &[(usize, crate::VolumeKey)],
+    files: &[FileUpdate],
+) -> Result<()> {
+    // Admission and the delta check allow only one volume. Find its index even
+    // when it is not in the first slot.
+    let info = committed
+        .volumes()?
+        .into_iter()
+        .next()
+        .ok_or(corrupt("committed volume", 0))?;
+    let key = keys
+        .iter()
+        .find(|(index, _)| *index == info.index)
+        .map(|(_, key)| crate::VolumeKey::from_bytes(*key.bytes()));
+    let volume = Volume::open(Arc::clone(committed), &info, key, None)?;
+    let layout = crate::data::Layout {
+        block_size: committed.block_size(),
+        device_len: committed.blocks().device_len(),
+        encrypted: info.encrypted,
+    };
+    for file in files.iter().filter(|file| !file.retained.is_empty()) {
+        let mut stream = volume.inode(file.inode)?.stream();
+        // The last partial block still has a full physical mapping. A write
+        // past its old EOF can legitimately expose padding already read as zero.
+        stream.size = stream
+            .size
+            .checked_next_multiple_of(u64::from(layout.block_size))
+            .ok_or(corrupt("committed stream size", stream.id))?;
+        for extent in &file.retained {
+            let mut want = Vec::new();
+            crate::data::map_extents(
+                std::slice::from_ref(extent),
+                stream.size,
+                extent.logical,
+                extent.len,
+                &layout,
+                &mut want,
+            )?;
+            let old = volume.map(stream, extent.logical, extent.len)?;
+            if want != old || old.iter().map(crate::data::Mapping::len).sum::<u64>() != extent.len {
+                return Err(corrupt(
+                    "retained file extent mapping or crypto offset changed",
+                    file.inode.0,
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn delta_with_updates(
+    candidate: &Candidate,
+    committed: &Container,
+    expectation: &Expectation<'_>,
+    previously_created: &BTreeSet<u64>,
+    deleted: &BTreeSet<u64>,
+    file_updates: &[FileUpdate],
+    release: MainQueueRelease<'_>,
+) -> Report {
     let mut findings = Findings::default();
     check(
         candidate,
@@ -199,6 +317,7 @@ pub fn delta_for_session_with_deletes(
             operations: expectation,
             previously_created,
             deleted,
+            file_updates,
         },
         release,
         &mut findings,

@@ -2,10 +2,12 @@
 //! operation does to it.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use russet_core::names::NameRule;
+use russet_core::ondisk::catalog::UF_COMPRESSED;
 
-use crate::content::{Change, Content, data, sha256_hex};
+use crate::content::{Base, Change, Content, data, sha256_hex};
 use crate::manifest::Header;
 use crate::names::{NAME_MAX, key};
 use crate::ops::Op;
@@ -22,7 +24,9 @@ pub enum Step {
     B,
     /// Adds unlink of regular files and symlinks, and rmdir of empty directories.
     C,
-    /// Adds overwrite, rename over any name and hard links.
+    /// Adds data updates on existing files, including clones (#84).
+    Overwrite,
+    /// Adds rename over any name and hard links.
     D,
 }
 
@@ -97,6 +101,8 @@ pub const SYMLINK_MODE: u16 = 0o755;
 pub const EMBEDDED_XATTR_MAX: u64 = 3804;
 /// The longest symlink target Linux passes on.
 const TARGET_MAX: usize = 4095;
+/// The file's data lives elsewhere, as in the writer's eligibility checks.
+const SF_DATALESS: u32 = 0x4000_0000;
 /// The largest attribute value Linux passes on.
 const XATTR_SIZE_MAX: u64 = 65536;
 
@@ -549,6 +555,22 @@ impl Model {
         }
     }
 
+    /// Supplies a fixture's initial file bytes once they match its recorded digest.
+    pub fn capture_file_data(&mut self, id: NodeId, bytes: Arc<[u8]>) -> Result<(), Errno> {
+        let Kind::File(content) = &mut self.node_mut(id)?.kind else {
+            return Err(Errno::EINVAL);
+        };
+        let sha256 = sha256_hex(&bytes);
+        if content.size() != bytes.len() as u64
+            || content.sha256().as_ref() != Some(&sha256)
+            || !content.changes.is_empty()
+        {
+            return Err(Errno::EINVAL);
+        }
+        content.base = Base::Captured { bytes, sha256 };
+        Ok(())
+    }
+
     /// Writes or truncates the file at `path`; `None` changes nothing (a write of no
     /// bytes) but is checked all the same.
     fn change_content(&mut self, path: &str, change: Option<Change>) -> Result<(), Errno> {
@@ -559,9 +581,18 @@ impl Model {
             Kind::Symlink(_) => return Err(Errno::ELOOP),
             Kind::Fifo => return Err(Errno::EINVAL),
         }
-        self.modifiable(id)?;
+        if self.step < Step::Overwrite {
+            self.modifiable(id)?;
+        }
+        let check_flags = self.step == Step::Overwrite;
         let node = self.node_mut(id)?;
+        if check_flags && node.flags & (SF_DATALESS | UF_COMPRESSED) != 0 {
+            return Err(Errno::EPERM);
+        }
         if let (Kind::File(content), Some(change)) = (&mut node.kind, change) {
+            if matches!(change, Change::Truncate(size) if size == content.size()) {
+                return Ok(());
+            }
             content.changes.push(change);
             node.decmpfs_type = None;
             node.modified();

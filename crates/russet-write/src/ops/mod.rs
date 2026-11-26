@@ -88,6 +88,8 @@ pub enum Error {
     NotFile,
     #[error("write range is too large")]
     FileTooLarge,
+    #[error("this file data layout is not supported for writes")]
+    UnsupportedFileData,
     #[error(transparent)]
     Allocation(#[from] crate::alloc::Error),
     #[error(transparent)]
@@ -115,6 +117,7 @@ impl Error {
             Error::DeleteTooLarge => libc::ENOSPC,
             Error::NotFile => libc::EISDIR,
             Error::FileTooLarge => libc::EFBIG,
+            Error::UnsupportedFileData => libc::EOPNOTSUPP,
             Error::Allocation(
                 crate::alloc::Error::NoSpace { .. }
                 | crate::alloc::Error::FreeSpaceFloor { .. }

@@ -73,6 +73,8 @@ pub struct Case {
     pub plant: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub delete: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub overwrite: bool,
     pub ops: Vec<Op>,
 }
 
@@ -97,6 +99,13 @@ const OPERATIONS: [Operation; 18] = [
     Operation::Remount,
     Operation::Open,
     Operation::Close,
+];
+const DATA_OPERATIONS: [Operation; 5] = [
+    Operation::Write,
+    Operation::Truncate,
+    Operation::Fsync,
+    Operation::Commit,
+    Operation::Remount,
 ];
 
 /// Whether a delete case's seed draws the sweep workload, which deletes most of the
@@ -206,7 +215,26 @@ impl Suite {
             damage,
             plant: false,
             delete,
+            overwrite: false,
             ops,
+        })
+    }
+
+    pub fn generate_overwrite(
+        &self,
+        seed: u64,
+        fixture: Fixture,
+        length: usize,
+    ) -> Result<Case, String> {
+        let model = self.template(fixture)?.overwrite_model()?;
+        Ok(Case {
+            seed,
+            fixture,
+            damage: None,
+            plant: false,
+            delete: false,
+            overwrite: true,
+            ops: generate_from_subset(model, seed, length, &DATA_OPERATIONS),
         })
     }
 
@@ -344,14 +372,19 @@ fn exercise(
             template.floor,
             template.waive_floor,
             russet_write::commit::Options {
-                release_session_blocks: case.delete && !damaged,
+                release_session_blocks: (case.delete || case.overwrite) && !damaged,
             },
             template.key(),
             case.delete,
+            case.overwrite,
         )
     };
     let mut writer = mount().map_err(|e| Failure::new("open", 0, e))?;
-    let mut model = template.model.clone();
+    let mut model = if case.overwrite {
+        template.overwrite_model().map_err(Failure::input)?.clone()
+    } else {
+        template.model.clone()
+    };
     if case.delete {
         model.set_step(russet_model::Step::C);
     }
@@ -576,6 +609,7 @@ pub fn apply_to_image_for_step(
             options,
             key.as_ref().map(copy),
             step >= russet_model::Step::C,
+            step >= russet_model::Step::Overwrite,
         )
     };
     let mut writer = mount()?;

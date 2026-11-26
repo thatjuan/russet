@@ -280,14 +280,14 @@ impl Writer {
             .transpose()
     }
 
-    /// Writes `data` at `offset` of file `id`, which this mount created. The data goes
-    /// to the device now; its records wait for the commit.
+    /// Writes data at the requested offset, using the current EOF when appending.
+    /// The data goes to the device now and its records wait for the commit.
     ///
     /// A write reserves, beside its data, room for what the open transaction's metadata
     /// may cost at the commit, which grows with the transaction. When that refuses the
     /// write at the floor or the main free queue's bound, the transaction is committed
     /// and the write tried once more in a new one; only then is the refusal `ENOSPC`.
-    pub fn write(&self, id: InodeId, offset: u64, data: &[u8]) -> Result<usize, Errno> {
+    pub fn write(&self, id: InodeId, offset: Option<u64>, data: &[u8]) -> Result<usize, Errno> {
         let mut state = self.lock();
         let state = &mut *state;
         let written = match state.write(id, offset, data)? {
@@ -302,7 +302,7 @@ impl Writer {
             }
             other => other,
         }
-        .map_err(op_errno)?;
+        .map_err(|err| state.data_error(err))?;
         state.touched.insert(id.0);
         self.changed(state)?;
         Ok(written)
@@ -375,7 +375,7 @@ impl Writer {
         Ok(inode)
     }
 
-    /// Changes the size, mode and times of a file made by this mount.
+    /// Resizes eligible files. Metadata-only changes still require a session inode.
     pub fn setattr(
         &self,
         id: InodeId,
@@ -385,16 +385,26 @@ impl Writer {
         let mut state = self.lock();
         let state = &mut *state;
         state.writable()?;
-        if !state.session_made(id) {
+        if !state.session_made(id) && (size.is_none() || change != AttrChange::default()) {
             return Err(Errno::EPERM);
+        }
+        let now = now();
+        if let Some(size) = size {
+            let resized = match state.resize(id, size, now)? {
+                Err(err)
+                    if refused_for_room(&err)
+                        && state.tx.as_ref().is_some_and(|tx| !tx.is_empty()) =>
+                {
+                    self.commit(state)?;
+                    self.measure_room(state);
+                    state.resize(id, size, now)?
+                }
+                other => other,
+            };
+            resized.map_err(|err| state.data_error(err))?;
         }
         state.begin()?;
         let tx = state.tx.as_mut().ok_or(Errno::EIO)?;
-        let now = now();
-        if let Some(size) = size {
-            ops::truncate(&mut state.session, tx, &mut state.staged, id, size, now)
-                .map_err(op_errno)?;
-        }
         let inode = if change == AttrChange::default() {
             inode(tx, id)?.ok_or(Errno::ENOENT)?
         } else {
@@ -524,9 +534,6 @@ impl Writer {
         let mut state = self.lock();
         if writing {
             state.writable()?;
-        }
-        if writing && !state.session_made(id) {
-            return Err(Errno::EPERM);
         }
         if state.touched.contains(&id.0)
             && let Some(tx) = &state.tx
@@ -823,11 +830,15 @@ impl State {
     fn write(
         &mut self,
         id: InodeId,
-        offset: u64,
+        offset: Option<u64>,
         data: &[u8],
     ) -> Result<Result<usize, ops::Error>, Errno> {
         self.begin()?;
         let tx = self.tx.as_mut().ok_or(Errno::EIO)?;
+        let offset = match offset {
+            Some(offset) => offset,
+            None => inode(tx, id)?.ok_or(Errno::ENOENT)?.size,
+        };
         Ok(ops::write(
             &mut self.session,
             tx,
@@ -837,6 +848,35 @@ impl State {
             data,
             now(),
         ))
+    }
+
+    fn resize(
+        &mut self,
+        id: InodeId,
+        size: u64,
+        now: u64,
+    ) -> Result<Result<(), ops::Error>, Errno> {
+        self.begin()?;
+        let tx = self.tx.as_mut().ok_or(Errno::EIO)?;
+        Ok(ops::truncate(
+            &mut self.session,
+            tx,
+            &mut self.staged,
+            id,
+            size,
+            now,
+        ))
+    }
+
+    fn data_error(&mut self, err: ops::Error) -> Errno {
+        if self.session.is_read_only() {
+            self.tx = None;
+            self.staged.clear();
+            self.touched.clear();
+            self.names.clear();
+            fail(self, format!("cannot stage file data: {err}"));
+        }
+        op_errno(err)
     }
 
     /// Begins a transaction if none is open.
