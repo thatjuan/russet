@@ -581,7 +581,15 @@ impl Model {
             Kind::Symlink(_) => return Err(Errno::ELOOP),
             Kind::Fifo => return Err(Errno::EINVAL),
         }
-        if self.step < Step::Overwrite {
+        // Step C truncates a pre-existing compressed file to zero without decoding it
+        // (#160); other changes to what existed before the mount wait for step D.
+        let compressed_to_zero = self.step >= Step::C
+            && matches!(change, Some(Change::Truncate(0)))
+            && self
+                .nodes
+                .get(&id)
+                .is_some_and(|n| n.flags & UF_COMPRESSED != 0);
+        if self.step < Step::Overwrite && !compressed_to_zero {
             self.modifiable(id)?;
         }
         let check_flags = self.step == Step::Overwrite;

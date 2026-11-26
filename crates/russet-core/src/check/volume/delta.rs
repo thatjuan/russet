@@ -244,7 +244,11 @@ pub(in crate::check) fn check(
                     && inode.private_id == file.stream
                     && (inode.mode & S_IFMT) >> 12 == DT_REG
                     && if file.size == 0 {
-                        inode.stream.is_none()
+                        // A compressed file truncated to zero keeps an empty stream, as
+                        // macOS leaves it (docs/format/census/compressed-truncate-zero-lzvn.md).
+                        inode
+                            .stream
+                            .is_none_or(|d| file.decompressed && d.size.get() == 0)
                     } else {
                         inode.stream.is_some_and(|d| d.size.get() == file.size)
                     }

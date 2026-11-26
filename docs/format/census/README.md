@@ -36,4 +36,6 @@ For every operation, macOS 26 wrote the same records and fields as macOS 27, wit
 | [compressed-append-zlib](compressed-append-zlib.md) | `append 1 byte to a/inline and a/fork, zlib-compressed` | not in the note; both rewritten as ordinary files |
 | [compressed-open-lzvn](compressed-open-lzvn.md) | `open a/inline and a/fork for writing and close them` | macOS rewrites both; russet keeps them compressed |
 | [compressed-truncate-same-lzvn](compressed-truncate-same-lzvn.md) | `truncate a/inline and a/fork to their sizes` | macOS rewrites both; russet keeps them compressed |
+| [compressed-truncate-zero-lzvn](compressed-truncate-zero-lzvn.md) | `truncate a/inline and a/fork to 0, LZVN` | the inode keeps an empty data stream and a stream-id record |
+| [compressed-truncate-zero-zlib](compressed-truncate-zero-zlib.md) | `truncate a/inline and a/fork to 0, zlib` | the inode keeps an empty data stream and a stream-id record |
 | [write-cloned](write-cloned.md) | `1 byte at offset 0 of a/clone, a clone of a/file` | no physical extent is re-counted; the new extent's owner is the inode |

@@ -89,14 +89,20 @@ impl Content {
             })
     }
 
-    /// The bytes, available for a created file or a captured fixture file.
+    /// The bytes, available for a created file, a captured fixture file, or any file
+    /// since its last truncate to zero, which no earlier byte survives.
     pub fn bytes(&self) -> Option<Vec<u8>> {
-        let mut bytes = match &self.base {
-            Base::Empty => Vec::new(),
-            Base::Captured { bytes, .. } => bytes.to_vec(),
-            Base::Recorded { .. } => return None,
+        let emptied = self
+            .changes
+            .iter()
+            .rposition(|change| matches!(change, Change::Truncate(0)));
+        let mut bytes = match (&self.base, emptied) {
+            (_, Some(_)) | (Base::Empty, None) => Vec::new(),
+            (Base::Captured { bytes, .. }, None) => bytes.to_vec(),
+            (Base::Recorded { .. }, None) => return None,
         };
-        for change in &self.changes {
+        let since = emptied.map_or(0, |at| at.saturating_add(1));
+        for change in self.changes.get(since..).unwrap_or_default() {
             match *change {
                 Change::Write { offset, len, seed } => {
                     let start = usize::try_from(offset).ok()?;
@@ -116,7 +122,7 @@ impl Content {
     pub fn sha256(&self) -> Option<String> {
         match &self.base {
             Base::Recorded { sha256, .. } if self.changes.is_empty() => sha256.clone(),
-            Base::Recorded { .. } => None,
+            Base::Recorded { .. } => self.bytes().map(|b| sha256_hex(&b)),
             Base::Captured { sha256, .. } if self.changes.is_empty() => Some(sha256.clone()),
             Base::Empty | Base::Captured { .. } => self.bytes().map(|b| sha256_hex(&b)),
         }
@@ -154,5 +160,27 @@ mod tests {
         assert_eq!(bytes[..2], data(2, 2)[..]);
         assert_eq!(bytes[4090..], data(1, 10)[..5]);
         assert!(bytes[2..4090].iter().all(|&b| b == 0));
+    }
+
+    #[test]
+    fn a_recorded_file_is_known_again_after_a_truncate_to_zero() {
+        let mut c = Content {
+            base: Base::Recorded {
+                size: 5,
+                sha256: None,
+            },
+            changes: vec![Change::Truncate(2)],
+        };
+        assert_eq!(c.sha256(), None);
+        c.changes.push(Change::Truncate(0));
+        c.changes.push(Change::Write {
+            offset: 1,
+            len: 3,
+            seed: 4,
+        });
+        let mut want = vec![0];
+        want.extend(data(4, 3));
+        assert_eq!(c.bytes(), Some(want.clone()));
+        assert_eq!(c.sha256(), Some(sha256_hex(&want)));
     }
 }

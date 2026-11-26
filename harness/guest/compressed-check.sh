@@ -1,12 +1,14 @@
 #!/bin/bash
-# compressed-check.sh <image> <expected>: the guest's half of compressed-batch.sh. Checks the
-# image with fsck.sh, mounts it read-only, and compares each file <expected> lists, one
-# "<path> <sha256> <compressed: 0 or 1>" per line, with what macOS reads and whether its
-# UF_COMPRESSED flag is set. Prints any difference and exits 1 if there is one. Detaches
-# the image, also after a failure.
+# compressed-check.sh <image> <expected> [write]: the guest's half of compressed-batch.sh.
+# Checks the image with fsck.sh, mounts it read-only, and compares each file <expected>
+# lists, one "<path> <sha256> <compressed: 0 or 1>" per line, with what macOS reads and
+# whether its UF_COMPRESSED flag is set. With `write`, macOS then mounts the volume
+# read-write, writes "written by macOS\n" to each listed file, and fsck.sh checks the
+# image again. Prints any difference and exits 1 if there is one. Detaches the image,
+# also after a failure.
 set -euo pipefail
-[[ $# -eq 2 ]] || { echo "usage: compressed-check.sh <image> <expected>" >&2; exit 2; }
-image=$1 expected=$2
+[[ $# -eq 2 || $# -eq 3 ]] || { echo "usage: compressed-check.sh <image> <expected> [write]" >&2; exit 2; }
+image=$1 expected=$2 mode=${3:-}
 here=$(cd "$(dirname "$0")" && pwd)
 
 container=$("$here/attach.sh" "$image")
@@ -29,3 +31,20 @@ for line in open(expected):
 print(f"compressed-check: {bad} of the listed files differ")
 sys.exit(1 if bad else 0)
 PY
+[[ $mode == write ]] || exit 0
+"$here/detach.sh" "$image"
+container=$("$here/attach.sh" "$image")
+mnt=$("$here/mount.sh" -w "${container}s1")
+sudo /usr/bin/python3 - "$mnt" "$expected" <<'PY'
+import os, sys
+root, expected = sys.argv[1], sys.argv[2]
+for line in open(expected):
+    with open(os.path.join(root, line.split()[0]), "wb") as f:
+        f.write(b"written by macOS\n")
+        os.fsync(f.fileno())
+PY
+"$here/detach.sh" "$image"
+container=$("$here/attach.sh" "$image")
+"$here/fsck.sh" "$container" >"$HOME/compressed-check.fsck2.txt" ||
+	{ cat "$HOME/compressed-check.fsck2.txt" >&2; exit 1; }
+echo "compressed-check: macOS wrote to every listed file and fsck_apfs passed again"

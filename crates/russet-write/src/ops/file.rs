@@ -60,7 +60,10 @@ pub fn write<D: WritableDevice + 'static>(
             return Ok(0);
         }
         let change = decompress::Change::Write { offset, bytes };
-        return converted(session, tx, created, inode, change, now).map(|()| bytes.len());
+        return converted(session, tx, created, inode, |session, tx| {
+            decompress::decompress(session, tx, inode, change, now)
+        })
+        .map(|()| bytes.len());
     }
     let mut file = take_file(tx, inode, bs)?;
     let result = if bytes.is_empty() {
@@ -97,14 +100,14 @@ pub fn truncate<D: WritableDevice + 'static>(
         if size == current {
             return Ok(());
         }
-        return converted(
-            session,
-            tx,
-            created,
-            inode,
-            decompress::Change::Resize(size),
-            now,
-        );
+        // A truncate to zero needs no decoding (#160).
+        return converted(session, tx, created, inode, |session, tx| {
+            if size == 0 {
+                decompress::empty(session, tx, inode, now)
+            } else {
+                decompress::decompress(session, tx, inode, decompress::Change::Resize(size), now)
+            }
+        });
     }
     let mut file = take_file(tx, inode, bs)?;
     let changed = size != file.size;
@@ -117,19 +120,18 @@ pub fn truncate<D: WritableDevice + 'static>(
     result
 }
 
-/// Rewrites compressed file `inode` as an ordinary one with `change` applied, on a copy
-/// of `tx` that replaces it only on success, so that a failure leaves the compressed
-/// original as it was.
+/// Rewrites compressed file `inode` as an ordinary one with `rewrite`, on a copy of `tx`
+/// that replaces it only on success, so that a failure leaves the compressed original as
+/// it was.
 fn converted<D: WritableDevice + 'static>(
     session: &mut Session<D>,
     tx: &mut Txn,
     created: &mut [Created],
     inode: InodeId,
-    change: decompress::Change<'_>,
-    now: u64,
+    rewrite: impl FnOnce(&mut Session<D>, &mut Txn) -> Result<FileData, Error>,
 ) -> Result<(), Error> {
     let mut edited = tx.clone();
-    let file = decompress::decompress(session, &mut edited, inode, change, now)?;
+    let file = rewrite(session, &mut edited)?;
     save_file(&mut edited, created, inode, file, true)?;
     *tx = edited;
     Ok(())
@@ -418,10 +420,12 @@ impl FileData {
         spans(&self.runs, start, end)
     }
 
-    /// Marks the file as rewritten from a compressed one in this transaction.
+    /// Marks the file as rewritten from a compressed one in this transaction, which had
+    /// no data stream before it.
     pub(super) fn mark_decompressed(&mut self) {
         self.decompressed = true;
         self.dirty = true;
+        self.original_stream = None;
     }
 
     fn metadata(&self, bs: u64) -> StagedData {
