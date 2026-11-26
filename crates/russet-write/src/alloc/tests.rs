@@ -683,3 +683,72 @@ fn a_main_queue_that_grows_at_its_end_keeps_its_leaves_full() {
     assert!(full.iter().skip(1).all(|&n| n >= 190), "{leaves:?}");
     assert!(*newest >= 1);
 }
+
+/// `queue_room`'s exact answer as the allocator found it before #176: the largest
+/// `extra` whose rehearsal on a copy of the queue stays a node below its limit.
+fn queue_room_by_search(a: &Allocator) -> Option<u64> {
+    let fits = |extra: u64| {
+        let (nodes, limit) = a.project_main_queue(extra).unwrap();
+        nodes + 1 < u64::from(limit)
+    };
+    if !fits(0) {
+        return None;
+    }
+    let (mut lo, mut hi) = (0u64, QUEUE_LEAF_FLOOR);
+    while fits(hi) {
+        lo = hi;
+        hi *= 2;
+    }
+    while hi - lo > 1 {
+        let mid = lo + (hi - lo) / 2;
+        if fits(mid) {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    Some(lo)
+}
+
+#[test]
+fn the_exact_queue_room_matches_a_rehearsal_on_a_copy() {
+    // Retirements of every shape, from none to past the limit: isolated blocks (ghosts),
+    // isolated two-block runs (entries with values), and the two mixed, on plain-ci's
+    // queue (limit 6) and on multi's (limit 139).
+    for (image, stride, len, counts) in [
+        (PLAIN, 2, 1, &[0u64, 1, 150, 300, 420, 600, 800][..]),
+        (PLAIN, 3, 2, &[50, 200, 280, 400][..]),
+        (PLAIN, 0, 0, &[100, 350][..]),
+        (MULTI, 2, 1, &[0, 5000][..]),
+        (MULTI, 3, 2, &[4000][..]),
+    ] {
+        for &count in counts {
+            let (_, container) = fixture(image);
+            let mut a = Allocator::load_with_floor(&container, 0).unwrap();
+            let mut hint = 5000;
+            for i in 0..count {
+                // stride 0 mixes the two shapes.
+                let (stride, len) = match (stride, i % 3) {
+                    (0, 0) => (3, 2),
+                    (0, _) => (2, 1),
+                    _ => (stride, len),
+                };
+                // The allocator refuses once the retirements reach the bound.
+                let Ok(e) = a.alloc(len, Some(hint)) else {
+                    break;
+                };
+                a.free_later(e).unwrap();
+                hint += stride;
+            }
+            let limit = u64::from(a.main_queue.reference.tree_node_limit.get());
+            let (nodes, _) = a.project_main_queue(0).unwrap();
+            let edge = a.pending_edge().unwrap().map_or(0, |e| e.nodes());
+            assert_eq!(edge, nodes, "nodes after {count} retirements of {len}");
+            assert_eq!(
+                a.exact_queue_room(limit).unwrap(),
+                queue_room_by_search(&a),
+                "room after {count} retirements of {len}"
+            );
+        }
+    }
+}

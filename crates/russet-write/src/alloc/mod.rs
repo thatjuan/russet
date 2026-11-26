@@ -112,7 +112,7 @@ pub struct Sealed {
 const QUEUE_LEAF_FLOOR: u64 = 64;
 /// `queue_room`'s answer, with the pending retirements (blocks and runs) it was for.
 type RoomAnswer = ((u64, u64), Option<u64>);
-/// Below this many entries of quick room, `queue_room` rehearses the append instead.
+/// Below this many entries of quick room, `queue_room` counts the exact room instead.
 const QUEUE_EXACT_BELOW: u64 = 4096;
 
 /// The free blocks a writable mount keeps in step A: 64 MiB or 2% of the container,
@@ -505,7 +505,9 @@ impl Allocator {
     /// The main free queue's tree after this transaction's retirements and `extra`
     /// more one-block runs that coalesce with nothing: its node count and its node
     /// limit. A queue is refused one node below its limit (`Queue::check_main_limit`).
-    /// It rehearses the append on a copy of the committed queue and changes nothing.
+    /// It rehearses the append on a copy of the committed queue and changes nothing; the
+    /// tests check `AppendEdge`'s counts against it.
+    #[cfg(test)]
     pub(crate) fn project_main_queue(&self, extra: u64) -> Result<(u64, u16), Error> {
         let mut candidate = self.main_queue_for_append()?;
         let mut runs = self.retired.clone();
@@ -523,16 +525,67 @@ impl Allocator {
         Ok((candidate.nodes(), candidate.reference.tree_node_limit.get()))
     }
 
+    #[cfg(test)]
     fn main_queue_for_append(&self) -> Result<Queue, Error> {
         Ok(self.main_queue.clone())
+    }
+
+    /// The main queue's `AppendEdge` after this transaction's retirements, which `seal`
+    /// appends after every committed entry since they carry the newest xid; `None` when
+    /// the queue has no tree and nothing to append, so no nodes.
+    fn pending_edge(&self) -> Result<Option<crate::btree::AppendEdge>, Error> {
+        let pieces: Vec<Range<u64>> = match self.session.as_deref() {
+            Some(session) => session.split_retirements(&self.retired),
+            None => self.retired.iter().collect(),
+        };
+        if pieces.is_empty() && !self.main_queue.has_tree() {
+            return Ok(None);
+        }
+        let mut edge = self.main_queue.append_edge(&self.queue_source)?;
+        for range in pieces {
+            let blocks = range.end.saturating_sub(range.start);
+            edge.push(
+                size_of::<russet_core::ondisk::spaceman::FreeQueueKey>(),
+                (blocks != 1).then_some(size_of::<u64>()),
+            )?;
+        }
+        Ok(Some(edge))
+    }
+
+    /// The exact room `queue_room` answers near the queue's limit: one-block entries
+    /// appended past this transaction's, one at a time, until the next would bring the
+    /// tree within a node of its limit. It counts nodes on the tree's right edge
+    /// (`AppendEdge`), without copying the queue.
+    fn exact_queue_room(&self, limit: u64) -> Result<Option<u64>, Error> {
+        let (start, mut edge) = match self.pending_edge()? {
+            Some(edge) => (edge.nodes(), edge),
+            None => (0, self.main_queue.append_edge(&self.queue_source)?),
+        };
+        if start.saturating_add(1) >= limit {
+            return Ok(None);
+        }
+        // A node holds at most a few hundred entries, so this bounds the count.
+        let most = limit.saturating_mul(256);
+        let mut room = 0u64;
+        while room < most {
+            edge.push(
+                size_of::<russet_core::ondisk::spaceman::FreeQueueKey>(),
+                None,
+            )?;
+            if edge.nodes().saturating_add(1) >= limit {
+                break;
+            }
+            room = room.saturating_add(1);
+        }
+        Ok(Some(room))
     }
 
     /// How many more one-block entries the main free queue takes, beyond this
     /// transaction's retirements, before its bound refuses the commit; `None` when it
     /// takes none. Far from the limit a quick bound answers: every new leaf but the
     /// newest holds at least `QUEUE_LEAF_FLOOR` entries, and new leaves may need a new
-    /// root. Near it, rehearsals on a copy of the queue find the
-    /// exact room. The answer is kept until the pending retirements change.
+    /// root. Near it, `exact_queue_room` counts the exact room on the tree's right
+    /// edge. The answer is kept until the pending retirements change.
     pub(crate) fn queue_room(&self) -> Result<Option<u64>, Error> {
         let key = (
             self.retired.block_count(),
@@ -555,30 +608,10 @@ impl Allocator {
         let quick = spare
             .saturating_mul(QUEUE_LEAF_FLOOR)
             .saturating_sub(pending_runs);
-        let fits = |extra: u64| -> Result<bool, Error> {
-            let (nodes, limit) = self.project_main_queue(extra)?;
-            Ok(nodes.saturating_add(1) < u64::from(limit))
-        };
         let room = if quick > QUEUE_EXACT_BELOW {
             Some(quick)
-        } else if !fits(0)? {
-            None
         } else {
-            // The largest count that fits: double, then halve the gap.
-            let (mut lo, mut hi) = (0u64, QUEUE_LEAF_FLOOR);
-            while fits(hi)? {
-                lo = hi;
-                hi = hi.saturating_mul(2);
-            }
-            while hi.saturating_sub(lo) > 1 {
-                let mid = lo.saturating_add(hi.saturating_sub(lo) / 2);
-                if fits(mid)? {
-                    lo = mid;
-                } else {
-                    hi = mid;
-                }
-            }
-            Some(lo)
+            self.exact_queue_room(limit)?
         };
         self.room.set(Some((key, room)));
         Ok(room)
@@ -609,16 +642,13 @@ impl Allocator {
         }
         self.main_queue.check_main_limit()?;
         if !self.retired.is_empty() {
-            // Project the coalesced retirements exactly before admitting another allocation.
-            // The committed queue is still on disk and is small relative to the container.
-            let mut candidate = self.main_queue_for_append()?;
-            candidate.append_main(
-                self.xid,
-                &self.retired,
-                &self.queue_source,
-                self.session.as_deref(),
-            )?;
-            candidate.check_main_limit()?;
+            // The coalesced retirements, counted exactly before admitting another
+            // allocation.
+            let nodes = self.pending_edge()?.map_or(0, |edge| edge.nodes());
+            let limit = self.main_queue.reference.tree_node_limit.get();
+            if add(nodes, 1)? >= u64::from(limit) {
+                return Err(Error::MainQueueLimit { nodes, limit });
+            }
         }
         self.pending_checked = true;
         Ok(())

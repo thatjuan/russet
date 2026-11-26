@@ -180,10 +180,11 @@ impl<D: WritableDevice + 'static> Writer<D> {
         Ok(result.map_err(|Refused(errno)| errno))
     }
 
-    /// `apply` without the mount's room check after the change, for building a template
-    /// in many small commits near the main queue's limit, where the check's exact
-    /// projection makes every operation slow. The caller commits often enough that the
-    /// commit's own limits are never reached.
+    /// `apply` without the mount's room check after the change, for a template that must
+    /// hold a main queue closer to its limit than a mount lets one grow: the check makes
+    /// the mount read-only when the next operation might not fit, which on `plain-ci-1g`
+    /// is at about 91 of its 116 nodes. The caller commits often enough that the commit's
+    /// own limits are never reached.
     pub fn apply_unchecked(&mut self, op: &Op) -> Result<Result<(), i32>, Broken> {
         self.committed_early = false;
         Ok(self.stage(op, false)?.map_err(|Refused(errno)| errno))

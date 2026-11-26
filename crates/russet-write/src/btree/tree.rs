@@ -884,6 +884,107 @@ impl MutTree {
     }
 }
 
+/// The last node of each level of a free queue's tree, as entry and payload counts: what
+/// appending after every key would make of it, without making it. A free queue grows
+/// only at its end, where a full node keeps its entries and a new one starts with the
+/// new entry (`MutTree::packed_split`), so the counts decide every split; a free queue's
+/// records have fixed sizes, so they decide the table too. `queue_room` and the queue
+/// bound's checks ask it how many nodes their appends take (#176).
+#[derive(Clone)]
+pub struct AppendEdge {
+    builder: NodeBuilder,
+    /// From the leaf up to the root: entries and payload bytes of each level's last node.
+    path: Vec<(usize, usize)>,
+    nodes: u64,
+}
+
+impl AppendEdge {
+    /// The tree's node count after the appends so far.
+    pub fn nodes(&self) -> u64 {
+        self.nodes
+    }
+
+    /// Appends an entry whose key sorts after every other, with a value of `val` bytes
+    /// or none, as `MutTree::insert` would.
+    pub fn push(&mut self, key: usize, val: Option<usize>) -> Result<(), Error> {
+        let mut bytes = self.builder.payload(key, val.unwrap_or(0))?;
+        let mut level = 0usize;
+        loop {
+            let root = level.saturating_add(1) == self.path.len();
+            let (count, payload) = self
+                .path
+                .get_mut(level)
+                .ok_or(Error::InvalidNode("append edge"))?;
+            let grown = (
+                count.checked_add(1).ok_or(Error::NodeFull)?,
+                payload.checked_add(bytes).ok_or(Error::NodeFull)?,
+            );
+            let height = u16::try_from(level).map_err(|_| Error::NodeFull)?;
+            let fits = |(count, payload): (usize, usize), root: bool| {
+                self.builder
+                    .used(count, payload, height, root)
+                    .is_ok_and(|used| used <= self.builder.size)
+            };
+            if fits(grown, root) {
+                *count = grown.0;
+                *payload = grown.1;
+                return Ok(());
+            }
+            // The full node keeps its entries; a new one holds the new entry, and its
+            // parent gains an index entry for it.
+            if !fits((1, bytes), false) {
+                return Err(Error::NodeFull);
+            }
+            *count = 1;
+            *payload = bytes;
+            let index = self.builder.payload(key, size_of::<u64>())?;
+            if root {
+                // The root's entries move to a new node beside the new one, under a
+                // new root over the two.
+                self.nodes = self.nodes.checked_add(2).ok_or(Error::NodeFull)?;
+                if level.saturating_add(1) >= usize::from(MAX_DEPTH) {
+                    return Err(Error::NodeFull);
+                }
+                self.path
+                    .push((2, index.checked_mul(2).ok_or(Error::NodeFull)?));
+                return Ok(());
+            }
+            self.nodes = self.nodes.checked_add(1).ok_or(Error::NodeFull)?;
+            bytes = index;
+            level = level.saturating_add(1);
+        }
+    }
+}
+
+impl MutTree {
+    /// This free queue's `AppendEdge`, staged edits included.
+    pub fn append_edge(&self) -> Result<AppendEdge, Error> {
+        if self.storage != Storage::Ephemeral || self.builder.fixed.is_none() {
+            return Err(Error::InvalidNode("only a free queue grows at its end"));
+        }
+        let mut path = Vec::new();
+        let mut id = self.root;
+        loop {
+            let node = self.node(id)?;
+            path.push((node.entries.len(), self.payload(&node)?));
+            if node.level == 0 {
+                break;
+            }
+            id = node
+                .entries
+                .last()
+                .ok_or(Error::InvalidNode("empty index node"))?
+                .child()?;
+        }
+        path.reverse();
+        Ok(AppendEdge {
+            builder: self.builder,
+            path,
+            nodes: self.info.node_count.get(),
+        })
+    }
+}
+
 /// A staged node awaiting placement. The writer assigns its new xid, object ID and
 /// child pointers, then checksums the resulting bytes.
 pub struct ChangedNode<'a> {
