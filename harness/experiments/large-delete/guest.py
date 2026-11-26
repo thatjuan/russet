@@ -9,8 +9,8 @@ macOS writes on the way. <layout> is
   fragmented   a 4.5 GiB image filled with 32 KiB files, every other one deleted, and a
                2 GiB file written into the holes, so that most of its 32 KiB pieces lie
                apart from each other
-  small        the same on a 64 MiB image with 4 KiB files, and a file of 90% of what is
-               then free: about 6,000 extents, a little more than one batch of macOS's
+  small        the same on a 128 MiB image with 4 KiB files, and a file of 60% of what is
+               then free: about 9,000 extents, two of macOS's batches
 
 The file's data is a constant byte and is synced with F_FULLFSYNC. For each case a watcher
 thread reads the newest checkpoint's xid from the backing file every 10 ms and clones the
@@ -46,7 +46,7 @@ import time
 
 MIB = 1 << 20
 # Image size and, for a fragmented layout, the size of each fill file.
-LAYOUTS = {"contiguous": ("3g", None), "fragmented": ("4608m", 32 * 1024), "small": ("64m", 4096)}
+LAYOUTS = {"contiguous": ("3g", None), "fragmented": ("4608m", 32 * 1024), "small": ("128m", 4096)}
 
 
 def sh(*args, check=True):
@@ -164,7 +164,7 @@ def prepare(run, layout):
         info.update(fill_files=n, kept=n - len(range(1, n, 2)), piece=piece_size)
         if layout == "small":
             st = os.statvfs(m.mnt)
-            file_size = st.f_bavail * st.f_frsize * 9 // 10 // 4096 * 4096
+            file_size = st.f_bavail * st.f_frsize * 6 // 10 // 4096 * 4096
     fd = os.open(os.path.join(m.mnt, "big"), os.O_WRONLY | os.O_CREAT, 0o644)
     try:
         write_all(fd, file_size)
