@@ -106,7 +106,7 @@ impl Case {
 
 /// What sequences are made of: every operation of the model, held-open descriptors
 /// included. Hard links are refused by the mount, which the model expects of step A.
-const OPERATIONS: [Operation; 19] = [
+const OPERATIONS: [Operation; 20] = [
     Operation::Create,
     Operation::Mkdir,
     Operation::Symlink,
@@ -126,6 +126,7 @@ const OPERATIONS: [Operation; 19] = [
     Operation::Open,
     Operation::Close,
     Operation::Chown,
+    Operation::Mknod,
 ];
 /// Mixed into a seed to draw a step D case's owner mode.
 const OWNER_MODE: u64 = 0x0_77e5;

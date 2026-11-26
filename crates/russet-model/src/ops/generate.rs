@@ -11,7 +11,7 @@ use russet_core::ondisk::catalog::UF_COMPRESSED;
 use crate::content::{GOLDEN, splitmix64};
 use crate::model::{Kind, Model, Node, NodeId, ROOT, Step};
 use crate::names::{other_case, other_form};
-use crate::ops::Op;
+use crate::ops::{NodeKind, Op};
 
 /// `length` operations for a volume at `step`, starting from an empty case-insensitive
 /// volume. Each is chosen against the state the ones before it reach.
@@ -52,6 +52,8 @@ pub fn generate_from_subset(
         1,
         4,
         3,
+        u64::from(d) * 3,
+        // Last, so that steps without it draw what they did before it was added.
         u64::from(d) * 3,
     ];
     for (op, weight) in PICKS.iter().zip(&mut weights) {
@@ -209,6 +211,7 @@ pub enum Operation {
     Open,
     Close,
     Chown,
+    Mknod,
 }
 
 use Operation as Pick;
@@ -216,7 +219,7 @@ use Operation as Pick;
 /// What `generate` and `generate_from` draw from: the operations every harness of the
 /// language applies, the macOS guest's included. Descriptors are left to callers that
 /// ask for them by `generate_from_subset`.
-const SHARED: [Pick; 17] = [
+const SHARED: [Pick; 18] = [
     Pick::Create,
     Pick::Mkdir,
     Pick::Symlink,
@@ -234,9 +237,10 @@ const SHARED: [Pick; 17] = [
     Pick::Commit,
     Pick::Remount,
     Pick::Chown,
+    Pick::Mknod,
 ];
 
-const PICKS: [Pick; 19] = [
+const PICKS: [Pick; 20] = [
     Pick::Create,
     Pick::Mkdir,
     Pick::Symlink,
@@ -256,6 +260,7 @@ const PICKS: [Pick; 19] = [
     Pick::Open,
     Pick::Close,
     Pick::Chown,
+    Pick::Mknod,
 ];
 
 /// Short names, likely to meet again.
@@ -316,6 +321,40 @@ impl Generator {
                 path: self.new_path(),
                 mode: 0o755,
             },
+            Pick::Mknod => {
+                let kind = *self
+                    .rng
+                    .pick(&[
+                        NodeKind::Fifo,
+                        NodeKind::Socket,
+                        NodeKind::Chardev,
+                        NodeKind::Blockdev,
+                    ])
+                    .unwrap_or(&NodeKind::Fifo);
+                let device = matches!(kind, NodeKind::Chardev | NodeKind::Blockdev);
+                // Now and then a major macOS's dev_t cannot hold.
+                let major = if device && self.rng.chance(5) {
+                    256
+                } else if device {
+                    // Never 0, 0: macOS makes such a device, but its own fsck_apfs -W
+                    // then warns of a zero device number (docs/format/census/mknod-chardev.md).
+                    1 + self.rng.below(39) as u32
+                } else {
+                    0
+                };
+                let minor = if device {
+                    *self.rng.pick(&[0, 1, 5, 255, 256, 70_000]).unwrap_or(&0)
+                } else {
+                    0
+                };
+                Op::Mknod {
+                    path: self.new_path(),
+                    kind,
+                    mode: *self.rng.pick(&[0o644, 0o600, 0o666]).unwrap_or(&0o644),
+                    major,
+                    minor,
+                }
+            }
             Pick::Symlink => {
                 let long = "t/".repeat(500);
                 let too_long = "t".repeat(4096);

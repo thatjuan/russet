@@ -69,6 +69,10 @@ ops() {
 		setxattr-replace-large replace an 8 KiB user.large on a/file with 12 KiB
 		setxattr-embedded-large replace the embedded user.x on a/file with 8 KiB
 		removexattr-large remove an 8 KiB user.large from a/file
+		mkfifo         mkfifo a/newfifo
+		mknod-chardev  mknod a/newchar c 3 2, a character device node
+		mknod-blockdev mknod a/newblock b 1 5, a block device node
+		socket         bind a Unix-domain socket at a/newsocket
 	OPS
 }
 
@@ -135,6 +139,12 @@ perform() {
 	setxattr-replace-large) sudo xattr -wx user.large "$(bytes 12288 | xxd -p | tr -d '\n')" "$m/a/file" ;;
 	setxattr-embedded-large) sudo xattr -wx user.x "$(bytes 8192 | xxd -p | tr -d '\n')" "$m/a/file" ;;
 	removexattr-large) sudo xattr -d user.large "$m/a/file" ;;
+	mkfifo) sudo mkfifo "$m/a/newfifo" ;;
+	mknod-chardev) sudo mknod "$m/a/newchar" c 3 2 ;;
+	mknod-blockdev) sudo mknod "$m/a/newblock" b 1 5 ;;
+	socket)
+		sudo /usr/bin/python3 -c 'import socket, sys; socket.socket(socket.AF_UNIX).bind(sys.argv[1])' "$m/a/newsocket"
+		;;
 	esac
 }
 

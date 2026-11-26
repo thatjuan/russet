@@ -12,7 +12,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use russet_core::{Container, FileDevice, Volume};
 use russet_write::commit::{Session, rollback_path};
-use russet_write::ops::{self, AttrChange, XattrChange};
+use russet_write::ops::{self, AttrChange, SpecialNode, XattrChange};
 
 /// Writes `<vm>/<op>/russet.img`: `before.img` with the op as russet performs it, as
 /// `harness/guest/census-op.sh` does.
@@ -65,6 +65,36 @@ fn apply(dir: &Path, op: &str) {
             "create" => ops::create(tx, &mut staged, a, b"new", 0o644, now).map(drop),
             "mkdir" => ops::mkdir(tx, &mut staged, a, b"newdir", 0o755, now).map(drop),
             "symlink" => ops::symlink(tx, &mut staged, a, b"newlink", b"file", now).map(drop),
+            // As census-op.sh makes them: modes from macOS's umask of 022, devices 3, 2
+            // and 1, 5 in macOS's encoding, major << 24 | minor.
+            "mkfifo" => ops::mknod(
+                tx,
+                &mut staged,
+                a,
+                b"newfifo",
+                SpecialNode::Fifo,
+                0o644,
+                now,
+            )
+            .map(drop),
+            "mknod-chardev" => {
+                let node = SpecialNode::CharDev(0x0300_0002);
+                ops::mknod(tx, &mut staged, a, b"newchar", node, 0o644, now).map(drop)
+            }
+            "mknod-blockdev" => {
+                let node = SpecialNode::BlockDev(0x0100_0005);
+                ops::mknod(tx, &mut staged, a, b"newblock", node, 0o644, now).map(drop)
+            }
+            "socket" => ops::mknod(
+                tx,
+                &mut staged,
+                a,
+                b"newsocket",
+                SpecialNode::Socket,
+                0o755,
+                now,
+            )
+            .map(drop),
             "compressed-append-lzvn" | "compressed-append-zlib" => {
                 compressed.iter().try_for_each(|&(id, size)| {
                     ops::write(&mut session, tx, &mut staged, id, size, b"!", now).map(drop)
@@ -123,10 +153,14 @@ fn apply(dir: &Path, op: &str) {
 }
 
 /// The census operations russet performs, as `harness/guest/census-op.sh` names them.
-const OPS: [&str; 28] = [
+const OPS: [&str; 32] = [
     "create",
     "mkdir",
     "symlink",
+    "mkfifo",
+    "mknod-chardev",
+    "mknod-blockdev",
+    "socket",
     "unlink-fifo",
     "unlink-socket",
     "unlink-chardev",

@@ -151,10 +151,18 @@ def entry(root, rel):
     st = os.lstat(path)
     kind = {
         stat.S_IFREG: "file", stat.S_IFDIR: "dir", stat.S_IFLNK: "symlink", stat.S_IFIFO: "fifo",
+        stat.S_IFSOCK: "socket", stat.S_IFCHR: "chardev", stat.S_IFBLK: "blockdev",
     }[stat.S_IFMT(st.st_mode)]
     target = os.readlink(path) if kind == "symlink" else None
     xattrs = {}
-    for name in sorted(listxattr(path)):
+    try:
+        names = listxattr(path)
+    except PermissionError:
+        # macOS refuses attributes on device nodes and sockets, which have none.
+        if kind not in ("chardev", "blockdev", "socket", "fifo"):
+            raise
+        names = []
+    for name in sorted(names):
         value = getxattr(path, name)
         if value is not None:
             xattrs[name] = {"size": len(value), "sha256": hashlib.sha256(value).hexdigest()}
@@ -181,6 +189,9 @@ def entry(root, rel):
         "xattrs": xattrs,
         "other_case": lookup(root, rel, other_case(name)),
         "other_form": lookup(root, rel, other_form(name)),
+        # A device node's major and minor numbers; no other entry has the key.
+        **({"rdev": [os.major(st.st_rdev), os.minor(st.st_rdev)]}
+           if kind in ("chardev", "blockdev") else {}),
     }
 
 

@@ -1,4 +1,5 @@
-//! The catalog operations: `create`, `mkdir` and `symlink` (step A), write-through data
+//! The catalog operations: `create`, `mkdir` and `symlink` (step A), `mknod` of FIFOs,
+//! sockets and device nodes, write-through data
 //! and its overwrite (step D), `unlink` and `rmdir` (step C), and `rename`, `link`,
 //! `setattr` and attributes on any eligible object (step D). Each writes what macOS
 //! writes for the same call, as `docs/format/census/` records it; new objects get owner
@@ -17,10 +18,10 @@ use russet_core::catalog::{DrecKey, key_header, split_key};
 use russet_core::check::Created;
 use russet_core::names::{NameRule, hash};
 use russet_core::ondisk::catalog::{
-    DT_DIR, DT_LNK, DT_REG, DrecVal, Dstream, FILE_EXTENT_LEN_MASK, INO_EXT_TYPE_DSTREAM,
-    INO_EXT_TYPE_NAME, INO_EXT_TYPE_SPARSE_BYTES, INODE_NO_RSRC_FORK, InodeVal, S_IFMT,
-    SYMLINK_EA_NAME, TYPE_DIR_REC, TYPE_INODE, TYPE_XATTR, XATTR_DATA_EMBEDDED, XField, XattrVal,
-    XfBlob,
+    DT_BLK, DT_CHR, DT_DIR, DT_FIFO, DT_LNK, DT_REG, DT_SOCK, DrecVal, Dstream,
+    FILE_EXTENT_LEN_MASK, INO_EXT_TYPE_DSTREAM, INO_EXT_TYPE_NAME, INO_EXT_TYPE_RDEV,
+    INO_EXT_TYPE_SPARSE_BYTES, INODE_NO_RSRC_FORK, InodeVal, S_IFMT, SYMLINK_EA_NAME, TYPE_DIR_REC,
+    TYPE_INODE, TYPE_XATTR, XATTR_DATA_EMBEDDED, XField, XattrVal, XfBlob,
 };
 use russet_core::{FileKind, Inode, InodeId, WritableDevice};
 use zerocopy::{FromBytes, IntoBytes};
@@ -54,6 +55,9 @@ const XATTR_MAX_EMBEDDED: usize = 3804;
 const XATTR_FILE_SYSTEM_OWNED: u16 = 0x0004;
 /// `XF_DO_NOT_COPY` on an extended field, set on every inode's name.
 const XF_DO_NOT_COPY: u8 = 0x02;
+/// The flags macOS gives a device node's `INO_EXT_TYPE_RDEV` field: `XF_SYSTEM_FIELD` and
+/// `XF_DO_NOT_COPY` (docs/format/census/mknod-chardev.md).
+const XF_RDEV: u8 = 0x22;
 /// The permission bits a mode may carry besides its type.
 const PERMISSIONS: u16 = 0o7777;
 /// A symlink's mode on macOS, whatever the caller's umask.
@@ -181,7 +185,57 @@ pub fn create(
     now: u64,
 ) -> Result<InodeId, Error> {
     let mode = (mode & PERMISSIONS) | (DT_REG << 12);
-    stage(tx, staged, parent, name, mode, None, now)
+    stage(tx, staged, parent, name, mode, Special::None, now)
+}
+
+/// What `mknod` makes. A device's number is in macOS's encoding, major << 24 | minor.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SpecialNode {
+    Fifo,
+    Socket,
+    CharDev(u32),
+    BlockDev(u32),
+}
+
+/// Stages a new FIFO, socket, or character or block device node `name` in `parent`, with
+/// permission bits `mode`.
+/// macOS 27 and 26 give each no data stream, `default_protection_class` 4 and, for a
+/// device, an `INO_EXT_TYPE_RDEV` field after the name, and count it in
+/// `num_other_fsobjects` (docs/format/census/mkfifo.md, mknod-chardev.md,
+/// mknod-blockdev.md, socket.md). Those captures are of plain volumes, so an encrypted
+/// one is refused.
+pub fn mknod(
+    tx: &mut Txn,
+    staged: &mut Vec<Created>,
+    parent: InodeId,
+    name: &[u8],
+    node: SpecialNode,
+    mode: u16,
+    now: u64,
+) -> Result<InodeId, Error> {
+    let (dt, special) = match node {
+        SpecialNode::Fifo => (DT_FIFO, Special::Node),
+        SpecialNode::Socket => (DT_SOCK, Special::Node),
+        SpecialNode::CharDev(rdev) => (DT_CHR, Special::Device(rdev)),
+        SpecialNode::BlockDev(rdev) => (DT_BLK, Special::Device(rdev)),
+    };
+    if tx.encrypted() {
+        return Err(Error::NotPermitted);
+    }
+    let mode = (mode & PERMISSIONS) | (dt << 12);
+    stage(tx, staged, parent, name, mode, special, now)
+}
+
+/// What sets a new inode apart from a file or directory, beyond its mode.
+#[derive(Clone, Copy)]
+enum Special<'a> {
+    None,
+    /// A symlink, and its target.
+    Link(&'a [u8]),
+    /// A FIFO or socket.
+    Node,
+    /// A device node, and its number in macOS's encoding.
+    Device(u32),
 }
 
 /// Stages a new empty directory `name` in `parent`, with permission bits `mode`.
@@ -194,7 +248,7 @@ pub fn mkdir(
     now: u64,
 ) -> Result<InodeId, Error> {
     let mode = (mode & PERMISSIONS) | (DT_DIR << 12);
-    stage(tx, staged, parent, name, mode, None, now)
+    stage(tx, staged, parent, name, mode, Special::None, now)
 }
 
 /// Stages a new symlink `name` in `parent` pointing at `target`, stored with a NUL in
@@ -216,7 +270,15 @@ pub fn symlink(
     if target.len() >= XATTR_MAX_EMBEDDED {
         return Err(Error::TooLong);
     }
-    stage(tx, staged, parent, name, SYMLINK_MODE, Some(target), now)
+    stage(
+        tx,
+        staged,
+        parent,
+        name,
+        SYMLINK_MODE,
+        Special::Link(target),
+        now,
+    )
 }
 
 fn stage(
@@ -225,9 +287,17 @@ fn stage(
     parent: InodeId,
     name: &[u8],
     mode: u16,
-    target: Option<&[u8]>,
+    special: Special<'_>,
     now: u64,
 ) -> Result<InodeId, Error> {
+    let target = match special {
+        Special::Link(target) => Some(target),
+        _ => None,
+    };
+    let rdev = match special {
+        Special::Device(rdev) => Some(rdev),
+        _ => None,
+    };
     let rule = tx.name_rule();
     check_name(rule, name)?;
     let parent_key = key_header(parent.0, TYPE_INODE);
@@ -256,7 +326,8 @@ fn stage(
     let count = match dt {
         DT_DIR => &mut counters.directories,
         DT_LNK => &mut counters.symlinks,
-        _ => &mut counters.files,
+        DT_REG => &mut counters.files,
+        _ => &mut counters.other_objects,
     };
     *count = count.checked_add(1).ok_or(Error::Overflow)?;
 
@@ -271,8 +342,14 @@ fn stage(
         access_time: now.into(),
         internal_flags: INODE_NO_RSRC_FORK.into(),
         nchildren_or_nlink: links.into(),
-        // macOS gives a regular file class 3 on a volume created encrypted.
-        default_protection_class: if dt == DT_REG && tx.encrypted() { 3 } else { 0 }.into(),
+        // macOS gives a regular file class 3 on a volume created encrypted, and a FIFO,
+        // socket or device node class 4.
+        default_protection_class: match special {
+            Special::Node | Special::Device(_) => 4,
+            _ if dt == DT_REG && tx.encrypted() => 3,
+            _ => 0,
+        }
+        .into(),
         write_generation_counter: 1.into(),
         bsd_flags: 0.into(),
         owner: OWNER.into(),
@@ -282,7 +359,18 @@ fn stage(
         uncompressed_size: 0.into(),
     };
     let mut value = inode.as_bytes().to_vec();
-    value.extend(name_field(name)?);
+    match rdev {
+        None => value.extend(name_field(name)?),
+        Some(rdev) => {
+            let mut named = name.to_vec();
+            named.push(0);
+            let number = rdev.to_le_bytes();
+            let mut fields = Vec::new();
+            push_field(&mut fields, INO_EXT_TYPE_NAME, XF_DO_NOT_COPY, &named);
+            push_field(&mut fields, INO_EXT_TYPE_RDEV, XF_RDEV, &number);
+            value.extend(encode_fields(fields)?);
+        }
+    }
     let catalog = tx.catalog_mut();
     catalog.insert(&key_header(id, TYPE_INODE), Some(value))?;
     let entry = DrecVal {
@@ -310,6 +398,10 @@ fn stage(
     let kind = match dt {
         DT_DIR => FileKind::Dir,
         DT_LNK => FileKind::Symlink,
+        DT_FIFO => FileKind::Fifo,
+        DT_SOCK => FileKind::Socket,
+        DT_CHR => FileKind::CharDev,
+        DT_BLK => FileKind::BlockDev,
         _ => FileKind::File,
     };
     // A parent created in this transaction is read back with its new child.
@@ -336,7 +428,7 @@ fn stage(
             ctime_ns: time,
             crtime_ns: time,
             bsd_flags: 0,
-            rdev: None,
+            rdev,
             sparse_bytes: 0,
             private_id: id,
             name: Some(name.to_vec()),

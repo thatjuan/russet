@@ -56,7 +56,7 @@ fn the_same_seed_gives_the_same_sequence() {
     let digest = russet_model::content::sha256_hex(lines(42).as_bytes());
     assert_eq!(
         digest,
-        "c3f4e00aef8c400bcfb672b12ce39bf5469fb3b2996f9acfc6ef5a7a19e3c5c4"
+        "8cf3da86d8ba2b2c4c783bbcae78724858a90b8acd5c63eceb06d501135c1150"
     );
 }
 

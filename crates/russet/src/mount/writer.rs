@@ -53,9 +53,21 @@ pub(super) static WRITE_ROOM_RETRIES: AtomicU64 = AtomicU64::new(0);
 
 /// What a creation makes.
 pub enum Kind<'a> {
-    File { mode: u16, writing: bool },
-    Dir { mode: u16 },
-    Symlink { target: &'a [u8] },
+    File {
+        mode: u16,
+        writing: bool,
+    },
+    Dir {
+        mode: u16,
+    },
+    Symlink {
+        target: &'a [u8],
+    },
+    /// A FIFO, socket or device node.
+    Node {
+        node: ops::SpecialNode,
+        mode: u16,
+    },
 }
 
 #[derive(Default)]
@@ -371,6 +383,7 @@ impl Writer {
             Kind::File { mode, .. } => ops::create(tx, staged, parent, name, mode, now),
             Kind::Dir { mode } => ops::mkdir(tx, staged, parent, name, mode, now),
             Kind::Symlink { target } => ops::symlink(tx, staged, parent, name, target, now),
+            Kind::Node { node, mode } => ops::mknod(tx, staged, parent, name, node, mode, now),
         };
         let id = made.map_err(op_errno)?;
         if state.store_owner

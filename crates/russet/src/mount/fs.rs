@@ -27,7 +27,7 @@ use fuser::{
 use log::{debug, warn};
 use russet_core::device::AlignedBuf;
 use russet_core::{DirCursor, Error, FileKind, Inode, InodeId, Volume};
-use russet_write::ops::{AttrChange, NAME_MAX, XattrChange};
+use russet_write::ops::{AttrChange, NAME_MAX, SpecialNode, XattrChange};
 use russet_write::txn::MAX_WRITE_BYTES;
 
 use super::writer::{Kind, Writer};
@@ -197,7 +197,7 @@ impl RussetFs {
             nlink: inode.nlink,
             uid,
             gid,
-            rdev: inode.rdev.unwrap_or(0),
+            rdev: inode.rdev.map_or(0, linux_dev),
             blksize: self.block_size,
             flags: 0,
         })
@@ -290,6 +290,21 @@ fn set_time(t: TimeOrNow) -> u64 {
 /// Whether an open asks to write.
 fn for_writing(flags: OpenFlags) -> bool {
     flags.0 & libc::O_ACCMODE != libc::O_RDONLY
+}
+
+/// A device number as APFS stores it (macOS's `dev_t`: major << 24 | minor) in the
+/// encoding the Linux kernel reads from a FUSE server (`new_encode_dev`).
+fn linux_dev(darwin: u32) -> u32 {
+    let (major, minor) = (darwin >> 24, darwin & 0x00ff_ffff);
+    (minor & 0xff) | (major << 8) | ((minor & !0xff) << 12)
+}
+
+/// A device number from the Linux kernel (`new_decode_dev`) in macOS's encoding, or
+/// `None` when macOS's 8-bit major or 24-bit minor cannot hold it.
+fn darwin_dev(linux: u32) -> Option<u32> {
+    let major = (linux & 0xfff00) >> 8;
+    let minor = (linux & 0xff) | ((linux >> 12) & 0xfff00);
+    (major <= 0xff && minor <= 0x00ff_ffff).then_some((major << 24) | minor)
 }
 
 /// The on-disk inode a FUSE node stands for.
@@ -888,21 +903,43 @@ impl Filesystem for RussetFs {
         }
     }
 
-    // Everything else that would change the volume is refused.
-
+    /// FIFOs, sockets and device nodes, and a regular file made with `mknod`.
     fn mknod(
         &self,
-        _: &Request,
-        _: INodeNo,
-        _: &OsStr,
-        _: u32,
-        _: u32,
-        _: u32,
+        req: &Request,
+        parent: INodeNo,
+        name: &OsStr,
+        mode: u32,
+        umask: u32,
+        rdev: u32,
         _: Owner,
         reply: ReplyEntry,
     ) {
-        reply.error(self.refused());
+        let perm = (mode & !umask & 0o7777) as u16;
+        let node = |node| Kind::Node { node, mode: perm };
+        let device = |make: fn(u32) -> SpecialNode| {
+            darwin_dev(rdev)
+                .map(|rdev| node(make(rdev)))
+                .ok_or(Errno::EINVAL)
+        };
+        let kind = match mode & libc::S_IFMT {
+            libc::S_IFREG => Ok(Kind::File {
+                mode: perm,
+                writing: false,
+            }),
+            libc::S_IFIFO => Ok(node(SpecialNode::Fifo)),
+            libc::S_IFSOCK => Ok(node(SpecialNode::Socket)),
+            libc::S_IFCHR => device(SpecialNode::CharDev),
+            libc::S_IFBLK => device(SpecialNode::BlockDev),
+            _ => Err(Errno::EPERM),
+        };
+        match kind.and_then(|kind| self.make(req, parent, name, kind)) {
+            Ok(attr) => reply.entry(&self.ttl(), &attr, Generation(0)),
+            Err(errno) => reply.error(errno),
+        }
     }
+
+    // Everything else that would change the volume is refused.
 
     fn unlink(&self, _: &Request, parent: INodeNo, name: &OsStr, reply: ReplyEmpty) {
         let result = self

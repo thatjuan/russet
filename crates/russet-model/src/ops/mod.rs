@@ -29,6 +29,17 @@ pub enum Op {
         path: String,
         target: String,
     },
+    /// `mknod` of a FIFO, a socket (as `bind` makes one), or a character or block device
+    /// node with device number `major`, `minor`.
+    Mknod {
+        path: String,
+        kind: NodeKind,
+        mode: u16,
+        #[serde(default)]
+        major: u32,
+        #[serde(default)]
+        minor: u32,
+    },
     /// `data(seed, len)` at `offset`.
     Write {
         path: String,
@@ -117,6 +128,7 @@ impl Op {
             Op::Create { path, .. }
             | Op::Mkdir { path, .. }
             | Op::Symlink { path, .. }
+            | Op::Mknod { path, .. }
             | Op::Write { path, .. }
             | Op::Truncate { path, .. }
             | Op::Setxattr { path, .. }
@@ -132,6 +144,16 @@ impl Op {
             Op::Commit | Op::Remount | Op::Close { .. } => None,
         }
     }
+}
+
+/// What `Op::Mknod` makes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum NodeKind {
+    Fifo,
+    Socket,
+    Chardev,
+    Blockdev,
 }
 
 impl std::fmt::Display for Op {

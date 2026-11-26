@@ -10,7 +10,7 @@ use russet_core::ondisk::catalog::UF_COMPRESSED;
 use crate::content::{Base, Change, Content, data, sha256_hex};
 use crate::manifest::Header;
 use crate::names::{NAME_MAX, key};
-use crate::ops::Op;
+use crate::ops::{NodeKind, Op};
 
 /// A node's identity inside the model. It is not the inode number on the volume.
 pub type NodeId = u64;
@@ -131,6 +131,11 @@ pub enum Kind {
     Dir(BTreeMap<Vec<char>, Entry>),
     Symlink(String),
     Fifo,
+    Socket,
+    /// A character device node: its major and minor numbers.
+    CharDev(u32, u32),
+    /// A block device node: its major and minor numbers.
+    BlockDev(u32, u32),
 }
 
 /// An attribute value, by size and hash.
@@ -375,6 +380,30 @@ impl Model {
         match op {
             Op::Create { path, mode } => self.make(path, Kind::File(Content::empty()), *mode),
             Op::Mkdir { path, mode } => self.make(path, Kind::Dir(BTreeMap::new()), *mode),
+            Op::Mknod {
+                path,
+                kind,
+                mode,
+                major,
+                minor,
+            } => {
+                // macOS's dev_t has an 8-bit major and a 24-bit minor; the mount refuses
+                // a device it cannot store.
+                let device = |make: fn(u32, u32) -> Kind| {
+                    if *major > 0xff || *minor > 0x00ff_ffff {
+                        Err(Errno::EINVAL)
+                    } else {
+                        Ok(make(*major, *minor))
+                    }
+                };
+                let kind = match kind {
+                    NodeKind::Fifo => Kind::Fifo,
+                    NodeKind::Socket => Kind::Socket,
+                    NodeKind::Chardev => device(Kind::CharDev)?,
+                    NodeKind::Blockdev => device(Kind::BlockDev)?,
+                };
+                self.make(path, kind, *mode)
+            }
             Op::Symlink { path, target } => {
                 // Linux copies the target in before it looks up the new path: an
                 // empty target or one of PATH_MAX bytes fails first.
@@ -645,7 +674,9 @@ impl Model {
             Kind::File(_) => {}
             Kind::Dir(_) => return Err(Errno::EISDIR),
             Kind::Symlink(_) => return Err(Errno::ELOOP),
-            Kind::Fifo => return Err(Errno::EINVAL),
+            Kind::Fifo | Kind::Socket | Kind::CharDev(..) | Kind::BlockDev(..) => {
+                return Err(Errno::EINVAL);
+            }
         }
         // Step C truncates a pre-existing compressed file to zero without decoding it
         // (#160); other changes to what existed before the mount wait for step D.

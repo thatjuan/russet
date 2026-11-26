@@ -293,7 +293,9 @@ impl ObservedInode {
             FileKind::Dir => "dir",
             FileKind::Symlink => "symlink",
             FileKind::Fifo => "fifo",
-            _ => return Some("unsupported file type"),
+            FileKind::Socket => "socket",
+            FileKind::CharDev => "chardev",
+            FileKind::BlockDev => "blockdev",
         };
         let same_time = |time: Option<i64>, actual| time.is_none_or(|t| t == actual);
         let xattrs_match = self.xattrs.len() == want.xattrs.len()
@@ -302,8 +304,13 @@ impl ObservedInode {
                     .get(name.as_bytes())
                     .is_some_and(|(size, sha256)| *size == attr.size && *sha256 == attr.sha256)
             });
+        let rdev = inode
+            .rdev
+            .map(russet_core::catalog::device_numbers)
+            .map(|(major, minor)| [major, minor]);
         let fields = [
             (kind == want.kind, "type differs"),
+            (rdev == want.rdev, "device number differs"),
             (inode.mode & 0o7777 == want.mode, "mode differs"),
             (
                 inode.uid == want.uid && inode.gid == want.gid,
@@ -401,7 +408,7 @@ impl Promise {
                     .map(|e| e.name.as_bytes().to_vec())
                     .collect(),
             ),
-            Kind::Fifo => SyncedData::Fifo,
+            Kind::Fifo | Kind::Socket | Kind::CharDev(..) | Kind::BlockDev(..) => SyncedData::Fifo,
             Kind::Symlink(_) => return None,
         };
         Some(Self {
@@ -429,7 +436,10 @@ impl Promise {
                     .filter(|name| !name.contains(&b'/'));
                 names.iter().map(Vec::as_slice).eq(children)
             }
-            (SyncedData::Fifo, FileKind::Fifo) => true,
+            (
+                SyncedData::Fifo,
+                FileKind::Fifo | FileKind::Socket | FileKind::CharDev | FileKind::BlockDev,
+            ) => true,
             _ => false,
         }
     }
