@@ -15,7 +15,8 @@
 # Every <op> acts on that baseline; `ops` lists them. Some add to it first: unlink-linked
 # gives a/file a second link, b/twin; write-cloned makes a/clone, a clone of a/file; the
 # clone transitions make a/clone and, for the last-sharer cases, remove one name; each
-# unlink of a special file makes that file, a/fifo, a/socket, a/chardev or a/blockdev.
+# unlink of a special file makes that file, a/fifo, a/socket, a/chardev or a/blockdev; each
+# compressed-* op makes a/inline and a/fork, compressed with the op's codec.
 # Commands run through sudo, since the volume's root belongs to root.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
@@ -53,6 +54,12 @@ ops() {
 		unlink-socket  rm a/socket, a Unix-domain socket
 		unlink-chardev rm a/chardev, a character device node 3, 2
 		unlink-blockdev rm a/blockdev, a block device node 1, 5
+		compressed-append-lzvn  append 1 byte to a/inline and a/fork, LZVN-compressed
+		compressed-append-zlib  append 1 byte to a/inline and a/fork, zlib-compressed
+		compressed-open-lzvn    open a/inline and a/fork for writing and close them
+		compressed-truncate-same-lzvn  truncate a/inline and a/fork to their sizes
+		compressed-truncate-zero-lzvn  truncate a/inline and a/fork to 0, LZVN
+		compressed-truncate-zero-zlib  truncate a/inline and a/fork to 0, zlib
 	OPS
 }
 
@@ -96,7 +103,45 @@ perform() {
 	rmdir) sudo rmdir "$m/a/dir" ;;
 	link) sudo ln "$m/a/file" "$m/b/hardlink" ;;
 	unlink-*) sudo rm "$m/a/${op#unlink-}" ;;
+	compressed-*)
+		sudo /usr/bin/python3 - "$op" "$m/a/inline" "$m/a/fork" <<-'PY'
+			import os, sys
+			op, paths = sys.argv[1], sys.argv[2:]
+			for path in paths:
+			    if op.startswith("compressed-append"):
+			        with open(path, "ab") as f:
+			            f.write(b"!")
+			    elif op.startswith("compressed-open"):
+			        os.close(os.open(path, os.O_RDWR))
+			    elif op.startswith("compressed-truncate-same"):
+			        os.truncate(path, os.stat(path).st_size)
+			    elif op.startswith("compressed-truncate-zero"):
+			        os.truncate(path, 0)
+		PY
+		;;
 	esac
+}
+
+# compressed <mount point> <lzvn|zlib>: a/inline, 3 KiB of text whose compressed form fits
+# in com.apple.decmpfs, and a/fork, 200 KiB of text compressed into a resource fork, made
+# with `aa extract -afsc` as the compressed fixture's are.
+compressed() {
+	local tmp
+	tmp=$(mktemp -d)
+	/usr/bin/python3 - "$tmp/src" <<-'PY'
+		import os, sys
+		os.makedirs(sys.argv[1])
+		words = [b"apfs", b"census", b"compressed", b"inline", b"fork", b"text", b"russet", b"block"]
+		for name, size in (("inline", 3072), ("fork", 204800)):
+		    out, i = bytearray(), 0
+		    while len(out) < size:
+		        out += words[(i * 7 + i // 5) % len(words)] + (b"\n" if i % 11 == 10 else b" ")
+		        i += 1
+		    open(os.path.join(sys.argv[1], name), "wb").write(out[:size])
+	PY
+	aa archive -d "$tmp/src" -o "$tmp/src.aar"
+	sudo aa extract -i "$tmp/src.aar" -d "$1/a" -afsc "$2" -afsc-all
+	rm -rf "$tmp"
 }
 
 baseline() {
@@ -118,6 +163,7 @@ baseline() {
 		;;
 	unlink-chardev) sudo mknod "$m/a/chardev" c 3 2 ;;
 	unlink-blockdev) sudo mknod "$m/a/blockdev" b 1 5 ;;
+	compressed-*) compressed "$m" "${op##*-}" ;;
 	write-clone-source | write-last-sharer | write-last-clone | truncate-clone | truncate-clone-zero | truncate-clone-grow)
 		bytes 12401 | sudo dd of="$m/a/file" bs=4096 status=none
 		sudo cp -c "$m/a/file" "$m/a/clone"

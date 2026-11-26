@@ -1,4 +1,5 @@
-//! Applies russet's own create, mkdir and symlink, and its unlink of each special file,
+//! Applies russet's own create, mkdir and symlink, its unlink of each special file and
+//! its append to compressed files,
 //! to the baselines `harness/census.sh` leaves, so that `harness/census-russet.sh` can compare russet's census of each with
 //! macOS's. Ignored unless `RUSSET_CENSUS` names the census results
 //! (`target/harness/census`).
@@ -21,6 +22,12 @@ fn apply(dir: &Path, op: &str) {
     let info = container.volumes().unwrap().remove(0);
     let volume = Volume::open(container, &info, None, None).unwrap();
     let a = volume.lookup(volume.root(), b"a").unwrap().unwrap().id;
+    // The compressed ops' files and their sizes.
+    let compressed: Vec<_> = [&b"inline"[..], b"fork"]
+        .into_iter()
+        .filter_map(|name| volume.lookup(a, name).unwrap())
+        .map(|entry| (entry.id, volume.inode(entry.id).unwrap().size))
+        .collect();
     drop(volume);
 
     let mut session = Session::open_image(&image).unwrap();
@@ -35,6 +42,11 @@ fn apply(dir: &Path, op: &str) {
         "create" => ops::create(&mut tx, &mut staged, a, b"new", 0o644, now).map(drop),
         "mkdir" => ops::mkdir(&mut tx, &mut staged, a, b"newdir", 0o755, now).map(drop),
         "symlink" => ops::symlink(&mut tx, &mut staged, a, b"newlink", b"file", now).map(drop),
+        "compressed-append-lzvn" | "compressed-append-zlib" => {
+            compressed.iter().try_for_each(|&(id, size)| {
+                ops::write(&mut session, &mut tx, &mut staged, id, size, b"!", now).map(drop)
+            })
+        }
         op => match op.strip_prefix("unlink-") {
             Some(name) => {
                 ops::unlink(&session, &mut tx, &mut staged, a, name.as_bytes(), now).map(drop)
@@ -51,7 +63,7 @@ fn apply(dir: &Path, op: &str) {
 }
 
 /// The census operations russet performs, as `harness/guest/census-op.sh` names them.
-const OPS: [&str; 7] = [
+const OPS: [&str; 9] = [
     "create",
     "mkdir",
     "symlink",
@@ -59,6 +71,8 @@ const OPS: [&str; 7] = [
     "unlink-socket",
     "unlink-chardev",
     "unlink-blockdev",
+    "compressed-append-lzvn",
+    "compressed-append-zlib",
 ];
 
 #[test]

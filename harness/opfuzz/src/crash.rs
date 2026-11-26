@@ -158,12 +158,21 @@ pub struct Recorded {
     /// Whether the writer ran with step C's deletes and queue release.
     #[serde(default)]
     pub delete: bool,
+    /// Whether it could also overwrite existing files, as step D does.
+    #[serde(default)]
+    pub overwrite: bool,
 }
 
 /// Runs `ops` on a recording copy of `template` and returns the log, cut at commits.
 /// Every errno must be the model's. With `delete` the writer deletes pre-existing
-/// entries and releases main-queue entries as step C does, and the model is step C's.
-pub(crate) fn record(template: &Template, ops: &[Op], delete: bool) -> Result<Recorded, String> {
+/// entries and releases main-queue entries as step C does, and the model is step C's;
+/// with `overwrite` too it changes existing files, and the model knows their content.
+pub(crate) fn record(
+    template: &Template,
+    ops: &[Op],
+    delete: bool,
+    overwrite: bool,
+) -> Result<Recorded, String> {
     let device = Arc::new(RecordingDevice::new(MemDevice::new(
         template.image.to_vec(),
     )));
@@ -176,12 +185,12 @@ pub(crate) fn record(template: &Template, ops: &[Op], delete: bool) -> Result<Re
         },
         template.key(),
         delete,
-        false,
+        overwrite,
     )?;
     if writer.read_only().is_some() {
         return Err("the template mounts read-only".into());
     }
-    let mut model = model_for(template, delete);
+    let mut model = model_for(template, delete, overwrite)?;
     let mut pieces = vec![(0, 0)];
     let mut cut = |device: &RecordingDevice<MemDevice>, next_op: usize| {
         let at = device.log().ops.len();
@@ -215,16 +224,21 @@ pub(crate) fn record(template: &Template, ops: &[Op], delete: bool) -> Result<Re
         log,
         pieces,
         delete,
+        overwrite,
     })
 }
 
-/// The template's model, at step C for a delete workload.
-fn model_for(template: &Template, delete: bool) -> Model {
+/// The template's model, at step C for a delete workload, and at the overwrite step with
+/// the fixture's file contents for an overwrite one.
+fn model_for(template: &Template, delete: bool, overwrite: bool) -> Result<Model, String> {
+    if overwrite {
+        return template.overwrite_model().cloned();
+    }
     let mut model = template.model.clone();
     if delete {
         model.set_step(russet_model::Step::C);
     }
-    model
+    Ok(model)
 }
 
 /// One commit's piece of a recording: its log, the image and model before it, and the
@@ -241,7 +255,7 @@ pub(crate) fn pieces<'a>(
     template: &Template,
     recorded: &'a Recorded,
 ) -> Result<Vec<Piece<'a>>, String> {
-    let mut model = model_for(template, recorded.delete);
+    let mut model = model_for(template, recorded.delete, recorded.overwrite)?;
     let mut image = template.image.to_vec();
     let mut out = Vec::new();
     for (k, &(start, first)) in recorded.pieces.iter().enumerate() {
@@ -465,7 +479,7 @@ pub(crate) fn sample_of(
         .par_iter()
         .enumerate()
         .map(|(w, ops)| -> Result<Vec<_>, String> {
-            let recorded = record(template, ops, delete)?;
+            let recorded = record(template, ops, delete, false)?;
             let mut found = Vec::new();
             for (k, piece) in pieces(template, &recorded)?.iter().enumerate() {
                 for (i, state) in russet_write::crash::states(&piece.log, &piece.image).enumerate()
@@ -508,7 +522,7 @@ pub(crate) fn sample_of(
     bin.write_all(b"RCS1").map_err(show)?;
     let mut id = 0usize;
     for (w, group) in chosen.chunk_by(|a, b| a.0 == b.0).map(|g| (g[0].0, g)) {
-        let recorded = record(template, &workloads[w], delete)?;
+        let recorded = record(template, &workloads[w], delete, false)?;
         let pieces = pieces(template, &recorded)?;
         for (k, piece) in pieces.iter().enumerate() {
             let wanted: Vec<usize> = group.iter().filter(|s| s.1 == k).map(|s| s.2).collect();
