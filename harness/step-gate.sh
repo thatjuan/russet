@@ -19,7 +19,9 @@
 # templates, plain and encrypted, in turn. The fuzzer runs half its sequences with
 # --delete on the plain fixtures and half on the encrypted ones, and the crash states
 # cover step C's vocabulary, deletes of pre-existing entries included, on gpt, plain-cs,
-# enc-new and enc-rolled. After the round trips: the macOS crash-state sample of step C's
+# enc-new and enc-rolled; each workload's log also proves the release order: writes only
+# to blocks free in the durable checkpoint before, releases from F+2, and the starting
+# checkpoint's metadata pinned (russet_write::crash::release_order). After the round trips: the macOS crash-state sample of step C's
 # workloads on gpt, pjdfstest's unlink and rmdir tests through the mount (pjdfstest.sh),
 # the delete cases (delete-batch.sh, delete-all.sh), the byte checks of delete sessions
 # (delete-session.sh: a no-change mount, .fseventsd and the writer's stamp, rollback), and
