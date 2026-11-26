@@ -10,7 +10,8 @@ use russet_core::check::{Created, WrittenRange};
 use russet_core::device::AlignedBuf;
 use russet_core::ondisk::catalog::{
     CRYPTO_SW_ID, DT_REG, Dstream, FILE_EXTENT_CRYPTO_FLAG, FILE_EXTENT_LEN_MASK, FileExtentVal,
-    INO_EXT_TYPE_DSTREAM, InodeVal, S_IFMT, TYPE_FILE_EXTENT, TYPE_INODE,
+    INO_EXT_TYPE_DSTREAM, InodeVal, PHYSICAL_EXTENT_NEW, S_IFMT, TYPE_DSTREAM_ID, TYPE_FILE_EXTENT,
+    TYPE_INODE, TYPE_PHYSICAL_EXTENT,
 };
 use russet_core::{InodeId, WritableDevice};
 use sha2::{Digest, Sha256};
@@ -22,9 +23,6 @@ use crate::txn::{self, Txn};
 
 use super::{Error, data_fields, inode_fields};
 
-const TYPE_PHYSICAL_EXTENT: u8 = 2;
-pub(super) const TYPE_DSTREAM_ID: u8 = 6;
-const PHYSICAL_EXTENT_NEW: u64 = 1 << 60;
 const INODE_IS_SPARSE: u64 = 0x0200;
 
 /// The fields reads and getattr need before the next commit. APFS's allocated
@@ -213,6 +211,7 @@ impl Run {
     }
 }
 
+#[derive(Clone)]
 pub(crate) struct FileData {
     /// Data runs only. Logical holes are derived from the gaps.
     runs: Vec<Run>,
@@ -715,48 +714,6 @@ impl FileData {
         }
         Ok(())
     }
-}
-
-pub(super) struct FileRemoval {
-    release: Vec<Extent>,
-    retire: Vec<Extent>,
-    records: BTreeMap<Vec<u8>, Vec<u8>>,
-}
-
-impl FileRemoval {
-    pub(super) fn apply(self, tx: &mut Txn, id: InodeId) -> Result<(), Error> {
-        reconcile(tx.extentref_mut(), self.records, BTreeMap::new())?;
-        tx.update_file_extents(&self.release, &self.retire)?;
-        tx.files.remove(&id);
-        Ok(())
-    }
-}
-
-pub(super) fn remove_data(tx: &Txn, id: InodeId) -> Result<FileRemoval, Error> {
-    let loaded;
-    let file = if let Some(file) = tx.files.get(&id) {
-        file
-    } else {
-        loaded = FileData::load(tx, id, tx.block_size())?;
-        &loaded
-    };
-    let (mut release, mut retire) = (Vec::new(), Vec::new());
-    for run in &file.runs {
-        let extent = Extent {
-            start: run.phys,
-            blocks: run.blocks,
-        };
-        if run.pending {
-            release.push(extent);
-        } else {
-            retire.push(extent);
-        }
-    }
-    Ok(FileRemoval {
-        release,
-        retire,
-        records: phys_records(id, &file.runs),
-    })
 }
 
 fn spans(runs: &[Run], start: u64, end: u64) -> Vec<Run> {

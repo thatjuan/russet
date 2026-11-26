@@ -159,7 +159,16 @@ fn another_write_and_its_reservation_agree_at_the_floor() {
 #[test]
 fn committing_when_another_operation_would_not_fit_never_meets_a_refused_commit() {
     // plain-cs is 40 MiB: a main-queue limit of 3, and a floor of 0 to test the queue.
-    let mut session = Session::dry_run(MemDevice::new(image("plain-cs"))).unwrap();
+    let mount = || {
+        Session::dry_run_with_options(
+            MemDevice::new(image("plain-cs")),
+            crate::commit::Options {
+                release_session_blocks: false,
+            },
+        )
+        .unwrap()
+    };
+    let mut session = mount();
     let mut rng = Rng(0x5eed);
     let mut dirs = vec![ROOT];
     let (mut commits, mut n) = (0, 0);
@@ -191,7 +200,7 @@ fn committing_when_another_operation_would_not_fit_never_meets_a_refused_commit(
 
     // Without the probe, the same operations in transactions of the same size meet a
     // refused commit, and not much later than the probe stopped.
-    let mut session = Session::dry_run(MemDevice::new(image("plain-cs"))).unwrap();
+    let mut session = mount();
     let mut rng = Rng(0x5eed);
     let mut dirs = vec![ROOT];
     let refused = (0..200).find(|&round| {

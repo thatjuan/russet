@@ -122,20 +122,21 @@ pub fn free_space_floor(container: &Container) -> u64 {
     reserve.max(container.block_count().div_ceil(50))
 }
 
-/// Free runs at mount are the only blocks this session can allocate: every
-/// block the initial checkpoint uses or queues stays allocated or queued.
+/// Only free blocks and checked queue blocks from mount may be reused.
+/// Blocks reachable from that checkpoint stay pinned.
 pub(crate) struct SessionAllocation {
     start_xid: u64,
-    initially_free: Runs,
+    reusable: Runs,
+    initially_queued: Runs,
 }
 
 impl SessionAllocation {
-    pub fn start_xid(&self) -> u64 {
-        self.start_xid
-    }
-
-    pub fn initially_free(&self, range: &Range<u64>) -> bool {
-        self.initially_free.covers(range)
+    pub fn eligible(&self, xid: u64, range: &Range<u64>) -> bool {
+        if xid <= self.start_xid {
+            self.initially_queued.covers(range)
+        } else {
+            self.reusable.covers(range)
+        }
     }
 
     /// Queue records are released whole, so separate session allocations from
@@ -144,7 +145,7 @@ impl SessionAllocation {
         let mut pieces = Vec::new();
         for range in runs.iter() {
             let mut start = range.start;
-            for free in self.initially_free.intersections(range.clone()) {
+            for free in self.reusable.intersections(range.clone()) {
                 if start < free.start {
                     pieces.push(start..free.start);
                 }
@@ -161,11 +162,13 @@ impl SessionAllocation {
 
 /// A container-wide allocator owned by the transaction. One mutable owner serializes
 /// reservations and frees for all volumes. Dropping it discards its staged changes.
+#[derive(Clone)]
 pub struct Allocator {
     xid: u64,
     first_oid: u64,
     floor: u64,
     layout: SpaceLayout,
+    chunk_geometry: ChunkGeometry,
     sm: AlignedBuf,
     main: Main,
     pool: Pool,
@@ -258,8 +261,16 @@ impl Allocator {
             fixed_and_superblocks,
             counts,
         )?;
+        let chunk_geometry = ChunkGeometry {
+            blocks_per_chunk: u64::from(head.blocks_per_chunk.get()),
+            chunks_per_cib: u64::from(head.chunks_per_cib.get()),
+        };
         let released = if let Some(session) = &session {
-            main_queue.release_session(xid, session)?
+            let mut budget = chunk_geometry.budget(pool.available_at(xid)?)?;
+            if let Some(first) = main.free.iter().next() {
+                budget.include(first.start..add(first.start, 1)?);
+            }
+            main_queue.release_session(xid, session, |range| budget.include(range))?
         } else {
             Runs::default()
         };
@@ -268,6 +279,7 @@ impl Allocator {
             first_oid,
             floor,
             layout,
+            chunk_geometry,
             sm,
             main,
             pool,
@@ -287,11 +299,16 @@ impl Allocator {
         })
     }
 
-    pub(crate) fn session_allocation(&self, start_xid: u64) -> SessionAllocation {
-        SessionAllocation {
-            start_xid,
-            initially_free: self.main.free.clone(),
+    pub(crate) fn session_allocation(&self, start_xid: u64) -> Result<SessionAllocation, Error> {
+        let mut reusable = self.main.free.clone();
+        for range in self.queued_main.iter() {
+            reusable.insert(range)?;
         }
+        Ok(SessionAllocation {
+            start_xid,
+            reusable,
+            initially_queued: self.queued_main.clone(),
+        })
     }
 
     /// The next transaction identifier supplied by the committed superblock.
@@ -306,6 +323,11 @@ impl Allocator {
 
     pub fn committed_bitmap(&self) -> &Bitmap {
         &self.main.committed
+    }
+
+    #[cfg(test)]
+    pub(crate) fn queued_at_mount(&self, block: u64) -> bool {
+        self.queued_main.contains(block)
     }
 
     pub(crate) fn owns_pending(&self, range: &Range<u64>) -> bool {
@@ -501,13 +523,7 @@ impl Allocator {
     }
 
     fn main_queue_for_append(&self) -> Result<Queue, Error> {
-        let mut queue = self.queue_source.load(self.main_queue.reference)?;
-        if let Some(session) = &self.session
-            && !self.released.is_empty()
-        {
-            queue.release_session(self.xid, session)?;
-        }
-        Ok(queue)
+        Ok(self.main_queue.clone())
     }
 
     /// How many more one-block entries the main free queue takes, beyond this
@@ -620,6 +636,20 @@ impl Allocator {
                 floor: self.floor,
             });
         }
+        if let Some(session) = &self.session {
+            let mut budget = self
+                .chunk_geometry
+                .budget(self.pool.available_at(self.xid)?)?;
+            for range in self.taken.iter() {
+                if !budget.include(range) {
+                    return Err(Error::PoolExhausted);
+                }
+            }
+            self.main_queue = self.queue_source.load(self.main_queue.reference)?;
+            self.released = self
+                .main_queue
+                .release_session(self.xid, session, |range| budget.include(range))?;
+        }
         self.main_queue.append_main(
             self.xid,
             &self.retired,
@@ -682,6 +712,61 @@ impl Allocator {
             free_blocks: free_count,
             next_oid,
         })
+    }
+}
+
+#[derive(Clone, Copy)]
+struct ChunkGeometry {
+    blocks_per_chunk: u64,
+    chunks_per_cib: u64,
+}
+
+impl ChunkGeometry {
+    fn budget(self, remaining: u64) -> Result<ChunkBudget, Error> {
+        if self.blocks_per_chunk == 0 || self.chunks_per_cib == 0 {
+            return Err(Error::Corrupt("zero chunk geometry"));
+        }
+        Ok(ChunkBudget {
+            geometry: self,
+            chunks: BTreeSet::new(),
+            cibs: BTreeSet::new(),
+            remaining,
+        })
+    }
+}
+
+/// One pool block for each changed bitmap and one for each changed chunk-info block.
+/// Admissions stop at the first eligible whole extent that would exceed that budget.
+struct ChunkBudget {
+    geometry: ChunkGeometry,
+    chunks: BTreeSet<u64>,
+    cibs: BTreeSet<u64>,
+    remaining: u64,
+}
+
+impl ChunkBudget {
+    fn include(&mut self, range: Range<u64>) -> bool {
+        let start = range
+            .start
+            .checked_div(self.geometry.blocks_per_chunk)
+            .unwrap_or_default();
+        let end = range
+            .end
+            .saturating_sub(1)
+            .checked_div(self.geometry.blocks_per_chunk)
+            .unwrap_or_default();
+        for chunk in start..=end {
+            let cib = chunk
+                .checked_div(self.geometry.chunks_per_cib)
+                .unwrap_or_default();
+            let cost = u64::from(self.chunks.insert(chunk))
+                .saturating_add(u64::from(self.cibs.insert(cib)));
+            let Some(remaining) = self.remaining.checked_sub(cost) else {
+                return false;
+            };
+            self.remaining = remaining;
+        }
+        true
     }
 }
 

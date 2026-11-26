@@ -33,6 +33,7 @@ impl Freed {
     }
 }
 
+#[derive(Clone)]
 pub(super) struct QueueSource {
     blocks: Blocks,
     mappings: BTreeMap<u64, u64>,
@@ -163,6 +164,7 @@ impl QueueSource {
     }
 }
 
+#[derive(Clone)]
 pub(super) struct Queue {
     pub reference: SpacemanFreeQueue,
     tree: Option<MutTree>,
@@ -259,12 +261,12 @@ impl Queue {
         Ok(())
     }
 
-    /// Removes eligible entries in key order, skipping entries that were
-    /// already queued or allocated when this session began.
+    /// Removes the oldest eligible entries while their changed bitmaps fit.
     pub fn release_session(
         &mut self,
         xid: u64,
         session: &SessionAllocation,
+        mut fits: impl FnMut(Range<u64>) -> bool,
     ) -> Result<Runs, Error> {
         let mut released = Runs::default();
         let mut kept = VecDeque::new();
@@ -278,7 +280,12 @@ impl Queue {
                 .extent
                 .range()
                 .ok_or(Error::Corrupt("empty or overflowing main-queue extent"))?;
-            if entry.xid > session.start_xid && session.initially_free.covers(&range) {
+            if session.eligible(entry.xid, &range) {
+                if !fits(range.clone()) {
+                    kept.push_back(entry);
+                    kept.append(&mut self.entries);
+                    break;
+                }
                 self.remove(entry)?;
                 released.insert(range)?;
             } else {

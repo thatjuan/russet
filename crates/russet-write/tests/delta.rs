@@ -554,6 +554,34 @@ fn faults_stop_publication_and_keep_the_old_checkpoint_readable() {
         "staged data",
     );
 
+    let expected = [
+        (1u64 << 60 | 1).to_le_bytes().as_slice(),
+        staged.created.inode.id.0.to_le_bytes().as_slice(),
+        1u32.to_le_bytes().as_slice(),
+    ]
+    .concat();
+    let extent_leaf = staged.block(|header, at| {
+        header.subtype.get() == 0x0f && read(at).windows(expected.len()).any(|w| w == expected)
+    });
+    let original = read(extent_leaf);
+    staged.disk.change(
+        extent_leaf,
+        |bytes| {
+            let value = bytes
+                .windows(expected.len())
+                .position(|w| w == expected)
+                .unwrap();
+            bytes[value + 16..value + 20].copy_from_slice(&2u32.to_le_bytes());
+        },
+        true,
+    );
+    rejects(
+        staged.run(),
+        Invariant::Allocation,
+        "file extent references",
+    );
+    staged.disk.put(extent_leaf, &original);
+
     let (old_spaceman, _) = staged.committed.space_manager_object().unwrap();
     rejects(
         fault(old_spaceman, false, |bytes| bytes[2048] ^= 1),

@@ -26,9 +26,10 @@ use crate::eligibility::{may_create_in, may_modify, name_ok};
 use crate::txn::Txn;
 
 mod attr;
+mod delete_data;
 mod names;
 pub use names::{
-    Rename, RenameOptions, lookup_entry, reap_unlinked, rename, rmdir, unlink, unlink_open,
+    Rename, RenameOptions, Unlink, lookup_entry, reap_unlinked, rename, rmdir, unlink, unlink_open,
 };
 mod xattr;
 pub use attr::{AttrChange, setattr};
@@ -63,6 +64,8 @@ pub enum Error {
     TooLong,
     #[error("the name is empty, `.` or `..`, or holds '/' or NUL, or the target holds NUL")]
     Invalid,
+    #[error("the removal cannot fit in one checkpoint")]
+    DeleteTooLarge,
     #[error("the object may not be changed by this version")]
     NotPermitted,
     #[error("the parent is not a directory")]
@@ -109,6 +112,7 @@ impl Error {
             Error::NotEmpty => libc::ENOTEMPTY,
             Error::NoAttribute => libc::ENODATA,
             Error::AttributeTooLarge => libc::E2BIG,
+            Error::DeleteTooLarge => libc::ENOSPC,
             Error::NotFile => libc::EISDIR,
             Error::FileTooLarge => libc::EFBIG,
             Error::Allocation(
@@ -130,14 +134,22 @@ fn require_created<D: WritableDevice + 'static>(
     staged: &[Created],
     id: InodeId,
 ) -> Result<(), Error> {
+    require_current(session, tx)?;
+    if !session.was_created(id) && !staged.iter().any(|c| c.inode.id == id) {
+        return Err(Error::NotPermitted);
+    }
+    Ok(())
+}
+
+fn require_current<D: WritableDevice + 'static>(
+    session: &crate::commit::Session<D>,
+    tx: &Txn,
+) -> Result<(), Error> {
     if session.is_read_only() {
         return Err(crate::commit::Error::ReadOnly.into());
     }
     if tx.xid() != session.committed().superblock().next_xid.get() {
         return Err(crate::commit::Error::Invalid("stale catalog transaction").into());
-    }
-    if !session.was_created(id) && !staged.iter().any(|c| c.inode.id == id) {
-        return Err(Error::NotPermitted);
     }
     Ok(())
 }

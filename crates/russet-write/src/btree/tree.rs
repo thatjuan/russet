@@ -1,5 +1,6 @@
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use russet_core::btree::{KeyCmp, MAX_DEPTH, Node};
 use russet_core::device::{AlignedBuf, Blocks};
@@ -40,13 +41,14 @@ pub struct NodeLocation {
 /// In-memory changes above a committed tree. Loading reads the tree once to check
 /// its shape and count its leaf key/value lengths. It retains the decoded nodes as
 /// read-only backing. Edits copy the entries of only the nodes on the affected path.
+#[derive(Clone)]
 pub struct MutTree {
-    committed: BTreeMap<u64, Node>,
+    committed: Arc<BTreeMap<u64, Node>>,
     changed: BTreeMap<NodeId, TreeNode>,
     removed: BTreeSet<u64>,
     root: NodeId,
     next_id: u64,
-    cmp: Box<KeyCmp>,
+    cmp: Arc<KeyCmp>,
     builder: NodeBuilder,
     object: ObjHeader,
     storage: Storage,
@@ -55,6 +57,7 @@ pub struct MutTree {
     undo: Option<Undo>,
 }
 
+#[derive(Clone)]
 struct Undo {
     changed: BTreeMap<NodeId, Option<TreeNode>>,
     removed: Vec<u64>,
@@ -96,12 +99,12 @@ impl MutTree {
             _ => return Err(Error::Layout("object storage type")),
         };
         let mut tree = Self {
-            committed: BTreeMap::new(),
+            committed: Arc::default(),
             changed: BTreeMap::new(),
             removed: BTreeSet::new(),
             root: NodeId::Existing(root),
             next_id: 0,
-            cmp: Box::new(cmp),
+            cmp: Arc::new(cmp),
             undo: None,
             builder,
             object,
@@ -109,6 +112,7 @@ impl MutTree {
             info,
             lengths: LengthCounts::default(),
         };
+        let mut committed = BTreeMap::new();
         let mut pending = vec![(root, root_node.level(), None)];
         let mut first = Some(root_node);
         let mut last_leaf_key: Option<Vec<u8>> = None;
@@ -149,15 +153,15 @@ impl MutTree {
                     pending.push((child, child_level, Some(key_at(&node, i)?.to_vec())));
                 }
             }
-            if tree.committed.insert(oid, node).is_some() {
+            if committed.insert(oid, node).is_some() {
                 return Err(Error::InvalidNode("repeated child"));
             }
         }
-        if keys != tree.info.key_count.get()
-            || tree.committed.len() as u64 != tree.info.node_count.get()
+        if keys != tree.info.key_count.get() || committed.len() as u64 != tree.info.node_count.get()
         {
             return Err(Error::InvalidNode("root key or node count"));
         }
+        tree.committed = Arc::new(committed);
         tree.lengths.set_maxima(&mut tree.info);
         Ok(tree)
     }
@@ -263,6 +267,24 @@ impl MutTree {
                 .get(self.branch(&node, key))
                 .ok_or(Error::InvalidNode("missing branch"))?
                 .child()?;
+        }
+    }
+
+    /// The last leaf record whose key is at most `key`.
+    pub(crate) fn at_or_before(&self, key: &[u8]) -> Result<Option<Record>, Error> {
+        let mut id = self.root;
+        loop {
+            let node = self.node(id)?;
+            let end = node
+                .entries
+                .partition_point(|e| (self.cmp)(&e.key, key) != Ordering::Greater);
+            let Some(entry) = end.checked_sub(1).and_then(|i| node.entries.get(i)) else {
+                return Ok(None);
+            };
+            if node.level == 0 {
+                return entry.record().map(Some);
+            }
+            id = entry.child()?;
         }
     }
 

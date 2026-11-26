@@ -71,6 +71,8 @@ pub struct Case {
     pub damage: Option<Damage>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub plant: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub delete: bool,
     pub ops: Vec<Op>,
 }
 
@@ -161,6 +163,7 @@ impl Suite {
         fixture: Fixture,
         length: usize,
         damage: bool,
+        delete: bool,
     ) -> Result<Case, String> {
         let (fixture, damage) = if damage {
             // Half flip an allocated block, the only damage admission may miss, so
@@ -178,12 +181,17 @@ impl Suite {
             (fixture, None)
         };
         let template = self.template(fixture)?;
-        let ops = generate_from_subset(&template.model, seed, length, &OPERATIONS);
+        let mut model = template.model.clone();
+        if delete {
+            model.set_step(russet_model::Step::C);
+        }
+        let ops = generate_from_subset(&model, seed, length, &OPERATIONS);
         Ok(Case {
             seed,
             fixture,
             damage,
             plant: false,
+            delete,
             ops,
         })
     }
@@ -317,15 +325,23 @@ fn exercise(
     damaged: bool,
 ) -> Result<bool, Failure> {
     let mount = || {
-        Writer::mount(
+        Writer::mount_with_options(
             disk.clone(),
             template.floor,
             template.waive_floor,
+            russet_write::commit::Options {
+                release_session_blocks: case.delete && !damaged,
+            },
             template.key(),
+            case.delete,
         )
     };
     let mut writer = mount().map_err(|e| Failure::new("open", 0, e))?;
-    let mut reference = Reference::new(template.model.clone());
+    let mut model = template.model.clone();
+    if case.delete {
+        model.set_step(russet_model::Step::C);
+    }
+    let mut reference = Reference::new(model);
     notice_read_only(&writer, &mut reference, disk, template.floor, 0, damaged)?;
     for (at, op) in case.ops.iter().enumerate() {
         if let Op::Write { len, offset, .. } = op
@@ -503,15 +519,16 @@ pub type Applied = Vec<(Op, Result<(), i32>)>;
 /// the same operations stays in step. A volume eligibility refuses for anything but
 /// room is an error.
 pub fn apply_to_image(image: &std::path::Path, ops: &[Op]) -> Result<Applied, String> {
-    apply_to_image_with_release(image, ops, false, None)
+    apply_to_image_for_step(image, ops, true, russet_model::Step::C, None)
 }
 
-/// Like `apply_to_image`, with optional session-allocated main-queue release, and the
-/// passphrase that unlocks an encrypted volume.
-pub fn apply_to_image_with_release(
+/// Like `apply_to_image`, with the selected step, session-allocated main-queue
+/// release policy, and the passphrase that unlocks an encrypted volume.
+pub fn apply_to_image_for_step(
     image: &std::path::Path,
     ops: &[Op],
     release_session_blocks: bool,
+    step: russet_model::Step,
     passphrase: Option<&str>,
 ) -> Result<Applied, String> {
     if !image.metadata().map_err(show)?.is_file() {
@@ -544,6 +561,7 @@ pub fn apply_to_image_with_release(
             false,
             options,
             key.as_ref().map(copy),
+            step >= russet_model::Step::C,
         )
     };
     let mut writer = mount()?;

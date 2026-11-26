@@ -36,6 +36,9 @@ enum Command {
         encrypted: bool,
         #[arg(long)]
         damaged: bool,
+        /// Generate pre-existing unlink and rmdir operations (Step C).
+        #[arg(long)]
+        delete: bool,
         #[arg(long)]
         plant: bool,
         #[arg(long, default_value_t = default_threads())]
@@ -162,6 +165,7 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
             fixture,
             encrypted,
             damaged,
+            delete,
             plant,
             threads,
             out,
@@ -185,7 +189,7 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
                 (0..sequences).into_par_iter().find_map_first(|index| {
                     let seed = seed.wrapping_add(index);
                     let fixture = fixture.unwrap_or(cycle[(seed % cycle.len() as u64) as usize]);
-                    let mut case = match suite.generate(seed, fixture, length, damaged) {
+                    let mut case = match suite.generate(seed, fixture, length, damaged, delete) {
                         Ok(case) => case,
                         Err(e) => return Some(Err(e)),
                     };

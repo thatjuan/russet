@@ -10,6 +10,10 @@ pub const OBJ_ID_MASK: u64 = 0x0fff_ffff_ffff_ffff;
 pub const OBJ_TYPE_SHIFT: u32 = 60;
 
 // Record types (`j_obj_types`).
+pub const TYPE_PHYSICAL_EXTENT: u8 = 2;
+pub const TYPE_DSTREAM_ID: u8 = 6;
+pub const TYPE_DIR_STATS: u8 = 10;
+pub const TYPE_SIBLING_MAP: u8 = 12;
 pub const TYPE_INODE: u8 = 3;
 /// A crypto-state record; a one-key volume has one, id `CRYPTO_SW_ID`, which the writer
 /// never changes.
@@ -42,6 +46,8 @@ pub const DT_SOCK: u16 = 12;
 pub const S_IFMT: u16 = 0o170000;
 
 // Inode extended-field types (`INO_EXT_TYPE_*`).
+pub const DREC_EXT_TYPE_SIBLING_ID: u8 = 1;
+pub const INO_EXT_TYPE_DIR_STATS_KEY: u8 = 10;
 pub const INO_EXT_TYPE_NAME: u8 = 4;
 pub const INO_EXT_TYPE_DSTREAM: u8 = 8;
 pub const INO_EXT_TYPE_SPARSE_BYTES: u8 = 13;
@@ -140,6 +146,18 @@ pub struct FileExtentVal {
     /// plaintext.
     pub crypto_id: U64,
 }
+
+/// An allocated range in the physical extent-reference tree.
+#[derive(FromBytes, IntoBytes, KnownLayout, Immutable, Unaligned, Clone, Copy)]
+#[repr(C)]
+pub struct PhysicalExtentVal {
+    pub len_and_kind: U64,
+    pub owning_obj_id: U64,
+    pub refcnt: U32,
+}
+
+pub const PHYSICAL_EXTENT_LEN_MASK: u64 = 0x0fff_ffff_ffff_ffff;
+pub const PHYSICAL_EXTENT_NEW: u64 = 1 << 60;
 
 /// A sealed volume's file-extent tree key (`fext_tree_key_t`).
 #[derive(FromBytes, IntoBytes, KnownLayout, Immutable, Unaligned, Clone, Copy, Debug)]

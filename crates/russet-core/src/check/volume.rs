@@ -16,11 +16,12 @@ use crate::crypto::VolumeKey;
 use crate::crypto::unlock::volume_keybag_location;
 use crate::names::{NameRule, hash};
 use crate::ondisk::catalog::{
-    DREC_TYPE_MASK, DT_DIR, DT_REG, DrecVal, Dstream, FILE_EXTENT_CRYPTO_FLAG,
-    FILE_EXTENT_LEN_MASK, FileExtentVal, INO_EXT_TYPE_DSTREAM, INO_EXT_TYPE_NAME,
-    INODE_NO_RSRC_FORK, InodeVal, PRIV_DIR_INO_NUM, RESOURCE_FORK_EA_NAME, ROOT_DIR_INO_NUM,
-    S_IFMT, TYPE_DIR_REC, TYPE_FILE_EXTENT, TYPE_INODE, TYPE_SIBLING_LINK, TYPE_SNAP_NAME,
-    TYPE_XATTR, XATTR_DATA_EMBEDDED, XATTR_DATA_STREAM, XField, XattrDstream, XattrVal, XfBlob,
+    DREC_EXT_TYPE_SIBLING_ID, DREC_TYPE_MASK, DT_DIR, DT_REG, DrecVal, Dstream,
+    FILE_EXTENT_CRYPTO_FLAG, FILE_EXTENT_LEN_MASK, FileExtentVal, INO_EXT_TYPE_DSTREAM,
+    INO_EXT_TYPE_NAME, INODE_NO_RSRC_FORK, InodeVal, PRIV_DIR_INO_NUM, RESOURCE_FORK_EA_NAME,
+    ROOT_DIR_INO_NUM, S_IFMT, TYPE_DIR_REC, TYPE_DIR_STATS, TYPE_DSTREAM_ID, TYPE_FILE_EXTENT,
+    TYPE_INODE, TYPE_SIBLING_LINK, TYPE_SIBLING_MAP, TYPE_SNAP_NAME, TYPE_XATTR,
+    XATTR_DATA_EMBEDDED, XATTR_DATA_STREAM, XField, XattrDstream, XattrVal, XfBlob,
 };
 use crate::ondisk::object::OBJ_STORAGE_MASK;
 use crate::ondisk::omap::VAL_ENCRYPTED;
@@ -33,18 +34,13 @@ use super::{Findings, Invariant, OmapRecord, Owner, Ref, live_mappings, omap_obj
 
 // Record types the reader does not need (`j_obj_types`), and tree subtypes.
 const TYPE_EXTENT: u8 = 2;
-const TYPE_DSTREAM_ID: u8 = 6;
 const TYPE_CRYPTO_STATE: u8 = 7;
-const TYPE_DIR_STATS: u8 = 10;
-const TYPE_SIBLING_MAP: u8 = 12;
 const TYPE_FILE_INFO: u8 = 13;
 const SUBTYPE_FSTREE: u32 = 0x0e;
 const SUBTYPE_BLOCKREFTREE: u32 = 0x0f;
 const SUBTYPE_SNAPMETATREE: u32 = 0x10;
 /// A root's parent.
 const ROOT_PARENT: u64 = 1;
-/// The directory-entry extended field naming its sibling link.
-const DREC_EXT_TYPE_SIBLING_ID: u8 = 1;
 /// Attribute flags: stream, embedded, owned by the file system, and 0x10, which macOS
 /// sets on an attribute stored as a stream (docs/format/census/setxattr-large.md).
 const XATTR_FLAGS_SEEN: u16 = 0x0001 | 0x0002 | 0x0004 | 0x0010;

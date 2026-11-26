@@ -105,32 +105,44 @@ impl Allocation {
 
         let new_entries = candidate.main_queue.iter().filter(|e| e.xid == new.xid());
         let retired = merge(new_entries.map(|e| (e.start, e.len)));
-        let eligible = |entry: &&space::QueueEntry| match release {
-            MainQueueRelease::Disabled => false,
-            MainQueueRelease::Session {
-                start_xid,
-                initially_free,
-            } => {
-                entry.xid > start_xid
-                    && new.xid().saturating_sub(entry.xid) >= 2
-                    && entry
-                        .start
-                        .checked_add(entry.len)
-                        .is_some_and(|end| initially_free(entry.start..end))
-            }
+        let eligible = |entry: &space::QueueEntry| {
+            new.xid().saturating_sub(entry.xid) >= 2
+                && entry.start.checked_add(entry.len).is_some_and(|end| {
+                    let range = entry.start..end;
+                    match release {
+                        MainQueueRelease::Disabled => false,
+                        MainQueueRelease::Session {
+                            start_xid,
+                            initially_free,
+                        } => entry.xid > start_xid && initially_free(range),
+                        MainQueueRelease::Mount { eligible } => eligible(entry.xid, range),
+                    }
+                })
         };
-        let released = merge(
-            previous
-                .main_queue
-                .iter()
-                .filter(eligible)
-                .map(|e| (e.start, e.len)),
-        );
-        if !candidate
+        let mut remaining = candidate
             .main_queue
             .iter()
             .filter(|e| e.xid != new.xid())
-            .eq(previous.main_queue.iter().filter(|e| !eligible(e)))
+            .peekable();
+        let mut released = Vec::new();
+        let mut kept_eligible = false;
+        let mut valid = true;
+        for entry in &previous.main_queue {
+            let eligible = eligible(entry);
+            if remaining.next_if_eq(&entry).is_some() {
+                valid &= !eligible || matches!(release, MainQueueRelease::Mount { .. });
+                kept_eligible |= eligible;
+            } else {
+                let allowed = eligible && !kept_eligible;
+                valid &= allowed;
+                if allowed {
+                    released.push((entry.start, entry.len));
+                }
+            }
+        }
+        let released = merge(released);
+        if !valid
+            || remaining.next().is_some()
             || candidate.main_queue.iter().any(|e| {
                 e.len == 0
                     || e.start

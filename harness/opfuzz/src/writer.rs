@@ -49,6 +49,7 @@ pub(crate) struct Writer<D> {
     unlinked: BTreeSet<InodeId>,
     /// Whether the last operation committed early, for room.
     committed_early: bool,
+    delete: bool,
 }
 
 /// A failure of the writer itself, rather than an errno to compare.
@@ -65,7 +66,16 @@ impl<D: WritableDevice + 'static> Writer<D> {
         waive_floor: bool,
         key: Option<VolumeKey>,
     ) -> Result<Self, String> {
-        Self::mount_with_options(disk, floor, waive_floor, commit::Options::default(), key)
+        Self::mount_with_options(
+            disk,
+            floor,
+            waive_floor,
+            commit::Options {
+                release_session_blocks: false,
+            },
+            key,
+            false,
+        )
     }
 
     /// `mount` with the session's policy; `key` is an encrypted volume's key.
@@ -75,6 +85,7 @@ impl<D: WritableDevice + 'static> Writer<D> {
         waive_floor: bool,
         options: commit::Options,
         key: Option<VolumeKey>,
+        delete: bool,
     ) -> Result<Self, String> {
         let container = open(disk.clone())?;
         let infos = container.volumes().map_err(show)?;
@@ -119,6 +130,7 @@ impl<D: WritableDevice + 'static> Writer<D> {
             open: HashMap::new(),
             unlinked: BTreeSet::new(),
             committed_early: false,
+            delete,
         };
         if writer.read_only.is_none() {
             writer.measure_room()?;
@@ -335,9 +347,14 @@ impl<D: WritableDevice + 'static> Writer<D> {
                 if found.kind == FileKind::Dir {
                     return Err(libc::EISDIR.into());
                 }
+                if !self.delete && !made(found.id, staged) {
+                    return Err(libc::EPERM.into());
+                }
                 if self.open.contains_key(&found.id) {
-                    let id = ops::unlink_open(session, tx, staged, dir, name, NOW)?;
-                    self.unlinked.insert(id);
+                    let unlinked = ops::unlink_open(session, tx, staged, dir, name, NOW)?;
+                    if unlinked.retained {
+                        self.unlinked.insert(unlinked.inode);
+                    }
                 } else {
                     ops::unlink(session, tx, staged, dir, name, NOW)?;
                 }
@@ -347,6 +364,9 @@ impl<D: WritableDevice + 'static> Writer<D> {
                 let found = entry(tx, dir, name)?.ok_or(Refused(libc::ENOENT))?;
                 if found.kind != FileKind::Dir {
                     return Err(libc::ENOTDIR.into());
+                }
+                if !self.delete && !made(found.id, staged) {
+                    return Err(libc::EPERM.into());
                 }
                 ops::rmdir(session, tx, staged, dir, name, NOW)?;
             }
@@ -368,8 +388,8 @@ impl<D: WritableDevice + 'static> Writer<D> {
                 }
                 self.fds.insert(self.next_fd, id);
                 self.next_fd = self.next_fd.wrapping_add(1);
-                // The mount counts the descriptors of files it made.
-                if kind == FileKind::File && made(id, staged) {
+                // Only regular files need retention on unlink.
+                if kind == FileKind::File && (self.delete || made(id, staged)) {
                     *self.open.entry(id).or_default() += 1;
                 }
             }

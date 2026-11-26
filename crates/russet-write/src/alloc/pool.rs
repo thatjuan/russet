@@ -7,7 +7,7 @@ use russet_core::ondisk::spaceman::{SPACEMAN_TAIL_OFFSET, SpacemanTail};
 use zerocopy::FromBytes;
 
 use super::queue::{Queue, QueueSource};
-use super::ranges::{Runs, get_bit, set_bit};
+use super::ranges::{Runs, count_set, get_bit, set_bit};
 use super::space::{SpaceLayout, field, put};
 use super::{Error, PoolWrite, add};
 
@@ -15,6 +15,7 @@ const NO_SLOT: u16 = u16::MAX;
 
 /// Pool allocation uses the pool bitmap in the active ring slot. The main bitmap
 /// marks the entire pool and ring as fixed allocations.
+#[derive(Clone)]
 pub(super) struct Pool {
     base: u64,
     blocks: u64,
@@ -85,6 +86,20 @@ impl Pool {
         Ok(())
     }
 
+    /// Clear blocks and blocks that can leave the pool queue at this xid.
+    pub fn available_at(&self, xid: u64) -> Result<u64, Error> {
+        let used = count_set(&self.bitmap, self.blocks)?;
+        let clear = self
+            .blocks
+            .checked_sub(used)
+            .ok_or(Error::Corrupt("pool bitmap count"))?;
+        self.queue
+            .entries
+            .iter()
+            .take_while(|e| xid.saturating_sub(e.xid) >= 2)
+            .try_fold(clear, |n, e| add(n, e.extent.blocks))
+    }
+
     pub fn take(&mut self, xid: u64) -> Result<u64, Error> {
         // Use a clear bit first. If none is left, release one eligible extent, oldest
         // first. Every CIB and chunk bitmap stays live until all takes finish.
@@ -145,6 +160,7 @@ impl Pool {
     }
 }
 
+#[derive(Clone)]
 struct Ring {
     base: u64,
     slots: u16,

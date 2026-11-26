@@ -333,10 +333,10 @@ impl Generator {
                 Op::Rename { from, to }
             }
             Pick::Unlink => Op::Unlink {
-                path: self.target(|k| !matches!(k, Kind::Dir(_))),
+                path: self.delete_target(false),
             },
             Pick::Rmdir => Op::Rmdir {
-                path: self.target(|k| matches!(k, Kind::Dir(_))),
+                path: self.delete_target(true),
             },
             Pick::Link => Op::Link {
                 from: self.target(|k| matches!(k, Kind::File(_))),
@@ -434,6 +434,31 @@ impl Generator {
             Some(path) => path.clone(),
             None => self.new_path(),
         }
+    }
+
+    fn delete_target(&mut self, directory: bool) -> String {
+        if self.model.step() != Step::C {
+            return self.target(|kind| matches!(kind, Kind::Dir(_)) == directory);
+        }
+        let known = if directory {
+            self.paths(|kind| matches!(kind, Kind::Dir(entries) if entries.is_empty()))
+        } else {
+            // The large fixture mostly contains empty files. Pick sharing and
+            // data-bearing inodes more often so their stream counts are exercised.
+            let shared = self.rng.chance(25);
+            let with_data = self.rng.chance(50);
+            self.paths_where(|node| match &node.kind {
+                Kind::File(content) => {
+                    (!shared || node.nlink > 1) && (!with_data || content.size() != 0)
+                }
+                Kind::Symlink(_) => !shared && !with_data,
+                _ => false,
+            })
+        };
+        self.rng
+            .pick(&known)
+            .cloned()
+            .unwrap_or_else(|| self.target(|kind| matches!(kind, Kind::Dir(_)) == directory))
     }
 
     fn paths(&self, want: impl Fn(&Kind) -> bool) -> Vec<String> {
