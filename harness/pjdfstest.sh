@@ -5,16 +5,18 @@
 #
 #   harness/pjdfstest.sh
 #   RUSSET_PJD_FIXTURE=plain-cs-100 harness/pjdfstest.sh unlink rmdir
+#   RUSSET_PJD_OWNER=disk harness/pjdfstest.sh rename link chmod chown utimensat
 #
 # The first run clones pjdfstest at $rev into target/pjdfstest/src and builds it,
 # statically, in a debian:13 container, since spider has no autotools. The tests need
 # root: russet mounts the copy as root with --allow-other, so that the tests' other users
-# reach it, and prove runs them as root from a fresh directory in the mount. Afterwards
-# russet unmounts, and `russet check` must find nothing in the image.
+# reach it, and prove runs them as root from a fresh directory in the mount, with
+# --owner=$RUSSET_PJD_OWNER (default mounter; the step D groups need disk, which stores the
+# owners the tests set). Afterwards russet unmounts, and `russet check` must find nothing in
+# the image.
 #
-# Many assertions fail because the mount does not offer what they use: creating FIFOs,
-# sockets and device nodes, hard links, chown, and changes to what a test made in an
-# earlier mount. harness/pjdfstest-expected.txt lists those failures, as
+# Many assertions fail because the mount does not offer what they use, such as creating
+# FIFOs, sockets and device nodes. harness/pjdfstest-expected.txt lists those failures, as
 # "<test file> <assertion number>", each with its reason; the run fails if any other
 # assertion fails, or a listed one passes. Results go to target/pjdfstest/<fixture>/:
 # prove's verbose output (prove.txt), the failing assertions (failed.txt) and those
@@ -26,6 +28,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/.." && pwd)
 rev=85a8aea9e685999ef0540392fd80535f873d7ff7
 fixture=${RUSSET_PJD_FIXTURE:-plain-ci}
+owner=${RUSSET_PJD_OWNER:-mounter}
 russet=$(realpath "${RUSSET_BIN:-$root/target/release/russet}")
 src=$root/target/pjdfstest/src
 out=$root/target/pjdfstest/$fixture
@@ -53,7 +56,7 @@ trap cleanup EXIT
 # shellcheck disable=SC2216 # cp reads the stream from /dev/stdin.
 gzip -dc "$root/fixtures/out/$fixture.img.gz" | cp --sparse=always /dev/stdin "$image"
 
-sudo "$russet" mount --read-write=require --allow-other "$image" "$mnt" 2>"$work/mount.err" ||
+sudo "$russet" mount --read-write=require --allow-other --owner="$owner" "$image" "$mnt" 2>"$work/mount.err" ||
 	{ cat "$work/mount.err" >&2; exit 1; }
 sudo mkdir "$mnt/pjdfstest"
 mkdir -p "$out"
@@ -76,7 +79,10 @@ for line in open(sys.argv[1], errors="replace"):
     if m and current and "# TODO" not in line:
         print(current, m.group(1))
 PY
-{ grep -vE '^\s*(#|$)' "$here/pjdfstest-expected.txt" || true; } | awk '{ print $1, $2 }' | sort >"$work/expected"
+# Only the listed failures of the groups run.
+{ grep -vE '^\s*(#|$)' "$here/pjdfstest-expected.txt" || true; } |
+	awk -v groups="$*" 'BEGIN { n = split(groups, g, " "); for (i = 1; i <= n; i++) run[g[i]] = 1 }
+		{ split($1, part, "/"); if (part[1] in run) print $1, $2 }' | sort >"$work/expected"
 sort "$out/failed.txt" >"$work/failed"
 comm -3 "$work/expected" "$work/failed" | sed 's/^\t/failed, not listed: /; t; s/^/listed, passed: /' >"$out/unexpected.txt"
 summary=$(grep -E '^(Files=|Result:)' "$out/prove.txt" | tr '\n' ' ')
