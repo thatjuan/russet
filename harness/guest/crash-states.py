@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
-"""crash-states.py <template.img> <states.bin> <container offset>: check each crash state
-of states.bin on macOS, for harness/crash-macos.sh (#71).
+"""crash-states.py <template.img> <states.bin> <container offset> [<passphrase>]: check
+each crash state of states.bin on macOS, for harness/crash-macos.sh (#71). With a
+passphrase the volume is encrypted, and each state is unlocked with it before fsck_apfs,
+which does not lock it again; fsck_apfs runs without -F, as on every encrypted volume.
 
 states.bin is what `opfuzz crash-sample` writes: "RCS1", then for each state its id and
 block count (little-endian u32) and each block as a byte offset (little-endian u64) and
@@ -22,6 +24,7 @@ import time
 
 here = os.path.dirname(os.path.abspath(__file__))
 template, bundle, offset = sys.argv[1], sys.argv[2], sys.argv[3]
+passphrase = sys.argv[4] if len(sys.argv) > 4 else None
 out = os.path.join(os.environ["HOME"], "out", "crash")
 os.makedirs(out, exist_ok=True)
 work = os.path.join(os.path.dirname(template), "crash-work.img")
@@ -63,6 +66,12 @@ with open(template, "rb") as t, open(work, "r+b") as w, open(os.path.join(out, "
             result["error"] = "attach: " + tail(attach.stderr)
         else:
             container = attach.stdout.strip()
+            if passphrase:
+                unlock = run("diskutil", "apfs", "unlockVolume", container + "s1", "-user", "disk",
+                             "-passphrase", passphrase, "-nomount")
+                result["unlocked"] = unlock.returncode == 0
+                if unlock.returncode != 0:
+                    result["error"] = "unlock: " + tail(unlock.stdout + unlock.stderr)
             fsck = run(os.path.join(here, "fsck.sh"), container)
             result["fsck"] = fsck.returncode
             result["fsck_tail"] = tail(fsck.stdout)
@@ -78,6 +87,7 @@ with open(template, "rb") as t, open(work, "r+b") as w, open(os.path.join(out, "
                     "python3", os.path.join(here, "manifest.py"), "--image", "crash",
                     "--root", mount.stdout.strip(), "--device", container + "s1",
                     "--container-offset", offset,
+                    *(["--passphrase", passphrase] if passphrase else []),
                     "-o", os.path.join(out, f"{sid}.manifest.json"),
                 )
                 if manifest.returncode != 0:
