@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 use std::sync::Arc;
 
-use russet_core::catalog::compare_keys;
+use russet_core::catalog::{compare_document_ids, compare_keys};
 use russet_core::check::WrittenRange;
 use russet_core::crypto::Xts;
 use russet_core::device::AlignedBuf;
@@ -136,6 +136,9 @@ pub struct Txn {
     allocator: Allocator,
     catalog: MutTree,
     extentref: MutTree,
+    /// The volume's document-id index, a virtual tree beside the catalog, when it has
+    /// one (docs/format/document-ids.md).
+    doc_ids: Option<MutTree>,
     name_rule: NameRule,
     volume_omap: ObjectMap,
     container_omap: ObjectMap,
@@ -288,6 +291,33 @@ impl Txn {
         if catalog.storage() != Storage::Virtual || extentref.storage() != Storage::Physical {
             return Err(Error::Corrupt("catalog or extent-reference storage type"));
         }
+        let doc_ids = match volume.doc_id_tree_oid.get() {
+            0 => None,
+            // Captured on plain volumes only; eligibility refuses the others.
+            _ if encrypted => {
+                return Err(Error::Unsupported(
+                    "an encrypted volume's document-id index",
+                ));
+            }
+            root => {
+                let tree = MutTree::load(
+                    blocks,
+                    root,
+                    size_of::<u32>(),
+                    compare_document_ids,
+                    |oid| {
+                        volume_omap
+                            .original(oid)
+                            .map(|(_, block)| block)
+                            .ok_or(russet_core::Error::NotFound)
+                    },
+                )?;
+                if tree.storage() != Storage::Virtual {
+                    return Err(Error::Corrupt("document-id index storage type"));
+                }
+                Some(tree)
+            }
+        };
         let next_oid = nx.next_oid.get();
         let highest_oid = committed
             .checkpoint_mappings()
@@ -306,6 +336,7 @@ impl Txn {
             allocator,
             catalog,
             extentref,
+            doc_ids,
             name_rule,
             volume_omap,
             container_omap,
@@ -362,6 +393,13 @@ impl Txn {
     pub fn extentref_mut(&mut self) -> &mut MutTree {
         &mut self.extentref
     }
+    /// The document-id index, for the edits that move or drop an inode's document id.
+    /// A volume without one has no inode carrying an id, so asking is corruption.
+    pub(crate) fn document_ids_mut(&mut self) -> Result<&mut MutTree, Error> {
+        self.doc_ids
+            .as_mut()
+            .ok_or(Error::Corrupt("a document id without a document-id index"))
+    }
     pub fn volume_counters(&self) -> &VolumeCounters {
         &self.counters
     }
@@ -376,10 +414,16 @@ impl Txn {
     ) -> Result<R, E> {
         self.catalog.begin_edits();
         self.extentref.begin_edits();
+        if let Some(tree) = &mut self.doc_ids {
+            tree.begin_edits();
+        }
         let counters = self.counters;
         let result = operation(self);
         self.catalog.finish_edits(result.is_ok());
         self.extentref.finish_edits(result.is_ok());
+        if let Some(tree) = &mut self.doc_ids {
+            tree.finish_edits(result.is_ok());
+        }
         if result.is_err() {
             self.counters = counters;
         }
@@ -389,6 +433,10 @@ impl Txn {
     pub fn is_empty(&self) -> bool {
         self.catalog.changed_nodes().next().is_none()
             && self.extentref.changed_nodes().next().is_none()
+            && self
+                .doc_ids
+                .as_ref()
+                .is_none_or(|t| t.changed_nodes().next().is_none())
             && self.counters == self.original_counters
             && self.data_extents.is_empty()
             && self.data_retired.is_empty()
@@ -477,7 +525,16 @@ impl Txn {
             file.written_ranges(inode, block_size, &mut written_ranges)?;
         }
         let xid = self.xid();
-        let ids = self.stage_catalog_mappings(xid)?;
+        let ids = stage_mappings(
+            &self.catalog,
+            &mut self.volume_omap,
+            &mut self.next_oid,
+            xid,
+        )?;
+        let doc_ids = match &self.doc_ids {
+            Some(tree) => stage_mappings(tree, &mut self.volume_omap, &mut self.next_oid, xid)?,
+            None => BTreeMap::new(),
+        };
         self.container_omap.stage(self.volume_oid, xid)?;
         let data_added = blocks(&self.data_extents)?;
         let data_retired = blocks(&self.data_retired)?;
@@ -487,15 +544,25 @@ impl Txn {
         };
         let (catalog, old_catalog) = plan.tree(&self.catalog, &mut self.allocator)?;
         let (extents, old_extents) = plan.tree(&self.extentref, &mut self.allocator)?;
+        let (indexed, old_indexed) = match &self.doc_ids {
+            Some(tree) => plan.tree(tree, &mut self.allocator)?,
+            None => (0, 0),
+        };
         let (omap, old_omap) = plan.omap(&self.volume_omap, &mut self.allocator)?;
         plan.copy_object(self.volume_block, &mut self.allocator)?;
         plan.omap(&self.container_omap, &mut self.allocator)?;
-        let volume_added = [data_added, catalog, extents, omap]
+        let volume_added = [data_added, catalog, extents, indexed, omap]
             .into_iter()
             .try_fold(0, add)?;
-        let volume_retired = [data_retired, old_catalog, old_extents, old_omap]
-            .into_iter()
-            .try_fold(0, add)?;
+        let volume_retired = [
+            data_retired,
+            old_catalog,
+            old_extents,
+            old_indexed,
+            old_omap,
+        ]
+        .into_iter()
+        .try_fold(0, add)?;
         let committed = self.allocator.committed_counts();
         let volume_blocks = add(
             committed
@@ -512,6 +579,9 @@ impl Txn {
         let mut placement = Placement::new(&mut self.allocator, plan.blocks, xid)?;
         let xts = self.xts();
         placement.catalog(&self.catalog, &ids, &mut self.volume_omap, xts.as_ref())?;
+        if let Some(tree) = &self.doc_ids {
+            placement.catalog(tree, &doc_ids, &mut self.volume_omap, None)?;
+        }
         let extent_root = placement.physical_tree(&self.extentref)?;
         let volume_map = placement.omap(self.volume_omap)?;
         let volume_block = placement.next_block()?;
@@ -563,42 +633,46 @@ impl Txn {
             container_superblock,
         })
     }
+}
 
-    fn stage_catalog_mappings(&mut self, xid: u64) -> Result<BTreeMap<NodeId, u64>, Error> {
-        for removed in self.catalog.removed_nodes() {
-            if self
-                .volume_omap
-                .original(removed.oid)
-                .map(|(_, block)| block)
-                != Some(removed.block)
-            {
-                return Err(Error::Corrupt(
-                    "removed catalog mapping disagrees with the original block",
-                ));
-            }
-            self.volume_omap.detach(removed.oid)?;
+/// Stages the volume object map for a virtual tree's edits, the catalog's or the
+/// document-id index's: removed nodes lose their mappings, and changed ones are mapped
+/// at `xid`, a new node taking the next object identifier. Returns each changed node's
+/// identifier.
+fn stage_mappings(
+    tree: &MutTree,
+    omap: &mut ObjectMap,
+    next_oid: &mut u64,
+    xid: u64,
+) -> Result<BTreeMap<NodeId, u64>, Error> {
+    for removed in tree.removed_nodes() {
+        if omap.original(removed.oid).map(|(_, block)| block) != Some(removed.block) {
+            return Err(Error::Corrupt(
+                "removed virtual-tree mapping disagrees with the original block",
+            ));
         }
-        let mut ids = BTreeMap::new();
-        for node in self.catalog.changed_nodes() {
-            let oid = match node.id() {
-                NodeId::Existing(oid) => oid,
-                NodeId::New(_) => {
-                    let oid = self.next_oid;
-                    self.next_oid = add(oid, 1)?;
-                    oid
-                }
-            };
-            let old = self.volume_omap.original(oid).map(|(_, block)| block);
-            if old != node.original().map(|original| original.block) {
-                return Err(Error::Corrupt(
-                    "changed catalog mapping disagrees with the original block",
-                ));
-            }
-            self.volume_omap.stage(oid, xid)?;
-            ids.insert(node.id(), oid);
-        }
-        Ok(ids)
+        omap.detach(removed.oid)?;
     }
+    let mut ids = BTreeMap::new();
+    for node in tree.changed_nodes() {
+        let oid = match node.id() {
+            NodeId::Existing(oid) => oid,
+            NodeId::New(_) => {
+                let oid = *next_oid;
+                *next_oid = add(oid, 1)?;
+                oid
+            }
+        };
+        let old = omap.original(oid).map(|(_, block)| block);
+        if old != node.original().map(|original| original.block) {
+            return Err(Error::Corrupt(
+                "changed virtual-tree mapping disagrees with the original block",
+            ));
+        }
+        omap.stage(oid, xid)?;
+        ids.insert(node.id(), oid);
+    }
+    Ok(ids)
 }
 
 struct VolumePlacement {

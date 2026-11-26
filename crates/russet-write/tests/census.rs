@@ -108,6 +108,13 @@ fn apply(dir: &Path, op: &str) {
             "rename-within" => rename(&session, tx, &mut staged, (a, b"file"), (a, b"renamed")),
             "rename-across" => rename(&session, tx, &mut staged, (a, b"file"), (b, b"file")),
             "rename-over" => rename(&session, tx, &mut staged, (a, b"file"), (a, b"empty")),
+            "docid-rename-over" | "docid-rename-linked" => {
+                rename(&session, tx, &mut staged, (a, b"new"), (a, b"file"))
+            }
+            "docid-rename-source" | "docid-rename-both" => {
+                rename(&session, tx, &mut staged, (a, b"file"), (a, b"empty"))
+            }
+            "docid-unlink" => ops::unlink(&session, tx, &mut staged, a, b"file", now).map(drop),
             "rename-link-primary" => rename(&session, tx, &mut staged, (a, b"file"), (a, b"moved")),
             "rename-link-other" => rename(&session, tx, &mut staged, (b, b"twin"), (b, b"moved")),
             "rename-over-linked" => rename(&session, tx, &mut staged, (a, b"empty"), (b, b"twin")),
@@ -153,7 +160,7 @@ fn apply(dir: &Path, op: &str) {
 }
 
 /// The census operations russet performs, as `harness/guest/census-op.sh` names them.
-const OPS: [&str; 32] = [
+const OPS: [&str; 37] = [
     "create",
     "mkdir",
     "symlink",
@@ -174,6 +181,11 @@ const OPS: [&str; 32] = [
     "rename-within",
     "rename-across",
     "rename-over",
+    "docid-rename-over",
+    "docid-rename-linked",
+    "docid-rename-source",
+    "docid-rename-both",
+    "docid-unlink",
     "rename-link-primary",
     "rename-link-other",
     "rename-over-linked",

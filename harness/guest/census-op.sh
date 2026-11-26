@@ -73,6 +73,16 @@ ops() {
 		mknod-chardev  mknod a/newchar c 3 2, a character device node
 		mknod-blockdev mknod a/newblock b 1 5, a block device node
 		socket         bind a Unix-domain socket at a/newsocket
+		docid-set      chflags UF_TRACKED a/file, which gives it a document id
+		docid-rename-over    mv a/new a/file, replacing a/file, which has a document id
+		docid-rename-source  mv a/file a/empty, a/file having a document id
+		docid-rename-both    mv a/file a/empty, both having document ids
+		docid-swap     renamex_np(a/new, a/file, RENAME_SWAP), a/file having a document id
+		docid-replace  NSFileManager replaceItemAtURL a/file with a/new, a/file having a document id
+		docid-rename-linked  mv a/new a/file, a/file having a document id and a second link, b/twin
+		docid-rename-open    mv a/new a/file, a/file having a document id and held open
+		docid-unlink   rm a/file, which has a document id
+		docid-two      chflags UF_TRACKED a/empty, a/file having a document id already
 	OPS
 }
 
@@ -140,6 +150,29 @@ perform() {
 	setxattr-embedded-large) sudo xattr -wx user.x "$(bytes 8192 | xxd -p | tr -d '\n')" "$m/a/file" ;;
 	removexattr-large) sudo xattr -d user.large "$m/a/file" ;;
 	mkfifo) sudo mkfifo "$m/a/newfifo" ;;
+	docid-set) tracked "$m/a/file" ;;
+	docid-two) tracked "$m/a/empty" ;;
+	docid-unlink) sudo rm "$m/a/file" ;;
+	docid-rename-over | docid-rename-linked) sudo mv -f "$m/a/new" "$m/a/file" ;;
+	docid-rename-source | docid-rename-both) sudo mv -f "$m/a/file" "$m/a/empty" ;;
+	docid-rename-open)
+		# Holds a/file open across the rename, as an editor with the document open does.
+		sudo /usr/bin/python3 -c 'import os, sys; fd = os.open(sys.argv[2], os.O_RDONLY); os.rename(sys.argv[1], sys.argv[2]); os.close(fd)' "$m/a/new" "$m/a/file"
+		;;
+	docid-swap)
+		sudo /usr/bin/python3 -c 'import ctypes, sys; libc = ctypes.CDLL(None, use_errno=True); rc = libc.renamex_np(sys.argv[1].encode(), sys.argv[2].encode(), 2); sys.exit(ctypes.get_errno() if rc else 0)' "$m/a/new" "$m/a/file"
+		;;
+	docid-replace)
+		sudo osascript -l JavaScript -e '
+			ObjC.import("Foundation");
+			function run(argv) {
+				const url = (p) => $.NSURL.fileURLWithPath(p);
+				const err = Ref();
+				const ok = $.NSFileManager.defaultManager.replaceItemAtURLWithItemAtURLBackupItemNameOptionsResultingItemURLError(
+					url(argv[0]), url(argv[1]), $(), 0, $(), err);
+				if (!ok) throw new Error("replaceItemAtURL failed");
+			}' "$m/a/file" "$m/a/new"
+		;;
 	mknod-chardev) sudo mknod "$m/a/newchar" c 3 2 ;;
 	mknod-blockdev) sudo mknod "$m/a/newblock" b 1 5 ;;
 	socket)
@@ -170,6 +203,11 @@ compressed() {
 	rm -rf "$tmp"
 }
 
+# tracked <path>: set UF_TRACKED (0x40) on a file, for which APFS gives it a document id.
+tracked() {
+	sudo /usr/bin/python3 -c 'import os, sys; p = sys.argv[1]; os.chflags(p, os.stat(p).st_flags | 0x40)' "$1"
+}
+
 baseline() {
 	local m=$1
 	sudo sh -c '
@@ -193,6 +231,13 @@ baseline() {
 	unlink-chardev) sudo mknod "$m/a/chardev" c 3 2 ;;
 	unlink-blockdev) sudo mknod "$m/a/blockdev" b 1 5 ;;
 	compressed-*) compressed "$m" "${op##*-}" ;;
+	docid-rename-over | docid-swap | docid-replace | docid-rename-linked | docid-rename-open)
+		tracked "$m/a/file"
+		sudo sh -c 'printf "new\n" > "$1/a/new"' _ "$m"
+		if [[ $op == docid-rename-linked ]]; then sudo ln "$m/a/file" "$m/b/twin"; fi
+		;;
+	docid-rename-source | docid-unlink | docid-two) tracked "$m/a/file" ;;
+	docid-rename-both) tracked "$m/a/file" && tracked "$m/a/empty" ;;
 	write-clone-source | write-last-sharer | write-last-clone | truncate-clone | truncate-clone-zero | truncate-clone-grow)
 		bytes 12401 | sudo dd of="$m/a/file" bs=4096 status=none
 		sudo cp -c "$m/a/file" "$m/a/clone"

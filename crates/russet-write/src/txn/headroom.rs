@@ -250,10 +250,11 @@ impl Txn {
     /// What a commit now costs in metadata. Data already retired is in the allocator's
     /// pending retirements, which the queue projection starts from.
     fn commit_cost(&self) -> Cost {
-        let catalog = changed(&self.catalog);
-        catalog
+        let doc_ids = self.doc_ids.as_ref().map_or_else(Cost::default, changed);
+        let virtual_nodes = changed(&self.catalog).add(doc_ids);
+        virtual_nodes
             .add(changed(&self.extentref))
-            .add(self.mappings(catalog))
+            .add(self.mappings(virtual_nodes))
             .add(Cost {
                 // The two object-map objects and the volume superblock.
                 retired: 3,
@@ -269,12 +270,16 @@ impl Txn {
             ))
     }
 
-    /// What the mappings of the catalog nodes `catalog` counts cost in the volume's
-    /// object map: a changed node's mapping is replaced wherever it lies, and new
-    /// nodes take consecutive identifiers.
+    /// What the mappings of the virtual-tree nodes `catalog` counts, the catalog's and
+    /// the document-id index's, cost in the volume's object map: a changed node's
+    /// mapping is replaced wherever it lies, and new nodes take consecutive identifiers.
     fn mappings(&self, catalog: Cost) -> Cost {
         let tree = &self.volume_omap.tree;
-        let removed = self.catalog.removed_nodes().count() as u64;
+        let removed = [Some(&self.catalog), self.doc_ids.as_ref()]
+            .into_iter()
+            .flatten()
+            .map(|t| t.removed_nodes().count() as u64)
+            .sum::<u64>();
         let new = catalog
             .allocated
             .saturating_sub(catalog.retired.saturating_sub(removed));

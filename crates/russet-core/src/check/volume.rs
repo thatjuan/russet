@@ -10,20 +10,22 @@ use std::collections::{BTreeMap, BTreeSet};
 use zerocopy::FromBytes;
 
 use crate::Container;
-use crate::catalog::{DrecKey, InodeId, compare_keys, split_key, unlinked_name};
+use crate::catalog::{
+    DrecKey, InodeId, compare_document_ids, compare_keys, split_key, unlinked_name,
+};
 use crate::container::read_volume_superblock;
 use crate::crypto::VolumeKey;
 use crate::crypto::unlock::volume_keybag_location;
 use crate::names::{NameRule, hash};
 use crate::ondisk::catalog::{
     DREC_EXT_TYPE_SIBLING_ID, DREC_TYPE_MASK, DT_DIR, DT_REG, DrecVal, Dstream,
-    FILE_EXTENT_CRYPTO_FLAG, FILE_EXTENT_LEN_MASK, FileExtentVal, INO_EXT_TYPE_DSTREAM,
-    INO_EXT_TYPE_NAME, INODE_NO_RSRC_FORK, InodeVal, PRIV_DIR_INO_NUM, RESOURCE_FORK_EA_NAME,
-    ROOT_DIR_INO_NUM, S_IFMT, TYPE_DIR_REC, TYPE_DIR_STATS, TYPE_DSTREAM_ID, TYPE_FILE_EXTENT,
-    TYPE_INODE, TYPE_SIBLING_LINK, TYPE_SIBLING_MAP, TYPE_SNAP_NAME, TYPE_XATTR,
+    FILE_EXTENT_CRYPTO_FLAG, FILE_EXTENT_LEN_MASK, FileExtentVal, INO_EXT_TYPE_DOCUMENT_ID,
+    INO_EXT_TYPE_DSTREAM, INO_EXT_TYPE_NAME, INODE_NO_RSRC_FORK, InodeVal, PRIV_DIR_INO_NUM,
+    RESOURCE_FORK_EA_NAME, ROOT_DIR_INO_NUM, S_IFMT, TYPE_DIR_REC, TYPE_DIR_STATS, TYPE_DSTREAM_ID,
+    TYPE_FILE_EXTENT, TYPE_INODE, TYPE_SIBLING_LINK, TYPE_SIBLING_MAP, TYPE_SNAP_NAME, TYPE_XATTR,
     XATTR_DATA_EMBEDDED, XATTR_DATA_STREAM, XField, XattrDstream, XattrVal, XfBlob,
 };
-use crate::ondisk::object::OBJ_STORAGE_MASK;
+use crate::ondisk::object::{OBJ_STORAGE_MASK, TYPE_DOC_ID_TREE};
 use crate::ondisk::omap::VAL_ENCRYPTED;
 use crate::ondisk::volume::{
     FS_UNENCRYPTED, INCOMPAT_CASE_INSENSITIVE, INCOMPAT_NORMALIZATION_INSENSITIVE,
@@ -294,8 +296,19 @@ pub(crate) fn check(
         let rule = name_rule(sb.incompatible_features.get());
         let catalog = walk_catalog(container, v, &sb, &live, rule, encrypted, findings);
         catalog.check(v.index, &sb, &phys, rule, encrypted, bs, findings);
+        let mut reached: BTreeSet<u64> = catalog.nodes.iter().copied().collect();
+        let root = sb.doc_id_tree_oid.get();
+        if root != 0 && encrypted {
+            // Not captured on an encrypted volume: whether its nodes are encrypted.
+            notes.push(format!(
+                "volume {}: its document-id index ({root:#x}) is not checked",
+                v.index
+            ));
+            reached.extend(live.get(&root).map(|m| m.paddr));
+        } else if root != 0 {
+            reached.extend(document_ids(container, v, &sb, &live, &catalog, findings));
+        }
         if !has_snapshots {
-            let reached: BTreeSet<u64> = catalog.nodes.iter().copied().collect();
             for m in live.values().filter(|m| !reached.contains(&m.paddr)) {
                 let msg = format!(
                     "{omap_what}: maps {:#x}, which the catalog does not reach",
@@ -315,6 +328,68 @@ pub(crate) fn check(
         findings.add(Invariant::Counts, None, Some(v.oid), msg);
     }
     has_snapshots
+}
+
+/// Walks the volume's document-id index, a virtual tree of document id to inode
+/// (docs/format/document-ids.md), and checks it against the catalog: each entry names
+/// an inode carrying that id, below the volume's `next_doc_id`, and each inode with an
+/// id has its entry. Returns the index's nodes.
+fn document_ids(
+    container: &Container,
+    v: &Volume<'_>,
+    sb: &crate::ondisk::ApfsSuperblock,
+    live: &BTreeMap<u64, OmapRecord>,
+    catalog: &Catalog,
+    findings: &mut Findings,
+) -> Vec<u64> {
+    let what = format!("document-id index of volume {}", v.index);
+    let resolve = |oid: u64| live.get(&oid).map(|m| m.paddr);
+    let tree = Tree {
+        what: what.clone(),
+        blocks: container.blocks(),
+        resolve: &resolve,
+        cmp: &compare_document_ids,
+        storage: Storage::Virtual,
+        subtype: TYPE_DOC_ID_TREE,
+        max_xid: container.xid(),
+    };
+    let mut entries = BTreeMap::new();
+    let walked = tree.walk(
+        sb.doc_id_tree_oid.get(),
+        findings,
+        |key, val, at, findings| match (key.first_chunk::<4>(), val.first_chunk::<8>()) {
+            (Some(id), Some(inode)) if key.len() == 4 && val.len() == 8 => {
+                entries.insert(u32::from_le_bytes(*id), u64::from_le_bytes(*inode));
+            }
+            _ => findings.add(
+                Invariant::Trees,
+                Some(at),
+                None,
+                format!("{what}: a record of {} and {} bytes", key.len(), val.len()),
+            ),
+        },
+    );
+    let next = sb.next_doc_id.get();
+    for (&id, &inode) in &entries {
+        let carried = catalog.inodes.get(&inode).and_then(|i| i.document_id);
+        if carried != Some(id) || id >= next {
+            let msg = format!(
+                "{what}: document id {id} names inode {inode:#x}, which carries {carried:?}, \
+                 with the next id {next}"
+            );
+            findings.add(Invariant::Objects, None, Some(inode), msg);
+        }
+    }
+    for (&inode, rec) in &catalog.inodes {
+        if let Some(id) = rec.document_id
+            && entries.get(&id) != Some(&inode)
+        {
+            let msg =
+                format!("{what}: inode {inode:#x} carries document id {id}, not indexed to it");
+            findings.add(Invariant::Objects, None, Some(inode), msg);
+        }
+    }
+    walked.nodes
 }
 
 /// Walks a physical tree at `root` (nothing when it is 0), calling `leaf` for each
@@ -373,6 +448,7 @@ struct InodeRec {
     name: Option<Vec<u8>>,
     stream: Option<Dstream>,
     internal_flags: u64,
+    document_id: Option<u32>,
 }
 
 struct DrecRec {
@@ -503,6 +579,11 @@ impl Catalog {
                     .find(|(t, _)| *t == INO_EXT_TYPE_DSTREAM)
                     .and_then(|(_, d)| Dstream::read_from_prefix(d).ok())
                     .map(|(d, _)| d);
+                let document_id = fields
+                    .iter()
+                    .find(|(t, _)| *t == INO_EXT_TYPE_DOCUMENT_ID)
+                    .and_then(|(_, d)| d.first_chunk::<4>())
+                    .map(|d| u32::from_le_bytes(*d));
                 self.inodes.insert(
                     oid,
                     InodeRec {
@@ -513,6 +594,7 @@ impl Catalog {
                         name,
                         stream,
                         internal_flags: ino.internal_flags.get(),
+                        document_id,
                     },
                 );
             }

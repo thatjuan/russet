@@ -83,6 +83,9 @@ pub const INODE_HAS_UNCOMPRESSED_SIZE: u64 = 0x4_0000;
 
 /// `bsd_flags` bit of a file whose data is compressed (`UF_COMPRESSED`).
 pub const UF_COMPRESSED: u32 = 0x20;
+/// `bsd_flags` bit of a file macOS tracks by its document identifier (`UF_TRACKED`),
+/// which it sets with the `INO_EXT_TYPE_DOCUMENT_ID` field (docs/format/census/docid-set.md).
+pub const UF_TRACKED: u32 = 0x40;
 
 pub const XATTR_DATA_STREAM: u16 = 0x0001;
 pub const XATTR_DATA_EMBEDDED: u16 = 0x0002;

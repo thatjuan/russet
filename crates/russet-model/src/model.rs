@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use russet_core::names::NameRule;
-use russet_core::ondisk::catalog::UF_COMPRESSED;
+use russet_core::ondisk::catalog::{UF_COMPRESSED, UF_TRACKED};
 
 use crate::content::{Base, Change, Content, data, sha256_hex};
 use crate::manifest::Header;
@@ -784,6 +784,26 @@ impl Model {
                 && !entries.is_empty()
             {
                 return Err(Errno::ENOTEMPTY);
+            }
+            // A file replacing one with a document id takes the id, which the model sees
+            // as `UF_TRACKED`, and a target that keeps another name gives it up. The
+            // shapes macOS was not captured in are refused (docs/format/document-ids.md).
+            let tracked = |id| {
+                self.nodes
+                    .get(&id)
+                    .is_some_and(|n| n.flags & UF_TRACKED != 0)
+            };
+            let (from, over) = (tracked(src), tracked(dst));
+            let survives = self
+                .nodes
+                .get(&dst)
+                .is_some_and(|n| !n.is_dir() && n.nlink > 1);
+            if (src_is_dir && (from || over)) || (from && over && survives) {
+                return Err(Errno::EOPNOTSUPP);
+            }
+            if over && !from {
+                self.node_mut(src)?.flags |= UF_TRACKED;
+                self.node_mut(dst)?.flags &= !UF_TRACKED;
             }
             self.remove_entry(dst_dir, dst_name);
         }

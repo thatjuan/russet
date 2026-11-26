@@ -1,6 +1,7 @@
 #!/bin/bash
 # metadata-batch.sh [<vm>...]: step D's renames, links, attribute, mode and time changes of
-# pre-existing objects (#85), checked on Linux and on each macOS release (default both).
+# pre-existing objects (#85), and renames over files with document ids (#186), checked on
+# Linux and on each macOS release (default both).
 # Run on spider with built russet, opfuzz and roundtrip binaries, under harness/locked.sh.
 #
 # Each case applies its operations to a copy of a fixture with `opfuzz apply --step D`, then
@@ -75,6 +76,22 @@ for template in plain-ci enc-new-100; do
 		{"op":"unlink","path":"files/third"}
 	OPS
 done
+
+# Renames over and of files with document ids, and an unlink of one, on docid-100 (#186):
+# an editor's save over files/size-1, a save over the linked links/a/file, whose other
+# name gives up the id, ids on both, a tracked source over an untracked target.
+case_image docid-100 metadata-docid <<-'OPS'
+	{"op":"create","path":"files/save","mode":420}
+	{"op":"write","path":"files/save","offset":0,"len":5000,"seed":186}
+	{"op":"rename","from":"files/save","to":"files/size-1"}
+	{"op":"create","path":"links/a/save","mode":420}
+	{"op":"write","path":"links/a/save","offset":0,"len":100,"seed":187}
+	{"op":"rename","from":"links/a/save","to":"links/a/file"}
+	{"op":"commit"}
+	{"op":"rename","from":"modes/0644","to":"files/size-0"}
+	{"op":"rename","from":"files/size-4097","to":"xattrs/big"}
+	{"op":"unlink","path":"xattrs/small"}
+OPS
 
 # cross_link <vm>: russet links a file and gives it a large attribute; macOS links it again
 # and replaces the attribute; russet removes two links. Each side checks the other's image.

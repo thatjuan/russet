@@ -3,13 +3,17 @@ use std::sync::Arc;
 
 use zerocopy::IntoBytes;
 
+use crate::btree::BTree;
 use crate::btree::KeyCmp;
 use crate::cache::{SMALL_NODE_BYTES, node_cache};
-use crate::catalog::compare_keys;
+use crate::catalog::{
+    InodeId, compare_document_ids, compare_keys, decode_inode, plain_key, split_key,
+};
 use crate::container::read_volume_superblock;
 use crate::device::Blocks;
 use crate::names::NameRule;
-use crate::ondisk::object::{OBJ_PHYSICAL, OBJ_STORAGE_MASK, TYPE_OMAP};
+use crate::ondisk::catalog::TYPE_INODE;
+use crate::ondisk::object::{OBJ_PHYSICAL, OBJ_STORAGE_MASK, TYPE_DOC_ID_TREE, TYPE_OMAP};
 use crate::ondisk::omap::{OmapKey, OmapVal, VAL_ENCRYPTED};
 use crate::ondisk::volume::{FS_UNENCRYPTED, INCOMPAT_SEALED_VOLUME};
 use crate::ondisk::{ApfsSuperblock, ObjHeader, parse};
@@ -126,6 +130,10 @@ pub(super) fn check(
     let changed = check.map_changes(&changed_records, new.block_size(), value_flags);
     let new_mappings = mapping_addresses(&changed_records.new);
     let old_mappings = mapping_addresses(&changed_records.old);
+    // On a plain volume with a document-id index, its changed nodes go to that tree.
+    let doc_root = new_sb.doc_id_tree_oid.get();
+    let (old_mappings, old_indexed) = split_index(old.blocks(), old_mappings, doc_root)?;
+    let (new_mappings, new_indexed) = split_index(new.blocks(), new_mappings, doc_root)?;
 
     let info = new.find_volume(&crate::VolumeSelector::Index(index))?;
     let copy = |key: &VolumeKey| VolumeKey::from_bytes(*key.bytes());
@@ -210,6 +218,69 @@ pub(super) fn check(
             }
         }
     }
+    if doc_root != 0 {
+        let trees = [
+            tree(
+                old,
+                "document-id index",
+                &old_resolve,
+                &compare_document_ids,
+                Storage::Virtual,
+                TYPE_DOC_ID_TREE,
+            ),
+            tree(
+                new,
+                "document-id index",
+                &new_resolve,
+                &compare_document_ids,
+                Storage::Virtual,
+                TYPE_DOC_ID_TREE,
+            ),
+        ];
+        let [old_tree, new_tree] = &trees;
+        let mut bridges = old_tree.virtual_paths(doc_root, &old_indexed, check.findings);
+        bridges.extend(new_tree.virtual_paths(doc_root, &new_indexed, check.findings));
+        let was = old_tree.walk_delta(
+            doc_root,
+            |oid| changed.contains(&oid),
+            &bridges,
+            false,
+            check.findings,
+        );
+        let now = new_tree.walk_delta(
+            doc_root,
+            |oid| changed.contains(&oid),
+            &bridges,
+            true,
+            check.findings,
+        );
+        now.compare(&was, new_tree, check.findings);
+        check.push_nodes(&was, &now);
+        for (mappings, walked) in [(&old_indexed, &was), (&new_indexed, &now)] {
+            for (&oid, &addr) in mappings {
+                if !walked.nodes.contains(&(oid, addr)) {
+                    check.findings.add(
+                        Invariant::Mappings,
+                        Some(addr),
+                        Some(oid),
+                        "changed document-id index mapping is unreachable".into(),
+                    );
+                }
+            }
+        }
+        let index = volume
+            .document_ids()?
+            .ok_or(corrupt("candidate's document-id index", doc_root))?;
+        let catalog = Records::diff(&old_cat, &new_cat);
+        document_ids(
+            &catalog,
+            &Records::diff(&was, &now),
+            &index,
+            &volume,
+            new_sb.next_doc_id.get(),
+            check.findings,
+        )?;
+    }
     let cmp = compare_keys(NameRule::Exact);
     let (old_ext, new_ext) = check.physical_tree(
         "extent-reference tree",
@@ -271,6 +342,102 @@ pub(super) fn check(
     Ok(())
 }
 
+/// Splits a volume object map's changed mappings into the catalog's and, when the
+/// volume has a document-id index at `root`, the index's, told apart by their nodes'
+/// subtype. Only a plain volume has an index here, so its nodes read in plaintext.
+fn split_index(
+    blocks: &Blocks,
+    mappings: BTreeMap<u64, u64>,
+    root: u64,
+) -> Result<(BTreeMap<u64, u64>, BTreeMap<u64, u64>)> {
+    if root == 0 {
+        return Ok((mappings, BTreeMap::new()));
+    }
+    let mut indexed = BTreeMap::new();
+    let mut catalog = BTreeMap::new();
+    for (oid, addr) in mappings {
+        let block = blocks.read(addr, blocks.block_size() as usize, "changed virtual node")?;
+        let header = parse::<ObjHeader>(&block, "changed virtual node", addr)?;
+        if header.subtype.get() == TYPE_DOC_ID_TREE {
+            indexed.insert(oid, addr);
+        } else {
+            catalog.insert(oid, addr);
+        }
+    }
+    Ok((catalog, indexed))
+}
+
+/// Checks the document-id index against the catalog's changes
+/// (docs/format/document-ids.md). Each changed inode carrying an id is indexed by it;
+/// an inode that gave up or took its id with it leaves no entry naming it; and each
+/// changed entry names an inode carrying its id, below `next_doc_id`, while a removed
+/// one names an inode that no longer does.
+fn document_ids(
+    catalog: &Records<'_>,
+    index: &Records<'_>,
+    tree: &BTree,
+    volume: &Volume,
+    next_doc_id: u32,
+    findings: &mut Findings,
+) -> Result<()> {
+    let carried = |id: u64| -> Result<Option<u32>> {
+        match volume.catalog().get(&plain_key(id, TYPE_INODE))? {
+            Some(value) => Ok(decode_inode(InodeId(id), &value, 0)?.document_id),
+            None => Ok(None),
+        }
+    };
+    let indexed = |doc: u32| -> Result<Option<u64>> {
+        Ok(tree
+            .get(&doc.to_le_bytes())?
+            .and_then(|v| v.first_chunk::<8>().map(|b| u64::from_le_bytes(*b))))
+    };
+    let mut bad = |id: u64, msg: &str| {
+        findings.add(Invariant::Objects, None, Some(id), msg.into());
+    };
+    let inodes = |records: &[&Record]| -> Vec<(u64, u32)> {
+        records
+            .iter()
+            .filter_map(|(key, value)| match split_key(key) {
+                Some((id, TYPE_INODE, _)) => decode_inode(InodeId(id), value, 0)
+                    .ok()?
+                    .document_id
+                    .map(|doc| (id, doc)),
+                _ => None,
+            })
+            .collect()
+    };
+    for (id, doc) in inodes(&catalog.new) {
+        if indexed(doc)? != Some(id) {
+            bad(id, "changed inode's document id is not indexed to it");
+        }
+    }
+    for (id, doc) in inodes(&catalog.old) {
+        if carried(id)? != Some(doc) && indexed(doc)? == Some(id) {
+            bad(id, "document-id index names an inode that gave up the id");
+        }
+    }
+    let entry = |(key, value): &&Record| {
+        Some((
+            u32::from_le_bytes(*key.first_chunk::<4>()?),
+            u64::from_le_bytes(*value.first_chunk::<8>()?),
+        ))
+    };
+    for (doc, id) in index.new.iter().filter_map(entry) {
+        if doc >= next_doc_id || carried(id)? != Some(doc) {
+            bad(
+                id,
+                "changed document-id entry names an inode without its id",
+            );
+        }
+    }
+    for (doc, id) in index.old.iter().filter_map(entry) {
+        if indexed(doc)?.is_none() && carried(id)? == Some(doc) {
+            bad(id, "document-id entry removed while its inode keeps the id");
+        }
+    }
+    Ok(())
+}
+
 fn same_volume(old: &ApfsSuperblock, new: &ApfsSuperblock, broke_clone: bool) -> bool {
     let mut identity = new.clone();
     if broke_clone {
@@ -281,6 +448,7 @@ fn same_volume(old: &ApfsSuperblock, new: &ApfsSuperblock, broke_clone: bool) ->
     }
     identity.header.checksum = old.header.checksum;
     identity.header.xid = old.header.xid;
+    identity.xid_copy = old.xid_copy;
     identity.omap_oid = old.omap_oid;
     identity.extentref_tree_oid = old.extentref_tree_oid;
     identity.alloc_count = old.alloc_count;

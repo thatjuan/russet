@@ -306,6 +306,7 @@ fn expected_create(parent: InodeId, id: u64, size: u64) -> Created {
             crtime_ns: NOW as i64,
             bsd_flags: 0,
             rdev: None,
+            document_id: None,
             sparse_bytes: 0,
             private_id: id,
             name: Some(NAME.to_vec()),

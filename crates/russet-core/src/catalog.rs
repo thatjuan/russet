@@ -74,6 +74,9 @@ pub struct Inode {
     /// The device number of a character or block device, as APFS stores it: macOS's
     /// `dev_t`, see [`device_numbers`].
     pub rdev: Option<u32>,
+    /// The document id macOS gave the inode (`INO_EXT_TYPE_DOCUMENT_ID`), which the
+    /// volume's document-id index maps back to it (docs/format/document-ids.md).
+    pub document_id: Option<u32>,
     /// The bytes of the data stream that are holes, on a sparse file.
     pub sparse_bytes: u64,
     /// Owner of the data stream's extents.
@@ -161,6 +164,18 @@ pub fn unlinked_name(id: InodeId) -> String {
 /// on the type. Directory entries order by length-and-hash word, then name, on hashed
 /// volumes, and by name otherwise; attributes and snapshot names by name; file extents
 /// and sibling links by their 64-bit field. Short keys compare on what they have.
+/// Orders the keys of a document-id index: document ids, little-endian `u32`s. A key
+/// of another length sorts by its bytes after the well-formed ones.
+pub fn compare_document_ids(a: &[u8], b: &[u8]) -> Ordering {
+    let id = |k: &[u8]| k.try_into().ok().map(u32::from_le_bytes);
+    match (id(a), id(b)) {
+        (Some(a), Some(b)) => a.cmp(&b),
+        (Some(_), None) => Ordering::Less,
+        (None, Some(_)) => Ordering::Greater,
+        (None, None) => a.cmp(b),
+    }
+}
+
 pub fn compare_keys(rule: NameRule) -> impl Fn(&[u8], &[u8]) -> Ordering + Send + Sync {
     move |a, b| sort_fields(a, rule).cmp(&sort_fields(b, rule))
 }
@@ -259,6 +274,7 @@ pub fn decode_inode(id: InodeId, val: &[u8], at: u64) -> Result<Inode> {
         crtime_ns: nanos(ino.create_time.get()),
         bsd_flags: ino.bsd_flags.get(),
         rdev: None,
+        document_id: None,
         sparse_bytes: 0,
         private_id: ino.private_id.get(),
         name: None,
@@ -280,6 +296,10 @@ pub fn decode_inode(id: InodeId, val: &[u8], at: u64) -> Result<Inode> {
             INO_EXT_TYPE_RDEV => {
                 let dev = data.first_chunk::<4>().ok_or_else(bad)?;
                 inode.rdev = Some(u32::from_le_bytes(*dev));
+            }
+            INO_EXT_TYPE_DOCUMENT_ID => {
+                let id = data.first_chunk::<4>().ok_or_else(bad)?;
+                inode.document_id = Some(u32::from_le_bytes(*id));
             }
             INO_EXT_TYPE_SPARSE_BYTES => inode.sparse_bytes = u64_field()?,
             INO_EXT_TYPE_NAME => {

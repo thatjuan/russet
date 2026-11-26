@@ -1,0 +1,2 @@
+{"image": "original.img", "fsck": "pass", "document_id": 3, "flags": "0x40", "inode": 19, "contents": "before\n"}
+{"image": "saved.img", "fsck": "pass", "document_id": 3, "flags": "0x40", "inode": 20, "contents": "saved by an editor\n"}

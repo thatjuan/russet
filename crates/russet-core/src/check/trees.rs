@@ -699,8 +699,9 @@ fn table_ok(toc: usize, entries: usize, capacity: usize, ghosts: bool) -> bool {
 }
 
 /// The table of contents macOS gives a node of a fixed-size tree: room for as many
-/// entries as the node could hold, in steps of eight, an index entry's value being its
-/// child's 8-byte identifier. Every fixed-size node of the fixtures has it, and
+/// entries as the node could hold, rounded up to four, an index entry's value being its
+/// child's 8-byte identifier (a document-id index's root leaf has 250 rounded to 252,
+/// docs/format/document-ids.md). Every fixed-size node of the fixtures has it, and
 /// `fsck_apfs` rejects an object-map index root without it ("invalid btn_table_space").
 /// A free queue's leaves may grow past it (`table_ok`).
 fn fixed_toc(sizes: FixedSizes, node: &Node) -> Option<usize> {
@@ -715,7 +716,7 @@ fn fixed_toc(sizes: FixedSizes, node: &Node) -> Option<usize> {
         size_of::<u64>()
     };
     let entries = space.checked_div(sizes.key.checked_add(val)?.checked_add(ENTRY)?)?;
-    entries.checked_next_multiple_of(8)?.checked_mul(ENTRY)
+    entries.checked_next_multiple_of(4)?.checked_mul(ENTRY)
 }
 
 #[cfg(test)]

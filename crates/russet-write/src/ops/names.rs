@@ -4,7 +4,7 @@ use russet_core::catalog::{decode_drec, decode_inode, unlinked_name};
 use russet_core::ondisk::catalog::{
     DREC_EXT_TYPE_SIBLING_ID, INO_EXT_TYPE_DIR_STATS_KEY, INO_EXT_TYPE_DOCUMENT_ID,
     PRIV_DIR_INO_NUM, ROOT_DIR_INO_NUM, TYPE_DIR_STATS, TYPE_DSTREAM_ID, TYPE_FILE_EXTENT,
-    TYPE_SIBLING_LINK, TYPE_SIBLING_MAP,
+    TYPE_SIBLING_LINK, TYPE_SIBLING_MAP, UF_TRACKED,
 };
 
 use super::*;
@@ -65,8 +65,10 @@ impl From<bool> for RenameOptions {
 /// (`docs/format/census/rename-*.md`). A linked entry keeps its sibling id, and its
 /// sibling link follows it; the inode's own parent and name follow only its primary
 /// entry. A replaced target loses its name as by `unlink`. Renaming an entry to itself,
-/// or to another name of its inode, returns `None`. A replacement involving a document
-/// identifier is refused until a capture settles how macOS keeps it.
+/// or to another name of its inode, returns `None`. A file replacing one with a document
+/// id takes the id unless it has its own, as macOS does (docs/format/document-ids.md);
+/// a directory with an id, and ids on both with the target surviving by another link,
+/// are refused, not having been captured.
 pub fn rename<D: WritableDevice + 'static>(
     session: &Session<D>,
     tx: &mut Txn,
@@ -113,7 +115,16 @@ pub fn rename<D: WritableDevice + 'static>(
                 return Err(Error::NotPermitted);
             }
             check_removal(&target.inode, source.inode.kind == FileKind::Dir)?;
-            if has_document_id(&source)? || has_document_id(&target)? {
+            // The shapes the docid census covers (docs/format/census/docid-*.md): a file
+            // replacing one, the target linked or not, the source with an id or the
+            // target. A directory with an id, or ids on both with the target surviving
+            // by another link, are not captured.
+            let (source_id, target_id) = (document_id(&source)?, document_id(&target)?);
+            let directory = source.inode.kind == FileKind::Dir;
+            let surviving = target.inode.kind != FileKind::Dir && target.inode.nlink > 1;
+            if (directory && (source_id.is_some() || target_id.is_some()))
+                || (source_id.is_some() && target_id.is_some() && surviving)
+            {
                 return Err(Error::Unverified(
                     "replacing a name involving a document id",
                 ));
@@ -150,6 +161,15 @@ pub fn rename<D: WritableDevice + 'static>(
     } else {
         value.extend_from_slice(raw.as_bytes());
         value.extend_from_slice(old_fields);
+    }
+    // A file replacing one with a document id takes it, and UF_TRACKED, unless it has
+    // its own (docs/format/census/docid-rename-over.md).
+    let inherited = match &target {
+        Some(target) if document_id(&source)?.is_none() => document_id(target)?,
+        _ => None,
+    };
+    if let Some(field) = &inherited {
+        value = with_document_id(&value, Some(field))?;
     }
     let new_inode = decode_inode(id, &value, 0)?;
     let mut entry_value = source
@@ -189,16 +209,42 @@ pub fn rename<D: WritableDevice + 'static>(
                 edited.catalog_mut().remove(&link.map_key)?;
             }
             edited.deleted.insert(target.inode.id.0);
-            if target_linked {
+            let retained = if target_linked {
                 update_links(&mut edited, target, link.and_then(|l| l.primary), now)?;
                 edited.changes.relinked.insert(target.inode.id.0);
                 None
             } else {
                 retire_entry(&mut edited, target, keep_target, now)?
+            };
+            // A target that survives by another link gives up the id it hands on, so
+            // that one inode holds it; one held open until its last close gave it up
+            // when it was retired.
+            if inherited.is_some() && target_linked {
+                let key = key_header(target.inode.id.0, TYPE_INODE);
+                let value = edited
+                    .catalog()
+                    .get(&key)?
+                    .and_then(|r| r.value)
+                    .ok_or(Error::Corrupt("replaced inode"))?;
+                edited
+                    .catalog_mut()
+                    .replace(&key, Some(with_document_id(&value, None)?))?;
             }
+            retained
         }
         None => None,
     };
+    // The index follows the id to its new inode (docs/format/document-ids.md).
+    if let Some((_, data)) = &inherited {
+        let index = edited.document_ids_mut()?;
+        let key = document_key(data)?;
+        let value = Some(id.0.to_le_bytes().to_vec());
+        if target_linked {
+            index.replace(&key, value)?;
+        } else {
+            index.insert(&key, value)?;
+        }
+    }
     let catalog = edited.catalog_mut();
     // Keep the target key in place when possible, as macOS does.
     if target.as_ref().is_some_and(|t| t.entry.key == new_key) {
@@ -410,12 +456,50 @@ fn entry_sibling(entry: &Entry) -> Result<Option<u64>, Error> {
         .transpose()
 }
 
-fn has_document_id(entry: &Entry) -> Result<bool, Error> {
+/// An inode's `INO_EXT_TYPE_DOCUMENT_ID` field, header and value, if it has one.
+fn document_id(entry: &Entry) -> Result<Option<(XField, Vec<u8>)>, Error> {
     let (_, fields) =
         InodeVal::ref_from_prefix(&entry.value).map_err(|_| Error::Corrupt("inode record"))?;
     Ok(inode_fields(fields)?
-        .iter()
-        .any(|(f, _)| f.x_type == INO_EXT_TYPE_DOCUMENT_ID))
+        .into_iter()
+        .find(|(f, _)| f.x_type == INO_EXT_TYPE_DOCUMENT_ID)
+        .map(|(f, data)| (f, data.to_vec())))
+}
+
+/// The document-id index key of an `INO_EXT_TYPE_DOCUMENT_ID` field's `data`: the id.
+fn document_key(data: &[u8]) -> Result<[u8; 4], Error> {
+    data.first_chunk::<4>()
+        .copied()
+        .ok_or(Error::Corrupt("document id field"))
+}
+
+/// Drops document id `id` from the volume's index, as its inode goes or gives it up.
+fn unindex(tx: &mut Txn, id: Option<u32>) -> Result<(), Error> {
+    match id {
+        Some(id) => Ok(tx.document_ids_mut()?.remove(&id.to_le_bytes())?),
+        None => Ok(()),
+    }
+}
+
+/// An inode record `value` with document id `field` and UF_TRACKED, or, for `None`,
+/// without either.
+fn with_document_id(value: &[u8], field: Option<&(XField, Vec<u8>)>) -> Result<Vec<u8>, Error> {
+    let (mut raw, old) =
+        InodeVal::read_from_prefix(value).map_err(|_| Error::Corrupt("inode record"))?;
+    let mut fields = inode_fields(old)?;
+    fields.retain(|(f, _)| f.x_type != INO_EXT_TYPE_DOCUMENT_ID);
+    let flags = raw.bsd_flags.get();
+    raw.bsd_flags = match field {
+        Some((header, data)) => {
+            fields.push((*header, data.as_slice()));
+            flags | UF_TRACKED
+        }
+        None => flags & !UF_TRACKED,
+    }
+    .into();
+    let mut out = raw.as_bytes().to_vec();
+    out.extend(encode_fields(fields)?);
+    Ok(out)
 }
 
 /// Removes one name of a regular file, symlink or special file.
@@ -862,7 +946,13 @@ fn retire_entry(
         return Err(Error::NotFile);
     }
     let id = entry.inode.id;
-    let mut value = entry.value.clone();
+    // Retired until its last close, the inode gives up its document id now: macOS
+    // left none on a replaced file once it was closed (docs/format/document-ids.md).
+    let mut value = match entry.inode.document_id {
+        Some(_) => with_document_id(&entry.value, None)?,
+        None => entry.value.clone(),
+    };
+    unindex(tx, entry.inode.document_id)?;
     let (raw, _) =
         InodeVal::mut_from_prefix(&mut value).map_err(|_| Error::Corrupt("unlinked inode"))?;
     raw.nchildren_or_nlink = 0.into();
@@ -925,6 +1015,7 @@ fn delete_inode(tx: &mut Txn, entry: &Entry) -> Result<(), Error> {
     }
     tx.catalog_mut()
         .remove(&key_header(inode.id.0, TYPE_INODE))?;
+    unindex(tx, inode.document_id)?;
     for attr in &attrs {
         tx.catalog_mut().remove(&attr.key)?;
     }
