@@ -210,7 +210,7 @@ impl Template {
         let mut writer = Writer::mount(device.clone(), self.floor, self.waive_floor, self.key())?;
         let mut model = self.model.clone();
         let apply = |writer: &mut Writer<MemDevice>, model: &mut Model, op: Op| {
-            let result = writer.apply(&op, false).map_err(show)?;
+            let result = writer.apply_unchecked(&op).map_err(show)?;
             let expected = model.apply(&op).map_err(|e| e.code());
             if result != expected {
                 return Err(format!("{op}: expected {expected:?}, got {result:?}"));
