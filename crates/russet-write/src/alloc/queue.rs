@@ -10,7 +10,7 @@ use russet_core::ondisk::{BtreeInfo, ObjHeader, parse};
 use russet_core::{Container, MemDevice};
 use zerocopy::IntoBytes;
 
-use crate::btree::{MutTree, NodeBuilder, NodeId, Storage, compare_free_queue_keys};
+use crate::btree::{AppendEdge, MutTree, NodeBuilder, NodeId, Storage, compare_free_queue_keys};
 
 use super::ranges::Runs;
 use super::{Ephemeral, Error, Extent, SessionAllocation, add, ephemeral, stamp};
@@ -322,6 +322,19 @@ impl Queue {
 
     pub(super) fn nodes(&self) -> u64 {
         self.tree.as_ref().map_or(0, |t| t.info().node_count.get())
+    }
+
+    /// The queue's `AppendEdge`, from an empty root leaf when it has no tree yet: the
+    /// tree an append makes.
+    pub(super) fn append_edge(&self, source: &QueueSource) -> Result<AppendEdge, Error> {
+        Ok(match &self.tree {
+            Some(tree) => tree.append_edge()?,
+            None => source.empty_tree()?.append_edge()?,
+        })
+    }
+
+    pub(super) fn has_tree(&self) -> bool {
+        self.tree.is_some()
     }
 
     pub fn check_main_limit(&self) -> Result<(), Error> {

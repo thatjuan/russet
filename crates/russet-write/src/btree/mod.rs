@@ -4,7 +4,9 @@ mod node;
 mod tree;
 
 pub use node::{NodeBuilder, Record};
-pub use tree::{ChangedNode, MutTree, NodeId, NodeLocation, Storage, compare_free_queue_keys};
+pub use tree::{
+    AppendEdge, ChangedNode, MutTree, NodeId, NodeLocation, Storage, compare_free_queue_keys,
+};
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
