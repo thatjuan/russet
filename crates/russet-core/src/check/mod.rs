@@ -341,9 +341,6 @@ fn walk(container: &Container, keys: &[(usize, VolumeKey)]) -> Walk {
         let msg = format!("the container object map maps {oid:#x}, which is no volume");
         findings.add(Invariant::Mappings, Some(record.paddr), Some(oid), msg);
     }
-    if space.as_ref().is_some_and(|s| s.zones_set) {
-        notes.push("allocation zones are set: the checker does not read them".into());
-    }
     notes.extend(space.iter().flat_map(|s| s.over_limit.iter().cloned()));
     Walk {
         findings,

@@ -25,19 +25,34 @@ The specimen is a single-volume, software-encrypted APFS container on a 1 TB USB
 
 Main slots 4–7 and every tier-2 slot are entirely zero at every xid. At xids 1 and 2, slots 0–3 already have their IDs and the remaining fields are zero. The bounds first appear at xid 3. Each active range is one 128 MiB chunk. They cover chunks 71–74 and stay byte-for-byte identical through xid 58.
 
+A read-only catalog walk at xid 58 counted physical file-extent blocks in each chunk. A separate checker walk counted reachable metadata outside the fixed areas.
+
+| Chunk | Zone ID | Blocks in file extents | Largest file extent starting here, blocks | Reachable metadata blocks |
+|---:|---:|---:|---:|---:|
+| 1 | | 0 | | 57 |
+| 35 | | 0 | | 12 |
+| 70 | | 6,678 | 4,317 | 0 |
+| 71 | 1 | 70 | 1 | 2 |
+| 72 | 2 | 5 | 2 | 0 |
+| 73 | 3 | 7 | 3 | 0 |
+| 74 | 4 | 711 | 4 | 0 |
+| 75 | | 11,270 | 5,207 | 0 |
+
+The matching extent sizes and zone IDs suggest the zones group small allocations by request size in blocks. Most file-extent blocks and metadata blocks on this specimen are outside the zones.
+
 ## Disk images and validation
 
-In [experiment #51](space-manager-scale.md#allocation-zones), macOS 27 left all records zero on sparse images from 1 GiB through 8 TiB. In a separate run on macOS 27.2.1 (26B131), `diskutil eraseDisk APFS … GPT` on a roughly 1 TB raw disk image again left the records zero, including after a mount, a 1 MiB write and clean unmount. The result held for a software-encrypted volume on an otherwise equivalent image. Linux reports the USB specimen as nonrotational. Disk Utility reports the test images as virtual and does not expose a solid-state flag for them. Size and software encryption alone did not reproduce the zones.
+In [experiment #51](space-manager-scale.md#allocation-zones), macOS 27 left all records zero on sparse images from 1 GiB through 8 TiB. In a separate run on macOS 27.2.1 (26B131), `diskutil eraseDisk APFS … GPT` on a raw disk image with a container of exactly 244,139,436 blocks again left the records zero, including after a mount, a 1 MiB write and clean unmount. The result held for a software-encrypted volume on an otherwise equivalent image. Linux reports the USB specimen as nonrotational. Disk Utility reports the test images as virtual and does not expose a solid-state flag for them. Size and software encryption alone did not reproduce the zones.
 
 On the same macOS release, a fresh 24 GiB disposable APFS image was cloned for each test below. The test changed only the zone table and recomputed its space-manager checksum. `fsck_apfs -n -W` checked the result before any mount. The unchanged control and the copy with the four USB drive ranges both passed. A native mount, a 1 MiB write and a clean unmount preserved the latter table.
 
 | Edited field | `fsck_apfs -n -W` |
 |---|---|
-| Current or previous bounds ordered within the device, including an end equal to block count | Pass |
-| Reversed bounds, a nonzero start with zero end, or an end beyond the device | Fail |
-| Equal bounds, zero start, unaligned bounds, or overlap between current ranges | Pass |
+| Current or previous bounds with `start <= end <= block_count`, where `start` and `end - start` are below `block_count` | Pass |
+| Reversed bounds, a nonzero start with zero end, a range covering the entire device, or a start at the device's end | Fail |
+| Zero start, unaligned bounds, or overlap between current ranges | Pass |
 | IDs 1 through 4, including ID 2 in slot 0 | Pass |
-| IDs 5 and 8, or a duplicate nonzero ID on the same device | Fail |
+| IDs 5–8, or a duplicate nonzero ID on the same device | Fail |
 | The same ID on both devices | Pass |
 | ID zero with nonzero bounds or index | Fail |
 | Previous index 0, 1, 2 or 6, including when the indexed slot is empty | Pass |
@@ -45,3 +60,5 @@ On the same macOS release, a fresh 24 GiB disposable APFS image was cloned for e
 | Nonzero reserved word, including in a slot with ID zero and every other field zero | Pass |
 
 The bounds history on the USB specimen does not show any rotations. The image tests establish which fields macOS validates and that native writes preserve an injected table. They leave the mapping from IDs to allocation classes, the media conditions that enable zones and the rule for rotating boundaries open.
+
+A placement test started from identical clones of the 24 GiB image. It compared the original zero table, IDs 1–4 with empty bounds, four contiguous one-chunk ranges covering the control's file writes, and four zones spanning the entire container. On every clone, macOS placed three synced files of 4 KiB, 1 MiB and 64 MiB at blocks 195,010, 195,011 and 195,267 respectively, measured with `F_LOG2PHYS_EXT`. The longest file crossed from the first injected chunk into the second. Every table remained intact after unmount and each copy passed `fsck_apfs -n -W`. This image setup accepts zone metadata but does not exercise zoned allocation. [Format question #220](https://github.com/thatjuan/russet/issues/220)

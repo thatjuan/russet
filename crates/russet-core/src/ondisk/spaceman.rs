@@ -36,11 +36,111 @@ pub struct SpacemanTail {
 /// Where `SpacemanTail` starts in the space manager.
 pub const SPACEMAN_TAIL_OFFSET: usize = 320;
 
-/// The allocation-zone records (`sm_datazone`): two devices of eight zones, 136 bytes
-/// each, from byte 344. macOS left them zero on every container tested
-/// (docs/format/space-manager-scale.md).
+/// The allocation-zone table (`sm_datazone`) in a version 1 space manager.
 pub const ZONES_OFFSET: usize = 344;
-pub const ZONES_LEN: usize = 2 * 8 * 136;
+pub const ZONES_LEN: usize = size_of::<AllocationZones>();
+
+const ZONES_PER_DEVICE: usize = 8;
+const PREVIOUS_BOUNDARIES: usize = 7;
+const MAX_ZONE_ID: u16 = 4;
+
+/// The half-open range of one allocation zone (docs/format/allocation-zones.md).
+#[derive(FromBytes, Immutable, KnownLayout, Unaligned, Clone, Copy, Debug)]
+#[repr(C)]
+pub struct ZoneBounds {
+    pub start: U64,
+    pub end: U64,
+}
+
+impl ZoneBounds {
+    fn is_unset(self) -> bool {
+        self.start.get() == 0 && self.end.get() == 0
+    }
+
+    fn within(self, blocks: u64) -> bool {
+        let (start, end) = (self.start.get(), self.end.get());
+        start < blocks && end <= blocks && end.checked_sub(start).is_some_and(|len| len < blocks)
+    }
+}
+
+#[derive(FromBytes, Immutable, KnownLayout, Unaligned, Clone, Copy, Debug)]
+#[repr(C)]
+pub struct AllocationZone {
+    pub current: ZoneBounds,
+    pub previous: [ZoneBounds; PREVIOUS_BOUNDARIES],
+    pub id: U16,
+    pub previous_index: U16,
+    pub reserved: U32,
+}
+
+#[derive(FromBytes, Immutable, KnownLayout, Unaligned, Clone, Copy, Debug)]
+#[repr(C)]
+pub struct AllocationZones {
+    pub devices: [[AllocationZone; ZONES_PER_DEVICE]; 2],
+}
+
+impl AllocationZones {
+    /// Read the table from a version 1 space-manager object.
+    pub fn read(space_manager: &[u8]) -> Option<&Self> {
+        let (zones, _) = Self::ref_from_prefix(space_manager.get(ZONES_OFFSET..)?).ok()?;
+        Some(zones)
+    }
+
+    /// Check each device's IDs, bounds and history indices. A zero block count
+    /// denotes an absent device, whose bounds cannot be checked against a size.
+    pub fn validate(&self, device_blocks: [u64; 2]) -> Result<(), String> {
+        for (device, (zones, blocks)) in self.devices.iter().zip(device_blocks).enumerate() {
+            let mut seen = [None; MAX_ZONE_ID as usize + 1];
+            for (slot, zone) in zones.iter().enumerate() {
+                let problem = |why| {
+                    Err(format!(
+                        "allocation zone device {device} slot {slot}: {why}"
+                    ))
+                };
+                let id = zone.id.get();
+                let index = usize::from(zone.previous_index.get());
+                if id == 0 {
+                    if !zone.current.is_unset()
+                        || zone.previous.iter().any(|pair| !pair.is_unset())
+                        || index != 0
+                    {
+                        return problem("bounds or index set with ID zero".to_owned());
+                    }
+                    continue;
+                }
+                let Some(first) = seen.get_mut(usize::from(id)) else {
+                    return problem(format!("unknown ID {id}"));
+                };
+                if let Some(first) = first.replace(slot) {
+                    return problem(format!("ID {id} is also used in slot {first}"));
+                }
+                if index >= PREVIOUS_BOUNDARIES {
+                    return problem(format!("previous index {index} is out of bounds"));
+                }
+                if blocks == 0 {
+                    continue;
+                }
+                if !zone.current.within(blocks) {
+                    return problem(format!(
+                        "current bounds {}..{} are invalid for {blocks} blocks",
+                        zone.current.start.get(),
+                        zone.current.end.get()
+                    ));
+                }
+                for (i, pair) in zone.previous.iter().enumerate() {
+                    if !pair.within(blocks) {
+                        return problem(format!(
+                            "previous bounds {i} ({}..{}) are invalid for {blocks} blocks",
+                            pair.start.get(),
+                            pair.end.get()
+                        ));
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+}
 
 /// The head of a chunk-info block (`chunk_info_block_t`); `chunk_info_count` entries
 /// follow.
@@ -94,5 +194,7 @@ mod tests {
         assert_eq!(size_of::<ChunkInfo>(), 32);
         assert_eq!(size_of::<CibAddrBlock>(), 40);
         assert_eq!(size_of::<FreeQueueKey>(), 16);
+        assert_eq!(size_of::<AllocationZone>(), 136);
+        assert_eq!(ZONES_LEN, 2176);
     }
 }
