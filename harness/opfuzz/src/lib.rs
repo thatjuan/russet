@@ -145,6 +145,19 @@ fn is_sweep(seed: u64) -> bool {
     splitmix64(seed ^ 0x5eeb).is_multiple_of(32)
 }
 
+/// The damage of a damaged case's seed. Half flip an allocated block, the only damage
+/// admission may miss, so that the writer runs. The rest cycle through the corpus and a
+/// flipped catalog node, which admission must refuse.
+fn damage_for(seed: u64) -> Damage {
+    let pick = splitmix64(seed);
+    let index = (pick >> 1) % (Fault::ALL.len() as u64 + 1);
+    match Fault::ALL.get(index as usize) {
+        _ if pick.is_multiple_of(2) => Damage::Block,
+        Some(fault) => Damage::Corpus(fault.name().into()),
+        None => Damage::Random,
+    }
+}
+
 /// Fixtures are immutable and shared across workers. Only written pages are copied.
 #[derive(Default)]
 pub struct Suite {
@@ -169,7 +182,12 @@ impl Suite {
         delete: bool,
     ) -> Result<(crash::Recorded, Vec<russet_write::crash::RunReport>), String> {
         let template = self.template(fixture)?;
-        let recorded = crash::record(template, ops, delete, false)?;
+        let mode = if delete {
+            crash::Mode::Delete
+        } else {
+            crash::Mode::Create
+        };
+        let recorded = crash::record(template, ops, mode)?;
         let reports = crash::judge(template, &recorded)?;
         Ok((recorded, reports))
     }
@@ -189,8 +207,18 @@ impl Suite {
         fixture: Fixture,
         ops: &[Op],
     ) -> Result<(crash::Recorded, Vec<russet_write::crash::RunReport>), String> {
+        self.crash_with(fixture, ops, crash::Mode::Overwrite)
+    }
+
+    /// `crash` under `mode`'s rules.
+    pub fn crash_with(
+        &self,
+        fixture: Fixture,
+        ops: &[Op],
+        mode: crash::Mode,
+    ) -> Result<(crash::Recorded, Vec<russet_write::crash::RunReport>), String> {
         let template = self.template(fixture)?;
-        let recorded = crash::record(template, ops, true, true)?;
+        let recorded = crash::record(template, ops, mode)?;
         let reports = crash::judge(template, &recorded)?;
         Ok((recorded, reports))
     }
@@ -226,7 +254,7 @@ impl Suite {
             },
             Op::Fsync { path },
         ];
-        let recorded = crash::record(&template, &ops, false, false)?;
+        let recorded = crash::record(&template, &ops, crash::Mode::Create)?;
         let mut maps = Vec::new();
         let device = russet_core::MemDevice::new(template.image.to_vec());
         for (k, &(start, _)) in recorded.pieces.iter().enumerate() {
@@ -243,7 +271,7 @@ impl Suite {
         }
         let reports = crash::judge(&template, &recorded)?;
         if let Some(out) = out {
-            crash::sample_of(&template, &[ops], count, seed, false, out)?;
+            crash::sample_of(&template, &[ops], count, seed, crash::Mode::Create, out)?;
         }
         Ok((maps, reports))
     }
@@ -254,10 +282,10 @@ impl Suite {
         fixture: Fixture,
         count: usize,
         seed: u64,
-        delete: bool,
+        mode: crash::Mode,
         out: &std::path::Path,
     ) -> Result<String, String> {
-        crash::sample(self.template(fixture)?, count, seed, delete, out)
+        crash::sample(self.template(fixture)?, count, seed, mode, out)
     }
 
     /// Judges a saved recording again.
@@ -278,17 +306,7 @@ impl Suite {
         delete: bool,
     ) -> Result<Case, String> {
         let (fixture, damage) = if damage {
-            // Half flip an allocated block, the only damage admission may miss, so
-            // that the writer runs. The rest cycle through the corpus and a flipped
-            // catalog node, which admission must refuse.
-            let pick = splitmix64(seed);
-            let index = (pick >> 1) % (Fault::ALL.len() as u64 + 1);
-            let kind = match Fault::ALL.get(index as usize) {
-                _ if pick.is_multiple_of(2) => Damage::Block,
-                Some(fault) => Damage::Corpus(fault.name().into()),
-                None => Damage::Random,
-            };
-            (Fixture::PlainCs, Some(kind))
+            (Fixture::PlainCs, Some(damage_for(seed)))
         } else {
             (fixture, None)
         };
@@ -315,17 +333,25 @@ impl Suite {
         })
     }
 
+    /// Overwrite sequences on `fixture`, or with `damaged` on a damaged `plain-cs` as
+    /// `generate` makes them, where no block the original allocates may change.
     pub fn generate_overwrite(
         &self,
         seed: u64,
         fixture: Fixture,
         length: usize,
+        damaged: bool,
     ) -> Result<Case, String> {
+        let (fixture, damage) = if damaged {
+            (Fixture::PlainCs, Some(damage_for(seed)))
+        } else {
+            (fixture, None)
+        };
         let model = self.template(fixture)?.overwrite_model()?;
         Ok(Case {
             seed,
             fixture,
-            damage: None,
+            damage,
             plant: false,
             delete: false,
             overwrite: true,
@@ -336,13 +362,20 @@ impl Suite {
     }
 
     /// A step D case: every operation, on pre-existing objects as on new ones, against
-    /// the model with the fixture's captured file contents.
+    /// the model with the fixture's captured file contents, on `fixture`, or with
+    /// `damaged` on a damaged `plain-cs` as `generate_overwrite` makes them.
     pub fn generate_metadata(
         &self,
         seed: u64,
         fixture: Fixture,
         length: usize,
+        damaged: bool,
     ) -> Result<Case, String> {
+        let (fixture, damage) = if damaged {
+            (Fixture::PlainCs, Some(damage_for(seed)))
+        } else {
+            (fixture, None)
+        };
         let mut model = self.template(fixture)?.overwrite_model()?.clone();
         model.set_step(russet_model::Step::D);
         // Half the seeds mount as --owner=disk does, the rest with the default.
@@ -351,7 +384,7 @@ impl Suite {
         Ok(Case {
             seed,
             fixture,
-            damage: None,
+            damage,
             plant: false,
             delete: false,
             overwrite: false,

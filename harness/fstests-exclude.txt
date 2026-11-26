@@ -1,0 +1,24 @@
+# fstests the step D gate leaves out of the generic group (check -E), one name per line
+# with its reason in a comment above it. A test fstests itself does not run here (it needs
+# a scratch device, which an APFS image on Linux cannot be made into, or an operation the
+# mount does not offer) is not listed: check reports it as not run. The gate runs them on
+# plain-ci-1g: on a 100 MiB image fsstress (generic/013) takes the volume to the 64 MiB
+# free-space floor, where the mount turns read-only.
+
+# A FUSE mount is nodev: a device node in it cannot be opened, which these tests do.
+generic/184
+generic/434
+# The test looks for its flock in /proc/locks under the test device's numbers, which a
+# FUSE mount's locks do not carry.
+generic/504
+# fsx -h needs madvise(MADV_COLLAPSE) for huge pages, which the suites' kernel refuses
+# with EINVAL before fsx touches the mount.
+generic/759
+generic/760
+# Times before 1970: how the mount stores them waits for #210.
+generic/258
+# open_by_handle_at on a hard-linked file gives ESTALE until the mount supports file
+# handles (#211).
+generic/426
+generic/467
+generic/477

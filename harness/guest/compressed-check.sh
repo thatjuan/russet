@@ -1,18 +1,34 @@
 #!/bin/bash
-# compressed-check.sh <image> <expected> [write]: the guest's half of compressed-batch.sh.
-# Checks the image with fsck.sh, mounts it read-only, and compares each file <expected>
-# lists, one "<path> <sha256> <compressed: 0 or 1>" per line, with what macOS reads and
-# whether its UF_COMPRESSED flag is set. With `write`, macOS then mounts the volume
+# compressed-check.sh <image> <expected> [write|keep]: the guest's half of compressed-batch.sh
+# and differential.sh. Checks the image with fsck.sh, mounts it read-only, and compares each
+# file <expected> lists, one "<path> <sha256> <compressed: 0 or 1>" per line, with what
+# macOS reads and whether its UF_COMPRESSED flag is set. With `keep`, macOS first mounts
+# the volume read-write and opens each listed file for writing and truncates it to its own
+# size, the changes russet leaves compressed. With `write`, macOS then mounts the volume
 # read-write, writes "written by macOS\n" to each listed file, and fsck.sh checks the
 # image again. Prints any difference and exits 1 if there is one. Detaches the image,
 # also after a failure.
 set -euo pipefail
-[[ $# -eq 2 || $# -eq 3 ]] || { echo "usage: compressed-check.sh <image> <expected> [write]" >&2; exit 2; }
+[[ $# -eq 2 || $# -eq 3 ]] || { echo "usage: compressed-check.sh <image> <expected> [write|keep]" >&2; exit 2; }
 image=$1 expected=$2 mode=${3:-}
 here=$(cd "$(dirname "$0")" && pwd)
 
-container=$("$here/attach.sh" "$image")
 trap '"$here/detach.sh" "$image"' EXIT
+if [[ $mode == keep ]]; then
+	container=$("$here/attach.sh" "$image")
+	mnt=$("$here/mount.sh" -w "${container}s1")
+	sudo /usr/bin/python3 - "$mnt" "$expected" <<'PY'
+import os, sys
+root, expected = sys.argv[1], sys.argv[2]
+for line in open(expected):
+    path = os.path.join(root, line.split()[0])
+    fd = os.open(path, os.O_WRONLY)
+    os.ftruncate(fd, os.fstat(fd).st_size)
+    os.close(fd)
+PY
+	"$here/detach.sh" "$image"
+fi
+container=$("$here/attach.sh" "$image")
 "$here/fsck.sh" "$container" >"$HOME/compressed-check.fsck.txt" ||
 	{ cat "$HOME/compressed-check.fsck.txt" >&2; exit 1; }
 mnt=$("$here/mount.sh" "${container}s1")

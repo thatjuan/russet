@@ -21,7 +21,10 @@
 # assertion fails, or a listed one passes. Results go to target/pjdfstest/<fixture>/:
 # prove's verbose output (prove.txt), the failing assertions (failed.txt) and those
 # that differ from the list (unexpected.txt). RUSSET_BIN names the russet binary (default
-# target/release/russet).
+# target/release/russet), RUSSET_PJD_EXPECTED another list, RUSSET_PJD_OUT another results
+# directory, and PJDFSTEST_SRC a pjdfstest already built at $rev, as the suites image has
+# (harness/suites.sh). The <dir> `all` runs every directory of tests/. An encrypted
+# fixture is unlocked with the passphrase its manifest records.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -30,9 +33,14 @@ rev=85a8aea9e685999ef0540392fd80535f873d7ff7
 fixture=${RUSSET_PJD_FIXTURE:-plain-ci}
 owner=${RUSSET_PJD_OWNER:-mounter}
 russet=$(realpath "${RUSSET_BIN:-$root/target/release/russet}")
-src=$root/target/pjdfstest/src
-out=$root/target/pjdfstest/$fixture
+src=${PJDFSTEST_SRC:-$root/target/pjdfstest/src}
+out=${RUSSET_PJD_OUT:-$root/target/pjdfstest/$fixture}
+expected_list=${RUSSET_PJD_EXPECTED:-$here/pjdfstest-expected.txt}
 [[ $# -gt 0 ]] || set -- unlink rmdir
+if [[ $* == all ]]; then
+	# shellcheck disable=SC2046 # one directory per word
+	set -- $(cd "$src/tests" && find . -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort)
+fi
 
 if [[ ! -x $src/pjdfstest ]]; then
 	rm -rf "$src"
@@ -55,8 +63,15 @@ cleanup() {
 trap cleanup EXIT
 # shellcheck disable=SC2216 # cp reads the stream from /dev/stdin.
 gzip -dc "$root/fixtures/out/$fixture.img.gz" | cp --sparse=always /dev/stdin "$image"
+passphrase=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["volume"]["passphrase"] or "")' \
+	"$root/fixtures/out/$fixture.manifest.json")
+secret=()
+if [[ -n $passphrase ]]; then
+	printf '%s\n' "$passphrase" >"$work/passphrase"
+	secret=(--passphrase-file "$work/passphrase")
+fi
 
-sudo "$russet" mount --read-write=require --allow-other --owner="$owner" "$image" "$mnt" 2>"$work/mount.err" ||
+sudo "$russet" mount --read-write=require --allow-other --owner="$owner" "${secret[@]+"${secret[@]}"}" "$image" "$mnt" 2>"$work/mount.err" ||
 	{ cat "$work/mount.err" >&2; exit 1; }
 sudo mkdir "$mnt/pjdfstest"
 mkdir -p "$out"
@@ -65,7 +80,7 @@ for dir in "$@"; do dirs+=("$src/tests/$dir"); done
 # prove exits non-zero when any assertion fails; the list decides.
 (cd "$mnt/pjdfstest" && sudo prove -rv "${dirs[@]}") >"$out/prove.txt" 2>&1 || true
 sudo "$russet" unmount "$mnt"
-"$russet" check "$image"
+"$russet" check "${secret[@]+"${secret[@]}"}" "$image"
 
 # "<file> <n>" for each failing assertion, the file relative to tests/.
 python3 - "$out/prove.txt" "$src/tests/" >"$out/failed.txt" <<'PY'
@@ -80,7 +95,7 @@ for line in open(sys.argv[1], errors="replace"):
         print(current, m.group(1))
 PY
 # Only the listed failures of the groups run.
-{ grep -vE '^\s*(#|$)' "$here/pjdfstest-expected.txt" || true; } |
+{ grep -vE '^\s*(#|$)' "$expected_list" || true; } |
 	awk -v groups="$*" 'BEGIN { n = split(groups, g, " "); for (i = 1; i <= n; i++) run[g[i]] = 1 }
 		{ split($1, part, "/"); if (part[1] in run) print $1, $2 }' | sort >"$work/expected"
 sort "$out/failed.txt" >"$work/failed"

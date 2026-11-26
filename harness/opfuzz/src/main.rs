@@ -6,7 +6,7 @@ use std::time::Instant;
 use clap::{Parser, Subcommand};
 use rayon::prelude::*;
 use russet_model::Op;
-use russet_opfuzz::crash::Recorded;
+use russet_opfuzz::crash::{Mode, Recorded};
 use russet_opfuzz::{Case, Fixture, Outcome, Suite};
 use russet_write::crash::{ReleaseReport, RunReport};
 use russet_write::device::{Log, Op as DeviceOp};
@@ -40,11 +40,11 @@ enum Command {
         #[arg(long)]
         delete: bool,
         /// Generate overwrites and truncates of existing files and both clone layouts.
-        #[arg(long, conflicts_with_all = ["delete", "damaged"])]
+        #[arg(long, conflicts_with = "delete")]
         overwrite: bool,
         /// Generate step D's renames, links, mode, time and attribute changes of existing
         /// objects, beside data changes (#85).
-        #[arg(long, conflicts_with_all = ["delete", "damaged", "overwrite"])]
+        #[arg(long, conflicts_with_all = ["delete", "overwrite"])]
         metadata: bool,
         #[arg(long)]
         plant: bool,
@@ -57,8 +57,9 @@ enum Command {
     Replay { case: PathBuf },
     /// Apply ops.jsonl, one `russet_model::Op` per line, to an image file as
     /// `russet mount --read-write` would, printing each operation's result; for
-    /// replaying a round trip's Linux side (`roundtrip ops`). `--step D` adds step D's
-    /// changes of pre-existing objects; `--passphrase-file` unlocks an encrypted volume.
+    /// replaying a round trip's Linux side (`roundtrip ops`). `--step Overwrite` adds step
+    /// D's writes to existing files and `--step D` all its changes of pre-existing objects;
+    /// `--passphrase-file` unlocks an encrypted volume.
     Apply {
         image: PathBuf,
         ops: PathBuf,
@@ -74,6 +75,23 @@ enum Command {
         /// Add step C's deletes to the vocabulary, with its queue release (#82).
         #[arg(long)]
         delete: bool,
+        /// Add step C's deletes and step D's overwrites, or on the compressed fixture its
+        /// rewrites of compressed files (#87).
+        #[arg(long, conflicts_with = "delete")]
+        overwrite: bool,
+        /// Add all of step D: also #85's renames, links, mode, time and attribute changes,
+        /// ownership (#184) and special nodes (#187).
+        #[arg(long, conflicts_with_all = ["delete", "overwrite"])]
+        metadata: bool,
+        /// Also judge this many three-operation workloads, drawn from the vocabulary.
+        #[arg(long, default_value_t = 0)]
+        triples: usize,
+        /// The seed of the three-operation workloads.
+        #[arg(long, default_value_t = 0)]
+        seed: u64,
+        /// Judge only the three-operation workloads, for a trial.
+        #[arg(long, requires = "triples")]
+        triples_only: bool,
         #[arg(long, default_value_t = default_threads())]
         threads: usize,
         /// Where each failing workload's operations and log are saved.
@@ -87,6 +105,12 @@ enum Command {
         /// Sample step C's workloads, deletes included.
         #[arg(long)]
         delete: bool,
+        /// Sample step D's workloads, overwrites included.
+        #[arg(long, conflicts_with = "delete")]
+        overwrite: bool,
+        /// Sample all of step D's workloads, #85's changes included.
+        #[arg(long, conflicts_with_all = ["delete", "overwrite"])]
+        metadata: bool,
         #[arg(long, default_value_t = 1000)]
         count: usize,
         #[arg(long, default_value_t = 0)]
@@ -134,15 +158,32 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
         Command::Crash {
             fixture,
             delete,
+            overwrite,
+            metadata,
+            triples,
+            seed,
+            triples_only,
             threads,
             out,
-        } => crash_gate(&suite, fixture, delete, threads, &out)?,
+        } => {
+            let workloads = Workloads {
+                pairs: !triples_only,
+                mode: if metadata {
+                    Mode::Metadata
+                } else {
+                    mode_of(delete, overwrite)
+                },
+                triples,
+                seed,
+            };
+            crash_gate(&suite, fixture, workloads, threads, &out)?;
+        }
         Command::DeviceLog {
             device,
             fixture,
             workload,
         } => {
-            let ops = russet_opfuzz::crash::workloads(false)
+            let ops = russet_opfuzz::crash::workloads(Mode::Create, false)
                 .into_iter()
                 .nth(workload)
                 .ok_or("no such workload")?;
@@ -165,13 +206,19 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
         Command::CrashSample {
             fixture,
             delete,
+            overwrite,
+            metadata,
             count,
             seed,
             out,
-        } => println!(
-            "{}",
-            suite.crash_sample(fixture, count, seed, delete, &out)?
-        ),
+        } => {
+            let mode = if metadata {
+                Mode::Metadata
+            } else {
+                mode_of(delete, overwrite)
+            };
+            println!("{}", suite.crash_sample(fixture, count, seed, mode, &out)?);
+        }
         Command::CrashMap {
             nodes,
             threads,
@@ -224,6 +271,7 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
                 .collect::<Result<Vec<_>, _>>()?;
             let step = match step.as_str() {
                 "C" => russet_model::Step::C,
+                "Overwrite" => russet_model::Step::Overwrite,
                 "D" => russet_model::Step::D,
                 other => return Err(format!("unknown step {other}").into()),
             };
@@ -280,9 +328,9 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
                     let seed = seed.wrapping_add(index);
                     let fixture = fixture.unwrap_or(cycle[(seed % cycle.len() as u64) as usize]);
                     let generated = if metadata {
-                        suite.generate_metadata(seed, fixture, length)
+                        suite.generate_metadata(seed, fixture, length, damaged)
                     } else if overwrite {
-                        suite.generate_overwrite(seed, fixture, length)
+                        suite.generate_overwrite(seed, fixture, length, damaged)
                     } else {
                         suite.generate(seed, fixture, length, damaged, delete)
                     };
@@ -408,17 +456,46 @@ fn first_failure(reports: &[RunReport]) -> String {
         .unwrap_or_default()
 }
 
+fn mode_of(delete: bool, overwrite: bool) -> Mode {
+    match (delete, overwrite) {
+        (_, true) => Mode::Overwrite,
+        (true, false) => Mode::Delete,
+        (false, false) => Mode::Create,
+    }
+}
+
+/// Which workloads a crash campaign judges.
+struct Workloads {
+    /// Every workload of one and two operations.
+    pairs: bool,
+    mode: Mode,
+    triples: usize,
+    seed: u64,
+}
+
 fn crash_gate(
     suite: &Suite,
     fixture: Fixture,
-    delete: bool,
+    chosen: Workloads,
     threads: usize,
     out: &std::path::Path,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let pool = rayon::ThreadPoolBuilder::new()
         .num_threads(threads.max(1))
         .build()?;
-    let workloads = russet_opfuzz::crash::workloads(delete);
+    let compressed = matches!(fixture, Fixture::Compressed);
+    let mode = chosen.mode;
+    let mut workloads = if chosen.pairs {
+        russet_opfuzz::crash::workloads(mode, compressed)
+    } else {
+        Vec::new()
+    };
+    workloads.extend(russet_opfuzz::crash::triples(
+        mode,
+        compressed,
+        chosen.triples,
+        chosen.seed,
+    ));
     let start = Instant::now();
     let results: Vec<_> = pool.install(|| {
         workloads
@@ -426,7 +503,7 @@ fn crash_gate(
             .enumerate()
             .map(|(i, ops)| {
                 let run = suite
-                    .crash(fixture, ops, delete)
+                    .crash_with(fixture, ops, mode)
                     .and_then(|(recorded, reports)| {
                         let release = suite.crash_release(fixture, &recorded)?;
                         Ok((recorded, reports, release))

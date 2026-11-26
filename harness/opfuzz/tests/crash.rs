@@ -214,3 +214,66 @@ fn every_state_of_a_compressed_rewrite_holds_the_original_or_the_ordinary_file()
         assert!(report.before > 0 && report.after > 0);
     }
 }
+
+#[test]
+fn every_state_of_step_d_renames_links_and_attributes_is_before_or_after_a_commit() {
+    // #85's changes to pre-existing objects: a link, then a rename over another file and
+    // a large attribute replacing a small one, with a sync between.
+    let ops = vec![
+        Op::Link {
+            from: "files/size-4097".into(),
+            to: "links/c".into(),
+        },
+        Op::Fsync {
+            path: "links/c".into(),
+        },
+        Op::Rename {
+            from: "files/size-1".into(),
+            to: "files/size-0".into(),
+        },
+        Op::Setxattr {
+            path: "xattrs/small".into(),
+            name: "user.small".into(),
+            len: 5000,
+            seed: 31,
+        },
+    ];
+    let (recorded, reports) = Suite::default()
+        .crash_with(Fixture::Gpt, &ops, russet_opfuzz::crash::Mode::Metadata)
+        .unwrap();
+    assert!(recorded.metadata);
+    assert_eq!(recorded.pieces.len(), 2);
+    for report in &reports {
+        assert_eq!(report.failed, 0, "{:?}", report.first_failure);
+        assert!(report.before > 0 && report.after > 0);
+    }
+}
+
+#[test]
+fn an_fsync_with_nothing_to_commit_binds_no_later_change() {
+    // plain-cs's file already has these owners, so the chown changes nothing and the
+    // fsync commits nothing; the write after it must still be free to land.
+    let ops = vec![
+        Op::Chown {
+            path: "files/size-4097".into(),
+            uid: Some(501),
+            gid: Some(20),
+        },
+        Op::Fsync {
+            path: "files/size-4097".into(),
+        },
+        Op::Write {
+            path: "files/size-4097".into(),
+            offset: 4095,
+            len: 2,
+            seed: 11,
+        },
+    ];
+    let (recorded, reports) = Suite::default()
+        .crash_with(Fixture::PlainCs, &ops, russet_opfuzz::crash::Mode::Metadata)
+        .unwrap();
+    assert_eq!(recorded.pieces.len(), 2);
+    for report in &reports {
+        assert_eq!(report.failed, 0, "{:?}", report.first_failure);
+    }
+}
