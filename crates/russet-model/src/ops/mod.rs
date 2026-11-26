@@ -10,7 +10,9 @@
 
 mod generate;
 
-pub use generate::{Operation, generate, generate_from, generate_from_subset, generate_sweep};
+pub use generate::{
+    Operation, generate, generate_from, generate_from_macos, generate_from_subset, generate_sweep,
+};
 use serde::{Deserialize, Serialize};
 
 /// One operation on a mounted volume.

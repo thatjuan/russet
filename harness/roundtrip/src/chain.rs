@@ -15,7 +15,7 @@ use russet_core::ondisk::catalog::{FILE_EXTENT_LEN_MASK, TYPE_FILE_EXTENT};
 use russet_core::ondisk::snapshot::SFQ_MAIN;
 use russet_core::{Container, FileDevice, FileKind, Mapping, Volume, check};
 use russet_model::content::splitmix64;
-use russet_model::ops::{NodeKind, generate_from};
+use russet_model::ops::{NodeKind, generate_from, generate_from_macos};
 use russet_model::{Model, Op, Step};
 use russet_write::alloc::Allocator;
 use russet_write::device::Bitmap;
@@ -282,7 +282,7 @@ impl<'a> Chain<'a> {
         }
         let mut mac_ops = directed.clone();
         mac_ops.extend(
-            generate_from(&free, macos_seed, self.cfg.macos_ops)
+            generate_from_macos(&free, macos_seed, self.cfg.macos_ops)
                 .into_iter()
                 .filter(|op| !into_fseventsd(op) && !beyond_macos_dev_t(op)),
         );

@@ -1,8 +1,7 @@
 # pjdfstest assertions that fail through a read-write russet mount at step D, all
 # directories, with --owner=disk so that owners are stored, because the mount does not
-# offer what they use: "<test file> <assertion>  <reason>". A symlink target is an
-# embedded attribute below 3,804 bytes. Drafted with harness/pjdfstest-expected.py from
-# a run at pjdfstest 85a8aea on plain-ci (2026-11-26) and reviewed: every other assertion
-# of the 8,798 passed.
-symlink/03.t 1  symlink targets of 3,804 bytes or more are refused
-symlink/03.t 2  symlink targets of 3,804 bytes or more are refused
+# offer what they use: "<test file> <assertion>  <reason>". Drafted with
+# harness/pjdfstest-expected.py from a run at pjdfstest 85a8aea on plain-ci
+# (2026-11-26) and reviewed: every other assertion of the 8,798 passed.
+symlink/03.t 1  the target exceeds the 3,803-byte embedded limit and macOS cannot read streamed targets (docs/format/census/symlink.md)
+symlink/03.t 2  assertion 1 refused the target, so unlink has no entry to remove

@@ -250,6 +250,111 @@ fn the_three_creations_commit_and_read_back_as_staged() {
 }
 
 #[test]
+#[ignore = "writes disposable images for harness/experiments/long-symlinks"]
+fn long_symlink_census_images() {
+    let output = std::path::PathBuf::from(std::env::var_os("RUSSET_LONG_SYMLINKS").unwrap());
+    std::fs::create_dir_all(&output).unwrap();
+    let baseline = image(include_bytes!(
+        "../../../../fixtures/out/plain-cs-100.img.gz"
+    ));
+    let endpoint = b"files/size-0";
+    for (layout, length, stream_flags) in [
+        ("embedded", 1023, None),
+        ("embedded", 1024, None),
+        ("embedded", 2000, None),
+        ("embedded", 3803, None),
+        ("streamed", 4095, Some(0x15)),
+        ("streamed-system", 4095, Some(0x05)),
+    ] {
+        let pad = length - endpoint.len();
+        let mut target = b"./".repeat(pad / 2);
+        target.extend_from_slice(&b"/"[..pad % 2]);
+        target.extend_from_slice(endpoint);
+        let path = output.join(format!("{layout}-{length}.img"));
+        std::fs::write(&path, &baseline).unwrap();
+        let mut session = Session::open_image(&path).unwrap();
+        let mut tx = session.begin().unwrap();
+        let mut staged = Vec::new();
+        // With its NUL, the placeholder is the size of an XattrDstream.
+        let stub = [b'X'; std::mem::size_of::<russet_core::ondisk::catalog::XattrDstream>() - 1];
+        let id = symlink(
+            &mut tx,
+            &mut staged,
+            ROOT,
+            b"long-link",
+            if stream_flags.is_some() {
+                &stub
+            } else {
+                &target
+            },
+            NOW,
+        )
+        .unwrap();
+        let swap = stream_flags.map(|flags| {
+            let mut data = target.clone();
+            data.push(0);
+            let name = b"user.census";
+            change_xattr(
+                &mut session,
+                &mut tx,
+                &mut staged,
+                id,
+                name,
+                XattrChange::Set(&data),
+                NOW,
+            )
+            .unwrap();
+            let key = xattr::key(id, name).unwrap();
+            let stream = tx.catalog().get(&key).unwrap().unwrap().value.unwrap();
+            let mut symlink_stream = stream.clone();
+            let (head, _) = XattrVal::mut_from_prefix(&mut symlink_stream).unwrap();
+            head.flags = flags.into();
+            let mut value = stub.to_vec();
+            value.push(0);
+            [
+                (
+                    xattr::embedded(&value, XATTR_FILE_SYSTEM_OWNED).unwrap(),
+                    symlink_stream,
+                ),
+                (stream, xattr::embedded(&value, 0).unwrap()),
+            ]
+        });
+        let prepared = session.prepare(tx, NOW).unwrap();
+        // Save only the leaf blocks containing the two equal-length records. Swap
+        // their layout offline after the checked commit, in these test images only.
+        let mut edits = Vec::new();
+        if let Some(swap) = swap {
+            let mut changed = 0;
+            for object in &prepared.objects {
+                let mut bytes = object.bytes.clone();
+                for (before, after) in &swap {
+                    assert_eq!(before.len(), after.len());
+                    if let Some(at) = object.bytes.windows(before.len()).position(|w| w == before) {
+                        bytes[at..at + after.len()].copy_from_slice(after);
+                        changed += 1;
+                    }
+                }
+                if bytes[..] != object.bytes[..] {
+                    let sum = russet_core::checksum::fletcher64(&bytes[8..]);
+                    bytes[..8].copy_from_slice(&sum.to_le_bytes());
+                    edits.push((object.block * bytes.len() as u64, bytes));
+                }
+            }
+            assert_eq!(changed, 2);
+        }
+        session.commit(prepared, &staged, &[]).unwrap();
+        session.close_clean().unwrap();
+        drop(session);
+        let disk = russet_core::FileDevice::open_image_rw(&path).unwrap();
+        for (offset, bytes) in edits {
+            disk.write_at(offset, &bytes).unwrap();
+        }
+        let container = Arc::new(Container::open(Arc::new(disk)).unwrap());
+        assert_eq!(volume(&container).read_link(id).unwrap(), target);
+    }
+}
+
+#[test]
 fn the_checker_refuses_a_symlink_whose_target_differs_from_the_staged_one() {
     let mut session = session(false);
     let mut tx = session.begin().unwrap();

@@ -29,7 +29,7 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use clap::{Parser, Subcommand};
 use russet_model::content::splitmix64;
-use russet_model::ops::NodeKind;
+use russet_model::ops::{NodeKind, generate_from, generate_from_macos};
 use russet_model::{Model, Op, Step};
 use serde_json::Value;
 
@@ -388,7 +388,12 @@ fn main() -> ExitCode {
             .map_err(|e| format!("{}: {e}", manifest.display()))
             .and_then(|text| Model::from_manifest(&text, step_of(&step)).map_err(|e| e.to_string()))
             .map(|mut model| {
-                for op in russet_model::ops::generate_from(&model.clone(), seed, count) {
+                let ops = if accepted {
+                    generate_from_macos(&model, seed, count)
+                } else {
+                    generate_from(&model, seed, count)
+                };
+                for op in ops {
                     if !accepted {
                         println!("{}", op.to_line());
                     } else if let Some(op) = alike(op)
