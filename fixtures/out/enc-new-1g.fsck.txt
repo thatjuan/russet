@@ -1,0 +1,18 @@
+** Checking the container superblock.
+   Checking the checkpoint with transaction ID 8.
+** Checking the space manager.
+** Checking the space manager free queue trees.
+** Checking the object map.
+** Checking the encryption key structures.
+** Checking volume /dev/rdisk6s1.
+** Checking the APFS volume superblock.
+   The volume EncNew1G was formatted by storagekitd (3288.41.1) and last modified by apfs_kext (3288.41.1).
+** Checking the object map.
+** Checking the snapshot metadata tree.
+** Checking the snapshot metadata.
+** Checking the fsroot tree.
+** Checking the extent ref tree.
+** Verifying volume object map space.
+** The volume /dev/rdisk6s1 with UUID FEFBD957-CAB7-4C2F-B01E-2BC33275A239 appears to be OK.
+** Verifying allocated space.
+** The container /dev/rdisk6 appears to be OK.

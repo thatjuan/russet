@@ -13,7 +13,9 @@
 #    under step B's rules, so half are plain and half encrypted.
 # 3. Once the round trips let go of the VMs: the 1,000-state macOS sample on gpt and on
 #    enc-new (crash-macos.sh), the large images (large-images.sh), and the soak, one chain
-#    of 500 rounds on one image per release (plain-ci on macOS 27, enc-new-100 on 26).
+#    of 500 rounds on one image per release: plain-ci-1g on macOS 27 and enc-new-1g on 26.
+#    Rounds take about 35 blocks each, so a 100 MiB template would reach the free-space
+#    floor near round 240; at 1 GiB the floor is never near.
 # Each part's log and last lines go to target/stage1-gate/<commit>/. Exits 1 if any part
 # failed. RUSSET_STAGE1_ROUNDS, RUSSET_STAGE1_SOAK, RUSSET_STAGE1_FUZZ and
 # RUSSET_STAGE1_BATCH change the sizes for a trial. The rates measured on 2026-11-26 (32 threads alone: plain-ci 64 a second, the
@@ -91,10 +93,10 @@ part crash-macos-enc-new env RUSSET_CRASH_FIXTURE=enc-new "$here/crash-macos.sh"
 cp -r "$root/target/crash-macos" "$out/crash-macos-enc-new" 2>/dev/null
 part large-images "$here/large-images.sh" russet-macos27 russet-macos26 || status=1
 part soak-27 "$bin/roundtrip" run --rounds "$soak" --chain "$soak" --release 27 --seed $((seed + 27)) \
-	--step B --templates plain-ci &
+	--step B --templates plain-ci-1g &
 soak27=$!
 part soak-26 "$bin/roundtrip" run --rounds "$soak" --chain "$soak" --release 26 --seed $((seed + 26)) \
-	--step B --templates enc-new-100 || status=1
+	--step B --templates enc-new-1g || status=1
 wait $soak27 || status=1
 for r in 27 26; do
 	cp "$root/target/roundtrip/$((seed + r))/results.jsonl" "$out/soak-$r-results.jsonl" 2>/dev/null
