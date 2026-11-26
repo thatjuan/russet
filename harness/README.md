@@ -74,6 +74,16 @@ harness/create-batch.sh [<target>...]
 
 Runs `crates/russet-write/tests/create.rs`, which commits 1,000 mixed creations on `plain-ci` and on `plain-cs-100` and 5,000 files in one directory, then checks each image with `russet verify` against the model's manifest and `russet check`, and on each target (`host:main-mac` and `russet-macos26` by default) with `roundtrip.sh`: `fsck_apfs -n -W`, a read-only mount, and macOS's walk, other-case and other-form lookups included, compared with the same manifest.
 
+### Checking deletes
+
+```sh
+harness/delete-batch.sh [<target>...]
+harness/delete-all.sh [<target>...]
+harness/pjdfstest.sh [<dir>...]
+```
+
+`delete-batch.sh` applies step C's cases (clones, hard links, streamed attributes, resource forks, compressed files, the FIFO, a file held open across a commit) and a delete across both systems. `delete-all.sh` deletes all of `plain-ci`'s `bigdir/`, and then every entry, a commit per hundred, and has macOS fill the emptied volume. Each checks the images with `russet check` and `russet verify` on Linux and with `fsck_apfs -n -W` and macOS's walk on each target. `pjdfstest.sh` runs pjdfstest's `unlink` and `rmdir` tests as root through a read-write mount of `plain-ci` on spider, and compares the failing assertions with `pjdfstest-expected.txt`, which lists those that fail because the mount does not offer what they use. `RUSSET_GATE_STEP=C harness/step-gate.sh` runs all three with the step C gate (#82).
+
 ### main-mac as a host
 
 The target `host:main-mac` gives `vm.sh`'s verbs to main-mac itself, which runs macOS 27.2.1 (26B131) like `russet-macos27`. It exists for when that VM cannot be used: on 2026-11-24, VMPal could not shut it down or revert it. main-mac is Juan's development machine, so the target keeps to these rules:
