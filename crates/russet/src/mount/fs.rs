@@ -303,6 +303,14 @@ fn for_writing(flags: OpenFlags) -> bool {
     flags.0 & libc::O_ACCMODE != libc::O_RDONLY
 }
 
+/// Linux uses these names for ACLs that would have to be enforced by the mount.
+fn is_posix_acl(name: &[u8]) -> bool {
+    matches!(
+        name,
+        b"system.posix_acl_access" | b"system.posix_acl_default"
+    )
+}
+
 /// A device number as APFS stores it (macOS's `dev_t`: major << 24 | minor) in the
 /// encoding the Linux kernel reads from a FUSE server (`new_encode_dev`).
 fn linux_dev(darwin: u32) -> u32 {
@@ -732,6 +740,9 @@ impl Filesystem for RussetFs {
 
     fn getxattr(&self, _req: &Request, ino: INodeNo, name: &OsStr, size: u32, reply: ReplyXattr) {
         XATTR_REQUESTS.fetch_add(1, Ordering::Relaxed);
+        if is_posix_acl(name.as_bytes()) {
+            return reply.error(Errno::EOPNOTSUPP);
+        }
         // Debug builds only: tries to open /etc/passwd from a worker thread and answers
         // with the error, so that `tests/mount/run.sh` can see the sandbox refuse it.
         #[cfg(debug_assertions)]
@@ -773,6 +784,7 @@ impl Filesystem for RussetFs {
             Ok(names) => {
                 let list: Vec<u8> = names
                     .iter()
+                    .filter(|name| !is_posix_acl(name))
                     .flat_map(|name| name.iter().copied().chain([0]))
                     .collect();
                 reply_sized(reply, size, &list);
@@ -1071,6 +1083,9 @@ impl Filesystem for RussetFs {
         position: u32,
         reply: ReplyEmpty,
     ) {
+        if is_posix_acl(name.as_bytes()) {
+            return reply.error(Errno::EOPNOTSUPP);
+        }
         let Some(writer) = &self.writer else {
             return reply.error(Errno::EROFS);
         };
@@ -1087,6 +1102,9 @@ impl Filesystem for RussetFs {
     }
 
     fn removexattr(&self, _: &Request, ino: INodeNo, name: &OsStr, reply: ReplyEmpty) {
+        if is_posix_acl(name.as_bytes()) {
+            return reply.error(Errno::EOPNOTSUPP);
+        }
         let result = self
             .writer
             .as_ref()

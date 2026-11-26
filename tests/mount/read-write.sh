@@ -215,6 +215,26 @@ PY
 cp "$mnt/new/copy-source" "$mnt/new/copy-by-cp" || fail "cp within the mount failed"
 cmp -s "$mnt/new/copy-source" "$mnt/new/copy-by-cp" || fail "cp within the mount copied other bytes"
 rm "$mnt/new/copy-source" "$mnt/new/copy-by-cp"
+echo "== POSIX ACL attributes are unsupported"
+python3 - "$mnt/new" <<'PY' || fail "a POSIX ACL operation did not return EOPNOTSUPP"
+import errno, os, struct, sys
+
+directory = sys.argv[1]
+# Linux's xattr ACL format, with a named user and mask.
+acl = struct.pack("<I", 2)
+for tag, permissions, uid in [(1, 7, -1), (2, 4, 65534), (4, 5, -1), (16, 5, -1), (32, 0, -1)]:
+    acl += struct.pack("<HHi", tag, permissions, uid)
+
+for name in ("system.posix_acl_access", "system.posix_acl_default"):
+    for operation, args in [(os.setxattr, (acl,)), (os.getxattr, ()), (os.removexattr, ())]:
+        try:
+            operation(directory, name, *args)
+        except OSError as error:
+            assert error.errno == errno.EOPNOTSUPP, (operation, name, error)
+        else:
+            raise AssertionError((operation, name, "succeeded"))
+    assert name not in os.listxattr(directory)
+PY
 echo "== data is written through and readable before the commit"
 head -c 300000 /dev/urandom >"$work/data"
 cp "$work/data" "$mnt/new/data"
