@@ -15,6 +15,8 @@ use russet_core::{Container, FileDevice, FileKind, Mapping, Volume, check};
 use russet_model::content::splitmix64;
 use russet_model::ops::generate_from;
 use russet_model::{Model, Op, Step};
+use russet_write::alloc::Allocator;
+use russet_write::device::Bitmap;
 use serde_json::{Value, json};
 
 use crate::compare::{allowed_path, differences};
@@ -67,6 +69,9 @@ pub struct Chain<'a> {
     saved_model: Option<Model>,
     /// The main free queue after the Linux side and after macOS, this round.
     queue: [Option<Queue>; 2],
+    /// Allocated blocks whose bits each side's session cleared, this round: the Linux
+    /// side's, then macOS's.
+    cleared: [Option<u64>; 2],
     /// The xids of the writer's transactions in this chain, one range per round.
     written: Vec<RangeInclusive<u64>>,
     /// An encrypted template's passphrase, from its manifest, and the file `russet
@@ -108,6 +113,7 @@ impl<'a> Chain<'a> {
             offset,
             saved_model: None,
             queue: [None, None],
+            cleared: [None, None],
             written: Vec::new(),
             passphrase,
             secret,
@@ -126,6 +132,7 @@ impl<'a> Chain<'a> {
         let mut failures = Vec::new();
         let mut macos = Value::Null;
         self.queue = [None, None];
+        self.cleared = [None, None];
         self.rewrite = None;
         self.crypto_users = None;
         let result = self.round_inner(
@@ -162,6 +169,9 @@ impl<'a> Chain<'a> {
             "queue_after_macos": self.queue[1].map(|q| q.blocks),
             "russet_queued_before_macos": self.queue[0].map(|q| q.written),
             "russet_queued_after_macos": self.queue[1].map(|q| q.written),
+            "pinned_before_macos": self.queue[0].map(|q| q.pinned),
+            "cleared_by_linux": self.cleared[0],
+            "cleared_by_macos": self.cleared[1],
             "space_after_round": space(&self.image, self.passphrase.as_deref()),
             "encrypted": self.passphrase.is_some(),
             "macos_rewrote": self.rewrite.as_ref().map(|(path, _)| path.clone()),
@@ -187,6 +197,7 @@ impl<'a> Chain<'a> {
     ) -> Result<(), String> {
         // 1. On Linux: the writer's operations, the checker, the expected manifest.
         let first = newest_xid(&self.image)?;
+        let start = allocated(&self.image);
         let mut ops = generate_from(&self.model, linux_seed, self.cfg.linux_ops);
         ops.retain(|op| !into_fseventsd(op));
         if vm.is_host() {
@@ -227,7 +238,13 @@ impl<'a> Chain<'a> {
         if last > first {
             self.written.push(first + 1..=last);
         }
-        self.queue[0] = Queue::of(&self.image, &self.written);
+        let after_linux = allocated(&self.image);
+        self.queue[0] = Queue::of(
+            &self.image,
+            &self.written,
+            start.as_ref().map(|s| (first, s)),
+        );
+        self.cleared[0] = cleared(start.as_ref(), after_linux.as_ref());
         let mut expected: Value =
             serde_json::from_str(&self.model.to_manifest()).map_err(|e| e.to_string())?;
         if self.plan.plant == Some(k) {
@@ -393,7 +410,8 @@ impl<'a> Chain<'a> {
             "after macOS",
             self.passphrase.as_deref(),
         ));
-        self.queue[1] = Queue::of(&self.image, &self.written);
+        self.queue[1] = Queue::of(&self.image, &self.written, None);
+        self.cleared[1] = cleared(after_linux.as_ref(), allocated(&self.image).as_ref());
         self.model = Model::from_manifest(&read("manifest2.json")?, self.cfg.step)
             .map_err(|e| e.to_string())?;
         Ok(())
@@ -461,18 +479,55 @@ struct Queue {
     blocks: u64,
     /// Blocks queued by the writer's transactions in this chain (`Chain::written`).
     written: u64,
+    /// Blocks the session that began after xid `start.0` queued and the bitmap
+    /// `start.1` held allocated then: blocks of its starting checkpoint, which step C
+    /// keeps queued until the session ends (WRITE-DESIGN.md "Main-queue release in step
+    /// C"). Zero when no start is given.
+    pinned: u64,
 }
 
 impl Queue {
-    fn of(image: &Path, written: &[RangeInclusive<u64>]) -> Option<Queue> {
+    fn of(
+        image: &Path,
+        written: &[RangeInclusive<u64>],
+        start: Option<(u64, &Bitmap)>,
+    ) -> Option<Queue> {
         let (blocks, entries) = queue_entries(image)?;
         let written = entries
             .iter()
-            .filter(|(xid, _)| written.iter().any(|r| r.contains(xid)))
-            .map(|(_, len)| len)
+            .filter(|(xid, _, _)| written.iter().any(|r| r.contains(xid)))
+            .map(|(_, _, len)| len)
             .sum();
-        Some(Queue { blocks, written })
+        let pinned = start.map_or(0, |(xid, bitmap)| {
+            entries
+                .iter()
+                .filter(|&&(x, paddr, _)| x > xid && bitmap.get(paddr))
+                .map(|(_, _, len)| len)
+                .sum()
+        });
+        Some(Queue {
+            blocks,
+            written,
+            pinned,
+        })
     }
+}
+
+/// The allocation bitmap of `image`'s newest checkpoint, queued blocks set.
+fn allocated(image: &Path) -> Option<Bitmap> {
+    let container = Container::open(Arc::new(FileDevice::open(image).ok()?)).ok()?;
+    let allocator = Allocator::load_with_floor(&container, 0).ok()?;
+    Some(allocator.committed_bitmap().clone())
+}
+
+/// The blocks allocated in `before` and free in `after`: those a session released.
+fn cleared(before: Option<&Bitmap>, after: Option<&Bitmap>) -> Option<u64> {
+    let (before, after) = (before?, after?);
+    Some(
+        (0..before.len())
+            .filter(|&b| before.get(b) && !after.get(b))
+            .count() as u64,
+    )
 }
 
 /// The space counters of `image`'s newest checkpoint, for the soak (#75) to follow from
@@ -541,9 +596,11 @@ fn data_blocks(volume: &Volume, block: u64) -> Option<u64> {
     Some(total)
 }
 
-/// The main free queue of `image`'s newest checkpoint: its block count, and each entry
-/// as the xid that freed it and its length in blocks.
-pub fn queue_entries(image: &Path) -> Option<(u64, Vec<(u64, u64)>)> {
+/// A main-queue entry: the xid that freed it, its first block and its length in blocks.
+pub type QueueEntry = (u64, u64, u64);
+
+/// The main free queue of `image`'s newest checkpoint: its block count and its entries.
+pub fn queue_entries(image: &Path) -> Option<(u64, Vec<QueueEntry>)> {
     let container = Container::open(Arc::new(FileDevice::open(image).ok()?)).ok()?;
     let head = container.space_manager().ok()?;
     let main = head.free_queues.get(SFQ_MAIN)?;
@@ -573,7 +630,8 @@ pub fn queue_entries(image: &Path) -> Option<(u64, Vec<(u64, u64)>)> {
             } else {
                 // A ghost, with no value, is one block.
                 let len = if value.is_empty() { 1 } else { word(value)? };
-                entries.push((word(key)?, len));
+                let paddr = word(key.get(8..)?)?;
+                entries.push((word(key)?, paddr, len));
             }
         }
     }

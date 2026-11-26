@@ -17,6 +17,7 @@ flate2 = "1"
 russet-core = { version = "0.1.0", path = "../../crates/russet-core" }
 russet-model = { version = "0.1.0", path = "../../crates/russet-model" }
 russet-opfuzz = { path = "../opfuzz" }
+russet-write = { version = "0.1.0", path = "../../crates/russet-write" }
 serde_json = "1"
 
 # A test tool, not a parser the mount relies on: the binaries' lint set.
