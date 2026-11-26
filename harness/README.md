@@ -115,7 +115,7 @@ For example, `harness/roundtrip.sh fixtures/out/plain-cs.img.gz fixtures/out/pla
 
 ### One run at a time on each target
 
-Every run reverts the VMs it uses or empties the host's run folder. Each target has its own `flock` on `~/.russet-harness-<target>.lock` on spider (`russet-macos26`, `russet-macos27`, `russet-macos15`, `host-main-mac`). Runs on other hosts take the same locks over SSH. Locks are taken in a fixed order. A run on `russet-macos15` also reserves the two other guest locks for its duration. This lets a gate run using both guests finish before the Sequoia run starts and keeps older copies of the harness from starting another guest during it.
+Every run reverts the VMs it uses or empties the host's run folder. Each target has its own `flock` on `~/.russet-harness-<target>.lock` on spider (`russet-macos26`, `russet-macos27`, `russet-macos15`, `host-main-mac`). Runs on other hosts take the same locks over SSH. Locks are taken in a fixed order. A Sequoia run also reserves the macOS 26 lock as a guest slot. If the run uses both Sequoia and macOS 26, it reserves the macOS 27 lock as well. This keeps the two-guest limit across older copies of the harness.
 
 - `vm.sh` takes its target's lock for one call, unless the script running it holds it already.
 - `roundtrip`, `roundtrip.sh`, `census.sh` and `damage.sh` take the locks of the targets they are given, for their whole run.
@@ -221,7 +221,7 @@ vmpal create --file UniversalMac_15.6.1_24G90_Restore.ipsw --name russet-macos15
 vmpal set russet-macos15 --display 1280x800@1x --local-network on --unshare Downloads
 ```
 
-Installation took about five minutes. Setup Assistant and VMPal Tools took another four, and `setup-guest.sh` took about two. The guest reported build `24G90` and kernel extension `com.apple.filesystems.apfs (2332.140.13)`.
+Installation took about five minutes. Setup Assistant and VMPal Tools took another four, and `setup-guest.sh` took about two. The guest reported build `24G90` and APFS kernel extension `2332.140.13`. On a scratch volume with a file created in the guest, `fsck_apfs` reported formatter `newfs_apfs (2332.140.13)` and last writer `apfs_kext (2332.140.13)`.
 
 Then, for each VM:
 

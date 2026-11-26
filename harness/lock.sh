@@ -7,9 +7,8 @@
 # Each target has its own flock(2), on ~/.russet-harness-<target>.lock on spider
 # (RUSSET_LOCK_HOST, default user@spider), whichever host the run starts on. A run takes
 # the locks of the targets it uses, in a fixed order, so two runs never wait on each other
-# in a cycle. A run on macOS 15 reserves both older VM locks, so existing two-guest
-# runs can finish and old harness copies cannot start another guest during that run.
-# Every run also holds
+# in a cycle. A run on macOS 15 reserves one older VM lock as a guest slot, even
+# for harness copies that predate it. Every run also holds
 # ~/.russet-harness.lock shared, so a script that still takes that file exclusively (the
 # single lock before this one) waits for all of them, and they for it.
 #
@@ -82,7 +81,11 @@ harness_lock_for() {
 	who="$(hostname -s) pid $$ since $(date -u +%Y-%m-%dT%H:%M:%SZ): $(basename "$0") $*"
 	local reservations=("${needed[@]}")
 	if [[ " ${needed[*]} " == *" russet-macos15 "* ]]; then
-		reservations+=(russet-macos26 russet-macos27)
+		if [[ " ${needed[*]} " == *" russet-macos26 "* ]]; then
+			reservations+=(russet-macos27)
+		else
+			reservations+=(russet-macos26)
+		fi
 	fi
 	if [[ $(uname) == Linux && $(hostname -s) == "${lock_host#*@}" ]]; then
 		# The descriptors stay open in this shell and its children until the run ends.
