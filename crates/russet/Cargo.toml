@@ -9,8 +9,8 @@ description = "Reads APFS volumes on Linux"
 [dependencies]
 clap.workspace = true
 libc = "0.2"
-russet-core = { version = "0.1.0", path = "../russet-core" }
-russet-write = { version = "0.1.0", path = "../russet-write" }
+russet-core = { version = "0.2.0-rc.1", path = "../russet-core" }
+russet-write = { version = "0.2.0-rc.1", path = "../russet-write" }
 serde_json = "1"
 sha2 = "0.11.1"
 zerocopy = "0.8"
