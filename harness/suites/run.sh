@@ -78,7 +78,15 @@ fstests)
 		export RESULT_BASE=$out/results
 		export UMOUNT_PROG=$root/harness/suites/umount.sh
 	CONFIG
-	(cd /opt/xfstests && ./check "$@") >"$out/check.txt" 2>&1 || status=1
+	# check runs from /opt/xfstests, where a relative exclusion file would not be found.
+	args=()
+	while (($#)); do
+		case $1 in
+		-E | -X) args+=("$1" "$(realpath "$2")") && shift 2 ;;
+		*) args+=("$1") && shift ;;
+		esac
+	done
+	(cd /opt/xfstests && ./check "${args[@]}") >"$out/check.txt" 2>&1 || status=1
 	grep -E '^(Ran|Not run|Failures|Passed)' "$out/check.txt" || tail -5 "$out/check.txt"
 	if mountpoint -q "$work/test"; then russet unmount "$work/test"; fi
 	;;
