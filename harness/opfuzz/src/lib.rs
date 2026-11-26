@@ -11,7 +11,7 @@ use clap::ValueEnum;
 use russet_core::check;
 use russet_damage::Fault;
 use russet_model::content::splitmix64;
-use russet_model::ops::{Operation, generate_from_subset};
+use russet_model::ops::{Operation, generate_from_subset, generate_sweep};
 use russet_model::{Model, Op};
 use russet_write::{commit, crash::ExpectedTree};
 use serde::{Deserialize, Serialize};
@@ -99,6 +99,13 @@ const OPERATIONS: [Operation; 18] = [
     Operation::Close,
 ];
 
+/// Whether a delete case's seed draws the sweep workload, which deletes most of the
+/// largest directory before its sequence and so empties B-tree index nodes: one seed
+/// in 32.
+fn is_sweep(seed: u64) -> bool {
+    splitmix64(seed ^ 0x5eeb).is_multiple_of(32)
+}
+
 /// Fixtures are immutable and shared across workers. Only written pages are copied.
 #[derive(Default)]
 pub struct Suite {
@@ -185,7 +192,11 @@ impl Suite {
         if delete {
             model.set_step(russet_model::Step::C);
         }
-        let ops = generate_from_subset(&model, seed, length, &OPERATIONS);
+        let ops = if delete && is_sweep(seed) {
+            generate_sweep(&model, seed, length, &OPERATIONS)
+        } else {
+            generate_from_subset(&model, seed, length, &OPERATIONS)
+        };
         Ok(Case {
             seed,
             fixture,

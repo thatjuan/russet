@@ -5,6 +5,8 @@
 //!   probe diff <old> <new>                every block that differs, and what each copy holds there
 //!   probe spaceman [--ranges] <image>     the newest checkpoint's space manager, chunks, bitmaps,
 //!                                         free queues and reaper; --ranges lists allocated runs
+//!   probe trees <image>                   the first volume's catalog, extent-reference tree and
+//!                                         object map, node by node, and its object-map mappings
 //!
 //! It reads only the blocks it needs, so `checkpoints` and `spaceman` work on sparse images of
 //! any size; `diff` reads both files whole. Field offsets follow the field tables of Apple's
@@ -12,6 +14,7 @@
 //! yet, so they are read here by offset.
 
 mod spaceman;
+mod trees;
 
 use std::error::Error;
 use std::fs::File;
@@ -38,8 +41,9 @@ fn main() -> ExitCode {
         ["spaceman", "--ranges", image] => {
             Image::open(image).and_then(|img| spaceman::report(&img, true))
         }
+        ["trees", image] => trees::report(image),
         _ => Err(
-            "usage: probe checkpoints <image> | diff <old> <new> | spaceman [--ranges] <image>"
+            "usage: probe checkpoints <image> | diff <old> <new> | spaceman [--ranges] <image> | trees <image>"
                 .into(),
         ),
     };

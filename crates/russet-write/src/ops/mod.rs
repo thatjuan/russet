@@ -106,7 +106,7 @@ impl Error {
             Error::Unrepresentable => libc::EILSEQ,
             Error::TooLong => libc::ENAMETOOLONG,
             Error::Invalid => libc::EINVAL,
-            Error::NotPermitted | Error::Tree(crate::btree::Error::EmptyParent) => libc::EPERM,
+            Error::NotPermitted => libc::EPERM,
             Error::NotDirectory => libc::ENOTDIR,
             Error::NotFound => libc::ENOENT,
             Error::NotEmpty => libc::ENOTEMPTY,
