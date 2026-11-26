@@ -4,3 +4,14 @@
 # mount does not offer) is not listed: check reports it as not run. The gate runs them on
 # plain-ci-1g: on a 100 MiB image fsstress (generic/013) takes the volume to the 64 MiB
 # free-space floor, where the mount turns read-only.
+
+# A FUSE mount is nodev: a device node in it cannot be opened, which these tests do.
+generic/184
+generic/434
+# The test looks for its flock in /proc/locks under the test device's numbers, which a
+# FUSE mount's locks do not carry.
+generic/504
+# fsx -h needs madvise(MADV_COLLAPSE) for huge pages, which the suites' kernel refuses
+# with EINVAL before fsx touches the mount.
+generic/759
+generic/760
