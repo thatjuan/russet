@@ -336,7 +336,9 @@ impl Generator {
                 let major = if device && self.rng.chance(5) {
                     256
                 } else if device {
-                    self.rng.below(40) as u32
+                    // Never 0, 0: macOS makes such a device, but its own fsck_apfs -W
+                    // then warns of a zero device number (docs/format/census/mknod-chardev.md).
+                    1 + self.rng.below(39) as u32
                 } else {
                     0
                 };
