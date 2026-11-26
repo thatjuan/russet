@@ -22,3 +22,9 @@ generic/258
 generic/426
 generic/467
 generic/477
+# The group permissions these expect come from a default POSIX ACL, which the mount does
+# not offer (#209).
+generic/444
+generic/697
+# The test runs a set-id binary from the mount, which russet mounts nosuid.
+generic/633
