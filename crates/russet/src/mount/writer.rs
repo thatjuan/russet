@@ -579,7 +579,7 @@ impl Writer {
         self.changed(state)
     }
 
-    /// Adds the name `new_name` in `new_parent` for the regular file `id`.
+    /// Adds the name `new_name` in `new_parent` for inode `id`.
     pub fn link(&self, id: InodeId, new_parent: InodeId, new_name: &OsStr) -> Result<Inode, Errno> {
         let mut state = self.lock();
         let state = &mut *state;

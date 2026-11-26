@@ -138,6 +138,12 @@ pub enum Kind {
     BlockDev(u32, u32),
 }
 
+impl Kind {
+    pub(crate) fn can_link(&self) -> bool {
+        !matches!(self, Self::Dir(_) | Self::Symlink(_))
+    }
+}
+
 /// An attribute value, by size and hash.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Xattr {
@@ -567,9 +573,8 @@ impl Model {
                 if self.lookup(dir, name).is_some() {
                     return Err(Errno::EEXIST);
                 }
-                // The writer links regular files only, as the link census shows them.
                 if self.step < Step::D
-                    || !matches!(self.node_mut(id)?.kind, Kind::File(_))
+                    || !self.node_mut(id)?.kind.can_link()
                     || !self.may_modify(id)
                 {
                     return Err(Errno::EPERM);

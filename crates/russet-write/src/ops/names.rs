@@ -304,10 +304,10 @@ pub fn link<D: WritableDevice + 'static>(
     let (raw, extras) =
         InodeVal::read_from_prefix(&value).map_err(|_| Error::Corrupt("linked inode"))?;
     let inode = decode_inode(id, &value, 0)?;
-    if inode.kind == FileKind::Dir {
-        return Err(Error::NotPermitted);
-    }
-    if inode.kind != FileKind::File || !may_modify(&raw) || inode.nlink == 0 {
+    if matches!(inode.kind, FileKind::Dir | FileKind::Symlink)
+        || !may_modify(&raw)
+        || inode.nlink == 0
+    {
         return Err(Error::NotPermitted);
     }
     if find_entry(tx, new_parent, new_name)?.is_some() {
@@ -346,7 +346,7 @@ pub fn link<D: WritableDevice + 'static>(
     let entry = DrecVal {
         file_id: id.0.into(),
         date_added: now.into(),
-        flags: DT_REG.into(),
+        flags: (inode.mode >> 12).into(),
     };
     let entry = drec_with_sibling(entry.as_bytes(), sibling)?;
     edited.catalog_mut().insert(&new_key, Some(entry))?;

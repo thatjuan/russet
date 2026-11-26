@@ -1,5 +1,6 @@
-//! Applies russet's own create, mkdir and symlink, its unlink of each special file, its
-//! append to and truncate to zero of compressed files, and step D's renames, links,
+//! Applies russet's own create, mkdir and symlink, its special-node link, rename and
+//! unlink operations, its append to and truncate to zero of compressed files, and step D's
+//! other renames, links,
 //! attribute, mode and time changes to the baselines `harness/census.sh` leaves, so that
 //! `harness/census-russet.sh` can compare russet's census of each with macOS's. An `enc-*`
 //! op is its op on an encrypted baseline. Ignored unless `RUSSET_CENSUS` names the census results
@@ -53,6 +54,9 @@ fn apply(dir: &Path, name: &str) {
     };
     let (a, b) = (find("a"), find("b"));
     let file = find("a/file");
+    let special = op
+        .strip_prefix("link-")
+        .map(|kind| volume.lookup(a, kind.as_bytes()).unwrap().unwrap().id);
     // The compressed ops' files and their sizes.
     let compressed: Vec<_> = [&b"inline"[..], b"fork"]
         .into_iter()
@@ -188,12 +192,35 @@ fn apply(dir: &Path, name: &str) {
             "utimens" => {
                 ops::setattr(tx, &mut staged, file, times(946_782_245_000_000_000), now).map(drop)
             }
-            op => match op.strip_prefix("unlink-") {
-                Some(name) => {
-                    ops::unlink(&session, tx, &mut staged, a, name.as_bytes(), now).map(drop)
+            op => {
+                let (action, kind) = op.rsplit_once('-').unwrap();
+                match action {
+                    "link" => ops::link(
+                        &session,
+                        tx,
+                        &mut staged,
+                        special.unwrap(),
+                        b,
+                        b"hardlink",
+                        now,
+                    )
+                    .map(drop),
+                    "rename-link" => rename(
+                        &session,
+                        tx,
+                        &mut staged,
+                        (a, kind.as_bytes()),
+                        (a, b"moved"),
+                    ),
+                    "unlink" | "unlink-linked" => {
+                        ops::unlink(&session, tx, &mut staged, a, kind.as_bytes(), now).map(drop)
+                    }
+                    "unlink-last" => {
+                        ops::unlink(&session, tx, &mut staged, b, b"hardlink", now).map(drop)
+                    }
+                    _ => panic!("no such op {op}"),
                 }
-                None => panic!("no such op {op}"),
-            },
+            }
         }
     };
     result.unwrap();
@@ -294,9 +321,17 @@ const OPS: &[&str] = &[
 #[ignore = "needs RUSSET_CENSUS, the results of harness/census.sh"]
 fn russet_performs_each_census_operation() {
     let root = std::env::var_os("RUSSET_CENSUS").expect("RUSSET_CENSUS");
+    let mut ops: Vec<_> = OPS.iter().map(|&op| op.to_owned()).collect();
+    for prefix in ["", "enc-"] {
+        for kind in ["fifo", "socket", "chardev", "blockdev"] {
+            for action in ["link", "unlink-linked", "unlink-last", "rename-link"] {
+                ops.push(format!("{prefix}{action}-{kind}"));
+            }
+        }
+    }
     for vm in std::fs::read_dir(&root).unwrap() {
         let vm = vm.unwrap().path();
-        for &op in OPS {
+        for op in &ops {
             let dir = vm.join(op);
             if dir.join("before.img").exists() {
                 apply(&dir, op);
