@@ -1,0 +1,243 @@
+#!/usr/bin/env python3
+"""guest.py <run dir> <size> <files> <bin dir>: the guest's half of the checkpoint-map
+experiment.
+
+Makes a raw image of <size> (for mkfile, such as 4g) with one plain volume, creates <files>
+files of one 4 KiB block each in /fill, syncs, then deletes every other file as fast as it
+can and syncs the root directory with F_FULLFSYNC. The deleted files' blocks lie between
+kept ones, so each becomes its own main-queue entry, and the queue's tree grows to more
+nodes than one checkpoint-map block can list (about 100). It then idles 30 s, makes 40
+small synced commits so that macOS releases the queue by age, and unmounts.
+
+A watcher thread reads the newest checkpoint's xid from the backing file every 10 ms and
+clones the file (`cp -c`) whenever it changes. Each distinct checkpoint is examined with
+`probe checkpoints` (its descriptor and map blocks), `probe spaceman` (the queues),
+`russet check --json` and fsck_apfs -n -W through ~/harness/fsck-image.sh, into
+<run dir>/xid-<N>.json, and steps.json gives the timeline. Then the first checkpoint with
+more than one map block is mounted read-write for 20 s, synced and unmounted, and the result
+examined (recovered.json). With KEEP=1 the checkpoints with more than one map block stay,
+as xid-<N>.img.gz, and so does the image before the deletes (before.img.gz). Other clones
+are deleted.
+"""
+import fcntl
+import json
+import os
+import plistlib
+import struct
+import subprocess
+import sys
+import threading
+import time
+
+
+def sh(*args, check=True):
+    r = subprocess.run(args, capture_output=True, text=True)
+    if check and r.returncode != 0:
+        sys.exit(f"{args}: exit {r.returncode}: {r.stderr.strip()}")
+    return r
+
+
+def newest_xid(path):
+    """The xid of the newest container superblock in the descriptor ring, or 0. Offsets are
+    those of nx_superblock_t: o_type at 24, o_xid at 16, nx_magic at 32, nx_xp_desc_blocks
+    at 104 and nx_xp_desc_base at 112. Map blocks in the ring have another o_type."""
+    with open(path, "rb") as f:
+        b0 = f.read(4096)
+        if b0[32:36] != b"NXSB":
+            return 0
+        bs = struct.unpack_from("<I", b0, 36)[0]
+        blocks = struct.unpack_from("<I", b0, 104)[0] & 0x7FFFFFFF
+        base = struct.unpack_from("<Q", b0, 112)[0]
+        best = 0
+        for slot in range(blocks):
+            f.seek((base + slot) * bs)
+            b = f.read(64)
+            if b[32:36] == b"NXSB":
+                best = max(best, struct.unpack_from("<Q", b, 16)[0])
+        return best
+
+
+def fullfsync(path):
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        fcntl.fcntl(fd, fcntl.F_FULLFSYNC)
+    finally:
+        os.close(fd)
+
+
+class Mounted:
+    """A raw image attached and its first volume mounted read-write at <mnt>."""
+
+    def __init__(self, backing, mnt):
+        self.mnt = mnt
+        self.store = sh("hdiutil", "attach", "-nobrowse", "-nomount", "-imagekey",
+                        "diskimage-class=CRawDiskImage", backing).stdout.split()[0][5:]
+
+    def format(self):
+        sh("sudo", "newfs_apfs", "-v", "Vol", f"/dev/{self.store}")
+
+    def mount(self):
+        apfs = plistlib.loads(sh("diskutil", "apfs", "list", "-plist").stdout.encode())
+        container = next(c for c in apfs["Containers"]
+                         if any(p["DeviceIdentifier"] == self.store for p in c["PhysicalStores"]))
+        os.makedirs(self.mnt, exist_ok=True)
+        sh("diskutil", "mount", "nobrowse", "-mountPoint", self.mnt,
+           container["Volumes"][0]["DeviceIdentifier"])
+
+    def close(self):
+        sh("diskutil", "unmount", self.mnt)
+        sh("hdiutil", "detach", f"/dev/{self.store}")
+
+
+class Watcher(threading.Thread):
+    """Clones the backing file whenever the newest checkpoint's xid changes."""
+
+    def __init__(self, backing, run, steps):
+        super().__init__(daemon=True)
+        self.backing, self.run_dir, self.steps = backing, run, steps
+        self.phase = "start"
+        self.stop = threading.Event()
+        self.last = newest_xid(backing)
+
+    def run(self):
+        while not self.stop.is_set():
+            xid = newest_xid(self.backing)
+            if xid != self.last:
+                sh("cp", "-c", self.backing, os.path.join(self.run_dir, f"w-{xid}.img"))
+                self.steps.append({"t": time.time(), "step": f"w-{xid}", "phase": self.phase,
+                                   "xid": xid, "previous": self.last})
+                self.last = xid
+            time.sleep(0.01)
+
+
+def examine(img, bins):
+    russet, probe = os.path.join(bins, "russet"), os.path.join(bins, "probe")
+    r = {"image": os.path.basename(img), "xid": newest_xid(img)}
+    cp = sh(probe, "checkpoints", img, check=False)
+    if cp.returncode == 0:
+        v = json.loads(cp.stdout)
+        r["rings"] = {k: v[k] for k in ("desc_base", "desc_blocks", "data_base", "data_blocks")}
+        newest = max((c for c in v["checkpoints"] if c["complete"]), key=lambda c: c["xid"],
+                     default=None)
+        r["incomplete"] = [{"xid": c["xid"], "problems": c["problems"]}
+                           for c in v["checkpoints"] if not c["complete"]]
+        if newest:
+            f = newest["fields"]
+            r["checkpoint"] = {
+                "xid": newest["xid"], "slot": newest["slot"],
+                "desc": {k: f.get(k) for k in ("desc_index", "desc_len", "desc_next")},
+                "data": {k: f.get(k) for k in ("data_index", "data_len", "data_next")},
+                "map_blocks": newest["map_blocks"], "map_heads": newest["map_heads"],
+                "mappings": len(newest["mappings"]),
+                "types": [m["type"] for m in newest["mappings"]],
+                "data_slots": [m["data_slot"] for m in newest["mappings"]],
+            }
+    else:
+        r["probe_error"] = cp.stderr.strip()
+    sm = sh(probe, "spaceman", img, check=False)
+    if sm.returncode == 0:
+        v = json.loads(sm.stdout)
+        r["queues"] = [{"name": q["name"], "blocks": q.get("count"),
+                        "entries": len(q.get("entries") or []),
+                        "nodes": len(q.get("nodes") or []), "node_limit": q.get("node_limit")}
+                       for q in v["queues"]]
+    ck = sh(russet, "check", "--json", img, check=False)
+    try:
+        r["check"] = json.loads(ck.stdout)
+    except ValueError:
+        r["check"] = (ck.stdout + ck.stderr)[-4000:]
+    fk = sh(os.path.expanduser("~/harness/fsck-image.sh"), img, check=False)
+    r["fsck"] = fk.stdout[-4000:]
+    r["fsck_exit"] = next((line.split()[1] for line in reversed(fk.stdout.splitlines())
+                           if line.startswith("exit ")), None)
+    return r
+
+
+def main():
+    run, size, files, bins = (os.path.abspath(sys.argv[1]), sys.argv[2], int(sys.argv[3]),
+                              os.path.abspath(sys.argv[4]))
+    keep = os.environ.get("KEEP") == "1"
+    os.makedirs(run, exist_ok=True)
+    backing = os.path.join(run, "backing.img")
+    sh("mkfile", "-n", size, backing)
+    m = Mounted(backing, os.path.join(run, "mnt"))
+    m.format()
+    m.mount()
+    fill = os.path.join(m.mnt, "fill")
+    os.mkdir(fill)
+    block = b"\x5a" * 4096
+    for i in range(files):
+        fd = os.open(os.path.join(fill, f"{i:06d}"), os.O_WRONLY | os.O_CREAT, 0o644)
+        os.write(fd, block)
+        os.close(fd)
+        if i % 4096 == 4095:
+            fullfsync(m.mnt)
+    fullfsync(m.mnt)
+    time.sleep(5)
+    steps = []
+    sh("cp", "-c", backing, os.path.join(run, "before.img"))
+    steps.append({"t": time.time(), "step": "before", "phase": "start",
+                  "xid": newest_xid(backing)})
+    watcher = Watcher(backing, run, steps)
+    watcher.start()
+    watcher.phase = "delete"
+    t0 = time.time()
+    for i in range(1, files, 2):
+        os.unlink(os.path.join(fill, f"{i:06d}"))
+    watcher.phase = "sync"
+    fullfsync(m.mnt)
+    steps.append({"t": time.time(), "step": "deleted", "phase": "sync",
+                  "xid": newest_xid(backing), "seconds": round(time.time() - t0, 3)})
+    watcher.phase = "idle"
+    time.sleep(30)
+    watcher.phase = "ticks"
+    for i in range(40):
+        p = os.path.join(m.mnt, "tick")
+        fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o644)
+        os.write(fd, b"t")
+        fcntl.fcntl(fd, fcntl.F_FULLFSYNC)
+        os.close(fd)
+    watcher.phase = "unmount"
+    m.close()
+    time.sleep(0.5)
+    watcher.stop.set()
+    watcher.join()
+    steps.append({"t": time.time(), "step": "unmounted", "phase": "unmount",
+                  "xid": newest_xid(backing)})
+    with open(os.path.join(run, "steps.json"), "w") as f:
+        json.dump(steps, f, indent=1)
+
+    images = {}
+    for s in steps:
+        if s["step"].startswith("w-") or s["step"] == "before":
+            images.setdefault(s["xid"], os.path.join(run, f'{s["step"]}.img'))
+    multi = []
+    for xid in sorted(images):
+        r = examine(images[xid], bins)
+        with open(os.path.join(run, f"xid-{xid}.json"), "w") as f:
+            json.dump(r, f, indent=1)
+        if len(r.get("checkpoint", {}).get("map_blocks", [])) > 1:
+            multi.append(xid)
+    if multi:
+        img = os.path.join(run, "recovered.img")
+        sh("cp", "-c", images[multi[0]], img)
+        m = Mounted(img, os.path.join(run, "mnt"))
+        m.mount()
+        time.sleep(20)
+        fullfsync(m.mnt)
+        time.sleep(1)
+        m.close()
+        r = examine(img, bins)
+        r["from"] = multi[0]
+        with open(os.path.join(run, "recovered.json"), "w") as f:
+            json.dump(r, f, indent=1)
+        os.remove(img)
+    for xid, img in images.items():
+        if keep and (xid in multi or img.endswith("before.img")):
+            sh("gzip", "-1", img)
+        else:
+            os.remove(img)
+    os.remove(backing)
+
+
+main()
