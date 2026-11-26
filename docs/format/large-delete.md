@@ -12,7 +12,7 @@ Each layout starts from a raw image formatted by `newfs_apfs` with one plain vol
 |---|---|---|
 | `contiguous` | 3 GiB | 2 GiB written front to back and synced with `F_FULLFSYNC`: 3 file extents |
 | `fragmented` | 4.5 GiB | 2 GiB written into the holes left by filling the volume with about 144,000 files of 32 KiB and deleting every other one: about 60,700 file extents, almost all 32 KiB and apart from each other |
-| `small` | 128 MiB | The same with 4 KiB files, about 28,800 of them, and a file of 60% of the space then free: 39 MB in about 9,300 file extents, with the volume left about 80% full |
+| `small` | 128 MiB | The same with 4 KiB files, about 28,800 of them, and a file of 60% of the space then free: 39 MB in about 6,300 file extents, with the volume left about 80% full |
 
 Each layout's image is cloned twice and the file deleted on each clone, once closed and once held open read-write. The closed case unlinks the file, syncs the root directory with `F_FULLFSYNC`, idles 30 s and unmounts. The open case does the same, then reads and writes through the descriptor, closes it, syncs, idles 30 s and unmounts. A thread reads the newest checkpoint's xid from the backing file every 10 ms and clones the file (`cp -c`) when it changes. No run missed an xid: each clone's predecessor was the previous xid, and no clone held a later checkpoint than the one it was taken for.
 
@@ -59,7 +59,7 @@ Held open, the file followed [open-unlink.md](open-unlink.md) until it was close
 
 `fsck_apfs -n -W` passed every checkpoint of every run, intermediate ones included. In 99 of them, across the two releases, an unlinked inode's stream is shorter than its size.
 
-Before the change that accepts that state, `russet check` reported each of those 99 under invariant 7 ([checker.md](checker.md#the-invariants)): "stream has size 2147483648, beyond its extents'" `alloced_size`. On the small volume it also reported invariant 8 where the queue passed its node limit, in 6 checkpoints per case on macOS 27 and 3 on macOS 26. It found nothing in any other checkpoint. `fixtures/out/large-delete-26` and `large-delete-27` keep two of the small volume's checkpoints, one with about 6,300 extents left and one with none.
+Before the change that accepts that state, `russet check` reported each of those 99 under invariant 7 ([checker.md](checker.md#the-invariants)): "stream has size 2147483648, beyond its extents'" `alloced_size`. On the small volume it also reported invariant 8 where the queue passed its node limit, in 6 checkpoints per case on macOS 27 and 3 on macOS 26. It found nothing in any other checkpoint. `fixtures/out/large-delete-26` and `large-delete-27` keep two of the small volume's checkpoints, one with 4,376 extents left and one with none.
 
 A writable mount finished every delete it was given. Each recovery mount started from a checkpoint with the private entry and some or none of the extents left; after it, the private entry, inode, stream-id record and the remaining extents and physical records were gone, and the volume's file count, allocation count and `total_blocks_freed` equalled those of the case's own final image. The recovered images from the open cases differ from the final ones in `.fseventsd` only: the recovery mount, starting from an unclean checkpoint, replaced the event logs. `fsck_apfs` and `russet check` found nothing in any recovered image.
 

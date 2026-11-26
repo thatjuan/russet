@@ -55,9 +55,9 @@ fn every_fixture_checks_clean() {
     assert!(dirty.is_empty(), "findings on {dirty:?}");
 }
 
-/// Checkpoints macOS wrote partway through deleting a fragmented file of 9,300 extents
+/// Checkpoints macOS wrote partway through deleting a fragmented file of about 6,300 extents
 /// (docs/format/large-delete.md): its inode sits under the private directory with its size
-/// intact, and with the first 6,300 extents left (`large-delete-26`) or none
+/// intact, and with its first 4,376 extents left (`large-delete-26`) or none
 /// (`large-delete-27`). The checker must accept them.
 #[test]
 fn large_delete_in_progress_checks_clean() {

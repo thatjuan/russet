@@ -135,7 +135,7 @@ Every route still needs `mount_apfs -s` on a Mac to walk the snapshots for their
 
 ## Large deletes in progress
 
-`large-delete-26` and `large-delete-27` are checkpoints macOS 26.6.2 and 27.2.1 wrote partway through deleting a 39 MB file of about 9,300 extents on a 128 MiB volume: the file's inode is under the private directory as `0x<inode>-dead`, with its size intact and about 6,300 extents left (`large-delete-26`) or none (`large-delete-27`). `harness/experiments/large-delete/run.sh` made them (the `small` layout, `LARGE_DELETE_KEEP=1`), and [docs/format/large-delete.md](../docs/format/large-delete.md) describes the state. They have no manifest; `crates/russet-core/tests/check.rs` checks that the checker accepts them.
+`large-delete-26` and `large-delete-27` are checkpoints macOS 26.6.2 and 27.2.1 wrote partway through deleting a 39 MB file of about 6,300 extents on a 128 MiB volume: the file's inode is under the private directory as `0x<inode>-dead`, with its size intact and 4,376 of its 6,376 extents left (`large-delete-26`) or none (`large-delete-27`). `harness/experiments/large-delete/run.sh` made them (the `small` layout, `LARGE_DELETE_KEEP=1`), and [docs/format/large-delete.md](../docs/format/large-delete.md) describes the state. They have no manifest; `crates/russet-core/tests/check.rs` checks that the checker accepts them.
 
 ## Specimens we lack
 

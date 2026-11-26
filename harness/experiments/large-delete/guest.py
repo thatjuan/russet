@@ -10,7 +10,7 @@ macOS writes on the way. <layout> is
                2 GiB file written into the holes, so that most of its 32 KiB pieces lie
                apart from each other
   small        the same on a 128 MiB image with 4 KiB files, and a file of 60% of what is
-               then free: about 9,000 extents, two of macOS's batches
+               then free: about 6,300 extents, several of macOS's batches
 
 The file's data is a constant byte and is synced with F_FULLFSYNC. For each case a watcher
 thread reads the newest checkpoint's xid from the backing file every 10 ms and clones the
