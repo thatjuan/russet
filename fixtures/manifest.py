@@ -155,7 +155,14 @@ def entry(root, rel):
     }[stat.S_IFMT(st.st_mode)]
     target = os.readlink(path) if kind == "symlink" else None
     xattrs = {}
-    for name in sorted(listxattr(path)):
+    try:
+        names = listxattr(path)
+    except PermissionError:
+        # macOS refuses attributes on device nodes and sockets, which have none.
+        if kind not in ("chardev", "blockdev", "socket", "fifo"):
+            raise
+        names = []
+    for name in sorted(names):
         value = getxattr(path, name)
         if value is not None:
             xattrs[name] = {"size": len(value), "sha256": hashlib.sha256(value).hexdigest()}
