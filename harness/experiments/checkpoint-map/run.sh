@@ -11,7 +11,8 @@
 # target/experiments/checkpoint-map/<vm>-<size>/, and shut the VM down. analyze.py then writes
 # results/<vm>-<size>.json and .txt beside this script. KEEP=1 also brings back the image before
 # the deletes and every checkpoint with more than one map block, gzipped.
-# CPM_SIZE (default 4g) and CPM_FILES (default 70000) set the image and the file count.
+# CPM_SIZE (default 4g) and CPM_FILES (default 70000) set the image and the file count;
+# PARTIAL=0 skips the commits cut short before their flush.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -35,7 +36,7 @@ for vm in "$@"; do
 	for bin in russet probe; do
 		[[ $ok == yes ]] && { "$vmsh" push "$vm" "$root/target/darwin/$bin" >/dev/null || ok=no; }
 	done
-	[[ $ok == yes ]] && { "$vmsh" run "$vm" env KEEP="${KEEP:-0}" python3 "$guest" exp "${CPM_SIZE:-4g}" "${CPM_FILES:-70000}" images || ok=no; }
+	[[ $ok == yes ]] && { "$vmsh" run "$vm" env KEEP="${KEEP:-0}" PARTIAL="${PARTIAL:-1}" python3 "$guest" exp "${CPM_SIZE:-4g}" "${CPM_FILES:-70000}" images || ok=no; }
 	[[ $ok == yes ]] && { "$vmsh" run "$vm" tar -C exp --exclude mnt -cf - . | tar -C "$out" -xmf - || ok=no; }
 	"$vmsh" stop "$vm"
 	[[ $ok == yes ]] || { echo "run.sh: $vm failed" >&2; exit 1; }

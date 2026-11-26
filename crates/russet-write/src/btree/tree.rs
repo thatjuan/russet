@@ -483,7 +483,7 @@ impl MutTree {
             next_id: self.next_id,
             ..Plan::default()
         };
-        self.edit_node(self.root, key, edit, &mut plan)?;
+        self.edit_node(self.root, key, edit, &mut plan, true)?;
         if self.storage == Storage::Virtual {
             self.collapse_root(&mut plan)?;
         }
@@ -579,17 +579,24 @@ impl MutTree {
             .saturating_sub(1)
     }
 
+    /// `rightmost` says whether `id` is the last node of its level, where a free queue's
+    /// new entries go.
     fn edit_node(
         &self,
         id: NodeId,
         key: &[u8],
         edit: Edit,
         plan: &mut Plan,
+        rightmost: bool,
     ) -> Result<Update, Error> {
         let mut node = self.node(id)?;
         let root = id == self.root;
+        // Whether the edit added an entry after every other entry of the node.
+        let appended;
         if node.level == 0 {
+            let inserting = matches!(edit, Edit::Insert(_));
             self.edit_leaf(&mut node, key, edit, plan)?;
+            appended = inserting && node.entries.last().is_some_and(|e| e.key == key);
             if node.entries.is_empty() && !root {
                 plan.removed.push(id);
                 return Ok(Update {
@@ -599,11 +606,13 @@ impl MutTree {
             }
         } else {
             let i = self.branch(&node, key);
+            let last = i.saturating_add(1) == node.entries.len();
             let branch = node
                 .entries
                 .get_mut(i)
                 .ok_or(Error::InvalidNode("missing branch"))?;
-            let child = self.edit_node(branch.child()?, key, edit, plan)?;
+            let child = self.edit_node(branch.child()?, key, edit, plan, rightmost && last)?;
+            appended = last && !child.right.is_empty();
             let mut changed = self.storage == Storage::Physical;
             if let Some(first) = child.first {
                 changed |= first != branch.key;
@@ -641,7 +650,15 @@ impl MutTree {
             Vec::new()
         } else {
             let left_toc = if root { 0 } else { node.toc_len };
-            let (points, left_toc) = self.split_points(&node, left_toc)?;
+            // A free queue only grows at its end, as macOS's does: there the full node
+            // keeps its entries and a new one starts with the new entry, as macOS's
+            // leaves show (docs/format/free-queues.md). Elsewhere, halves.
+            let packed = self.storage == Storage::Ephemeral && rightmost && appended;
+            let (points, left_toc) = if packed {
+                self.packed_split(&node, left_toc)?
+            } else {
+                self.split_points(&node, left_toc)?
+            };
             node.toc_len = left_toc;
             let mut right = Vec::new();
             for at in points.into_iter().rev() {
@@ -758,6 +775,38 @@ impl MutTree {
             }
         }
         Err(Error::NodeFull)
+    }
+
+    /// The split that leaves the most entries on the left, for a node that grew at its
+    /// end; `split_points` when none in two fits.
+    fn packed_split(&self, node: &TreeNode, left_toc: usize) -> Result<(Vec<usize>, usize), Error> {
+        let sizes: Vec<usize> = node
+            .entries
+            .iter()
+            .map(|e| self.builder.payload(e.key.len(), e.value_len()))
+            .collect::<Result<_, _>>()?;
+        let total = sizes.iter().try_fold(0usize, |t, &b| t.checked_add(b));
+        let total = total.ok_or(Error::NodeFull)?;
+        let fits = |count: usize, payload: usize, toc: Option<usize>| {
+            let builder = match toc {
+                Some(toc) => self.builder.retaining_toc(toc),
+                None => self.builder,
+            };
+            builder
+                .used(count, payload, node.level, false)
+                .is_ok_and(|bytes| bytes <= self.builder.size)
+        };
+        let mut before = total;
+        for i in (1..node.entries.len()).rev() {
+            let last = sizes.get(i).copied().ok_or(Error::NodeFull)?;
+            before = before.checked_sub(last).ok_or(Error::NodeFull)?;
+            let right = total.checked_sub(before).ok_or(Error::NodeFull)?;
+            let right_count = node.entries.len().checked_sub(i).ok_or(Error::NodeFull)?;
+            if fits(i, before, Some(left_toc)) && fits(right_count, right, None) {
+                return Ok((vec![i], left_toc));
+            }
+        }
+        self.split_points(node, left_toc)
     }
 
     /// The split in three whose largest piece is smallest.

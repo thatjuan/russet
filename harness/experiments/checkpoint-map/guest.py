@@ -16,7 +16,7 @@ clones the file (`cp -c`) whenever it changes. Each distinct checkpoint is exami
 <run dir>/xid-<N>.json, and steps.json gives the timeline. Then the first checkpoint with
 more than one map block is mounted read-write for 20 s, synced and unmounted, and the result
 examined (recovered.json). partial_states() then cuts macOS's own commits short before
-their flush, as a crash would, and checks the results (partial.json). With KEEP=1 the checkpoints with more than one map block stay,
+their flush, as a crash would, and checks the results (partial.json), unless PARTIAL=0. With KEEP=1 the checkpoints with more than one map block stay,
 as xid-<N>.img.gz, and so does the image before the deletes (before.img.gz). Other clones
 are deleted.
 """
@@ -140,7 +140,11 @@ def examine(img, bins):
         v = json.loads(sm.stdout)
         r["queues"] = [{"name": q["name"], "blocks": q.get("count"),
                         "entries": len(q.get("entries") or []),
-                        "nodes": len(q.get("nodes") or []), "node_limit": q.get("node_limit")}
+                        "nodes": len(q.get("nodes") or []), "node_limit": q.get("node_limit"),
+                        # Each node in key order: level, keys, valued keys, first and
+                        # last xid, for how full macOS keeps a queue's leaves (#177).
+                        "shape": [[n["level"], n["nkeys"], n.get("valued"), n.get("first_xid"),
+                                   n.get("last_xid")] for n in q.get("nodes") or []]}
                        for q in v["queues"]]
     ck = sh(russet, "check", "--json", img, check=False)
     try:
@@ -289,7 +293,8 @@ def main():
             json.dump(r, f, indent=1)
         if len(r.get("checkpoint", {}).get("map_blocks", [])) > 1:
             multi.append(xid)
-    partial_states(images, results, run)
+    if os.environ.get("PARTIAL", "1") == "1":
+        partial_states(images, results, run)
     if multi:
         img = os.path.join(run, "recovered.img")
         sh("cp", "-c", images[multi[0]], img)

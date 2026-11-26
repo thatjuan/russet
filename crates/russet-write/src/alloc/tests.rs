@@ -617,3 +617,69 @@ fn commits_rewrite_only_the_chunk_info_blocks_they_touch() {
     device.write_at(0, &block).unwrap();
     device.flush().unwrap();
 }
+
+/// The key counts of the committed main free queue's leaves, in key order.
+fn main_queue_leaves(container: &Container) -> Vec<usize> {
+    use russet_core::btree::{FixedSizes, Node};
+    use russet_core::ondisk::snapshot::SFQ_MAIN;
+    let head = container.space_manager().unwrap();
+    let root = head.free_queues[SFQ_MAIN].tree_oid.get();
+    let resolve = |oid: u64| {
+        container
+            .checkpoint_mappings()
+            .iter()
+            .find(|m| m.oid.get() == oid)
+            .map_or(oid, |m| m.paddr.get())
+    };
+    let load = |oid: u64| {
+        let addr = resolve(oid);
+        let bytes = container.blocks().read_object(addr, "queue node").unwrap();
+        Node::decode(addr, bytes, Some(FixedSizes { key: 16, val: 8 })).unwrap()
+    };
+    let mut leaves = Vec::new();
+    let mut stack = vec![load(root)];
+    while let Some(node) = stack.pop() {
+        if node.is_leaf() {
+            leaves.push(node.len());
+        } else {
+            for i in (0..node.len()).rev() {
+                stack.push(load(node.child(i).unwrap()));
+            }
+        }
+    }
+    leaves
+}
+
+#[test]
+fn a_main_queue_that_grows_at_its_end_keeps_its_leaves_full() {
+    // 500 isolated one-block retirements, ghosts all, appended to a one-leaf queue in one
+    // commit. Like macOS's, every leaf but the newest ends up full. Split at their
+    // midpoints, they would take six nodes, past plain-ci's limit.
+    let (device, container) = fixture(PLAIN);
+    let mut a = Allocator::load_with_floor(&container, 0).unwrap();
+    let next_oid = container.superblock().next_oid.get();
+    let (xid, counts) = (a.xid(), a.committed_counts());
+    let extents: Vec<_> = (5000..6000)
+        .step_by(2)
+        .map(|hint| a.alloc(1, Some(hint)).unwrap())
+        .collect();
+    for e in extents {
+        a.free_later(e).unwrap();
+    }
+    let sealed = a.seal(counts, next_oid).unwrap();
+    let after = place_candidate(
+        &device,
+        &container,
+        xid,
+        container.superblock().omap_oid.get(),
+        &sealed,
+        &[],
+    );
+    check_clean(&after, &[]);
+    let leaves = main_queue_leaves(&after);
+    let (newest, full) = leaves.split_last().unwrap();
+    assert!(full.len() >= 2, "{leaves:?}");
+    // The first leaf was there before; the rest were filled by the appends.
+    assert!(full.iter().skip(1).all(|&n| n >= 190), "{leaves:?}");
+    assert!(*newest >= 1);
+}
