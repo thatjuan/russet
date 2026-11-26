@@ -89,7 +89,8 @@ for vm in "$@"; do
 	for f in diff-russet.manifest1.json diff-macos.manifest2.json diff-macos.ops-results.txt; do
 		"$here/vm.sh" pull "$vm" "out/$f" "$work/$vm"
 	done
-	! grep -vx ok "$work/$vm/diff-macos.ops-results.txt" ||
+	# apply-ops.py skips a remount, which changes nothing on disk.
+	! grep -vxE 'ok|skipped' "$work/$vm/diff-macos.ops-results.txt" ||
 		{ echo "$vm: macOS refused an operation russet applied" >&2; exit 1; }
 	python3 - "$work/$vm/diff-russet.manifest1.json" "$work/$vm/diff-macos.manifest2.json" <<'PY'
 import json, sys
