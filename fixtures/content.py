@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Fill a mounted volume with one of the fixture content matrices.
 
-    content.py full|small|compression|edits-1|edits-2 <root> [--case-pair] [--marker]
+    content.py full|small|compression|edits-1|edits-2 <root> [--case-pair] [--marker] [--tracked]
 
 Every file's bytes come from random.Random(<seed string>), so a rerun writes the
 same data. Standard library only; macOS only (uses setxattr, cp -c, aa, ditto).
@@ -236,12 +236,26 @@ def edits(root, step):
         write(f"{root}/c/new", random_bytes("edits-2/new", 10000))
 
 
+# Files --tracked gives a document id with chflags UF_TRACKED, as an app tracking documents
+# would: plain files, one with an attribute, and the hard-linked links/a/file.
+TRACKED = ("files/size-0", "files/size-1", "files/size-4097", "modes/0644", "xattrs/small",
+           "links/a/file")
+UF_TRACKED = 0x40
+
+
+def tracked(root):
+    for path in TRACKED:
+        full = f"{root}/{path}"
+        os.chflags(full, os.stat(full).st_flags | UF_TRACKED)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("matrix", choices=("full", "small", "compression", "edits-1", "edits-2"))
     parser.add_argument("root", help="mount point of the volume to fill")
     parser.add_argument("--case-pair", action="store_true", help="add Case.txt and case.txt")
     parser.add_argument("--marker", action="store_true", help=f"add marker.txt ({MARKER!r} repeated)")
+    parser.add_argument("--tracked", action="store_true", help="give some files document ids")
     args = parser.parse_args()
 
     if args.matrix == "compression":
@@ -255,6 +269,8 @@ def main():
         write(f"{args.root}/case.txt", b"lower\n")
     if args.marker:
         write(f"{args.root}/marker.txt", MARKER * 16384)
+    if args.tracked:
+        tracked(args.root)
 
 
 if __name__ == "__main__":

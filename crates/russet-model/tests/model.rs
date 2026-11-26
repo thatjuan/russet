@@ -452,3 +452,63 @@ fn mknod_is_refused_on_an_encrypted_volume() {
         [Err(Errno::EEXIST), Err(Errno::EPERM), Err(Errno::EINVAL)]
     );
 }
+
+/// A file renamed over one with a document id takes `UF_TRACKED` from it; a source with
+/// its own keeps it, a target that keeps another name gives it up, and the shapes macOS
+/// was not captured in are refused (docs/format/document-ids.md).
+#[test]
+fn a_replacing_rename_moves_the_document_id_flag_as_macos_does() {
+    const UF_TRACKED: u32 = 0x40;
+    let mut m = Model::new(NameRule::Exact, Step::D);
+    let mut setup = vec![
+        r#"{"op":"mkdir","path":"d","mode":493}"#.to_owned(),
+        r#"{"op":"mkdir","path":"tracked","mode":493}"#.to_owned(),
+        r#"{"op":"mkdir","path":"plain","mode":493}"#.to_owned(),
+    ];
+    for f in ["a", "b", "c", "t", "u", "v", "w", "x"] {
+        setup.push(format!(r#"{{"op":"create","path":"d/{f}","mode":420}}"#));
+    }
+    setup.push(r#"{"op":"link","from":"d/v","to":"d/v2"}"#.to_owned());
+    setup.push(r#"{"op":"link","from":"d/x","to":"d/x2"}"#.to_owned());
+    let setup: Vec<&str> = setup.iter().map(String::as_str).collect();
+    assert!(apply_all(&mut m, &setup).iter().all(Result::is_ok));
+    // Track some, as chflags UF_TRACKED on macOS would, through a manifest, whose inode
+    // numbers keep each pair of links one node.
+    let mut doc: serde_json::Value = serde_json::from_str(&m.to_manifest()).unwrap();
+    let mut inodes = BTreeMap::new();
+    for entry in doc["entries"].as_array_mut().unwrap() {
+        let path = entry["path"].as_str().unwrap().to_owned();
+        let next = 100 + inodes.len() as u64;
+        let inode = *inodes
+            .entry(path.strip_suffix('2').unwrap_or(&path).to_owned())
+            .or_insert(next);
+        entry["inode"] = inode.into();
+        if ["d/t", "d/u", "d/v", "d/v2", "d/w", "d/x", "d/x2", "tracked"]
+            .contains(&entry["path"].as_str().unwrap())
+        {
+            entry["flags"] = UF_TRACKED.into();
+        }
+    }
+    let mut m = Model::from_manifest(&doc.to_string(), Step::D).unwrap();
+    let ops = [
+        r#"{"op":"rename","from":"d/a","to":"d/t"}"#,
+        r#"{"op":"rename","from":"d/u","to":"d/b"}"#,
+        r#"{"op":"rename","from":"d/c","to":"d/v"}"#,
+        r#"{"op":"rename","from":"tracked","to":"plain"}"#,
+        r#"{"op":"rename","from":"d/w","to":"d/x"}"#,
+    ];
+    use Errno::*;
+    assert_eq!(
+        apply_all(&mut m, &ops),
+        [Ok(()), Ok(()), Ok(()), Err(EOPNOTSUPP), Err(EOPNOTSUPP)]
+    );
+    let flags = |m: &Model, p: &str| m.node(m.resolve(p).unwrap()).unwrap().flags;
+    assert_eq!(flags(&m, "d/t"), UF_TRACKED, "the source takes the id");
+    assert_eq!(flags(&m, "d/b"), UF_TRACKED, "the source keeps its own");
+    assert_eq!(
+        flags(&m, "d/v"),
+        UF_TRACKED,
+        "the source takes a linked target's id"
+    );
+    assert_eq!(flags(&m, "d/v2"), 0, "which the target gives up");
+}

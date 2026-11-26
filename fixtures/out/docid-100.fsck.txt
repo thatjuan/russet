@@ -1,0 +1,18 @@
+** Checking the container superblock.
+   Checking the checkpoint with transaction ID 7.
+** Checking the space manager.
+** Checking the space manager free queue trees.
+** Checking the object map.
+** Checking volume /dev/rdisk19s1.
+** Checking the APFS volume superblock.
+   The volume DocId100 was formatted by storagekitd (3288.41.1) and last modified by apfs_kext (3288.41.1).
+** Checking the object map.
+** Checking the snapshot metadata tree.
+** Checking the snapshot metadata.
+** Checking the document ID tree.
+** Checking the fsroot tree.
+** Checking the extent ref tree.
+** Verifying volume object map space.
+** The volume /dev/rdisk19s1 with UUID CCED6752-4578-43D3-BFE3-AFF5E053D615 appears to be OK.
+** Verifying allocated space.
+** The container /dev/rdisk19 appears to be OK.
