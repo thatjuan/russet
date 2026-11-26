@@ -46,3 +46,9 @@ For every operation, macOS 26 wrote the same records and fields as macOS 27, wit
 | [setxattr-embedded-large](setxattr-embedded-large.md) | `replace the embedded user.x on a/file with 8 KiB` | not in the note; the record becomes a stream |
 | [removexattr-large](removexattr-large.md) | `remove an 8 KiB user.large from a/file` | not in the note; the stream's blocks are freed |
 | [write-cloned](write-cloned.md) | `1 byte at offset 0 of a/clone, a clone of a/file` | no physical extent is re-counted; the new extent's owner is the inode |
+
+## A directory's link count
+
+macOS 27.2.1 and 26.6.2 report a directory's `st_nlink` on APFS as its number of entries plus two, files and symlinks counted with subdirectories: three files give 5, two files and two subdirectories 6, and an empty directory 2. Both releases gave the same answers before and after a remount, and after a subdirectory was renamed from one directory into another the source went down by one and the destination up by one. That is the inode's `nchildren` plus two, which the catalog stores, so the count needs no walk of the directory. [harness/experiments/dir-nlink/](../../../harness/experiments/dir-nlink/) made the directories and recorded `lstat` and `stat -f %l`, in its `results/`.
+
+russet's mount reports the same, read-only and read-write (#185). It used to report 1, so that tools such as `find` would not rely on the count. The macOS count is never below two plus the number of subdirectories, so GNU find's leaf optimisation, which stops looking for subdirectories once it has seen `st_nlink - 2` of them, still visits every one. `du` and `rsync` use only files' link counts. pjdfstest's `rename/24.t`, which expects a directory's count to follow a subdirectory moved between parents, passes.
