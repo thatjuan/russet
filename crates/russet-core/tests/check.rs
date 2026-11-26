@@ -90,3 +90,22 @@ fn large_delete_in_progress_checks_clean() {
         assert!(report.findings.is_empty(), "{name}: {:?}", report.findings);
     }
 }
+
+/// Checkpoints macOS 27 and 26 wrote while deleting a fragmented file on a 128 MiB volume,
+/// whose main free queue has more nodes than its `sfq_tree_node_limit` of 8: 14 and 11
+/// (docs/format/free-queues.md, "What bounds the queues"). `fsck_apfs` accepts them, so the
+/// checker reports the queue as a note and finds nothing.
+#[test]
+fn a_main_queue_past_its_node_limit_is_a_note() {
+    for (name, nodes) in [("queue-past-limit-27", 14), ("queue-past-limit-26", 11)] {
+        let report = check_fixture(name, &[]);
+        assert!(report.findings.is_empty(), "{name}: {:?}", report.findings);
+        assert_eq!(
+            report.notes,
+            [format!(
+                "main free queue has {nodes} nodes, more than its limit of 8"
+            )],
+            "{name}"
+        );
+    }
+}

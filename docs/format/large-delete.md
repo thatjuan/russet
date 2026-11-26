@@ -47,7 +47,7 @@ macOS releases the main free queue during the delete, so the queue stays small e
 
 On the 128 MiB volume the delete took 3.2 s on macOS 27 and 3.9 s on macOS 26, closed, and both cases made the same commits. The first commit moved the name to the private entry and removed no extents. The next 27 commits on macOS 27, 29 on macOS 26, changed only the container superblock and the space manager: macOS was releasing the main free queue, which held the blocks of the fill files deleted before. Then seven commits removed the extents from the end, 1,000 per commit and the remainder last, and the next commit removed the inode.
 
-The main queue's tree passed its node limit of 8 while the extents went: up to 11 nodes on macOS 27 and 13 on macOS 26, back to 6 or fewer after the last batch. `fsck_apfs` passed those checkpoints too (#169).
+The main queue's tree passed its node limit of 8 while the extents went: up to 11 nodes on macOS 27 and 13 on macOS 26, back to 6 or fewer after the last batch (14 nodes on macOS 27 in a later run). `fsck_apfs` passed those checkpoints too, and the checker reports such a queue as a note ([free-queues.md](free-queues.md#what-bounds-the-queues)).
 
 ## The contiguous file
 

@@ -252,6 +252,7 @@ pub fn full(container: &Container, keys: &[(usize, VolumeKey)]) -> Report {
     if space.as_ref().is_some_and(|s| s.zones_set) {
         notes.push("allocation zones are set: the checker does not read them".into());
     }
+    notes.extend(space.iter().flat_map(|s| s.over_limit.iter().cloned()));
     match (&space, snapshots) {
         (Some(space), false) => reconcile(space, refs, &mut findings),
         (_, true) => notes.push("a volume has snapshots: allocation was not reconciled".into()),

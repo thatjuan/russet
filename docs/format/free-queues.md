@@ -61,7 +61,9 @@ Each queue is a B-tree whose nodes are ephemeral objects: they are listed in the
 | Most main-queue nodes seen | 1 | 5 |
 | Most entries in one leaf | 179 | 167, before the root split |
 
-macOS never came near either limit: its release rules keep the main queue to a few hundred entries, because the old copies it queues in one transaction are blocks it wrote side by side in an earlier one, and an entry is an extent. In the create-only runs a commit added about one entry, of about seven blocks. What macOS does at the node limit was therefore not observed.
+macOS never came near either limit: its release rules keep the main queue to a few hundred entries, because the old copies it queues in one transaction are blocks it wrote side by side in an earlier one, and an entry is an extent. In the create-only runs a commit added about one entry, of about seven blocks. What macOS does at the node limit was therefore not observed here.
+
+The [large-delete capture](large-delete.md#the-small-volume) did reach it. On a 128 MiB container whose main queue has a node limit of 8, deleting a fragmented file of about 6,300 extents grew the main queue's tree past the limit for several commits, and the tree fell back to the limit or below after the last batch. Over two runs on each release it reached 11 and 14 nodes on macOS 27, and 13 and 11 on macOS 26. `fixtures/out/queue-past-limit-27` and `queue-past-limit-26` keep the checkpoints with 14 and 11 nodes. `fsck_apfs -n -W` passed every one of those checkpoints. The limit is therefore not a bound macOS holds every checkpoint to.
 
 A leaf holds about 144 entries with values (16-byte key, 8-byte value, 4-byte table entry, 4,040 usable bytes) and up to 202 when every entry is one block long and has no value. A tree within its node limit L holds about (L − 1) × 144 entries with a value each.
 
@@ -90,6 +92,6 @@ On 40 MiB the free-space floor stops such a writer first: 288 commits queue 2,01
 
 ## What remains open
 
-- What macOS does when a queue reaches its node limit: its rules never let it.
+- What the node limit bounds, since macOS passed it by up to six nodes during a large delete and `fsck_apfs` accepted that.
 - The size bound of rule 2 as a formula: two container sizes bound it (between 283 and 546 blocks on 40 MiB, above 4,583 on 1.2 GiB). A churn run on containers of 100 MiB to 1 GiB would fit it.
 - Whether macOS accepts a queue that holds entries older than 33 transactions, as a never-releasing writer leaves it, and how fast it releases them: experiment 2 (issue 55) answers that by having macOS mount after our commits.

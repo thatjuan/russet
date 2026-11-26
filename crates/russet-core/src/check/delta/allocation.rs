@@ -46,6 +46,10 @@ impl Allocation {
             );
             return None;
         }
+        // macOS may leave a queue past its node limit, but the writer keeps to it.
+        for msg in &candidate.over_limit {
+            findings.add(Invariant::Queues, None, None, format!("candidate's {msg}"));
+        }
         if previous.zones_set || candidate.zones_set {
             findings.add(
                 Invariant::Allocation,

@@ -37,6 +37,10 @@ pub(crate) struct Space {
     pub main_queue: Vec<QueueEntry>,
     /// Whether any allocation-zone record is set, which the checker does not read.
     pub zones_set: bool,
+    /// Each free queue whose tree has more nodes than its `sfq_tree_node_limit`, said in
+    /// words. macOS writes such queues (docs/format/free-queues.md), so the full check only
+    /// notes them; the writer's candidate must stay within the limit.
+    pub over_limit: Vec<String>,
     pub(super) chunks: Vec<ChunkInfo>,
     pub(super) free_count: u64,
     pub(super) pool: Pool,
@@ -221,14 +225,23 @@ pub(super) fn read_space(
         ),
     }
 
+    let mut over_limit = Vec::new();
     let pool_queue = queue(
         container,
         head,
         SFQ_IP,
         "internal-pool free queue",
         findings,
+        &mut over_limit,
     );
-    let main_queue = queue(container, head, SFQ_MAIN, "main free queue", findings);
+    let main_queue = queue(
+        container,
+        head,
+        SFQ_MAIN,
+        "main free queue",
+        findings,
+        &mut over_limit,
+    );
     let tier2 = head.free_queues.get(2).map_or(0, |q| q.count.get());
     if tier2 != 0 {
         findings.add(
@@ -311,6 +324,7 @@ pub(super) fn read_space(
         allocated,
         main_queue,
         zones_set,
+        over_limit,
         chunks,
         free_count: head.devices.first()?.free_count.get(),
         pool: Pool {
@@ -569,13 +583,15 @@ fn object(
     Some(block)
 }
 
-/// Walks free queue `q` and checks its count, oldest xid and node limit.
+/// Walks free queue `q` and checks its count and oldest xid. A tree with more nodes than
+/// its limit is described in `over_limit`.
 fn queue(
     container: &Container,
     head: &SpacemanHead,
     q: usize,
     what: &str,
     findings: &mut Findings,
+    over_limit: &mut Vec<String>,
 ) -> Vec<QueueEntry> {
     let mut entries = Vec::new();
     let Some(fq): Option<&SpacemanFreeQueue> = head.free_queues.get(q) else {
@@ -635,11 +651,10 @@ fn queue(
         });
         let limit = u64::from(fq.tree_node_limit.get());
         if limit != 0 && walked.nodes.len() as u64 > limit {
-            let msg = format!(
+            over_limit.push(format!(
                 "{what} has {} nodes, more than its limit of {limit}",
                 walked.nodes.len()
-            );
-            findings.add(Invariant::Queues, None, Some(root), msg);
+            ));
         }
     }
     let blocks: u64 = entries.iter().map(|e| e.len).fold(0, u64::saturating_add);

@@ -139,6 +139,8 @@ Every route still needs `mount_apfs -s` on a Mac to walk the snapshots for their
 
 `large-delete-26` and `large-delete-27` are checkpoints macOS 26.6.2 and 27.2.1 wrote partway through deleting a 39 MB file of about 6,300 extents on a 128 MiB volume: the file's inode is under the private directory as `0x<inode>-dead`, with its size intact and 4,376 of its 6,376 extents left (`large-delete-26`) or none (`large-delete-27`). `harness/experiments/large-delete/run.sh` made them (the `small` layout, `LARGE_DELETE_KEEP=1`), and [docs/format/large-delete.md](../docs/format/large-delete.md) describes the state. They have no manifest; `crates/russet-core/tests/check.rs` checks that the checker accepts them.
 
+`queue-past-limit-27` and `queue-past-limit-26` come from later runs of the same layout on macOS 27.2.1 and 26.6.2. Each is a checkpoint from the middle of the delete whose main free queue has more nodes than its `sfq_tree_node_limit` of 8: 14 and 11. `fsck_apfs -n -W` passed both. `crates/russet-core/tests/check.rs` checks that the checker accepts them with a note, and `crates/russet-write/tests/eligibility.rs` that the writer still refuses to start on one.
+
 ## Specimens we lack
 
 Investigated on macOS 27.2.1 (26B131), Apple silicon, 2026-11-23, without `sudo` and without touching the Mac's own disks.
