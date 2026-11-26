@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use russet_core::names::NameRule;
-use russet_core::ondisk::catalog::{UF_COMPRESSED, UF_TRACKED};
+use russet_core::ondisk::catalog::{S_ISGID, UF_COMPRESSED, UF_TRACKED};
 
 use crate::content::{Base, Change, Content, data, sha256_hex};
 use crate::manifest::Header;
@@ -222,9 +222,9 @@ pub struct Model {
     pub(crate) rule: NameRule,
     step: Step,
     /// Whether `chown` stores the ids it is given, as under `--owner=disk` and on macOS,
-    /// or leaves the stored ids alone, as by default. New objects keep `NEW_OWNER` either
-    /// way: the owner a creator gets is the mount's and macOS's to decide, and 99 matches
-    /// any owner in the comparisons.
+    /// or leaves the stored ids alone, as by default. A set-group-ID parent can also
+    /// supply the group of a new object in this mode. Creator ids are unspecified in the
+    /// operation language, so the model uses 99, which matches any id in comparisons.
     stores_owner: bool,
     nodes: BTreeMap<NodeId, Node>,
     next: NodeId,
@@ -624,7 +624,17 @@ impl Model {
         if self.lookup(dir, name).is_some() {
             return Err(Errno::EEXIST);
         }
-        let id = self.add_node(Node::new(kind, mode));
+        let parent = self.node(dir).ok_or(Errno::ENOENT)?;
+        let mut node = Node::new(kind, mode);
+        if parent.mode & S_ISGID != 0 {
+            if node.is_dir() {
+                node.mode |= S_ISGID;
+            }
+            if self.stores_owner {
+                node.gid = parent.gid;
+            }
+        }
+        let id = self.add_node(node);
         self.insert_entry(dir, name, id);
         Ok(())
     }

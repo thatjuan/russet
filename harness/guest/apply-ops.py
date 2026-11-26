@@ -9,7 +9,8 @@ the mount point; nothing follows a final symlink. File and attribute contents ar
 name the call raised. `remount` is skipped, and so is, on main-mac as a host, a chmod that
 would leave a directory unreadable to its owner. A chown follows Linux's rule, which the
 model has: the set-user-ID bit, and set-group-ID with group execute, go from anything but
-a directory, whoever calls. Standard library only; macOS only.
+a directory, whoever calls. New directories also get Linux's set-group-ID inheritance.
+Standard library only; macOS only.
 """
 
 import ctypes
@@ -59,7 +60,14 @@ def apply(root, op):
     if kind == "create":
         os.close(os.open(p("path"), os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, op["mode"]))
     elif kind == "mkdir":
-        os.mkdir(p("path"), op["mode"])
+        path = p("path")
+        os.mkdir(path, op["mode"])
+        # APFS takes the parent's group but leaves its set-group-ID bit behind.
+        parent_mode = os.stat(os.path.dirname(path)).st_mode
+        if (parent_mode | op["mode"]) & stat.S_ISGID:
+            mode = stat.S_IMODE(os.lstat(path).st_mode)
+            if not mode & stat.S_ISGID:
+                os.chmod(path, mode | stat.S_ISGID, follow_symlinks=False)
     elif kind == "symlink":
         os.symlink(op["target"], p("path"))
     elif kind == "mknod":

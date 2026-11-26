@@ -2,8 +2,8 @@
 //! sockets and device nodes, write-through data
 //! and its overwrite (step D), `unlink` and `rmdir` (step C), and `rename`, `link`,
 //! `setattr` and attributes on any eligible object (step D). Each writes what macOS
-//! writes for the same call, as `docs/format/census/` records it; new objects get owner
-//! and group 99.
+//! writes for the same call, as `docs/format/census/` records it. New objects use
+//! owner and group 99 by default.
 //!
 //! A caller begins a transaction with `commit::Session::begin` and keeps a `Vec<Created>`
 //! beside it. Each operation stages its records on the transaction and pushes what the
@@ -20,8 +20,8 @@ use russet_core::names::{NameRule, hash};
 use russet_core::ondisk::catalog::{
     DT_BLK, DT_CHR, DT_DIR, DT_FIFO, DT_LNK, DT_REG, DT_SOCK, DrecVal, Dstream,
     FILE_EXTENT_LEN_MASK, INO_EXT_TYPE_DSTREAM, INO_EXT_TYPE_NAME, INO_EXT_TYPE_RDEV,
-    INO_EXT_TYPE_SPARSE_BYTES, INODE_NO_RSRC_FORK, InodeVal, S_IFMT, SYMLINK_EA_NAME, TYPE_DIR_REC,
-    TYPE_INODE, TYPE_XATTR, XATTR_DATA_EMBEDDED, XField, XattrVal, XfBlob,
+    INO_EXT_TYPE_SPARSE_BYTES, INODE_NO_RSRC_FORK, InodeVal, S_IFMT, S_ISGID, SYMLINK_EA_NAME,
+    TYPE_DIR_REC, TYPE_INODE, TYPE_XATTR, XATTR_DATA_EMBEDDED, XField, XattrVal, XfBlob,
 };
 use russet_core::{FileKind, Inode, InodeId, WritableDevice};
 use zerocopy::{FromBytes, IntoBytes};
@@ -44,7 +44,7 @@ pub use xattr::{XattrChange, change_xattr, xattr, xattr_names};
 pub(crate) mod file;
 pub use file::{StagedData, read_staged, staged_data, truncate, write};
 
-/// The owner and group of every new inode: what macOS stores on a volume whose
+/// The default owner and group of a new inode: what macOS stores on a volume whose
 /// ownership is ignored, and shows as the user looking at it.
 pub const OWNER: u32 = 99;
 /// The longest name, in bytes of UTF-8.
@@ -174,18 +174,35 @@ impl SessionCreated {
     }
 }
 
+/// The parent of a new inode and the creator's ids when the mount stores ownership.
+#[derive(Clone, Copy)]
+pub struct CreateIn {
+    pub directory: InodeId,
+    /// The creator's `(uid, gid)` for `--owner=disk`. `None` stores 99:99.
+    pub owner: Option<(u32, u32)>,
+}
+
+impl From<InodeId> for CreateIn {
+    fn from(directory: InodeId) -> Self {
+        Self {
+            directory,
+            owner: None,
+        }
+    }
+}
+
 /// Stages a new empty regular file `name` in `parent`, with permission bits `mode`.
 /// An empty file has no data stream until its first data.
 pub fn create(
     tx: &mut Txn,
     staged: &mut Vec<Created>,
-    parent: InodeId,
+    parent: impl Into<CreateIn>,
     name: &[u8],
     mode: u16,
     now: u64,
 ) -> Result<InodeId, Error> {
     let mode = (mode & PERMISSIONS) | (DT_REG << 12);
-    stage(tx, staged, parent, name, mode, Special::None, now)
+    stage(tx, staged, parent.into(), name, mode, Special::None, now)
 }
 
 /// What `mknod` makes. A device's number is in macOS's encoding, major << 24 | minor.
@@ -207,7 +224,7 @@ pub enum SpecialNode {
 pub fn mknod(
     tx: &mut Txn,
     staged: &mut Vec<Created>,
-    parent: InodeId,
+    parent: impl Into<CreateIn>,
     name: &[u8],
     node: SpecialNode,
     mode: u16,
@@ -220,7 +237,7 @@ pub fn mknod(
         SpecialNode::BlockDev(rdev) => (DT_BLK, Special::Device(rdev)),
     };
     let mode = (mode & PERMISSIONS) | (dt << 12);
-    stage(tx, staged, parent, name, mode, special, now)
+    stage(tx, staged, parent.into(), name, mode, special, now)
 }
 
 /// What sets a new inode apart from a file or directory, beyond its mode.
@@ -239,13 +256,13 @@ enum Special<'a> {
 pub fn mkdir(
     tx: &mut Txn,
     staged: &mut Vec<Created>,
-    parent: InodeId,
+    parent: impl Into<CreateIn>,
     name: &[u8],
     mode: u16,
     now: u64,
 ) -> Result<InodeId, Error> {
     let mode = (mode & PERMISSIONS) | (DT_DIR << 12);
-    stage(tx, staged, parent, name, mode, Special::None, now)
+    stage(tx, staged, parent.into(), name, mode, Special::None, now)
 }
 
 /// Stages a new symlink `name` in `parent` pointing at `target`, stored with a NUL in
@@ -253,7 +270,7 @@ pub fn mkdir(
 pub fn symlink(
     tx: &mut Txn,
     staged: &mut Vec<Created>,
-    parent: InodeId,
+    parent: impl Into<CreateIn>,
     name: &[u8],
     target: &[u8],
     now: u64,
@@ -270,7 +287,7 @@ pub fn symlink(
     stage(
         tx,
         staged,
-        parent,
+        parent.into(),
         name,
         SYMLINK_MODE,
         Special::Link(target),
@@ -281,12 +298,13 @@ pub fn symlink(
 fn stage(
     tx: &mut Txn,
     staged: &mut Vec<Created>,
-    parent: InodeId,
+    location: CreateIn,
     name: &[u8],
     mode: u16,
     special: Special<'_>,
     now: u64,
 ) -> Result<InodeId, Error> {
+    let parent = location.directory;
     let target = match special {
         Special::Link(target) => Some(target),
         _ => None,
@@ -317,6 +335,15 @@ fn stage(
     }
 
     let dt = (mode & S_IFMT) >> 12;
+    let setgid = dir.mode.get() & S_ISGID != 0;
+    let mode = if setgid && dt == DT_DIR {
+        mode | S_ISGID
+    } else {
+        mode
+    };
+    let (uid, gid) = location.owner.map_or((OWNER, OWNER), |(uid, gid)| {
+        (uid, if setgid { dir.group.get() } else { gid })
+    });
     let counters = tx.volume_counters_mut();
     let id = counters.next_obj_id;
     counters.next_obj_id = id.checked_add(1).ok_or(Error::Overflow)?;
@@ -349,8 +376,8 @@ fn stage(
         .into(),
         write_generation_counter: 1.into(),
         bsd_flags: 0.into(),
-        owner: OWNER.into(),
-        group: OWNER.into(),
+        owner: uid.into(),
+        group: gid.into(),
         mode: mode.into(),
         pad1: 0.into(),
         uncompressed_size: 0.into(),
@@ -415,8 +442,8 @@ fn stage(
             parent,
             kind,
             mode,
-            uid: OWNER,
-            gid: OWNER,
+            uid,
+            gid,
             nlink: if kind == FileKind::Dir { 2 } else { 1 },
             size: 0,
             allocated: 0,

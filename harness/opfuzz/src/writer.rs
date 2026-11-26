@@ -59,7 +59,7 @@ pub(crate) struct Writer<D> {
     step: Step,
     /// The orphan the operation must finish deleting, and whether it staged a batch.
     reaping: Option<(InodeId, bool)>,
-    /// Whether `chown` stores ids, as under `--owner=disk`.
+    /// Whether creation and `chown` use stored ownership, as under `--owner=disk`.
     stores_owner: bool,
 }
 
@@ -260,6 +260,11 @@ impl<D: WritableDevice + 'static> Writer<D> {
             self.made.contains(id) || staged.iter().any(|c| c.inode.id == id)
         };
         let read_only = self.read_only.is_some();
+        let create_in = |directory| ops::CreateIn {
+            directory,
+            // The operation language leaves the caller's ids unspecified.
+            owner: self.stores_owner.then_some((ops::OWNER, ops::OWNER)),
+        };
         let (delete, overwrite, metadata) = (
             self.step >= Step::C,
             self.step >= Step::Overwrite,
@@ -268,7 +273,7 @@ impl<D: WritableDevice + 'static> Writer<D> {
         match op {
             Op::Create { path, mode } => {
                 let (dir, name) = new_entry(tx, path)?;
-                ops::create(tx, staged, dir, name, *mode, NOW)?;
+                ops::create(tx, staged, create_in(dir), name, *mode, NOW)?;
                 if plant {
                     // Simulate forgetting the file counter while staging a create.
                     tx.volume_counters_mut().files -= 1;
@@ -276,7 +281,7 @@ impl<D: WritableDevice + 'static> Writer<D> {
             }
             Op::Mkdir { path, mode } => {
                 let (dir, name) = new_entry(tx, path)?;
-                ops::mkdir(tx, staged, dir, name, *mode, NOW)?;
+                ops::mkdir(tx, staged, create_in(dir), name, *mode, NOW)?;
             }
             Op::Mknod {
                 path,
@@ -297,7 +302,7 @@ impl<D: WritableDevice + 'static> Writer<D> {
                     NodeKind::Blockdev => ops::SpecialNode::BlockDev(rdev),
                 };
                 let (dir, name) = new_entry(tx, path)?;
-                ops::mknod(tx, staged, dir, name, node, *mode, NOW)?;
+                ops::mknod(tx, staged, create_in(dir), name, node, *mode, NOW)?;
             }
             Op::Symlink { path, target } => {
                 // The kernel copies the target in before it looks up the new path.
@@ -308,7 +313,7 @@ impl<D: WritableDevice + 'static> Writer<D> {
                     return Err(libc::ENAMETOOLONG.into());
                 }
                 let (dir, name) = new_entry(tx, path)?;
-                ops::symlink(tx, staged, dir, name, target.as_bytes(), NOW)?;
+                ops::symlink(tx, staged, create_in(dir), name, target.as_bytes(), NOW)?;
             }
             Op::Write {
                 path,

@@ -300,8 +300,8 @@ fn open_files_outlive_unlink_and_rename_over() {
     );
 }
 
-/// Step D cases draw chown, and mount in both owner modes; a stored change passes the
-/// model comparison.
+/// Step D cases draw chown and set-group-ID chmod. Verify stored ownership and
+/// inheritance in the images the writer produces.
 #[test]
 fn step_d_cases_chown_in_both_owner_modes() {
     let suite = Suite::default();
@@ -322,6 +322,11 @@ fn step_d_cases_chown_in_both_owner_modes() {
             "no chown with stored_owner {stored}"
         );
     }
+    assert!(cases.iter().any(|case| {
+        case.ops
+            .iter()
+            .any(|op| matches!(op, Op::Chmod { mode: 0o2755, .. }))
+    }));
     let mut case = cases.into_iter().find(|c| c.stored_owner).unwrap();
     case.ops = vec![
         Op::Chown {
@@ -329,8 +334,28 @@ fn step_d_cases_chown_in_both_owner_modes() {
             uid: Some(501),
             gid: None,
         },
+        Op::Chown {
+            path: "empty".into(),
+            uid: None,
+            gid: Some(12345),
+        },
+        Op::Chmod {
+            path: "empty".into(),
+            mode: 0o2755,
+        },
+        Op::Mkdir {
+            path: "empty/sub".into(),
+            mode: 0o755,
+        },
+        Op::Create {
+            path: "empty/sub/file".into(),
+            mode: 0o644,
+        },
         Op::Commit,
         Op::Remount,
     ];
-    assert_eq!(suite.run(&case).unwrap(), Outcome::Passed);
+    for stored in [false, true] {
+        case.stored_owner = stored;
+        assert_eq!(suite.run(&case).unwrap(), Outcome::Passed);
+    }
 }
