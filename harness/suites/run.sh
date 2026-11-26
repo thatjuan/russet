@@ -60,6 +60,13 @@ pjdfstest)
 		status=1
 	;;
 fstests)
+	# fstests mounts with `mount -t fuse.russet <image> <dir>`, which calls this helper,
+	# with stored owners as on macOS, and unmounts through umount.sh.
+	cat >/sbin/mount.fuse.russet <<-'HELPER'
+		#!/bin/sh
+		exec /usr/local/bin/russet mount --read-write=require --allow-other --owner=disk "$1" "$2" 2>>/tmp/russet-mount.log
+	HELPER
+	chmod +x /sbin/mount.fuse.russet
 	mkdir -p "$work/test"
 	cat >/opt/xfstests/local.config <<-CONFIG
 		export FSTYP=fuse
@@ -67,6 +74,7 @@ fstests)
 		export TEST_DEV=$image
 		export TEST_DIR=$work/test
 		export RESULT_BASE=$out/results
+		export UMOUNT_PROG=$root/harness/suites/umount.sh
 	CONFIG
 	(cd /opt/xfstests && ./check "$@") >"$out/check.txt" 2>&1 || status=1
 	grep -E '^(Ran|Not run|Failures|Passed)' "$out/check.txt" || tail -5 "$out/check.txt"

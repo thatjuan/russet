@@ -21,11 +21,3 @@ ARG PJDFSTEST_REV=85a8aea9e685999ef0540392fd80535f873d7ff7
 RUN git clone -q https://github.com/pjd/pjdfstest /opt/pjdfstest \
     && cd /opt/pjdfstest && git checkout -q "$PJDFSTEST_REV" \
     && autoreconf -ifs >/dev/null 2>&1 && ./configure -q && make -s
-
-# fstests mounts with `mount -t fuse.russet <image> <dir>` and unmounts with `umount`,
-# which call these helpers; suites/run.sh installs the russet it builds as
-# /usr/local/bin/russet.
-RUN printf '#!/bin/sh\nexec /usr/local/bin/russet mount --read-write=require --allow-other "$1" "$2" 2>>/tmp/russet-mount.log\n' \
-        >/sbin/mount.fuse.russet \
-    && printf '#!/bin/sh\nexec /usr/local/bin/russet unmount "$1"\n' >/sbin/umount.fuse.russet \
-    && chmod +x /sbin/mount.fuse.russet /sbin/umount.fuse.russet
