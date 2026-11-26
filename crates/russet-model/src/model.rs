@@ -775,23 +775,11 @@ impl Model {
             {
                 return Err(Errno::ENOTEMPTY);
             }
-            // A file replacing one with a document id takes the id, which the model sees
-            // as `UF_TRACKED`, and a target that keeps another name gives it up. The
-            // shapes macOS was not captured in are refused (docs/format/document-ids.md).
-            let tracked = |id| {
-                self.nodes
-                    .get(&id)
-                    .is_some_and(|n| n.flags & UF_TRACKED != 0)
-            };
-            let (from, over) = (tracked(src), tracked(dst));
-            let survives = self
-                .nodes
-                .get(&dst)
-                .is_some_and(|n| !n.is_dir() && n.nlink > 1);
-            if (src_is_dir && (from || over)) || (from && over && survives) {
-                return Err(Errno::EOPNOTSUPP);
-            }
-            if over && !from {
+            // A replacing file or directory takes the target's id (seen as UF_TRACKED)
+            // if it has no id of its own. Only the inode holding the id keeps the flag.
+            if self.node_mut(dst)?.flags & UF_TRACKED != 0
+                && self.node_mut(src)?.flags & UF_TRACKED == 0
+            {
                 self.node_mut(src)?.flags |= UF_TRACKED;
                 self.node_mut(dst)?.flags &= !UF_TRACKED;
             }

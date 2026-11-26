@@ -10,7 +10,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use russet_core::{Container, FileDevice, Volume, VolumeKey, unlock};
+use russet_core::{Container, FileDevice, Volume, VolumeKey, check, unlock};
 use russet_write::commit::{Session, rollback_path};
 use russet_write::ops::{self, AttrChange, SpecialNode, XattrChange};
 
@@ -30,6 +30,21 @@ fn apply(dir: &Path, name: &str) {
     });
     let copy = |k: &VolumeKey| VolumeKey::from_bytes(*k.bytes());
     let info = container.volumes().unwrap().remove(0);
+    let check_full = |container: &Container, key: Option<VolumeKey>| {
+        let keys: Vec<_> = key.into_iter().map(|key| (info.index, key)).collect();
+        let report = check::full(container, &keys);
+        assert!(report.is_clean(), "{name}: {report:?}");
+    };
+    if op.starts_with("docid-") {
+        check_full(&container, key.as_ref().map(copy));
+        for checkpoint in ["after.img", "open.img"] {
+            let path = dir.join(checkpoint);
+            if path.exists() {
+                let reference = Container::open(Arc::new(FileDevice::open(path).unwrap())).unwrap();
+                check_full(&reference, key.as_ref().map(copy));
+            }
+        }
+    }
     let volume = Volume::open(container, &info, key.as_ref().map(copy), None).unwrap();
     let find = |path: &str| {
         path.split('/').fold(volume.root(), |dir, name| {
@@ -123,7 +138,28 @@ fn apply(dir: &Path, name: &str) {
             "docid-rename-source" | "docid-rename-both" => {
                 rename(&session, tx, &mut staged, (a, b"file"), (a, b"empty"))
             }
-            "docid-unlink" => ops::unlink(&session, tx, &mut staged, a, b"file", now).map(drop),
+            "docid-rename-both-linked" => {
+                rename(&session, tx, &mut staged, (a, b"empty"), (a, b"file"))
+            }
+            "docid-rename-dir" | "docid-rename-dir-both" => {
+                rename(&session, tx, &mut staged, (a, b"dir"), (a, b"newdir"))
+            }
+            "docid-rename-dir-over" => {
+                rename(&session, tx, &mut staged, (a, b"newdir"), (a, b"dir"))
+            }
+            "docid-rename-dir-within" => {
+                rename(&session, tx, &mut staged, (a, b"dir"), (a, b"renamed"))
+            }
+            "docid-unlink" | "docid-unlink-linked" => {
+                ops::unlink(&session, tx, &mut staged, a, b"file", now).map(drop)
+            }
+            "docid-unlink-open" => {
+                let unlinked =
+                    ops::unlink_open(&session, tx, &mut staged, a, b"file", now).unwrap();
+                assert_eq!(unlinked.inode, file);
+                assert!(unlinked.retained);
+                Ok(())
+            }
             "rename-link-primary" => rename(&session, tx, &mut staged, (a, b"file"), (a, b"moved")),
             "rename-link-other" => rename(&session, tx, &mut staged, (b, b"twin"), (b, b"moved")),
             "rename-over-linked" => rename(&session, tx, &mut staged, (a, b"empty"), (b, b"twin")),
@@ -163,13 +199,35 @@ fn apply(dir: &Path, name: &str) {
     result.unwrap();
     let prepared = session.prepare(tx, now).unwrap();
     session.commit(prepared, &staged, &[]).unwrap();
+    if op == "docid-unlink-open" {
+        check_full(session.committed(), session.reader_key());
+        let volume = Volume::open(
+            session.committed().clone(),
+            &info,
+            session.reader_key(),
+            None,
+        )
+        .unwrap();
+        let mut bytes = [0; 6];
+        assert_eq!(volume.read(file, 0, &mut bytes).unwrap(), bytes.len());
+        assert_eq!(&bytes, b"hello\n");
+        std::fs::copy(&image, dir.join("russet-open.img")).unwrap();
+
+        let mut tx = session.begin_with_floor(0).unwrap();
+        ops::reap_unlinked(&session, &mut tx, &mut staged, file, now).unwrap();
+        let prepared = session.prepare(tx, now).unwrap();
+        session.commit(prepared, &staged, &[]).unwrap();
+    }
+    if op.starts_with("docid-") {
+        check_full(session.committed(), session.reader_key());
+    }
     session.close_clean().unwrap();
     drop(session);
     std::fs::remove_file(rollback_path(&image)).unwrap();
 }
 
 /// The census operations russet performs, as `harness/guest/census-op.sh` names them.
-const OPS: [&str; 46] = [
+const OPS: &[&str] = &[
     "create",
     "mkdir",
     "symlink",
@@ -194,7 +252,14 @@ const OPS: [&str; 46] = [
     "docid-rename-linked",
     "docid-rename-source",
     "docid-rename-both",
+    "docid-rename-both-linked",
+    "docid-rename-dir",
+    "docid-rename-dir-over",
+    "docid-rename-dir-within",
+    "docid-rename-dir-both",
     "docid-unlink",
+    "docid-unlink-linked",
+    "docid-unlink-open",
     "rename-link-primary",
     "rename-link-other",
     "rename-over-linked",
@@ -215,7 +280,14 @@ const OPS: [&str; 46] = [
     "enc-unlink-fifo",
     "enc-docid-rename-over",
     "enc-docid-rename-linked",
+    "enc-docid-rename-both-linked",
+    "enc-docid-rename-dir",
+    "enc-docid-rename-dir-over",
+    "enc-docid-rename-dir-within",
+    "enc-docid-rename-dir-both",
     "enc-docid-unlink",
+    "enc-docid-unlink-linked",
+    "enc-docid-unlink-open",
 ];
 
 #[test]
@@ -224,7 +296,7 @@ fn russet_performs_each_census_operation() {
     let root = std::env::var_os("RUSSET_CENSUS").expect("RUSSET_CENSUS");
     for vm in std::fs::read_dir(&root).unwrap() {
         let vm = vm.unwrap().path();
-        for op in OPS {
+        for &op in OPS {
             let dir = vm.join(op);
             if dir.join("before.img").exists() {
                 apply(&dir, op);

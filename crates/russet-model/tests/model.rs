@@ -441,9 +441,8 @@ fn mknod_works_alike_on_plain_and_encrypted_volumes() {
     }
 }
 
-/// A file renamed over one with a document id takes `UF_TRACKED` from it; a source with
-/// its own keeps it, a target that keeps another name gives it up, and the shapes macOS
-/// was not captured in are refused (docs/format/document-ids.md).
+/// Replacing renames transfer UF_TRACKED for files and directories. When both files
+/// carry ids and the target has another name, both keep the flag.
 #[test]
 fn a_replacing_rename_moves_the_document_id_flag_as_macos_does() {
     const UF_TRACKED: u32 = 0x40;
@@ -452,6 +451,7 @@ fn a_replacing_rename_moves_the_document_id_flag_as_macos_does() {
         r#"{"op":"mkdir","path":"d","mode":493}"#.to_owned(),
         r#"{"op":"mkdir","path":"tracked","mode":493}"#.to_owned(),
         r#"{"op":"mkdir","path":"plain","mode":493}"#.to_owned(),
+        r#"{"op":"mkdir","path":"replacement","mode":493}"#.to_owned(),
     ];
     for f in ["a", "b", "c", "t", "u", "v", "w", "x"] {
         setup.push(format!(r#"{{"op":"create","path":"d/{f}","mode":420}}"#));
@@ -485,11 +485,7 @@ fn a_replacing_rename_moves_the_document_id_flag_as_macos_does() {
         r#"{"op":"rename","from":"tracked","to":"plain"}"#,
         r#"{"op":"rename","from":"d/w","to":"d/x"}"#,
     ];
-    use Errno::*;
-    assert_eq!(
-        apply_all(&mut m, &ops),
-        [Ok(()), Ok(()), Ok(()), Err(EOPNOTSUPP), Err(EOPNOTSUPP)]
-    );
+    assert_eq!(apply_all(&mut m, &ops), [Ok(()); 5]);
     let flags = |m: &Model, p: &str| m.node(m.resolve(p).unwrap()).unwrap().flags;
     assert_eq!(flags(&m, "d/t"), UF_TRACKED, "the source takes the id");
     assert_eq!(flags(&m, "d/b"), UF_TRACKED, "the source keeps its own");
@@ -499,4 +495,12 @@ fn a_replacing_rename_moves_the_document_id_flag_as_macos_does() {
         "the source takes a linked target's id"
     );
     assert_eq!(flags(&m, "d/v2"), 0, "which the target gives up");
+    assert_eq!(flags(&m, "d/x"), UF_TRACKED);
+    assert_eq!(flags(&m, "d/x2"), UF_TRACKED);
+    assert_eq!(flags(&m, "plain"), UF_TRACKED);
+    let replacement = m.resolve("replacement").unwrap();
+    let replace = [r#"{"op":"rename","from":"replacement","to":"plain"}"#];
+    assert_eq!(apply_all(&mut m, &replace), [Ok(())]);
+    assert_eq!(m.resolve("plain").unwrap(), replacement);
+    assert_eq!(flags(&m, "plain"), UF_TRACKED);
 }
