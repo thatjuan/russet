@@ -31,7 +31,8 @@ xid-<N>.json for each checkpoint, with the census summarized (see summarize()). 
 first mounts copies of two intermediate checkpoints read-write and examines what macOS leaves
 (rec-<N>.json). Clones are deleted at the end; only JSON stays. With LARGE_DELETE_KEEP=1,
 base.img.gz, the image before the deletes, and <case>-<xid>.img.gz for each checkpoint whose
-only finding from `russet check` is invariant 7 (a stream shorter than its size), stay too.
+only finding from `russet check` is invariant 7 (a stream shorter than its size) or whose main
+free queue has more nodes than its limit, stay too.
 """
 import errno
 import fcntl
@@ -359,11 +360,14 @@ def examine(out, steps, bins):
         img = images[xid]
         r = examine_image(img, previous, bins)
         r["xid"] = xid
-        # A checkpoint whose only finding is a stream shorter than its size (invariant 7)
-        # is one taken partway through the delete, for the checker's tests.
+        # For the checker's tests: a checkpoint whose only finding is a stream shorter than
+        # its size (invariant 7), taken partway through the delete, and one whose main queue
+        # has more nodes than its limit.
         findings = r["check"].get("findings") if isinstance(r["check"], dict) else None
-        if (os.environ.get("LARGE_DELETE_KEEP") == "1" and findings
-                and all(f["invariant"] == 7 for f in findings)):
+        trimmed = findings and all(f["invariant"] == 7 for f in findings)
+        main = next((q for q in r.get("queues", []) if q["name"] == "main"), {})
+        past_limit = len(main.get("nodes") or []) > (main.get("node_limit") or 1 << 16)
+        if os.environ.get("LARGE_DELETE_KEEP") == "1" and (trimmed or past_limit):
             kept = os.path.join(os.path.dirname(out), f"{os.path.basename(out)}-{xid}.img")
             sh("cp", "-c", img, kept)
             sh("gzip", "-9", kept)
