@@ -9,6 +9,8 @@ macOS writes on the way. <layout> is
   fragmented   a 4.5 GiB image filled with 32 KiB files, every other one deleted, and a
                2 GiB file written into the holes, so that most of its 32 KiB pieces lie
                apart from each other
+  small        the same on a 64 MiB image with 4 KiB files, and a file of 90% of what is
+               then free: about 6,000 extents, a little more than one batch of macOS's
 
 The file's data is a constant byte and is synced with F_FULLFSYNC. For each case a watcher
 thread reads the newest checkpoint's xid from the backing file every 10 ms and clones the
@@ -27,8 +29,9 @@ in <bin dir>: `probe spaceman` (queues and reaper), `russet check --json`, `russ
 ~/harness/fsck-image.sh. Results go to <run dir>/<case>/: steps.json (the timeline) and
 xid-<N>.json for each checkpoint, with the census summarized (see summarize()). recover()
 first mounts copies of two intermediate checkpoints read-write and examines what macOS leaves
-(rec-<N>.json). Clones are deleted at the end; only JSON stays, and base.img.gz, the image
-before the deletes, when LARGE_DELETE_KEEP=1.
+(rec-<N>.json). Clones are deleted at the end; only JSON stays. With LARGE_DELETE_KEEP=1,
+base.img.gz, the image before the deletes, and <case>-mid.img.gz, the first checkpoint taken
+while macOS was still deleting, stay too.
 """
 import errno
 import fcntl
@@ -42,8 +45,8 @@ import threading
 import time
 
 MIB = 1 << 20
-FILE_SIZE = 2048 * MIB
-PIECE = 32 * 1024
+# Image size and, for a fragmented layout, the size of each fill file.
+LAYOUTS = {"contiguous": ("3g", None), "fragmented": ("4608m", 32 * 1024), "small": ("64m", 4096)}
 
 
 def sh(*args, check=True):
@@ -118,16 +121,17 @@ class Mounted:
 def prepare(run, layout):
     """Builds base.img, unmounted, holding /big and, when fragmented, the kept fill files."""
     base = os.path.join(run, "base.img")
-    size = "3g" if layout == "contiguous" else "4608m"
+    size, piece_size = LAYOUTS[layout]
     sh("mkfile", "-n", size, base)
     m = Mounted(base, os.path.join(run, "mnt"))
     m.format()
     m.mount()
     info = {"layout": layout, "image": size}
-    if layout == "fragmented":
+    file_size = 2048 * MIB
+    if piece_size:
         fill = os.path.join(m.mnt, "fill")
         os.mkdir(fill)
-        piece = b"\x5a" * PIECE
+        piece = b"\x5a" * piece_size
         n = 0
         while True:
             try:
@@ -157,16 +161,19 @@ def prepare(run, layout):
             os.close(fd)
         os.unlink(os.path.join(m.mnt, "tick"))
         fullfsync(m.mnt)
-        info.update(fill_files=n, kept=n - len(range(1, n, 2)), piece=PIECE)
+        info.update(fill_files=n, kept=n - len(range(1, n, 2)), piece=piece_size)
+        if layout == "small":
+            st = os.statvfs(m.mnt)
+            file_size = st.f_bavail * st.f_frsize * 9 // 10 // 4096 * 4096
     fd = os.open(os.path.join(m.mnt, "big"), os.O_WRONLY | os.O_CREAT, 0o644)
     try:
-        write_all(fd, FILE_SIZE)
+        write_all(fd, file_size)
         fcntl.fcntl(fd, fcntl.F_FULLFSYNC)
     finally:
         os.close(fd)
     fullfsync(m.mnt)
     st = os.statvfs(m.mnt)
-    info.update(file_size=FILE_SIZE, free_blocks=st.f_bfree, avail_blocks=st.f_bavail)
+    info.update(file_size=file_size, free_blocks=st.f_bfree, avail_blocks=st.f_bavail)
     m.unmount()
     m.detach()
     return base, info
@@ -195,7 +202,7 @@ class Watcher(threading.Thread):
             time.sleep(0.01)
 
 
-def capture(run, base, case):
+def capture(run, base, case, file_size):
     out = os.path.join(run, case)
     os.makedirs(out, exist_ok=True)
     backing = os.path.join(out, "backing.img")
@@ -226,7 +233,7 @@ def capture(run, base, case):
     time.sleep(30)
     mark("idle")
     if fd is not None:
-        os.lseek(fd, FILE_SIZE - 4096, os.SEEK_SET)
+        os.lseek(fd, file_size - 4096, os.SEEK_SET)
         tail = os.read(fd, 4096)
         os.lseek(fd, 0, os.SEEK_SET)
         os.write(fd, b"\xa5" * 4096)
@@ -310,14 +317,20 @@ def examine_image(img, previous, bins):
     return r
 
 
+def busy_clones(steps):
+    """The watcher clones taken while macOS was still deleting, less the last, which may
+    already hold the finished delete."""
+    busy = ("unlink", "close", "close-sync", "close-idle")
+    return [s for s in steps if s["step"].startswith("w-") and s["phase"] in busy][:-1]
+
+
 def recover(out, steps, bins):
     """Mounts copies of intermediate checkpoints read-write, as a crash would leave them:
     the first and the middle watcher clone taken while macOS was still deleting (the last
     such clone is left out, since it may already hold the finished delete). Each mount
     idles 20 s, syncs and unmounts; the result is examined against the case's own final
     image, as rec-<xid>.json."""
-    busy = ("unlink", "close", "close-sync", "close-idle")
-    candidates = [s for s in steps if s["step"].startswith("w-") and s["phase"] in busy][:-1]
+    candidates = busy_clones(steps)
     picks = {s["step"]: s for s in (candidates[:1] + candidates[len(candidates) // 2:][:1])}
     final = os.path.join(out, "unmounted.img")
     for name, s in picks.items():
@@ -370,9 +383,14 @@ def main():
     with open(os.path.join(run, "prepare.json"), "w") as f:
         json.dump(info, f, indent=1)
     for case in ("closed", "open"):
-        out, steps = capture(run, base, case)
+        out, steps = capture(run, base, case, info["file_size"])
         with open(os.path.join(out, "steps.json"), "w") as f:
             json.dump(steps, f, indent=1)
+        mid = busy_clones(steps)
+        if os.environ.get("LARGE_DELETE_KEEP") == "1" and mid:
+            sh("cp", "-c", os.path.join(out, f'{mid[0]["step"]}.img'),
+               os.path.join(run, f"{case}-mid.img"))
+            sh("gzip", "-9", os.path.join(run, f"{case}-mid.img"))
         recover(out, steps, bins)
         examine(out, steps, bins)
     if os.environ.get("LARGE_DELETE_KEEP") == "1":

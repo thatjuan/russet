@@ -12,7 +12,8 @@
 # pull their folders back, shut the VM down and unpack into
 # target/experiments/large-delete/<vm>/<layout>/. Then analyze.py summarizes each run into
 # results/<vm>-<layout>.json and .txt beside this script. LARGE_DELETE_KEEP=1 also brings back
-# each layout's image before the deletes, as base.img.gz, for running russet on it.
+# each layout's image before the deletes (base.img.gz) and the first checkpoint of each case
+# taken mid-delete (closed-mid.img.gz, open-mid.img.gz), for running russet on them.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -26,7 +27,7 @@ for bin in russet probe; do
 	[[ -x $root/target/darwin/$bin ]] || { echo "run.sh: no target/darwin/$bin" >&2; exit 1; }
 done
 
-layouts=(${RUSSET_LARGE_DELETE_LAYOUTS:-contiguous fragmented})
+layouts=(${RUSSET_LARGE_DELETE_LAYOUTS:-contiguous fragmented small})
 
 for vm in "$@"; do
 	out=$root/target/experiments/large-delete/$vm
