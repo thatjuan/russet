@@ -1,0 +1,5067 @@
+{
+ "prepare": {
+  "layout": "small",
+  "image": "128m",
+  "fill_files": 28826,
+  "kept": 14413,
+  "piece": 4096,
+  "file_size": 39190528,
+  "free_blocks": 6120,
+  "avail_blocks": 6120
+ },
+ "cases": {
+  "closed": {
+   "steps": [
+    {
+     "t": 1795669720.862985,
+     "step": "before",
+     "phase": "start",
+     "xid": 881
+    },
+    {
+     "t": 1795669720.973196,
+     "step": "w-882",
+     "phase": "unlink",
+     "xid": 882,
+     "previous": 881,
+     "copied_xid": 882
+    },
+    {
+     "t": 1795669721.0713239,
+     "step": "w-883",
+     "phase": "unlink",
+     "xid": 883,
+     "previous": 882,
+     "copied_xid": 883
+    },
+    {
+     "t": 1795669721.166621,
+     "step": "w-884",
+     "phase": "unlink",
+     "xid": 884,
+     "previous": 883,
+     "copied_xid": 884
+    },
+    {
+     "t": 1795669721.305009,
+     "step": "w-885",
+     "phase": "unlink",
+     "xid": 885,
+     "previous": 884,
+     "copied_xid": 885
+    },
+    {
+     "t": 1795669721.4034078,
+     "step": "w-886",
+     "phase": "unlink",
+     "xid": 886,
+     "previous": 885,
+     "copied_xid": 886
+    },
+    {
+     "t": 1795669721.4445791,
+     "step": "w-887",
+     "phase": "unlink",
+     "xid": 887,
+     "previous": 886,
+     "copied_xid": 887
+    },
+    {
+     "t": 1795669721.601575,
+     "step": "w-888",
+     "phase": "unlink",
+     "xid": 888,
+     "previous": 887,
+     "copied_xid": 888
+    },
+    {
+     "t": 1795669721.709215,
+     "step": "w-889",
+     "phase": "unlink",
+     "xid": 889,
+     "previous": 888,
+     "copied_xid": 889
+    },
+    {
+     "t": 1795669721.772546,
+     "step": "w-890",
+     "phase": "unlink",
+     "xid": 890,
+     "previous": 889,
+     "copied_xid": 890
+    },
+    {
+     "t": 1795669721.911507,
+     "step": "w-891",
+     "phase": "unlink",
+     "xid": 891,
+     "previous": 890,
+     "copied_xid": 891
+    },
+    {
+     "t": 1795669721.982313,
+     "step": "w-892",
+     "phase": "unlink",
+     "xid": 892,
+     "previous": 891,
+     "copied_xid": 892
+    },
+    {
+     "t": 1795669722.0773919,
+     "step": "w-893",
+     "phase": "unlink",
+     "xid": 893,
+     "previous": 892,
+     "copied_xid": 893
+    },
+    {
+     "t": 1795669722.181838,
+     "step": "w-894",
+     "phase": "unlink",
+     "xid": 894,
+     "previous": 893,
+     "copied_xid": 894
+    },
+    {
+     "t": 1795669722.303647,
+     "step": "w-895",
+     "phase": "unlink",
+     "xid": 895,
+     "previous": 894,
+     "copied_xid": 895
+    },
+    {
+     "t": 1795669722.399582,
+     "step": "w-896",
+     "phase": "unlink",
+     "xid": 896,
+     "previous": 895,
+     "copied_xid": 896
+    },
+    {
+     "t": 1795669722.4958248,
+     "step": "w-897",
+     "phase": "unlink",
+     "xid": 897,
+     "previous": 896,
+     "copied_xid": 897
+    },
+    {
+     "t": 1795669722.564706,
+     "step": "w-898",
+     "phase": "unlink",
+     "xid": 898,
+     "previous": 897,
+     "copied_xid": 898
+    },
+    {
+     "t": 1795669722.641462,
+     "step": "w-899",
+     "phase": "unlink",
+     "xid": 899,
+     "previous": 898,
+     "copied_xid": 899
+    },
+    {
+     "t": 1795669722.819625,
+     "step": "w-900",
+     "phase": "unlink",
+     "xid": 900,
+     "previous": 899,
+     "copied_xid": 900
+    },
+    {
+     "t": 1795669722.931529,
+     "step": "w-901",
+     "phase": "unlink",
+     "xid": 901,
+     "previous": 900,
+     "copied_xid": 901
+    },
+    {
+     "t": 1795669722.997895,
+     "step": "w-902",
+     "phase": "unlink",
+     "xid": 902,
+     "previous": 901,
+     "copied_xid": 902
+    },
+    {
+     "t": 1795669723.0974169,
+     "step": "w-903",
+     "phase": "unlink",
+     "xid": 903,
+     "previous": 902,
+     "copied_xid": 903
+    },
+    {
+     "t": 1795669723.172631,
+     "step": "w-904",
+     "phase": "unlink",
+     "xid": 904,
+     "previous": 903,
+     "copied_xid": 904
+    },
+    {
+     "t": 1795669723.3365319,
+     "step": "w-905",
+     "phase": "unlink",
+     "xid": 905,
+     "previous": 904,
+     "copied_xid": 905
+    },
+    {
+     "t": 1795669723.4072168,
+     "step": "w-906",
+     "phase": "unlink",
+     "xid": 906,
+     "previous": 905,
+     "copied_xid": 906
+    },
+    {
+     "t": 1795669723.508912,
+     "step": "w-907",
+     "phase": "unlink",
+     "xid": 907,
+     "previous": 906,
+     "copied_xid": 907
+    },
+    {
+     "t": 1795669723.6353002,
+     "step": "w-908",
+     "phase": "unlink",
+     "xid": 908,
+     "previous": 907,
+     "copied_xid": 908
+    },
+    {
+     "t": 1795669723.703868,
+     "step": "w-909",
+     "phase": "unlink",
+     "xid": 909,
+     "previous": 908,
+     "copied_xid": 909
+    },
+    {
+     "t": 1795669723.821862,
+     "step": "w-910",
+     "phase": "unlink",
+     "xid": 910,
+     "previous": 909,
+     "copied_xid": 910
+    },
+    {
+     "t": 1795669723.920734,
+     "step": "w-911",
+     "phase": "unlink",
+     "xid": 911,
+     "previous": 910,
+     "copied_xid": 911
+    },
+    {
+     "t": 1795669724.042917,
+     "step": "w-912",
+     "phase": "unlink",
+     "xid": 912,
+     "previous": 911,
+     "copied_xid": 912
+    },
+    {
+     "t": 1795669724.157307,
+     "step": "w-913",
+     "phase": "unlink",
+     "xid": 913,
+     "previous": 912,
+     "copied_xid": 913
+    },
+    {
+     "t": 1795669724.28436,
+     "step": "w-914",
+     "phase": "unlink",
+     "xid": 914,
+     "previous": 913,
+     "copied_xid": 914
+    },
+    {
+     "t": 1795669724.427222,
+     "step": "w-915",
+     "phase": "unlink",
+     "xid": 915,
+     "previous": 914,
+     "copied_xid": 915
+    },
+    {
+     "t": 1795669724.630243,
+     "step": "w-916",
+     "phase": "unlink",
+     "xid": 916,
+     "previous": 915,
+     "copied_xid": 916
+    },
+    {
+     "t": 1795669724.7018082,
+     "step": "unlinked",
+     "phase": "unlink",
+     "xid": 916,
+     "seconds": 3.767
+    },
+    {
+     "t": 1795669724.8251011,
+     "step": "w-917",
+     "phase": "sync",
+     "xid": 917,
+     "previous": 916,
+     "copied_xid": 917
+    },
+    {
+     "t": 1795669724.928098,
+     "step": "w-918",
+     "phase": "sync",
+     "xid": 918,
+     "previous": 917,
+     "copied_xid": 918
+    },
+    {
+     "t": 1795669724.929537,
+     "step": "synced",
+     "phase": "sync",
+     "xid": 918
+    },
+    {
+     "t": 1795669754.939803,
+     "step": "idle",
+     "phase": "idle",
+     "xid": 918
+    },
+    {
+     "t": 1795669755.130626,
+     "step": "w-919",
+     "phase": "unmount",
+     "xid": 919,
+     "previous": 918,
+     "copied_xid": 919
+    },
+    {
+     "t": 1795669755.243982,
+     "step": "w-920",
+     "phase": "unmount",
+     "xid": 920,
+     "previous": 919,
+     "copied_xid": 920
+    },
+    {
+     "t": 1795669755.37827,
+     "step": "w-921",
+     "phase": "unmount",
+     "xid": 921,
+     "previous": 920,
+     "copied_xid": 921
+    },
+    {
+     "t": 1795669755.973102,
+     "step": "unmounted",
+     "phase": "unmount",
+     "xid": 921
+    }
+   ],
+   "checkpoints": [
+    {
+     "xid": 881,
+     "steps": [
+      "before"
+     ],
+     "main_queue": {
+      "entries": 537,
+      "blocks": 667,
+      "nodes": 5,
+      "node_limit": 8
+     },
+     "reaper": {
+      "completed_id": 0,
+      "flags": 1,
+      "fs_oid": 0,
+      "head": 0,
+      "next_reap_id": 1,
+      "nrle_flags": 0,
+      "oid": 0,
+      "rlcount": 0,
+      "size": 0,
+      "state_buffer_nonzero": false,
+      "state_buffer_size": 3984,
+      "tail": 0,
+      "type": 0,
+      "xid": 0
+     },
+     "reap_lists": [],
+     "free": 5604,
+     "volume": {},
+     "census_counts": {},
+     "census_ranges": {},
+     "catalog": [],
+     "check": 0,
+     "check_findings": [],
+     "fsck_exit": "0",
+     "fsck_tail": null
+    },
+    {
+     "xid": 882,
+     "steps": [
+      "w-882"
+     ],
+     "main_queue": {
+      "entries": 527,
+      "blocks": 649,
+      "nodes": 5,
+      "node_limit": 8
+     },
+     "reaper": {
+      "completed_id": 0,
+      "flags": 1,
+      "fs_oid": 0,
+      "head": 0,
+      "next_reap_id": 1,
+      "nrle_flags": 0,
+      "oid": 0,
+      "rlcount": 0,
+      "size": 0,
+      "state_buffer_nonzero": false,
+      "state_buffer_size": 3984,
+      "tail": 0,
+      "type": 0,
+      "xid": 0
+     },
+     "reap_lists": [],
+     "free": 5622,
+     "volume": {
+      "num_files": "14433 \u2192 14432"
+     },
+     "census_counts": {
+      "container/changed/container": 1,
+      "space manager/changed/space": 1,
+      "container omap/removed/oid": 1,
+      "container omap/added/oid": 1,
+      "volume/changed/volume": 1,
+      "volume omap/removed/oid": 3,
+      "volume omap/added/oid": 3,
+      "catalog/changed/inode": 3,
+      "catalog/removed/drec": 1,
+      "catalog/added/drec": 1
+     },
+     "census_ranges": {},
+     "catalog": [
+      "changed inode 0x2: nchildren_or_nlink 3\u21922; write_generation_counter 6\u21927",
+      "removed drec 0x2 \"big\": date_added=1795669717916838502; file_id=28861; flags=8; key.name_len_and_hash=811163652",
+      "changed inode 0x3: nchildren_or_nlink 0\u21921; write_generation_counter 1\u21922",
+      "added drec 0x3 \"0x70bd-dead\": date_added=1795669720864078202; file_id=28861; flags=8; key.name_len_and_hash=3601255436",
+      "changed inode 0x70bd: nchildren_or_nlink 1\u21920"
+     ],
+     "check": 0,
+     "check_findings": [],
+     "fsck_exit": "0",
+     "fsck_tail": null
+    },
+    {
+     "xid": 883,
+     "steps": [
+      "w-883"
+     ],
+     "main_queue": {
+      "entries": 521,
+      "blocks": 635,
+      "nodes": 5,
+      "node_limit": 8
+     },
+     "reaper": {
+      "completed_id": 0,
+      "flags": 1,
+      "fs_oid": 0,
+      "head": 0,
+      "next_reap_id": 1,
+      "nrle_flags": 0,
+      "oid": 0,
+      "rlcount": 0,
+      "size": 0,
+      "state_buffer_nonzero": false,
+      "state_buffer_size": 3984,
+      "tail": 0,
+      "type": 0,
+      "xid": 0
+     },
+     "reap_lists": [],
+     "free": 5636,
+     "volume": {},
+     "census_counts": {
+      "container/changed/container": 1,
+      "space manager/changed/space": 1
+     },
+     "census_ranges": {},
+     "catalog": [],
+     "check": 0,
+     "check_findings": [],
+     "fsck_exit": "0",
+     "fsck_tail": null
+    },
+    {
+     "xid": 884,
+     "steps": [
+      "w-884"
+     ],
+     "main_queue": {
+      "entries": 516,
+      "blocks": 621,
+      "nodes": 5,
+      "node_limit": 8
+     },
+     "reaper": {
+      "completed_id": 0,
+      "flags": 1,
+      "fs_oid": 0,
+      "head": 0,
+      "next_reap_id": 1,
+      "nrle_flags": 0,
+      "oid": 0,
+      "rlcount": 0,
+      "size": 0,
+      "state_buffer_nonzero": false,
+      "state_buffer_size": 3984,
+      "tail": 0,
+      "type": 0,
+      "xid": 0
+     },
+     "reap_lists": [],
+     "free": 5650,
+     "volume": {},
+     "census_counts": {
+      "container/changed/container": 1,
+      "space manager/changed/space": 1
+     },
+     "census_ranges": {},
+     "catalog": [],
+     "check": 0,
+     "check_findings": [],
+     "fsck_exit": "0",
+     "fsck_tail": null
+    },
+    {
+     "xid": 885,
+     "steps": [
+      "w-885"
+     ],
+     "main_queue": {
+      "entries": 510,
+      "blocks": 608,
+      "nodes": 5,
+      "node_limit": 8
+     },
+     "reaper": {
+      "completed_id": 0,
+      "flags": 1,
+      "fs_oid": 0,
+      "head": 0,
+      "next_reap_id": 1,
+      "nrle_flags": 0,
+      "oid": 0,
+      "rlcount": 0,
+      "size": 0,
+      "state_buffer_nonzero": false,
+      "state_buffer_size": 3984,
+      "tail": 0,
+      "type": 0,
+      "xid": 0
+     },
+     "reap_lists": [],
+     "free": 5663,
+     "volume": {},
+     "census_counts": {
+      "container/changed/container": 1,
+      "space manager/changed/space": 1
+     },
+     "census_ranges": {},
+     "catalog": [],
+     "check": 0,
+     "check_findings": [],
+     "fsck_exit": "0",
+     "fsck_tail": null
+    },
+    {
+     "xid": 886,
+     "steps": [
+      "w-886"
+     ],
+     "main_queue": {
+      "entries": 504,
+      "blocks": 594,
+      "nodes": 5,
+      "node_limit": 8
+     },
+     "reaper": {
+      "completed_id": 0,
+      "flags": 1,
+      "fs_oid": 0,
+      "head": 0,
+      "next_reap_id": 1,
+      "nrle_flags": 0,
+      "oid": 0,
+      "rlcount": 0,
+      "size": 0,
+      "state_buffer_nonzero": false,
+      "state_buffer_size": 3984,
+      "tail": 0,
+      "type": 0,
+      "xid": 0
+     },
+     "reap_lists": [],
+     "free": 5677,
+     "volume": {},
+     "census_counts": {
+      "container/changed/container": 1,
+      "space manager/changed/space": 1
+     },
+     "census_ranges": {},
+     "catalog": [],
+     "check": 0,
+     "check_findings": [],
+     "fsck_exit": "0",
+     "fsck_tail": null
+    },
+    {
+     "xid": 887,
+     "steps": [
+      "w-887"
+     ],
+     "main_queue": {
+      "entries": 496,
+      "blocks": 581,
+      "nodes": 5,
+      "node_limit": 8
+     },
+     "reaper": {
+      "completed_id": 0,
+      "flags": 1,
+      "fs_oid": 0,
+      "head": 0,
+      "next_reap_id": 1,
+      "nrle_flags": 0,
+      "oid": 0,
+      "rlcount": 0,
+      "size": 0,
+      "state_buffer_nonzero": false,
+      "state_buffer_size": 3984,
+      "tail": 0,
+      "type": 0,
+      "xid": 0
+     },
+     "reap_lists": [],
+     "free": 5690,
+     "volume": {},
+     "census_counts": {
+      "container/changed/container": 1,
+      "space manager/changed/space": 1
+     },
+     "census_ranges": {},
+     "catalog": [],
+     "check": 0,
+     "check_findings": [],
+     "fsck_exit": "0",
+     "fsck_tail": null
+    },
+    {
+     "xid": 888,
+     "steps": [
+      "w-888"
+     ],
+     "main_queue": {
+      "entries": 487,
+      "blocks": 567,
+      "nodes": 5,
+      "node_limit": 8
+     },
+     "reaper": {
+      "completed_id": 0,
+      "flags": 1,
+      "fs_oid": 0,
+      "head": 0,
+      "next_reap_id": 1,
+      "nrle_flags": 0,
+      "oid": 0,
+      "rlcount": 0,
+      "size": 0,
+      "state_buffer_nonzero": false,
+      "state_buffer_size": 3984,
+      "tail": 0,
+      "type": 0,
+      "xid": 0
+     },
+     "reap_lists": [],
+     "free": 5704,
+     "volume": {},
+     "census_counts": {
+      "container/changed/container": 1,
+      "space manager/changed/space": 1
+     },
+     "census_ranges": {},
+     "catalog": [],
+     "check": 0,
+     "check_findings": [],
+     "fsck_exit": "0",
+     "fsck_tail": null
+    },
+    {
+     "xid": 889,
+     "steps": [
+      "w-889"
+     ],
+     "main_queue": {
+      "entries": 480,
+      "blocks": 554,
+      "nodes": 5,
+      "node_limit": 8
+     },
+     "reaper": {
+      "completed_id": 0,
+      "flags": 1,
+      "fs_oid": 0,
+      "head": 0,
+      "next_reap_id": 1,
+      "nrle_flags": 0,
+      "oid": 0,
+      "rlcount": 0,
+      "size": 0,
+      "state_buffer_nonzero": false,
+      "state_buffer_size": 3984,
+      "tail": 0,
+      "type": 0,
+      "xid": 0
+     },
+     "reap_lists": [],
+     "free": 5717,
+     "volume": {},
+     "census_counts": {
+      "container/changed/container": 1,
+      "space manager/changed/space": 1
+     },
+     "census_ranges": {},
+     "catalog": [],
+     "check": 0,
+     "check_findings": [],
+     "fsck_exit": "0",
+     "fsck_tail": null
+    },
+    {
+     "xid": 890,
+     "steps": [
+      "w-890"
+     ],
+     "main_queue": {
+      "entries": 472,
+      "blocks": 540,
+      "nodes": 5,
+      "node_limit": 8
+     },
+     "reaper": {
+      "completed_id": 0,
+      "flags": 1,
+      "fs_oid": 0,
+      "head": 0,
+      "next_reap_id": 1,
+      "nrle_flags": 0,
+      "oid": 0,
+      "rlcount": 0,
+      "size": 0,
+      "state_buffer_nonzero": false,
+      "state_buffer_size": 3984,
+      "tail": 0,
+      "type": 0,
+      "xid": 0
+     },
+     "reap_lists": [],
+     "free": 5731,
+     "volume": {},
+     "census_counts": {
+      "container/changed/container": 1,
+      "space manager/changed/space": 1
+     },
+     "census_ranges": {},
+     "catalog": [],
+     "check": 0,
+     "check_findings": [],
+     "fsck_exit": "0",
+     "fsck_tail": null
+    },
+    {
+     "xid": 891,
+     "steps": [
+      "w-891"
+     ],
+     "main_queue": {
+      "entries": 461,
+      "blocks": 526,
+      "nodes": 5,
+      "node_limit": 8
+     },
+     "reaper": {
+      "completed_id": 0,
+      "flags": 1,
+      "fs_oid": 0,
+      "head": 0,
+      "next_reap_id": 1,
+      "nrle_flags": 0,
+      "oid": 0,
+      "rlcount": 0,
+      "size": 0,
+      "state_buffer_nonzero": false,
+      "state_buffer_size": 3984,
+      "tail": 0,
+      "type": 0,
+      "xid": 0
+     },
+     "reap_lists": [],
+     "free": 5745,
+     "volume": {},
+     "census_counts": {
+      "container/changed/container": 1,
+      "space manager/changed/space": 1
+     },
+     "census_ranges": {},
+     "catalog": [],
+     "check": 0,
+     "check_findings": [],
+     "fsck_exit": "0",
+     "fsck_tail": null
+    },
+    {
+     "xid": 892,
+     "steps": [
+      "w-892"
+     ],
+     "main_queue": {
+      "entries": 454,
+      "blocks": 513,
+      "nodes": 5,
+      "node_limit": 8
+     },
+     "reaper": {
+      "completed_id": 0,
+      "flags": 1,
+      "fs_oid": 0,
+      "head": 0,
+      "next_reap_id": 1,
+      "nrle_flags": 0,
+      "oid": 0,
+      "rlcount": 0,
+      "size": 0,
+      "state_buffer_nonzero": false,
+      "state_buffer_size": 3984,
+      "tail": 0,
+      "type": 0,
+      "xid": 0
+     },
+     "reap_lists": [],
+     "free": 5758,
+     "volume": {},
+     "census_counts": {
+      "container/changed/container": 1,
+      "space manager/changed/space": 1
+     },
+     "census_ranges": {},
+     "catalog": [],
+     "check": 0,
+     "check_findings": [],
+     "fsck_exit": "0",
+     "fsck_tail": null
+    },
+    {
+     "xid": 893,
+     "steps": [
+      "w-893"
+     ],
+     "main_queue": {
+      "entries": 442,
+      "blocks": 499,
+      "nodes": 5,
+      "node_limit": 8
+     },
+     "reaper": {
+      "completed_id": 0,
+      "flags": 1,
+      "fs_oid": 0,
+      "head": 0,
+      "next_reap_id": 1,
+      "nrle_flags": 0,
+      "oid": 0,
+      "rlcount": 0,
+      "size": 0,
+      "state_buffer_nonzero": false,
+      "state_buffer_size": 3984,
+      "tail": 0,
+      "type": 0,
+      "xid": 0
+     },
+     "reap_lists": [],
+     "free": 5772,
+     "volume": {},
+     "census_counts": {
+      "container/changed/container": 1,
+      "space manager/changed/space": 1
+     },
+     "census_ranges": {},
+     "catalog": [],
+     "check": 0,
+     "check_findings": [],
+     "fsck_exit": "0",
+     "fsck_tail": null
+    },
+    {
+     "xid": 894,
+     "steps": [
+      "w-894"
+     ],
+     "main_queue": {
+      "entries": 431,
+      "blocks": 486,
+      "nodes": 5,
+      "node_limit": 8
+     },
+     "reaper": {
+      "completed_id": 0,
+      "flags": 1,
+      "fs_oid": 0,
+      "head": 0,
+      "next_reap_id": 1,
+      "nrle_flags": 0,
+      "oid": 0,
+      "rlcount": 0,
+      "size": 0,
+      "state_buffer_nonzero": false,
+      "state_buffer_size": 3984,
+      "tail": 0,
+      "type": 0,
+      "xid": 0
+     },
+     "reap_lists": [],
+     "free": 5785,
+     "volume": {},
+     "census_counts": {
+      "container/changed/container": 1,
+      "space manager/changed/space": 1
+     },
+     "census_ranges": {},
+     "catalog": [],
+     "check": 0,
+     "check_findings": [],
+     "fsck_exit": "0",
+     "fsck_tail": null
+    },
+    {
+     "xid": 895,
+     "steps": [
+      "w-895"
+     ],
+     "main_queue": {
+      "entries": 424,
+      "blocks": 472,
+      "nodes": 4,
+      "node_limit": 8
+     },
+     "reaper": {
+      "completed_id": 0,
+      "flags": 1,
+      "fs_oid": 0,
+      "head": 0,
+      "next_reap_id": 1,
+      "nrle_flags": 0,
+      "oid": 0,
+      "rlcount": 0,
+      "size": 0,
+      "state_buffer_nonzero": false,
+      "state_buffer_size": 3984,
+      "tail": 0,
+      "type": 0,
+      "xid": 0
+     },
+     "reap_lists": [],
+     "free": 5799,
+     "volume": {},
+     "census_counts": {
+      "container/changed/container": 1,
+      "space manager/changed/space": 1
+     },
+     "census_ranges": {},
+     "catalog": [],
+     "check": 0,
+     "check_findings": [],
+     "fsck_exit": "0",
+     "fsck_tail": null
+    },
+    {
+     "xid": 896,
+     "steps": [
+      "w-896"
+     ],
+     "main_queue": {
+      "entries": 415,
+      "blocks": 459,
+      "nodes": 4,
+      "node_limit": 8
+     },
+     "reaper": {
+      "completed_id": 0,
+      "flags": 1,
+      "fs_oid": 0,
+      "head": 0,
+      "next_reap_id": 1,
+      "nrle_flags": 0,
+      "oid": 0,
+      "rlcount": 0,
+      "size": 0,
+      "state_buffer_nonzero": false,
+      "state_buffer_size": 3984,
+      "tail": 0,
+      "type": 0,
+      "xid": 0
+     },
+     "reap_lists": [],
+     "free": 5812,
+     "volume": {},
+     "census_counts": {
+      "container/changed/container": 1,
+      "space manager/changed/space": 1
+     },
+     "census_ranges": {},
+     "catalog": [],
+     "check": 0,
+     "check_findings": [],
+     "fsck_exit": "0",
+     "fsck_tail": null
+    },
+    {
+     "xid": 897,
+     "steps": [
+      "w-897"
+     ],
+     "main_queue": {
+      "entries": 406,
+      "blocks": 445,
+      "nodes": 4,
+      "node_limit": 8
+     },
+     "reaper": {
+      "completed_id": 0,
+      "flags": 1,
+      "fs_oid": 0,
+      "head": 0,
+      "next_reap_id": 1,
+      "nrle_flags": 0,
+      "oid": 0,
+      "rlcount": 0,
+      "size": 0,
+      "state_buffer_nonzero": false,
+      "state_buffer_size": 3984,
+      "tail": 0,
+      "type": 0,
+      "xid": 0
+     },
+     "reap_lists": [],
+     "free": 5826,
+     "volume": {},
+     "census_counts": {
+      "container/changed/container": 1,
+      "space manager/changed/space": 1
+     },
+     "census_ranges": {},
+     "catalog": [],
+     "check": 0,
+     "check_findings": [],
+     "fsck_exit": "0",
+     "fsck_tail": null
+    },
+    {
+     "xid": 898,
+     "steps": [
+      "w-898"
+     ],
+     "main_queue": {
+      "entries": 395,
+      "blocks": 431,
+      "nodes": 4,
+      "node_limit": 8
+     },
+     "reaper": {
+      "completed_id": 0,
+      "flags": 1,
+      "fs_oid": 0,
+      "head": 0,
+      "next_reap_id": 1,
+      "nrle_flags": 0,
+      "oid": 0,
+      "rlcount": 0,
+      "size": 0,
+      "state_buffer_nonzero": false,
+      "state_buffer_size": 3984,
+      "tail": 0,
+      "type": 0,
+      "xid": 0
+     },
+     "reap_lists": [],
+     "free": 5840,
+     "volume": {},
+     "census_counts": {
+      "container/changed/container": 1,
+      "space manager/changed/space": 1
+     },
+     "census_ranges": {},
+     "catalog": [],
+     "check": 0,
+     "check_findings": [],
+     "fsck_exit": "0",
+     "fsck_tail": null
+    },
+    {
+     "xid": 899,
+     "steps": [
+      "w-899"
+     ],
+     "main_queue": {
+      "entries": 390,
+      "blocks": 418,
+      "nodes": 4,
+      "node_limit": 8
+     },
+     "reaper": {
+      "completed_id": 0,
+      "flags": 1,
+      "fs_oid": 0,
+      "head": 0,
+      "next_reap_id": 1,
+      "nrle_flags": 0,
+      "oid": 0,
+      "rlcount": 0,
+      "size": 0,
+      "state_buffer_nonzero": false,
+      "state_buffer_size": 3984,
+      "tail": 0,
+      "type": 0,
+      "xid": 0
+     },
+     "reap_lists": [],
+     "free": 5853,
+     "volume": {},
+     "census_counts": {
+      "container/changed/container": 1,
+      "space manager/changed/space": 1
+     },
+     "census_ranges": {},
+     "catalog": [],
+     "check": 0,
+     "check_findings": [],
+     "fsck_exit": "0",
+     "fsck_tail": null
+    },
+    {
+     "xid": 900,
+     "steps": [
+      "w-900"
+     ],
+     "main_queue": {
+      "entries": 383,
+      "blocks": 404,
+      "nodes": 4,
+      "node_limit": 8
+     },
+     "reaper": {
+      "completed_id": 0,
+      "flags": 1,
+      "fs_oid": 0,
+      "head": 0,
+      "next_reap_id": 1,
+      "nrle_flags": 0,
+      "oid": 0,
+      "rlcount": 0,
+      "size": 0,
+      "state_buffer_nonzero": false,
+      "state_buffer_size": 3984,
+      "tail": 0,
+      "type": 0,
+      "xid": 0
+     },
+     "reap_lists": [],
+     "free": 5867,
+     "volume": {},
+     "census_counts": {
+      "container/changed/container": 1,
+      "space manager/changed/space": 1
+     },
+     "census_ranges": {},
+     "catalog": [],
+     "check": 0,
+     "check_findings": [],
+     "fsck_exit": "0",
+     "fsck_tail": null
+    },
+    {
+     "xid": 901,
+     "steps": [
+      "w-901"
+     ],
+     "main_queue": {
+      "entries": 369,
+      "blocks": 390,
+      "nodes": 4,
+      "node_limit": 8
+     },
+     "reaper": {
+      "completed_id": 0,
+      "flags": 1,
+      "fs_oid": 0,
+      "head": 0,
+      "next_reap_id": 1,
+      "nrle_flags": 0,
+      "oid": 0,
+      "rlcount": 0,
+      "size": 0,
+      "state_buffer_nonzero": false,
+      "state_buffer_size": 3984,
+      "tail": 0,
+      "type": 0,
+      "xid": 0
+     },
+     "reap_lists": [],
+     "free": 5881,
+     "volume": {},
+     "census_counts": {
+      "container/changed/container": 1,
+      "space manager/changed/space": 1
+     },
+     "census_ranges": {},
+     "catalog": [],
+     "check": 0,
+     "check_findings": [],
+     "fsck_exit": "0",
+     "fsck_tail": null
+    },
+    {
+     "xid": 902,
+     "steps": [
+      "w-902"
+     ],
+     "main_queue": {
+      "entries": 355,
+      "blocks": 376,
+      "nodes": 4,
+      "node_limit": 8
+     },
+     "reaper": {
+      "completed_id": 0,
+      "flags": 1,
+      "fs_oid": 0,
+      "head": 0,
+      "next_reap_id": 1,
+      "nrle_flags": 0,
+      "oid": 0,
+      "rlcount": 0,
+      "size": 0,
+      "state_buffer_nonzero": false,
+      "state_buffer_size": 3984,
+      "tail": 0,
+      "type": 0,
+      "xid": 0
+     },
+     "reap_lists": [],
+     "free": 5895,
+     "volume": {},
+     "census_counts": {
+      "container/changed/container": 1,
+      "space manager/changed/space": 1
+     },
+     "census_ranges": {},
+     "catalog": [],
+     "check": 0,
+     "check_findings": [],
+     "fsck_exit": "0",
+     "fsck_tail": null
+    },
+    {
+     "xid": 903,
+     "steps": [
+      "w-903"
+     ],
+     "main_queue": {
+      "entries": 342,
+      "blocks": 363,
+      "nodes": 4,
+      "node_limit": 8
+     },
+     "reaper": {
+      "completed_id": 0,
+      "flags": 1,
+      "fs_oid": 0,
+      "head": 0,
+      "next_reap_id": 1,
+      "nrle_flags": 0,
+      "oid": 0,
+      "rlcount": 0,
+      "size": 0,
+      "state_buffer_nonzero": false,
+      "state_buffer_size": 3984,
+      "tail": 0,
+      "type": 0,
+      "xid": 0
+     },
+     "reap_lists": [],
+     "free": 5908,
+     "volume": {},
+     "census_counts": {
+      "container/changed/container": 1,
+      "space manager/changed/space": 1
+     },
+     "census_ranges": {},
+     "catalog": [],
+     "check": 0,
+     "check_findings": [],
+     "fsck_exit": "0",
+     "fsck_tail": null
+    },
+    {
+     "xid": 904,
+     "steps": [
+      "w-904"
+     ],
+     "main_queue": {
+      "entries": 329,
+      "blocks": 349,
+      "nodes": 4,
+      "node_limit": 8
+     },
+     "reaper": {
+      "completed_id": 0,
+      "flags": 1,
+      "fs_oid": 0,
+      "head": 0,
+      "next_reap_id": 1,
+      "nrle_flags": 0,
+      "oid": 0,
+      "rlcount": 0,
+      "size": 0,
+      "state_buffer_nonzero": false,
+      "state_buffer_size": 3984,
+      "tail": 0,
+      "type": 0,
+      "xid": 0
+     },
+     "reap_lists": [],
+     "free": 5922,
+     "volume": {},
+     "census_counts": {
+      "container/changed/container": 1,
+      "space manager/changed/space": 1
+     },
+     "census_ranges": {},
+     "catalog": [],
+     "check": 0,
+     "check_findings": [],
+     "fsck_exit": "0",
+     "fsck_tail": null
+    },
+    {
+     "xid": 905,
+     "steps": [
+      "w-905"
+     ],
+     "main_queue": {
+      "entries": 315,
+      "blocks": 335,
+      "nodes": 4,
+      "node_limit": 8
+     },
+     "reaper": {
+      "completed_id": 0,
+      "flags": 1,
+      "fs_oid": 0,
+      "head": 0,
+      "next_reap_id": 1,
+      "nrle_flags": 0,
+      "oid": 0,
+      "rlcount": 0,
+      "size": 0,
+      "state_buffer_nonzero": false,
+      "state_buffer_size": 3984,
+      "tail": 0,
+      "type": 0,
+      "xid": 0
+     },
+     "reap_lists": [],
+     "free": 5936,
+     "volume": {},
+     "census_counts": {
+      "container/changed/container": 1,
+      "space manager/changed/space": 1
+     },
+     "census_ranges": {},
+     "catalog": [],
+     "check": 0,
+     "check_findings": [],
+     "fsck_exit": "0",
+     "fsck_tail": null
+    },
+    {
+     "xid": 906,
+     "steps": [
+      "w-906"
+     ],
+     "main_queue": {
+      "entries": 306,
+      "blocks": 321,
+      "nodes": 4,
+      "node_limit": 8
+     },
+     "reaper": {
+      "completed_id": 0,
+      "flags": 1,
+      "fs_oid": 0,
+      "head": 0,
+      "next_reap_id": 1,
+      "nrle_flags": 0,
+      "oid": 0,
+      "rlcount": 0,
+      "size": 0,
+      "state_buffer_nonzero": false,
+      "state_buffer_size": 3984,
+      "tail": 0,
+      "type": 0,
+      "xid": 0
+     },
+     "reap_lists": [],
+     "free": 5950,
+     "volume": {},
+     "census_counts": {
+      "container/changed/container": 1,
+      "space manager/changed/space": 1
+     },
+     "census_ranges": {},
+     "catalog": [],
+     "check": 0,
+     "check_findings": [],
+     "fsck_exit": "0",
+     "fsck_tail": null
+    },
+    {
+     "xid": 907,
+     "steps": [
+      "w-907"
+     ],
+     "main_queue": {
+      "entries": 295,
+      "blocks": 307,
+      "nodes": 4,
+      "node_limit": 8
+     },
+     "reaper": {
+      "completed_id": 0,
+      "flags": 1,
+      "fs_oid": 0,
+      "head": 0,
+      "next_reap_id": 1,
+      "nrle_flags": 0,
+      "oid": 0,
+      "rlcount": 0,
+      "size": 0,
+      "state_buffer_nonzero": false,
+      "state_buffer_size": 3984,
+      "tail": 0,
+      "type": 0,
+      "xid": 0
+     },
+     "reap_lists": [],
+     "free": 5964,
+     "volume": {},
+     "census_counts": {
+      "container/changed/container": 1,
+      "space manager/changed/space": 1
+     },
+     "census_ranges": {},
+     "catalog": [],
+     "check": 0,
+     "check_findings": [],
+     "fsck_exit": "0",
+     "fsck_tail": null
+    },
+    {
+     "xid": 908,
+     "steps": [
+      "w-908"
+     ],
+     "main_queue": {
+      "entries": 281,
+      "blocks": 293,
+      "nodes": 4,
+      "node_limit": 8
+     },
+     "reaper": {
+      "completed_id": 0,
+      "flags": 1,
+      "fs_oid": 0,
+      "head": 0,
+      "next_reap_id": 1,
+      "nrle_flags": 0,
+      "oid": 0,
+      "rlcount": 0,
+      "size": 0,
+      "state_buffer_nonzero": false,
+      "state_buffer_size": 3984,
+      "tail": 0,
+      "type": 0,
+      "xid": 0
+     },
+     "reap_lists": [],
+     "free": 5978,
+     "volume": {},
+     "census_counts": {
+      "container/changed/container": 1,
+      "space manager/changed/space": 1
+     },
+     "census_ranges": {},
+     "catalog": [],
+     "check": 0,
+     "check_findings": [],
+     "fsck_exit": "0",
+     "fsck_tail": null
+    },
+    {
+     "xid": 909,
+     "steps": [
+      "w-909"
+     ],
+     "main_queue": {
+      "entries": 267,
+      "blocks": 279,
+      "nodes": 4,
+      "node_limit": 8
+     },
+     "reaper": {
+      "completed_id": 0,
+      "flags": 1,
+      "fs_oid": 0,
+      "head": 0,
+      "next_reap_id": 1,
+      "nrle_flags": 0,
+      "oid": 0,
+      "rlcount": 0,
+      "size": 0,
+      "state_buffer_nonzero": false,
+      "state_buffer_size": 3984,
+      "tail": 0,
+      "type": 0,
+      "xid": 0
+     },
+     "reap_lists": [],
+     "free": 5992,
+     "volume": {},
+     "census_counts": {
+      "container/changed/container": 1,
+      "space manager/changed/space": 1
+     },
+     "census_ranges": {},
+     "catalog": [],
+     "check": 0,
+     "check_findings": [],
+     "fsck_exit": "0",
+     "fsck_tail": null
+    },
+    {
+     "xid": 910,
+     "steps": [
+      "w-910"
+     ],
+     "main_queue": {
+      "entries": 32,
+      "blocks": 37,
+      "nodes": 1,
+      "node_limit": 8
+     },
+     "reaper": {
+      "completed_id": 0,
+      "flags": 1,
+      "fs_oid": 0,
+      "head": 0,
+      "next_reap_id": 1,
+      "nrle_flags": 0,
+      "oid": 0,
+      "rlcount": 0,
+      "size": 0,
+      "state_buffer_nonzero": false,
+      "state_buffer_size": 3984,
+      "tail": 0,
+      "type": 0,
+      "xid": 0
+     },
+     "reap_lists": [],
+     "free": 6234,
+     "volume": {},
+     "census_counts": {
+      "container/changed/container": 1,
+      "space manager/changed/space": 1
+     },
+     "census_ranges": {},
+     "catalog": [],
+     "check": 0,
+     "check_findings": [],
+     "fsck_exit": "0",
+     "fsck_tail": null
+    },
+    {
+     "xid": 911,
+     "steps": [
+      "w-911"
+     ],
+     "main_queue": {
+      "entries": 1052,
+      "blocks": 1058,
+      "nodes": 9,
+      "node_limit": 8
+     },
+     "reaper": {
+      "completed_id": 0,
+      "flags": 1,
+      "fs_oid": 0,
+      "head": 0,
+      "next_reap_id": 1,
+      "nrle_flags": 0,
+      "oid": 0,
+      "rlcount": 0,
+      "size": 0,
+      "state_buffer_nonzero": false,
+      "state_buffer_size": 3984,
+      "tail": 0,
+      "type": 0,
+      "xid": 0
+     },
+     "reap_lists": [],
+     "free": 6231,
+     "volume": {
+      "alloc_count": "26159 \u2192 25141",
+      "total_blocks_freed": "14453 \u2192 15453"
+     },
+     "census_counts": {
+      "container/changed/container": 1,
+      "space manager/changed/space": 1,
+      "container omap/removed/oid": 1,
+      "container omap/added/oid": 1,
+      "volume/changed/volume": 1,
+      "volume omap/removed/oid": 16,
+      "volume omap/added/oid": 4,
+      "catalog/changed/inode": 1,
+      "catalog/removed/extent": 1000,
+      "extent refs/removed/phys": 1000
+     },
+     "census_ranges": {
+      "catalog/removed/extent": [
+       35094528,
+       39186432
+      ],
+      "extent refs/removed/phys": [
+       12276,
+       14718
+      ]
+     },
+     "catalog": [
+      "changed inode 0x70bd: xf.8.alloced_size 39190528\u219235094528"
+     ],
+     "check": 2,
+     "check_findings": [
+      {
+       "block": null,
+       "invariant": 8,
+       "message": "main free queue has 9 nodes, more than its limit of 8",
+       "name": "queues",
+       "object": 1029
+      },
+      {
+       "block": null,
+       "invariant": 7,
+       "message": "volume 0: stream 0x70bd has size 39190528, beyond its extents' 35094528",
+       "name": "streams",
+       "object": 28861
+      }
+     ],
+     "fsck_exit": "0",
+     "fsck_tail": null
+    },
+    {
+     "xid": 912,
+     "steps": [
+      "w-912"
+     ],
+     "main_queue": {
+      "entries": 1056,
+      "blocks": 1056,
+      "nodes": 9,
+      "node_limit": 8
+     },
+     "reaper": {
+      "completed_id": 0,
+      "flags": 1,
+      "fs_oid": 0,
+      "head": 0,
+      "next_reap_id": 1,
+      "nrle_flags": 0,
+      "oid": 0,
+      "rlcount": 0,
+      "size": 0,
+      "state_buffer_nonzero": false,
+      "state_buffer_size": 3984,
+      "tail": 0,
+      "type": 0,
+      "xid": 0
+     },
+     "reap_lists": [],
+     "free": 7250,
+     "volume": {
+      "alloc_count": "25141 \u2192 24124",
+      "total_blocks_freed": "15453 \u2192 16453"
+     },
+     "census_counts": {
+      "container/changed/container": 1,
+      "space manager/changed/space": 1,
+      "container omap/removed/oid": 1,
+      "container omap/added/oid": 1,
+      "volume/changed/volume": 1,
+      "volume omap/removed/oid": 16,
+      "volume omap/added/oid": 4,
+      "catalog/changed/inode": 1,
+      "catalog/removed/extent": 1000,
+      "extent refs/removed/phys": 1000
+     },
+     "census_ranges": {
+      "catalog/removed/extent": [
+       30998528,
+       35090432
+      ],
+      "extent refs/removed/phys": [
+       9804,
+       12274
+      ]
+     },
+     "catalog": [
+      "changed inode 0x70bd: xf.8.alloced_size 35094528\u219230998528"
+     ],
+     "check": 2,
+     "check_findings": [
+      {
+       "block": null,
+       "invariant": 8,
+       "message": "main free queue has 9 nodes, more than its limit of 8",
+       "name": "queues",
+       "object": 1029
+      },
+      {
+       "block": null,
+       "invariant": 7,
+       "message": "volume 0: stream 0x70bd has size 39190528, beyond its extents' 30998528",
+       "name": "streams",
+       "object": 28861
+      }
+     ],
+     "fsck_exit": "0",
+     "fsck_tail": null
+    },
+    {
+     "xid": 913,
+     "steps": [
+      "w-913"
+     ],
+     "main_queue": {
+      "entries": 1054,
+      "blocks": 1054,
+      "nodes": 9,
+      "node_limit": 8
+     },
+     "reaper": {
+      "completed_id": 0,
+      "flags": 1,
+      "fs_oid": 0,
+      "head": 0,
+      "next_reap_id": 1,
+      "nrle_flags": 0,
+      "oid": 0,
+      "rlcount": 0,
+      "size": 0,
+      "state_buffer_nonzero": false,
+      "state_buffer_size": 3984,
+      "tail": 0,
+      "type": 0,
+      "xid": 0
+     },
+     "reap_lists": [],
+     "free": 8266,
+     "volume": {
+      "alloc_count": "24124 \u2192 23110",
+      "total_blocks_freed": "16453 \u2192 17453"
+     },
+     "census_counts": {
+      "container/changed/container": 1,
+      "space manager/changed/space": 1,
+      "container omap/removed/oid": 1,
+      "container omap/added/oid": 1,
+      "volume/changed/volume": 1,
+      "volume omap/removed/oid": 16,
+      "volume omap/added/oid": 4,
+      "catalog/changed/inode": 1,
+      "catalog/removed/extent": 1000,
+      "extent refs/removed/phys": 1000
+     },
+     "census_ranges": {
+      "catalog/removed/extent": [
+       26902528,
+       30994432
+      ],
+      "extent refs/removed/phys": [
+       6964,
+       9802
+      ]
+     },
+     "catalog": [
+      "changed inode 0x70bd: xf.8.alloced_size 30998528\u219226902528"
+     ],
+     "check": 2,
+     "check_findings": [
+      {
+       "block": null,
+       "invariant": 8,
+       "message": "main free queue has 9 nodes, more than its limit of 8",
+       "name": "queues",
+       "object": 1029
+      },
+      {
+       "block": null,
+       "invariant": 7,
+       "message": "volume 0: stream 0x70bd has size 39190528, beyond its extents' 26902528",
+       "name": "streams",
+       "object": 28861
+      }
+     ],
+     "fsck_exit": "0",
+     "fsck_tail": null
+    },
+    {
+     "xid": 914,
+     "steps": [
+      "w-914"
+     ],
+     "main_queue": {
+      "entries": 1075,
+      "blocks": 1076,
+      "nodes": 7,
+      "node_limit": 8
+     },
+     "reaper": {
+      "completed_id": 0,
+      "flags": 1,
+      "fs_oid": 0,
+      "head": 0,
+      "next_reap_id": 1,
+      "nrle_flags": 0,
+      "oid": 0,
+      "rlcount": 0,
+      "size": 0,
+      "state_buffer_nonzero": false,
+      "state_buffer_size": 3984,
+      "tail": 0,
+      "type": 0,
+      "xid": 0
+     },
+     "reap_lists": [],
+     "free": 9260,
+     "volume": {
+      "alloc_count": "23110 \u2192 22094",
+      "total_blocks_freed": "17453 \u2192 18453"
+     },
+     "census_counts": {
+      "container/changed/container": 1,
+      "space manager/changed/space": 1,
+      "container omap/removed/oid": 1,
+      "container omap/added/oid": 1,
+      "volume/changed/volume": 1,
+      "volume omap/removed/oid": 17,
+      "volume omap/added/oid": 6,
+      "catalog/changed/inode": 1,
+      "catalog/removed/extent": 1000,
+      "extent refs/removed/phys": 1000
+     },
+     "census_ranges": {
+      "catalog/removed/extent": [
+       22806528,
+       26898432
+      ],
+      "extent refs/removed/phys": [
+       1539,
+       6956
+      ]
+     },
+     "catalog": [
+      "changed inode 0x70bd: xf.8.alloced_size 26902528\u219222806528"
+     ],
+     "check": 1,
+     "check_findings": [
+      {
+       "block": null,
+       "invariant": 7,
+       "message": "volume 0: stream 0x70bd has size 39190528, beyond its extents' 22806528",
+       "name": "streams",
+       "object": 28861
+      }
+     ],
+     "fsck_exit": "0",
+     "fsck_tail": null
+    },
+    {
+     "xid": 915,
+     "steps": [
+      "w-915"
+     ],
+     "main_queue": {
+      "entries": 1085,
+      "blocks": 1521,
+      "nodes": 10,
+      "node_limit": 8
+     },
+     "reaper": {
+      "completed_id": 0,
+      "flags": 1,
+      "fs_oid": 0,
+      "head": 0,
+      "next_reap_id": 1,
+      "nrle_flags": 0,
+      "oid": 0,
+      "rlcount": 0,
+      "size": 0,
+      "state_buffer_nonzero": false,
+      "state_buffer_size": 3984,
+      "tail": 0,
+      "type": 0,
+      "xid": 0
+     },
+     "reap_lists": [],
+     "free": 10256,
+     "volume": {
+      "alloc_count": "22094 \u2192 20653",
+      "total_blocks_freed": "18453 \u2192 19880"
+     },
+     "census_counts": {
+      "container/changed/container": 1,
+      "space manager/changed/space": 1,
+      "container omap/removed/oid": 1,
+      "container omap/added/oid": 1,
+      "volume/changed/volume": 1,
+      "volume omap/removed/oid": 16,
+      "volume omap/added/oid": 4,
+      "catalog/changed/inode": 1,
+      "catalog/removed/extent": 1000,
+      "extent refs/removed/phys": 1000
+     },
+     "census_ranges": {
+      "catalog/removed/extent": [
+       16961536,
+       22802432
+      ],
+      "extent refs/removed/phys": [
+       336,
+       32752
+      ]
+     },
+     "catalog": [
+      "changed inode 0x70bd: xf.8.alloced_size 22806528\u219216961536"
+     ],
+     "check": 2,
+     "check_findings": [
+      {
+       "block": null,
+       "invariant": 8,
+       "message": "main free queue has 10 nodes, more than its limit of 8",
+       "name": "queues",
+       "object": 1029
+      },
+      {
+       "block": null,
+       "invariant": 7,
+       "message": "volume 0: stream 0x70bd has size 39190528, beyond its extents' 16961536",
+       "name": "streams",
+       "object": 28861
+      }
+     ],
+     "fsck_exit": "0",
+     "fsck_tail": null
+    },
+    {
+     "xid": 916,
+     "steps": [
+      "w-916",
+      "unlinked"
+     ],
+     "main_queue": {
+      "entries": 1218,
+      "blocks": 2751,
+      "nodes": 13,
+      "node_limit": 8
+     },
+     "reaper": {
+      "completed_id": 0,
+      "flags": 1,
+      "fs_oid": 0,
+      "head": 0,
+      "next_reap_id": 1,
+      "nrle_flags": 0,
+      "oid": 0,
+      "rlcount": 0,
+      "size": 0,
+      "state_buffer_nonzero": false,
+      "state_buffer_size": 3984,
+      "tail": 0,
+      "type": 0,
+      "xid": 0
+     },
+     "reap_lists": [],
+     "free": 11570,
+     "volume": {
+      "alloc_count": "20653 \u2192 18109",
+      "total_blocks_freed": "19880 \u2192 22403"
+     },
+     "census_counts": {
+      "container/changed/container": 1,
+      "space manager/changed/space": 1,
+      "container omap/removed/oid": 1,
+      "container omap/added/oid": 1,
+      "volume/changed/volume": 1,
+      "volume omap/removed/oid": 16,
+      "volume omap/added/oid": 4,
+      "catalog/changed/inode": 1,
+      "catalog/removed/extent": 1000,
+      "extent refs/removed/phys": 1000
+     },
+     "census_ranges": {
+      "catalog/removed/extent": [
+       6627328,
+       16953344
+      ],
+      "extent refs/removed/phys": [
+       570,
+       32762
+      ]
+     },
+     "catalog": [
+      "changed inode 0x70bd: xf.8.alloced_size 16961536\u21926627328"
+     ],
+     "check": 2,
+     "check_findings": [
+      {
+       "block": null,
+       "invariant": 8,
+       "message": "main free queue has 13 nodes, more than its limit of 8",
+       "name": "queues",
+       "object": 1029
+      },
+      {
+       "block": null,
+       "invariant": 7,
+       "message": "volume 0: stream 0x70bd has size 39190528, beyond its extents' 6627328",
+       "name": "streams",
+       "object": 28861
+      }
+     ],
+     "fsck_exit": "0",
+     "fsck_tail": null
+    },
+    {
+     "xid": 917,
+     "steps": [
+      "w-917"
+     ],
+     "main_queue": {
+      "entries": 428,
+      "blocks": 1767,
+      "nodes": 6,
+      "node_limit": 8
+     },
+     "reaper": {
+      "completed_id": 0,
+      "flags": 1,
+      "fs_oid": 0,
+      "head": 0,
+      "next_reap_id": 1,
+      "nrle_flags": 0,
+      "oid": 0,
+      "rlcount": 0,
+      "size": 0,
+      "state_buffer_nonzero": false,
+      "state_buffer_size": 3984,
+      "tail": 0,
+      "type": 0,
+      "xid": 0
+     },
+     "reap_lists": [],
+     "free": 14177,
+     "volume": {
+      "alloc_count": "18109 \u2192 16486",
+      "total_blocks_freed": "22403 \u2192 24021"
+     },
+     "census_counts": {
+      "container/changed/container": 1,
+      "space manager/changed/space": 1,
+      "container omap/removed/oid": 1,
+      "container omap/added/oid": 1,
+      "volume/changed/volume": 1,
+      "volume omap/removed/oid": 7,
+      "volume omap/added/oid": 3,
+      "catalog/changed/inode": 1,
+      "catalog/removed/extent": 280,
+      "extent refs/removed/phys": 280
+     },
+     "census_ranges": {
+      "catalog/removed/extent": [
+       0,
+       6610944
+      ],
+      "extent refs/removed/phys": [
+       2360,
+       32755
+      ]
+     },
+     "catalog": [
+      "changed inode 0x70bd: xf.8.alloced_size 6627328\u21920"
+     ],
+     "check": 1,
+     "check_findings": [
+      {
+       "block": null,
+       "invariant": 7,
+       "message": "volume 0: stream 0x70bd has size 39190528, beyond its extents' 0",
+       "name": "streams",
+       "object": 28861
+      }
+     ],
+     "fsck_exit": "0",
+     "fsck_tail": null
+    },
+    {
+     "xid": 918,
+     "steps": [
+      "w-918",
+      "synced",
+      "idle"
+     ],
+     "main_queue": {
+      "entries": 9,
+      "blocks": 10,
+      "nodes": 1,
+      "node_limit": 8
+     },
+     "reaper": {
+      "completed_id": 0,
+      "flags": 1,
+      "fs_oid": 0,
+      "head": 0,
+      "next_reap_id": 1,
+      "nrle_flags": 0,
+      "oid": 0,
+      "rlcount": 0,
+      "size": 0,
+      "state_buffer_nonzero": false,
+      "state_buffer_size": 3984,
+      "tail": 0,
+      "type": 0,
+      "xid": 0
+     },
+     "reap_lists": [],
+     "free": 15934,
+     "volume": {},
+     "census_counts": {
+      "container/changed/container": 1,
+      "space manager/changed/space": 1,
+      "container omap/removed/oid": 1,
+      "container omap/added/oid": 1,
+      "volume/changed/volume": 1,
+      "volume omap/removed/oid": 3,
+      "volume omap/added/oid": 3,
+      "catalog/changed/inode": 1,
+      "catalog/removed/drec": 1,
+      "catalog/removed/inode": 1,
+      "catalog/removed/dstream": 1
+     },
+     "census_ranges": {},
+     "catalog": [
+      "changed inode 0x3: nchildren_or_nlink 1\u21920; write_generation_counter 2\u21923",
+      "removed drec 0x3 \"0x70bd-dead\": date_added=1795669720864078202; file_id=28861; flags=8; key.name_len_and_hash=3601255436",
+      "removed inode 0x70bd: access_time=1795669717916838502; bsd_flags=0; change_time=1795669720864075453; create_time=1795669717916838502; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795669718933053408",
+      "removed dstream 0x70bd: refcnt=1"
+     ],
+     "check": 0,
+     "check_findings": [],
+     "fsck_exit": "0",
+     "fsck_tail": null
+    },
+    {
+     "xid": 919,
+     "steps": [
+      "w-919"
+     ],
+     "main_queue": {
+      "entries": 22,
+      "blocks": 23,
+      "nodes": 1,
+      "node_limit": 8
+     },
+     "reaper": {
+      "completed_id": 0,
+      "flags": 1,
+      "fs_oid": 0,
+      "head": 0,
+      "next_reap_id": 1,
+      "nrle_flags": 0,
+      "oid": 0,
+      "rlcount": 0,
+      "size": 0,
+      "state_buffer_nonzero": false,
+      "state_buffer_size": 3984,
+      "tail": 0,
+      "type": 0,
+      "xid": 0
+     },
+     "reap_lists": [],
+     "free": 15919,
+     "volume": {
+      "alloc_count": "16486 \u2192 16488",
+      "num_files": "14432 \u2192 14434"
+     },
+     "census_counts": {
+      "container/changed/container": 1,
+      "space manager/changed/space": 1,
+      "container omap/removed/oid": 1,
+      "container omap/added/oid": 1,
+      "volume/changed/volume": 1,
+      "volume omap/removed/oid": 3,
+      "volume omap/added/oid": 3,
+      "catalog/changed/inode": 2,
+      "catalog/added/drec": 2,
+      "catalog/added/inode": 2,
+      "catalog/added/dstream": 2,
+      "catalog/added/extent": 2,
+      "extent refs/added/phys": 2
+     },
+     "census_ranges": {
+      "catalog/added/extent": [
+       0,
+       0
+      ],
+      "extent refs/added/phys": [
+       2373,
+       2377
+      ]
+     },
+     "catalog": [
+      "changed inode 0x10: access_time 1795669652915029475\u21921795669755032549588; nchildren_or_nlink 18\u219220; write_generation_counter 19\u219221",
+      "added drec 0x10 \"000000000032044b\": date_added=1795669755033003880; file_id=28866; flags=8; key.name_len_and_hash=4015411217",
+      "added drec 0x10 \"000000000032044a\": date_added=1795669755032534546; file_id=28865; flags=8; key.name_len_and_hash=1702016017",
+      "changed inode 0x11: access_time 1795669720357561000\u21921795669755033106000; xf.8.total_bytes_read 0\u219236",
+      "added inode 0x70c1: access_time=1795669755032534546; bsd_flags=0; change_time=1795669755032849713; create_time=1795669755032534546; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795669755032849713",
+      "added dstream 0x70c1: refcnt=1",
+      "added inode 0x70c2: access_time=1795669755033003880; bsd_flags=0; change_time=1795669755033083963; create_time=1795669755033003880; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795669755033083963",
+      "added dstream 0x70c2: refcnt=1"
+     ],
+     "check": 0,
+     "check_findings": [],
+     "fsck_exit": "0",
+     "fsck_tail": null
+    },
+    {
+     "xid": 920,
+     "steps": [
+      "w-920"
+     ],
+     "main_queue": {
+      "entries": 25,
+      "blocks": 30,
+      "nodes": 1,
+      "node_limit": 8
+     },
+     "reaper": {
+      "completed_id": 0,
+      "flags": 1,
+      "fs_oid": 0,
+      "head": 0,
+      "next_reap_id": 1,
+      "nrle_flags": 0,
+      "oid": 0,
+      "rlcount": 0,
+      "size": 0,
+      "state_buffer_nonzero": false,
+      "state_buffer_size": 3984,
+      "tail": 0,
+      "type": 0,
+      "xid": 0
+     },
+     "reap_lists": [],
+     "free": 15912,
+     "volume": {},
+     "census_counts": {
+      "container/changed/container": 1,
+      "space manager/changed/space": 1,
+      "container omap/removed/oid": 1,
+      "container omap/added/oid": 1,
+      "volume/changed/volume": 1,
+      "volume omap/removed/oid": 1,
+      "volume omap/added/oid": 1,
+      "catalog/changed/inode": 1
+     },
+     "census_ranges": {},
+     "catalog": [
+      "changed inode 0x70c0: access_time 1795669720357503409\u21921795669755130325436; xf.8.total_bytes_read 0\u219271"
+     ],
+     "check": 0,
+     "check_findings": [],
+     "fsck_exit": "0",
+     "fsck_tail": null
+    },
+    {
+     "xid": 921,
+     "steps": [
+      "w-921",
+      "unmounted"
+     ],
+     "main_queue": {
+      "entries": 28,
+      "blocks": 33,
+      "nodes": 1,
+      "node_limit": 8
+     },
+     "reaper": {
+      "completed_id": 0,
+      "flags": 1,
+      "fs_oid": 0,
+      "head": 0,
+      "next_reap_id": 1,
+      "nrle_flags": 0,
+      "oid": 0,
+      "rlcount": 0,
+      "size": 0,
+      "state_buffer_nonzero": false,
+      "state_buffer_size": 3984,
+      "tail": 0,
+      "type": 0,
+      "xid": 0
+     },
+     "reap_lists": [],
+     "free": 15909,
+     "volume": {},
+     "census_counts": {
+      "container/changed/container": 1,
+      "space manager/changed/space": 1,
+      "container omap/removed/oid": 1,
+      "container omap/added/oid": 1,
+      "volume/changed/volume": 1
+     },
+     "census_ranges": {},
+     "catalog": [],
+     "check": 0,
+     "check_findings": [],
+     "fsck_exit": "0",
+     "fsck_tail": null
+    }
+   ],
+   "recoveries": [
+    {
+     "from": "w-882",
+     "xid_after": 921,
+     "free": 15909,
+     "versus_final": {
+      "container/changed/container": 1,
+      "container omap/changed/oid": 1,
+      "volume/changed/volume": 1,
+      "catalog/changed/inode": 6,
+      "catalog/added/drec": 2,
+      "catalog/removed/drec": 2
+     },
+     "volume": {},
+     "catalog": [
+      "changed inode 0x3: ",
+      "changed inode 0x10: access_time 1795669755032549588\u21921795669779520277456",
+      "added drec 0x10 \"0000000000320600\": date_added=1795669779520261373; file_id=28865; flags=8; key.name_len_and_hash=2160789521",
+      "removed drec 0x10 \"000000000032044b\": date_added=1795669755033003880; file_id=28866; flags=8; key.name_len_and_hash=4015411217",
+      "removed drec 0x10 \"000000000032044a\": date_added=1795669755032534546; file_id=28865; flags=8; key.name_len_and_hash=1702016017",
+      "added drec 0x10 \"0000000000320601\": date_added=1795669779520627206; file_id=28866; flags=8; key.name_len_and_hash=2522998801",
+      "changed inode 0x11: access_time 1795669755033106000\u21921795669779520727000",
+      "changed inode 0x70c0: access_time 1795669755130325436\u21921795669779578868917",
+      "changed inode 0x70c1: access_time 1795669755032534546\u21921795669779520261373; create_time 1795669755032534546\u21921795669779520261373; xf.4 \"000000000032044a\"\u2192\"0000000000320600\"; xf.8.size 62\u219247; xf.8.total_bytes_written 62\u219247",
+      "changed inode 0x70c2: access_time 1795669755033003880\u21921795669779520627206; create_time 1795669755033003880\u21921795669779520627206; xf.4 \"000000000032044b\"\u2192\"0000000000320601\"; xf.8.size 70\u219271; xf.8.total_bytes_written 70\u219271"
+     ],
+     "check": 0,
+     "fsck_exit": "0",
+     "final_free": 15909
+    },
+    {
+     "from": "w-899",
+     "xid_after": 921,
+     "free": 15909,
+     "versus_final": {
+      "container/changed/container": 1,
+      "container omap/changed/oid": 1,
+      "volume/changed/volume": 1,
+      "catalog/changed/inode": 6,
+      "catalog/added/drec": 2,
+      "catalog/removed/drec": 2
+     },
+     "volume": {},
+     "catalog": [
+      "changed inode 0x3: ",
+      "changed inode 0x10: access_time 1795669755032549588\u21921795669803809241024",
+      "added drec 0x10 \"000000000032071e\": date_added=1795669803809224816; file_id=28865; flags=8; key.name_len_and_hash=599330833",
+      "removed drec 0x10 \"000000000032044b\": date_added=1795669755033003880; file_id=28866; flags=8; key.name_len_and_hash=4015411217",
+      "removed drec 0x10 \"000000000032044a\": date_added=1795669755032534546; file_id=28865; flags=8; key.name_len_and_hash=1702016017",
+      "added drec 0x10 \"000000000032071f\": date_added=1795669803809679190; file_id=28866; flags=8; key.name_len_and_hash=2845701137",
+      "changed inode 0x11: access_time 1795669755033106000\u21921795669803809775000",
+      "changed inode 0x70c0: access_time 1795669755130325436\u21921795669803879794859",
+      "changed inode 0x70c1: access_time 1795669755032534546\u21921795669803809224816; create_time 1795669755032534546\u21921795669803809224816; xf.4 \"000000000032044a\"\u2192\"000000000032071e\"; xf.8.size 62\u219247; xf.8.total_bytes_written 62\u219247",
+      "changed inode 0x70c2: access_time 1795669755033003880\u21921795669803809679190; create_time 1795669755033003880\u21921795669803809679190; xf.4 \"000000000032044b\"\u2192\"000000000032071f\"; xf.8.size 70\u219271; xf.8.total_bytes_written 70\u219271"
+     ],
+     "check": 0,
+     "fsck_exit": "0",
+     "final_free": 15909
+    }
+   ],
+   "whole": {
+    "container/changed/container": 1,
+    "space manager/changed/space": 1,
+    "container omap/removed/oid": 1,
+    "container omap/added/oid": 1,
+    "volume/changed/volume": 1,
+    "volume omap/removed/oid": 81,
+    "volume omap/added/oid": 6,
+    "catalog/changed/inode": 5,
+    "catalog/removed/drec": 1,
+    "catalog/added/drec": 2,
+    "catalog/removed/inode": 1,
+    "catalog/removed/dstream": 1,
+    "catalog/removed/extent": 6280,
+    "catalog/added/inode": 2,
+    "catalog/added/dstream": 2,
+    "catalog/added/extent": 2,
+    "extent refs/removed/phys": 6279,
+    "extent refs/changed/phys": 1,
+    "extent refs/added/phys": 1
+   }
+  },
+  "open": {
+   "steps": [
+    {
+     "t": 1795669847.7063942,
+     "step": "before",
+     "phase": "start",
+     "xid": 881
+    },
+    {
+     "t": 1795669847.70914,
+     "step": "unlinked",
+     "phase": "unlink",
+     "xid": 881,
+     "seconds": 0.0
+    },
+    {
+     "t": 1795669847.808241,
+     "step": "w-882",
+     "phase": "sync",
+     "xid": 882,
+     "previous": 881,
+     "copied_xid": 882
+    },
+    {
+     "t": 1795669847.810094,
+     "step": "synced",
+     "phase": "sync",
+     "xid": 882
+    },
+    {
+     "t": 1795669877.821286,
+     "step": "idle",
+     "phase": "idle",
+     "xid": 882
+    },
+    {
+     "t": 1795669877.869877,
+     "step": "closed",
+     "phase": "close",
+     "xid": 882,
+     "seconds": 0.0,
+     "tail_ok": true
+    },
+    {
+     "t": 1795669877.965615,
+     "step": "w-883",
+     "phase": "close-sync",
+     "xid": 883,
+     "previous": 882,
+     "copied_xid": 883
+    },
+    {
+     "t": 1795669878.053462,
+     "step": "w-884",
+     "phase": "close-sync",
+     "xid": 884,
+     "previous": 883,
+     "copied_xid": 884
+    },
+    {
+     "t": 1795669878.127521,
+     "step": "closed-synced",
+     "phase": "close-sync",
+     "xid": 884
+    },
+    {
+     "t": 1795669878.221513,
+     "step": "w-885",
+     "phase": "close-idle",
+     "xid": 885,
+     "previous": 884,
+     "copied_xid": 885
+    },
+    {
+     "t": 1795669878.309813,
+     "step": "w-886",
+     "phase": "close-idle",
+     "xid": 886,
+     "previous": 885,
+     "copied_xid": 886
+    },
+    {
+     "t": 1795669878.399425,
+     "step": "w-887",
+     "phase": "close-idle",
+     "xid": 887,
+     "previous": 886,
+     "copied_xid": 887
+    },
+    {
+     "t": 1795669878.49024,
+     "step": "w-888",
+     "phase": "close-idle",
+     "xid": 888,
+     "previous": 887,
+     "copied_xid": 888
+    },
+    {
+     "t": 1795669878.546818,
+     "step": "w-889",
+     "phase": "close-idle",
+     "xid": 889,
+     "previous": 888,
+     "copied_xid": 889
+    },
+    {
+     "t": 1795669878.638494,
+     "step": "w-890",
+     "phase": "close-idle",
+     "xid": 890,
+     "previous": 889,
+     "copied_xid": 890
+    },
+    {
+     "t": 1795669878.761019,
+     "step": "w-891",
+     "phase": "close-idle",
+     "xid": 891,
+     "previous": 890,
+     "copied_xid": 891
+    },
+    {
+     "t": 1795669878.850045,
+     "step": "w-892",
+     "phase": "close-idle",
+     "xid": 892,
+     "previous": 891,
+     "copied_xid": 892
+    },
+    {
+     "t": 1795669878.90851,
+     "step": "w-893",
+     "phase": "close-idle",
+     "xid": 893,
+     "previous": 892,
+     "copied_xid": 893
+    },
+    {
+     "t": 1795669878.9760032,
+     "step": "w-894",
+     "phase": "close-idle",
+     "xid": 894,
+     "previous": 893,
+     "copied_xid": 894
+    },
+    {
+     "t": 1795669879.088327,
+     "step": "w-895",
+     "phase": "close-idle",
+     "xid": 895,
+     "previous": 894,
+     "copied_xid": 895
+    },
+    {
+     "t": 1795669879.1815739,
+     "step": "w-896",
+     "phase": "close-idle",
+     "xid": 896,
+     "previous": 895,
+     "copied_xid": 896
+    },
+    {
+     "t": 1795669879.30872,
+     "step": "w-897",
+     "phase": "close-idle",
+     "xid": 897,
+     "previous": 896,
+     "copied_xid": 897
+    },
+    {
+     "t": 1795669879.3633542,
+     "step": "w-898",
+     "phase": "close-idle",
+     "xid": 898,
+     "previous": 897,
+     "copied_xid": 898
+    },
+    {
+     "t": 1795669879.4914,
+     "step": "w-899",
+     "phase": "close-idle",
+     "xid": 899,
+     "previous": 898,
+     "copied_xid": 899
+    },
+    {
+     "t": 1795669879.555545,
+     "step": "w-900",
+     "phase": "close-idle",
+     "xid": 900,
+     "previous": 899,
+     "copied_xid": 900
+    },
+    {
+     "t": 1795669879.643167,
+     "step": "w-901",
+     "phase": "close-idle",
+     "xid": 901,
+     "previous": 900,
+     "copied_xid": 901
+    },
+    {
+     "t": 1795669879.7778938,
+     "step": "w-902",
+     "phase": "close-idle",
+     "xid": 902,
+     "previous": 901,
+     "copied_xid": 902
+    },
+    {
+     "t": 1795669879.836803,
+     "step": "w-903",
+     "phase": "close-idle",
+     "xid": 903,
+     "previous": 902,
+     "copied_xid": 903
+    },
+    {
+     "t": 1795669879.9641979,
+     "step": "w-904",
+     "phase": "close-idle",
+     "xid": 904,
+     "previous": 903,
+     "copied_xid": 904
+    },
+    {
+     "t": 1795669880.055509,
+     "step": "w-905",
+     "phase": "close-idle",
+     "xid": 905,
+     "previous": 904,
+     "copied_xid": 905
+    },
+    {
+     "t": 1795669880.157772,
+     "step": "w-906",
+     "phase": "close-idle",
+     "xid": 906,
+     "previous": 905,
+     "copied_xid": 906
+    },
+    {
+     "t": 1795669880.283864,
+     "step": "w-907",
+     "phase": "close-idle",
+     "xid": 907,
+     "previous": 906,
+     "copied_xid": 907
+    },
+    {
+     "t": 1795669880.391753,
+     "step": "w-908",
+     "phase": "close-idle",
+     "xid": 908,
+     "previous": 907,
+     "copied_xid": 908
+    },
+    {
+     "t": 1795669880.443129,
+     "step": "w-909",
+     "phase": "close-idle",
+     "xid": 909,
+     "previous": 908,
+     "copied_xid": 909
+    },
+    {
+     "t": 1795669880.535939,
+     "step": "w-910",
+     "phase": "close-idle",
+     "xid": 910,
+     "previous": 909,
+     "copied_xid": 910
+    },
+    {
+     "t": 1795669880.660085,
+     "step": "w-911",
+     "phase": "close-idle",
+     "xid": 911,
+     "previous": 910,
+     "copied_xid": 911
+    },
+    {
+     "t": 1795669880.7797928,
+     "step": "w-912",
+     "phase": "close-idle",
+     "xid": 912,
+     "previous": 911,
+     "copied_xid": 912
+    },
+    {
+     "t": 1795669880.898913,
+     "step": "w-913",
+     "phase": "close-idle",
+     "xid": 913,
+     "previous": 912,
+     "copied_xid": 913
+    },
+    {
+     "t": 1795669881.025101,
+     "step": "w-914",
+     "phase": "close-idle",
+     "xid": 914,
+     "previous": 913,
+     "copied_xid": 914
+    },
+    {
+     "t": 1795669881.176511,
+     "step": "w-915",
+     "phase": "close-idle",
+     "xid": 915,
+     "previous": 914,
+     "copied_xid": 915
+    },
+    {
+     "t": 1795669881.387499,
+     "step": "w-916",
+     "phase": "close-idle",
+     "xid": 916,
+     "previous": 915,
+     "copied_xid": 916
+    },
+    {
+     "t": 1795669881.540725,
+     "step": "w-917",
+     "phase": "close-idle",
+     "xid": 917,
+     "previous": 916,
+     "copied_xid": 917
+    },
+    {
+     "t": 1795669883.78202,
+     "step": "w-918",
+     "phase": "close-idle",
+     "xid": 918,
+     "previous": 917,
+     "copied_xid": 918
+    },
+    {
+     "t": 1795669908.139925,
+     "step": "closed-idle",
+     "phase": "close-idle",
+     "xid": 918
+    },
+    {
+     "t": 1795669908.3386931,
+     "step": "w-919",
+     "phase": "unmount",
+     "xid": 919,
+     "previous": 918,
+     "copied_xid": 919
+    },
+    {
+     "t": 1795669908.4356868,
+     "step": "w-920",
+     "phase": "unmount",
+     "xid": 920,
+     "previous": 919,
+     "copied_xid": 920
+    },
+    {
+     "t": 1795669908.5808582,
+     "step": "w-921",
+     "phase": "unmount",
+     "xid": 921,
+     "previous": 920,
+     "copied_xid": 921
+    },
+    {
+     "t": 1795669909.201974,
+     "step": "unmounted",
+     "phase": "unmount",
+     "xid": 921
+    }
+   ],
+   "checkpoints": [
+    {
+     "xid": 881,
+     "steps": [
+      "before",
+      "unlinked"
+     ],
+     "main_queue": {
+      "entries": 537,
+      "blocks": 667,
+      "nodes": 5,
+      "node_limit": 8
+     },
+     "reaper": {
+      "completed_id": 0,
+      "flags": 1,
+      "fs_oid": 0,
+      "head": 0,
+      "next_reap_id": 1,
+      "nrle_flags": 0,
+      "oid": 0,
+      "rlcount": 0,
+      "size": 0,
+      "state_buffer_nonzero": false,
+      "state_buffer_size": 3984,
+      "tail": 0,
+      "type": 0,
+      "xid": 0
+     },
+     "reap_lists": [],
+     "free": 5604,
+     "volume": {},
+     "census_counts": {},
+     "census_ranges": {},
+     "catalog": [],
+     "check": 0,
+     "check_findings": [],
+     "fsck_exit": "0",
+     "fsck_tail": null
+    },
+    {
+     "xid": 882,
+     "steps": [
+      "w-882",
+      "synced",
+      "idle",
+      "closed"
+     ],
+     "main_queue": {
+      "entries": 538,
+      "blocks": 663,
+      "nodes": 5,
+      "node_limit": 8
+     },
+     "reaper": {
+      "completed_id": 0,
+      "flags": 1,
+      "fs_oid": 0,
+      "head": 0,
+      "next_reap_id": 1,
+      "nrle_flags": 0,
+      "oid": 0,
+      "rlcount": 0,
+      "size": 0,
+      "state_buffer_nonzero": false,
+      "state_buffer_size": 3984,
+      "tail": 0,
+      "type": 0,
+      "xid": 0
+     },
+     "reap_lists": [],
+     "free": 5608,
+     "volume": {
+      "num_files": "14433 \u2192 14432"
+     },
+     "census_counts": {
+      "container/changed/container": 1,
+      "space manager/changed/space": 1,
+      "container omap/removed/oid": 1,
+      "container omap/added/oid": 1,
+      "volume/changed/volume": 1,
+      "volume omap/removed/oid": 3,
+      "volume omap/added/oid": 3,
+      "catalog/changed/inode": 3,
+      "catalog/removed/drec": 1,
+      "catalog/added/drec": 1
+     },
+     "census_ranges": {},
+     "catalog": [
+      "changed inode 0x2: nchildren_or_nlink 3\u21922; write_generation_counter 6\u21927",
+      "removed drec 0x2 \"big\": date_added=1795669717916838502; file_id=28861; flags=8; key.name_len_and_hash=811163652",
+      "changed inode 0x3: nchildren_or_nlink 0\u21921; write_generation_counter 1\u21922",
+      "added drec 0x3 \"0x70bd-dead\": date_added=1795669847707315365; file_id=28861; flags=8; key.name_len_and_hash=3601255436",
+      "changed inode 0x70bd: nchildren_or_nlink 1\u21920"
+     ],
+     "check": 0,
+     "check_findings": [],
+     "fsck_exit": "0",
+     "fsck_tail": null
+    },
+    {
+     "xid": 883,
+     "steps": [
+      "w-883"
+     ],
+     "main_queue": {
+      "entries": 525,
+      "blocks": 642,
+      "nodes": 5,
+      "node_limit": 8
+     },
+     "reaper": {
+      "completed_id": 0,
+      "flags": 1,
+      "fs_oid": 0,
+      "head": 0,
+      "next_reap_id": 1,
+      "nrle_flags": 0,
+      "oid": 0,
+      "rlcount": 0,
+      "size": 0,
+      "state_buffer_nonzero": false,
+      "state_buffer_size": 3984,
+      "tail": 0,
+      "type": 0,
+      "xid": 0
+     },
+     "reap_lists": [],
+     "free": 5629,
+     "volume": {},
+     "census_counts": {
+      "container/changed/container": 1,
+      "space manager/changed/space": 1,
+      "container omap/removed/oid": 1,
+      "container omap/added/oid": 1,
+      "volume/changed/volume": 1,
+      "volume omap/removed/oid": 1,
+      "volume omap/added/oid": 1,
+      "catalog/changed/inode": 1
+     },
+     "census_ranges": {},
+     "catalog": [
+      "changed inode 0x70bd: access_time 1795669717916838502\u21921795669877824551746; write_generation_counter 39\u219240; xf.8.total_bytes_read 0\u21924096; xf.8.total_bytes_written 39190528\u219239194624"
+     ],
+     "check": 0,
+     "check_findings": [],
+     "fsck_exit": "0",
+     "fsck_tail": null
+    },
+    {
+     "xid": 884,
+     "steps": [
+      "w-884",
+      "closed-synced"
+     ],
+     "main_queue": {
+      "entries": 520,
+      "blocks": 628,
+      "nodes": 5,
+      "node_limit": 8
+     },
+     "reaper": {
+      "completed_id": 0,
+      "flags": 1,
+      "fs_oid": 0,
+      "head": 0,
+      "next_reap_id": 1,
+      "nrle_flags": 0,
+      "oid": 0,
+      "rlcount": 0,
+      "size": 0,
+      "state_buffer_nonzero": false,
+      "state_buffer_size": 3984,
+      "tail": 0,
+      "type": 0,
+      "xid": 0
+     },
+     "reap_lists": [],
+     "free": 5643,
+     "volume": {},
+     "census_counts": {
+      "container/changed/container": 1,
+      "space manager/changed/space": 1
+     },
+     "census_ranges": {},
+     "catalog": [],
+     "check": 0,
+     "check_findings": [],
+     "fsck_exit": "0",
+     "fsck_tail": null
+    },
+    {
+     "xid": 885,
+     "steps": [
+      "w-885"
+     ],
+     "main_queue": {
+      "entries": 514,
+      "blocks": 615,
+      "nodes": 5,
+      "node_limit": 8
+     },
+     "reaper": {
+      "completed_id": 0,
+      "flags": 1,
+      "fs_oid": 0,
+      "head": 0,
+      "next_reap_id": 1,
+      "nrle_flags": 0,
+      "oid": 0,
+      "rlcount": 0,
+      "size": 0,
+      "state_buffer_nonzero": false,
+      "state_buffer_size": 3984,
+      "tail": 0,
+      "type": 0,
+      "xid": 0
+     },
+     "reap_lists": [],
+     "free": 5656,
+     "volume": {},
+     "census_counts": {
+      "container/changed/container": 1,
+      "space manager/changed/space": 1
+     },
+     "census_ranges": {},
+     "catalog": [],
+     "check": 0,
+     "check_findings": [],
+     "fsck_exit": "0",
+     "fsck_tail": null
+    },
+    {
+     "xid": 886,
+     "steps": [
+      "w-886"
+     ],
+     "main_queue": {
+      "entries": 508,
+      "blocks": 601,
+      "nodes": 5,
+      "node_limit": 8
+     },
+     "reaper": {
+      "completed_id": 0,
+      "flags": 1,
+      "fs_oid": 0,
+      "head": 0,
+      "next_reap_id": 1,
+      "nrle_flags": 0,
+      "oid": 0,
+      "rlcount": 0,
+      "size": 0,
+      "state_buffer_nonzero": false,
+      "state_buffer_size": 3984,
+      "tail": 0,
+      "type": 0,
+      "xid": 0
+     },
+     "reap_lists": [],
+     "free": 5670,
+     "volume": {},
+     "census_counts": {
+      "container/changed/container": 1,
+      "space manager/changed/space": 1
+     },
+     "census_ranges": {},
+     "catalog": [],
+     "check": 0,
+     "check_findings": [],
+     "fsck_exit": "0",
+     "fsck_tail": null
+    },
+    {
+     "xid": 887,
+     "steps": [
+      "w-887"
+     ],
+     "main_queue": {
+      "entries": 500,
+      "blocks": 588,
+      "nodes": 5,
+      "node_limit": 8
+     },
+     "reaper": {
+      "completed_id": 0,
+      "flags": 1,
+      "fs_oid": 0,
+      "head": 0,
+      "next_reap_id": 1,
+      "nrle_flags": 0,
+      "oid": 0,
+      "rlcount": 0,
+      "size": 0,
+      "state_buffer_nonzero": false,
+      "state_buffer_size": 3984,
+      "tail": 0,
+      "type": 0,
+      "xid": 0
+     },
+     "reap_lists": [],
+     "free": 5683,
+     "volume": {},
+     "census_counts": {
+      "container/changed/container": 1,
+      "space manager/changed/space": 1
+     },
+     "census_ranges": {},
+     "catalog": [],
+     "check": 0,
+     "check_findings": [],
+     "fsck_exit": "0",
+     "fsck_tail": null
+    },
+    {
+     "xid": 888,
+     "steps": [
+      "w-888"
+     ],
+     "main_queue": {
+      "entries": 491,
+      "blocks": 574,
+      "nodes": 5,
+      "node_limit": 8
+     },
+     "reaper": {
+      "completed_id": 0,
+      "flags": 1,
+      "fs_oid": 0,
+      "head": 0,
+      "next_reap_id": 1,
+      "nrle_flags": 0,
+      "oid": 0,
+      "rlcount": 0,
+      "size": 0,
+      "state_buffer_nonzero": false,
+      "state_buffer_size": 3984,
+      "tail": 0,
+      "type": 0,
+      "xid": 0
+     },
+     "reap_lists": [],
+     "free": 5697,
+     "volume": {},
+     "census_counts": {
+      "container/changed/container": 1,
+      "space manager/changed/space": 1
+     },
+     "census_ranges": {},
+     "catalog": [],
+     "check": 0,
+     "check_findings": [],
+     "fsck_exit": "0",
+     "fsck_tail": null
+    },
+    {
+     "xid": 889,
+     "steps": [
+      "w-889"
+     ],
+     "main_queue": {
+      "entries": 484,
+      "blocks": 561,
+      "nodes": 5,
+      "node_limit": 8
+     },
+     "reaper": {
+      "completed_id": 0,
+      "flags": 1,
+      "fs_oid": 0,
+      "head": 0,
+      "next_reap_id": 1,
+      "nrle_flags": 0,
+      "oid": 0,
+      "rlcount": 0,
+      "size": 0,
+      "state_buffer_nonzero": false,
+      "state_buffer_size": 3984,
+      "tail": 0,
+      "type": 0,
+      "xid": 0
+     },
+     "reap_lists": [],
+     "free": 5710,
+     "volume": {},
+     "census_counts": {
+      "container/changed/container": 1,
+      "space manager/changed/space": 1
+     },
+     "census_ranges": {},
+     "catalog": [],
+     "check": 0,
+     "check_findings": [],
+     "fsck_exit": "0",
+     "fsck_tail": null
+    },
+    {
+     "xid": 890,
+     "steps": [
+      "w-890"
+     ],
+     "main_queue": {
+      "entries": 476,
+      "blocks": 547,
+      "nodes": 5,
+      "node_limit": 8
+     },
+     "reaper": {
+      "completed_id": 0,
+      "flags": 1,
+      "fs_oid": 0,
+      "head": 0,
+      "next_reap_id": 1,
+      "nrle_flags": 0,
+      "oid": 0,
+      "rlcount": 0,
+      "size": 0,
+      "state_buffer_nonzero": false,
+      "state_buffer_size": 3984,
+      "tail": 0,
+      "type": 0,
+      "xid": 0
+     },
+     "reap_lists": [],
+     "free": 5724,
+     "volume": {},
+     "census_counts": {
+      "container/changed/container": 1,
+      "space manager/changed/space": 1
+     },
+     "census_ranges": {},
+     "catalog": [],
+     "check": 0,
+     "check_findings": [],
+     "fsck_exit": "0",
+     "fsck_tail": null
+    },
+    {
+     "xid": 891,
+     "steps": [
+      "w-891"
+     ],
+     "main_queue": {
+      "entries": 465,
+      "blocks": 533,
+      "nodes": 5,
+      "node_limit": 8
+     },
+     "reaper": {
+      "completed_id": 0,
+      "flags": 1,
+      "fs_oid": 0,
+      "head": 0,
+      "next_reap_id": 1,
+      "nrle_flags": 0,
+      "oid": 0,
+      "rlcount": 0,
+      "size": 0,
+      "state_buffer_nonzero": false,
+      "state_buffer_size": 3984,
+      "tail": 0,
+      "type": 0,
+      "xid": 0
+     },
+     "reap_lists": [],
+     "free": 5738,
+     "volume": {},
+     "census_counts": {
+      "container/changed/container": 1,
+      "space manager/changed/space": 1
+     },
+     "census_ranges": {},
+     "catalog": [],
+     "check": 0,
+     "check_findings": [],
+     "fsck_exit": "0",
+     "fsck_tail": null
+    },
+    {
+     "xid": 892,
+     "steps": [
+      "w-892"
+     ],
+     "main_queue": {
+      "entries": 458,
+      "blocks": 520,
+      "nodes": 5,
+      "node_limit": 8
+     },
+     "reaper": {
+      "completed_id": 0,
+      "flags": 1,
+      "fs_oid": 0,
+      "head": 0,
+      "next_reap_id": 1,
+      "nrle_flags": 0,
+      "oid": 0,
+      "rlcount": 0,
+      "size": 0,
+      "state_buffer_nonzero": false,
+      "state_buffer_size": 3984,
+      "tail": 0,
+      "type": 0,
+      "xid": 0
+     },
+     "reap_lists": [],
+     "free": 5751,
+     "volume": {},
+     "census_counts": {
+      "container/changed/container": 1,
+      "space manager/changed/space": 1
+     },
+     "census_ranges": {},
+     "catalog": [],
+     "check": 0,
+     "check_findings": [],
+     "fsck_exit": "0",
+     "fsck_tail": null
+    },
+    {
+     "xid": 893,
+     "steps": [
+      "w-893"
+     ],
+     "main_queue": {
+      "entries": 446,
+      "blocks": 506,
+      "nodes": 5,
+      "node_limit": 8
+     },
+     "reaper": {
+      "completed_id": 0,
+      "flags": 1,
+      "fs_oid": 0,
+      "head": 0,
+      "next_reap_id": 1,
+      "nrle_flags": 0,
+      "oid": 0,
+      "rlcount": 0,
+      "size": 0,
+      "state_buffer_nonzero": false,
+      "state_buffer_size": 3984,
+      "tail": 0,
+      "type": 0,
+      "xid": 0
+     },
+     "reap_lists": [],
+     "free": 5765,
+     "volume": {},
+     "census_counts": {
+      "container/changed/container": 1,
+      "space manager/changed/space": 1
+     },
+     "census_ranges": {},
+     "catalog": [],
+     "check": 0,
+     "check_findings": [],
+     "fsck_exit": "0",
+     "fsck_tail": null
+    },
+    {
+     "xid": 894,
+     "steps": [
+      "w-894"
+     ],
+     "main_queue": {
+      "entries": 435,
+      "blocks": 493,
+      "nodes": 5,
+      "node_limit": 8
+     },
+     "reaper": {
+      "completed_id": 0,
+      "flags": 1,
+      "fs_oid": 0,
+      "head": 0,
+      "next_reap_id": 1,
+      "nrle_flags": 0,
+      "oid": 0,
+      "rlcount": 0,
+      "size": 0,
+      "state_buffer_nonzero": false,
+      "state_buffer_size": 3984,
+      "tail": 0,
+      "type": 0,
+      "xid": 0
+     },
+     "reap_lists": [],
+     "free": 5778,
+     "volume": {},
+     "census_counts": {
+      "container/changed/container": 1,
+      "space manager/changed/space": 1
+     },
+     "census_ranges": {},
+     "catalog": [],
+     "check": 0,
+     "check_findings": [],
+     "fsck_exit": "0",
+     "fsck_tail": null
+    },
+    {
+     "xid": 895,
+     "steps": [
+      "w-895"
+     ],
+     "main_queue": {
+      "entries": 428,
+      "blocks": 479,
+      "nodes": 4,
+      "node_limit": 8
+     },
+     "reaper": {
+      "completed_id": 0,
+      "flags": 1,
+      "fs_oid": 0,
+      "head": 0,
+      "next_reap_id": 1,
+      "nrle_flags": 0,
+      "oid": 0,
+      "rlcount": 0,
+      "size": 0,
+      "state_buffer_nonzero": false,
+      "state_buffer_size": 3984,
+      "tail": 0,
+      "type": 0,
+      "xid": 0
+     },
+     "reap_lists": [],
+     "free": 5792,
+     "volume": {},
+     "census_counts": {
+      "container/changed/container": 1,
+      "space manager/changed/space": 1
+     },
+     "census_ranges": {},
+     "catalog": [],
+     "check": 0,
+     "check_findings": [],
+     "fsck_exit": "0",
+     "fsck_tail": null
+    },
+    {
+     "xid": 896,
+     "steps": [
+      "w-896"
+     ],
+     "main_queue": {
+      "entries": 419,
+      "blocks": 466,
+      "nodes": 4,
+      "node_limit": 8
+     },
+     "reaper": {
+      "completed_id": 0,
+      "flags": 1,
+      "fs_oid": 0,
+      "head": 0,
+      "next_reap_id": 1,
+      "nrle_flags": 0,
+      "oid": 0,
+      "rlcount": 0,
+      "size": 0,
+      "state_buffer_nonzero": false,
+      "state_buffer_size": 3984,
+      "tail": 0,
+      "type": 0,
+      "xid": 0
+     },
+     "reap_lists": [],
+     "free": 5805,
+     "volume": {},
+     "census_counts": {
+      "container/changed/container": 1,
+      "space manager/changed/space": 1
+     },
+     "census_ranges": {},
+     "catalog": [],
+     "check": 0,
+     "check_findings": [],
+     "fsck_exit": "0",
+     "fsck_tail": null
+    },
+    {
+     "xid": 897,
+     "steps": [
+      "w-897"
+     ],
+     "main_queue": {
+      "entries": 410,
+      "blocks": 452,
+      "nodes": 4,
+      "node_limit": 8
+     },
+     "reaper": {
+      "completed_id": 0,
+      "flags": 1,
+      "fs_oid": 0,
+      "head": 0,
+      "next_reap_id": 1,
+      "nrle_flags": 0,
+      "oid": 0,
+      "rlcount": 0,
+      "size": 0,
+      "state_buffer_nonzero": false,
+      "state_buffer_size": 3984,
+      "tail": 0,
+      "type": 0,
+      "xid": 0
+     },
+     "reap_lists": [],
+     "free": 5819,
+     "volume": {},
+     "census_counts": {
+      "container/changed/container": 1,
+      "space manager/changed/space": 1
+     },
+     "census_ranges": {},
+     "catalog": [],
+     "check": 0,
+     "check_findings": [],
+     "fsck_exit": "0",
+     "fsck_tail": null
+    },
+    {
+     "xid": 898,
+     "steps": [
+      "w-898"
+     ],
+     "main_queue": {
+      "entries": 399,
+      "blocks": 438,
+      "nodes": 4,
+      "node_limit": 8
+     },
+     "reaper": {
+      "completed_id": 0,
+      "flags": 1,
+      "fs_oid": 0,
+      "head": 0,
+      "next_reap_id": 1,
+      "nrle_flags": 0,
+      "oid": 0,
+      "rlcount": 0,
+      "size": 0,
+      "state_buffer_nonzero": false,
+      "state_buffer_size": 3984,
+      "tail": 0,
+      "type": 0,
+      "xid": 0
+     },
+     "reap_lists": [],
+     "free": 5833,
+     "volume": {},
+     "census_counts": {
+      "container/changed/container": 1,
+      "space manager/changed/space": 1
+     },
+     "census_ranges": {},
+     "catalog": [],
+     "check": 0,
+     "check_findings": [],
+     "fsck_exit": "0",
+     "fsck_tail": null
+    },
+    {
+     "xid": 899,
+     "steps": [
+      "w-899"
+     ],
+     "main_queue": {
+      "entries": 394,
+      "blocks": 425,
+      "nodes": 4,
+      "node_limit": 8
+     },
+     "reaper": {
+      "completed_id": 0,
+      "flags": 1,
+      "fs_oid": 0,
+      "head": 0,
+      "next_reap_id": 1,
+      "nrle_flags": 0,
+      "oid": 0,
+      "rlcount": 0,
+      "size": 0,
+      "state_buffer_nonzero": false,
+      "state_buffer_size": 3984,
+      "tail": 0,
+      "type": 0,
+      "xid": 0
+     },
+     "reap_lists": [],
+     "free": 5846,
+     "volume": {},
+     "census_counts": {
+      "container/changed/container": 1,
+      "space manager/changed/space": 1
+     },
+     "census_ranges": {},
+     "catalog": [],
+     "check": 0,
+     "check_findings": [],
+     "fsck_exit": "0",
+     "fsck_tail": null
+    },
+    {
+     "xid": 900,
+     "steps": [
+      "w-900"
+     ],
+     "main_queue": {
+      "entries": 387,
+      "blocks": 411,
+      "nodes": 4,
+      "node_limit": 8
+     },
+     "reaper": {
+      "completed_id": 0,
+      "flags": 1,
+      "fs_oid": 0,
+      "head": 0,
+      "next_reap_id": 1,
+      "nrle_flags": 0,
+      "oid": 0,
+      "rlcount": 0,
+      "size": 0,
+      "state_buffer_nonzero": false,
+      "state_buffer_size": 3984,
+      "tail": 0,
+      "type": 0,
+      "xid": 0
+     },
+     "reap_lists": [],
+     "free": 5860,
+     "volume": {},
+     "census_counts": {
+      "container/changed/container": 1,
+      "space manager/changed/space": 1
+     },
+     "census_ranges": {},
+     "catalog": [],
+     "check": 0,
+     "check_findings": [],
+     "fsck_exit": "0",
+     "fsck_tail": null
+    },
+    {
+     "xid": 901,
+     "steps": [
+      "w-901"
+     ],
+     "main_queue": {
+      "entries": 373,
+      "blocks": 397,
+      "nodes": 4,
+      "node_limit": 8
+     },
+     "reaper": {
+      "completed_id": 0,
+      "flags": 1,
+      "fs_oid": 0,
+      "head": 0,
+      "next_reap_id": 1,
+      "nrle_flags": 0,
+      "oid": 0,
+      "rlcount": 0,
+      "size": 0,
+      "state_buffer_nonzero": false,
+      "state_buffer_size": 3984,
+      "tail": 0,
+      "type": 0,
+      "xid": 0
+     },
+     "reap_lists": [],
+     "free": 5874,
+     "volume": {},
+     "census_counts": {
+      "container/changed/container": 1,
+      "space manager/changed/space": 1
+     },
+     "census_ranges": {},
+     "catalog": [],
+     "check": 0,
+     "check_findings": [],
+     "fsck_exit": "0",
+     "fsck_tail": null
+    },
+    {
+     "xid": 902,
+     "steps": [
+      "w-902"
+     ],
+     "main_queue": {
+      "entries": 359,
+      "blocks": 383,
+      "nodes": 4,
+      "node_limit": 8
+     },
+     "reaper": {
+      "completed_id": 0,
+      "flags": 1,
+      "fs_oid": 0,
+      "head": 0,
+      "next_reap_id": 1,
+      "nrle_flags": 0,
+      "oid": 0,
+      "rlcount": 0,
+      "size": 0,
+      "state_buffer_nonzero": false,
+      "state_buffer_size": 3984,
+      "tail": 0,
+      "type": 0,
+      "xid": 0
+     },
+     "reap_lists": [],
+     "free": 5888,
+     "volume": {},
+     "census_counts": {
+      "container/changed/container": 1,
+      "space manager/changed/space": 1
+     },
+     "census_ranges": {},
+     "catalog": [],
+     "check": 0,
+     "check_findings": [],
+     "fsck_exit": "0",
+     "fsck_tail": null
+    },
+    {
+     "xid": 903,
+     "steps": [
+      "w-903"
+     ],
+     "main_queue": {
+      "entries": 346,
+      "blocks": 370,
+      "nodes": 4,
+      "node_limit": 8
+     },
+     "reaper": {
+      "completed_id": 0,
+      "flags": 1,
+      "fs_oid": 0,
+      "head": 0,
+      "next_reap_id": 1,
+      "nrle_flags": 0,
+      "oid": 0,
+      "rlcount": 0,
+      "size": 0,
+      "state_buffer_nonzero": false,
+      "state_buffer_size": 3984,
+      "tail": 0,
+      "type": 0,
+      "xid": 0
+     },
+     "reap_lists": [],
+     "free": 5901,
+     "volume": {},
+     "census_counts": {
+      "container/changed/container": 1,
+      "space manager/changed/space": 1
+     },
+     "census_ranges": {},
+     "catalog": [],
+     "check": 0,
+     "check_findings": [],
+     "fsck_exit": "0",
+     "fsck_tail": null
+    },
+    {
+     "xid": 904,
+     "steps": [
+      "w-904"
+     ],
+     "main_queue": {
+      "entries": 333,
+      "blocks": 356,
+      "nodes": 4,
+      "node_limit": 8
+     },
+     "reaper": {
+      "completed_id": 0,
+      "flags": 1,
+      "fs_oid": 0,
+      "head": 0,
+      "next_reap_id": 1,
+      "nrle_flags": 0,
+      "oid": 0,
+      "rlcount": 0,
+      "size": 0,
+      "state_buffer_nonzero": false,
+      "state_buffer_size": 3984,
+      "tail": 0,
+      "type": 0,
+      "xid": 0
+     },
+     "reap_lists": [],
+     "free": 5915,
+     "volume": {},
+     "census_counts": {
+      "container/changed/container": 1,
+      "space manager/changed/space": 1
+     },
+     "census_ranges": {},
+     "catalog": [],
+     "check": 0,
+     "check_findings": [],
+     "fsck_exit": "0",
+     "fsck_tail": null
+    },
+    {
+     "xid": 905,
+     "steps": [
+      "w-905"
+     ],
+     "main_queue": {
+      "entries": 319,
+      "blocks": 342,
+      "nodes": 4,
+      "node_limit": 8
+     },
+     "reaper": {
+      "completed_id": 0,
+      "flags": 1,
+      "fs_oid": 0,
+      "head": 0,
+      "next_reap_id": 1,
+      "nrle_flags": 0,
+      "oid": 0,
+      "rlcount": 0,
+      "size": 0,
+      "state_buffer_nonzero": false,
+      "state_buffer_size": 3984,
+      "tail": 0,
+      "type": 0,
+      "xid": 0
+     },
+     "reap_lists": [],
+     "free": 5929,
+     "volume": {},
+     "census_counts": {
+      "container/changed/container": 1,
+      "space manager/changed/space": 1
+     },
+     "census_ranges": {},
+     "catalog": [],
+     "check": 0,
+     "check_findings": [],
+     "fsck_exit": "0",
+     "fsck_tail": null
+    },
+    {
+     "xid": 906,
+     "steps": [
+      "w-906"
+     ],
+     "main_queue": {
+      "entries": 310,
+      "blocks": 328,
+      "nodes": 4,
+      "node_limit": 8
+     },
+     "reaper": {
+      "completed_id": 0,
+      "flags": 1,
+      "fs_oid": 0,
+      "head": 0,
+      "next_reap_id": 1,
+      "nrle_flags": 0,
+      "oid": 0,
+      "rlcount": 0,
+      "size": 0,
+      "state_buffer_nonzero": false,
+      "state_buffer_size": 3984,
+      "tail": 0,
+      "type": 0,
+      "xid": 0
+     },
+     "reap_lists": [],
+     "free": 5943,
+     "volume": {},
+     "census_counts": {
+      "container/changed/container": 1,
+      "space manager/changed/space": 1
+     },
+     "census_ranges": {},
+     "catalog": [],
+     "check": 0,
+     "check_findings": [],
+     "fsck_exit": "0",
+     "fsck_tail": null
+    },
+    {
+     "xid": 907,
+     "steps": [
+      "w-907"
+     ],
+     "main_queue": {
+      "entries": 299,
+      "blocks": 314,
+      "nodes": 4,
+      "node_limit": 8
+     },
+     "reaper": {
+      "completed_id": 0,
+      "flags": 1,
+      "fs_oid": 0,
+      "head": 0,
+      "next_reap_id": 1,
+      "nrle_flags": 0,
+      "oid": 0,
+      "rlcount": 0,
+      "size": 0,
+      "state_buffer_nonzero": false,
+      "state_buffer_size": 3984,
+      "tail": 0,
+      "type": 0,
+      "xid": 0
+     },
+     "reap_lists": [],
+     "free": 5957,
+     "volume": {},
+     "census_counts": {
+      "container/changed/container": 1,
+      "space manager/changed/space": 1
+     },
+     "census_ranges": {},
+     "catalog": [],
+     "check": 0,
+     "check_findings": [],
+     "fsck_exit": "0",
+     "fsck_tail": null
+    },
+    {
+     "xid": 908,
+     "steps": [
+      "w-908"
+     ],
+     "main_queue": {
+      "entries": 285,
+      "blocks": 300,
+      "nodes": 4,
+      "node_limit": 8
+     },
+     "reaper": {
+      "completed_id": 0,
+      "flags": 1,
+      "fs_oid": 0,
+      "head": 0,
+      "next_reap_id": 1,
+      "nrle_flags": 0,
+      "oid": 0,
+      "rlcount": 0,
+      "size": 0,
+      "state_buffer_nonzero": false,
+      "state_buffer_size": 3984,
+      "tail": 0,
+      "type": 0,
+      "xid": 0
+     },
+     "reap_lists": [],
+     "free": 5971,
+     "volume": {},
+     "census_counts": {
+      "container/changed/container": 1,
+      "space manager/changed/space": 1
+     },
+     "census_ranges": {},
+     "catalog": [],
+     "check": 0,
+     "check_findings": [],
+     "fsck_exit": "0",
+     "fsck_tail": null
+    },
+    {
+     "xid": 909,
+     "steps": [
+      "w-909"
+     ],
+     "main_queue": {
+      "entries": 271,
+      "blocks": 286,
+      "nodes": 4,
+      "node_limit": 8
+     },
+     "reaper": {
+      "completed_id": 0,
+      "flags": 1,
+      "fs_oid": 0,
+      "head": 0,
+      "next_reap_id": 1,
+      "nrle_flags": 0,
+      "oid": 0,
+      "rlcount": 0,
+      "size": 0,
+      "state_buffer_nonzero": false,
+      "state_buffer_size": 3984,
+      "tail": 0,
+      "type": 0,
+      "xid": 0
+     },
+     "reap_lists": [],
+     "free": 5985,
+     "volume": {},
+     "census_counts": {
+      "container/changed/container": 1,
+      "space manager/changed/space": 1
+     },
+     "census_ranges": {},
+     "catalog": [],
+     "check": 0,
+     "check_findings": [],
+     "fsck_exit": "0",
+     "fsck_tail": null
+    },
+    {
+     "xid": 910,
+     "steps": [
+      "w-910"
+     ],
+     "main_queue": {
+      "entries": 36,
+      "blocks": 44,
+      "nodes": 1,
+      "node_limit": 8
+     },
+     "reaper": {
+      "completed_id": 0,
+      "flags": 1,
+      "fs_oid": 0,
+      "head": 0,
+      "next_reap_id": 1,
+      "nrle_flags": 0,
+      "oid": 0,
+      "rlcount": 0,
+      "size": 0,
+      "state_buffer_nonzero": false,
+      "state_buffer_size": 3984,
+      "tail": 0,
+      "type": 0,
+      "xid": 0
+     },
+     "reap_lists": [],
+     "free": 6227,
+     "volume": {},
+     "census_counts": {
+      "container/changed/container": 1,
+      "space manager/changed/space": 1
+     },
+     "census_ranges": {},
+     "catalog": [],
+     "check": 0,
+     "check_findings": [],
+     "fsck_exit": "0",
+     "fsck_tail": null
+    },
+    {
+     "xid": 911,
+     "steps": [
+      "w-911"
+     ],
+     "main_queue": {
+      "entries": 1053,
+      "blocks": 1058,
+      "nodes": 9,
+      "node_limit": 8
+     },
+     "reaper": {
+      "completed_id": 0,
+      "flags": 1,
+      "fs_oid": 0,
+      "head": 0,
+      "next_reap_id": 1,
+      "nrle_flags": 0,
+      "oid": 0,
+      "rlcount": 0,
+      "size": 0,
+      "state_buffer_nonzero": false,
+      "state_buffer_size": 3984,
+      "tail": 0,
+      "type": 0,
+      "xid": 0
+     },
+     "reap_lists": [],
+     "free": 6231,
+     "volume": {
+      "alloc_count": "26159 \u2192 25141",
+      "total_blocks_freed": "14453 \u2192 15453"
+     },
+     "census_counts": {
+      "container/changed/container": 1,
+      "space manager/changed/space": 1,
+      "container omap/removed/oid": 1,
+      "container omap/added/oid": 1,
+      "volume/changed/volume": 1,
+      "volume omap/removed/oid": 16,
+      "volume omap/added/oid": 4,
+      "catalog/changed/inode": 1,
+      "catalog/removed/extent": 1000,
+      "extent refs/removed/phys": 1000
+     },
+     "census_ranges": {
+      "catalog/removed/extent": [
+       35094528,
+       39186432
+      ],
+      "extent refs/removed/phys": [
+       12276,
+       14718
+      ]
+     },
+     "catalog": [
+      "changed inode 0x70bd: xf.8.alloced_size 39190528\u219235094528"
+     ],
+     "check": 2,
+     "check_findings": [
+      {
+       "block": null,
+       "invariant": 8,
+       "message": "main free queue has 9 nodes, more than its limit of 8",
+       "name": "queues",
+       "object": 1029
+      },
+      {
+       "block": null,
+       "invariant": 7,
+       "message": "volume 0: stream 0x70bd has size 39190528, beyond its extents' 35094528",
+       "name": "streams",
+       "object": 28861
+      }
+     ],
+     "fsck_exit": "0",
+     "fsck_tail": null
+    },
+    {
+     "xid": 912,
+     "steps": [
+      "w-912"
+     ],
+     "main_queue": {
+      "entries": 1056,
+      "blocks": 1056,
+      "nodes": 9,
+      "node_limit": 8
+     },
+     "reaper": {
+      "completed_id": 0,
+      "flags": 1,
+      "fs_oid": 0,
+      "head": 0,
+      "next_reap_id": 1,
+      "nrle_flags": 0,
+      "oid": 0,
+      "rlcount": 0,
+      "size": 0,
+      "state_buffer_nonzero": false,
+      "state_buffer_size": 3984,
+      "tail": 0,
+      "type": 0,
+      "xid": 0
+     },
+     "reap_lists": [],
+     "free": 7250,
+     "volume": {
+      "alloc_count": "25141 \u2192 24124",
+      "total_blocks_freed": "15453 \u2192 16453"
+     },
+     "census_counts": {
+      "container/changed/container": 1,
+      "space manager/changed/space": 1,
+      "container omap/removed/oid": 1,
+      "container omap/added/oid": 1,
+      "volume/changed/volume": 1,
+      "volume omap/removed/oid": 16,
+      "volume omap/added/oid": 4,
+      "catalog/changed/inode": 1,
+      "catalog/removed/extent": 1000,
+      "extent refs/removed/phys": 1000
+     },
+     "census_ranges": {
+      "catalog/removed/extent": [
+       30998528,
+       35090432
+      ],
+      "extent refs/removed/phys": [
+       9804,
+       12274
+      ]
+     },
+     "catalog": [
+      "changed inode 0x70bd: xf.8.alloced_size 35094528\u219230998528"
+     ],
+     "check": 2,
+     "check_findings": [
+      {
+       "block": null,
+       "invariant": 8,
+       "message": "main free queue has 9 nodes, more than its limit of 8",
+       "name": "queues",
+       "object": 1029
+      },
+      {
+       "block": null,
+       "invariant": 7,
+       "message": "volume 0: stream 0x70bd has size 39190528, beyond its extents' 30998528",
+       "name": "streams",
+       "object": 28861
+      }
+     ],
+     "fsck_exit": "0",
+     "fsck_tail": null
+    },
+    {
+     "xid": 913,
+     "steps": [
+      "w-913"
+     ],
+     "main_queue": {
+      "entries": 1054,
+      "blocks": 1054,
+      "nodes": 9,
+      "node_limit": 8
+     },
+     "reaper": {
+      "completed_id": 0,
+      "flags": 1,
+      "fs_oid": 0,
+      "head": 0,
+      "next_reap_id": 1,
+      "nrle_flags": 0,
+      "oid": 0,
+      "rlcount": 0,
+      "size": 0,
+      "state_buffer_nonzero": false,
+      "state_buffer_size": 3984,
+      "tail": 0,
+      "type": 0,
+      "xid": 0
+     },
+     "reap_lists": [],
+     "free": 8266,
+     "volume": {
+      "alloc_count": "24124 \u2192 23110",
+      "total_blocks_freed": "16453 \u2192 17453"
+     },
+     "census_counts": {
+      "container/changed/container": 1,
+      "space manager/changed/space": 1,
+      "container omap/removed/oid": 1,
+      "container omap/added/oid": 1,
+      "volume/changed/volume": 1,
+      "volume omap/removed/oid": 16,
+      "volume omap/added/oid": 4,
+      "catalog/changed/inode": 1,
+      "catalog/removed/extent": 1000,
+      "extent refs/removed/phys": 1000
+     },
+     "census_ranges": {
+      "catalog/removed/extent": [
+       26902528,
+       30994432
+      ],
+      "extent refs/removed/phys": [
+       6964,
+       9802
+      ]
+     },
+     "catalog": [
+      "changed inode 0x70bd: xf.8.alloced_size 30998528\u219226902528"
+     ],
+     "check": 2,
+     "check_findings": [
+      {
+       "block": null,
+       "invariant": 8,
+       "message": "main free queue has 9 nodes, more than its limit of 8",
+       "name": "queues",
+       "object": 1029
+      },
+      {
+       "block": null,
+       "invariant": 7,
+       "message": "volume 0: stream 0x70bd has size 39190528, beyond its extents' 26902528",
+       "name": "streams",
+       "object": 28861
+      }
+     ],
+     "fsck_exit": "0",
+     "fsck_tail": null
+    },
+    {
+     "xid": 914,
+     "steps": [
+      "w-914"
+     ],
+     "main_queue": {
+      "entries": 1075,
+      "blocks": 1076,
+      "nodes": 7,
+      "node_limit": 8
+     },
+     "reaper": {
+      "completed_id": 0,
+      "flags": 1,
+      "fs_oid": 0,
+      "head": 0,
+      "next_reap_id": 1,
+      "nrle_flags": 0,
+      "oid": 0,
+      "rlcount": 0,
+      "size": 0,
+      "state_buffer_nonzero": false,
+      "state_buffer_size": 3984,
+      "tail": 0,
+      "type": 0,
+      "xid": 0
+     },
+     "reap_lists": [],
+     "free": 9260,
+     "volume": {
+      "alloc_count": "23110 \u2192 22094",
+      "total_blocks_freed": "17453 \u2192 18453"
+     },
+     "census_counts": {
+      "container/changed/container": 1,
+      "space manager/changed/space": 1,
+      "container omap/removed/oid": 1,
+      "container omap/added/oid": 1,
+      "volume/changed/volume": 1,
+      "volume omap/removed/oid": 17,
+      "volume omap/added/oid": 6,
+      "catalog/changed/inode": 1,
+      "catalog/removed/extent": 1000,
+      "extent refs/removed/phys": 1000
+     },
+     "census_ranges": {
+      "catalog/removed/extent": [
+       22806528,
+       26898432
+      ],
+      "extent refs/removed/phys": [
+       1539,
+       6956
+      ]
+     },
+     "catalog": [
+      "changed inode 0x70bd: xf.8.alloced_size 26902528\u219222806528"
+     ],
+     "check": 1,
+     "check_findings": [
+      {
+       "block": null,
+       "invariant": 7,
+       "message": "volume 0: stream 0x70bd has size 39190528, beyond its extents' 22806528",
+       "name": "streams",
+       "object": 28861
+      }
+     ],
+     "fsck_exit": "0",
+     "fsck_tail": null
+    },
+    {
+     "xid": 915,
+     "steps": [
+      "w-915"
+     ],
+     "main_queue": {
+      "entries": 1085,
+      "blocks": 1521,
+      "nodes": 10,
+      "node_limit": 8
+     },
+     "reaper": {
+      "completed_id": 0,
+      "flags": 1,
+      "fs_oid": 0,
+      "head": 0,
+      "next_reap_id": 1,
+      "nrle_flags": 0,
+      "oid": 0,
+      "rlcount": 0,
+      "size": 0,
+      "state_buffer_nonzero": false,
+      "state_buffer_size": 3984,
+      "tail": 0,
+      "type": 0,
+      "xid": 0
+     },
+     "reap_lists": [],
+     "free": 10256,
+     "volume": {
+      "alloc_count": "22094 \u2192 20653",
+      "total_blocks_freed": "18453 \u2192 19880"
+     },
+     "census_counts": {
+      "container/changed/container": 1,
+      "space manager/changed/space": 1,
+      "container omap/removed/oid": 1,
+      "container omap/added/oid": 1,
+      "volume/changed/volume": 1,
+      "volume omap/removed/oid": 16,
+      "volume omap/added/oid": 4,
+      "catalog/changed/inode": 1,
+      "catalog/removed/extent": 1000,
+      "extent refs/removed/phys": 1000
+     },
+     "census_ranges": {
+      "catalog/removed/extent": [
+       16961536,
+       22802432
+      ],
+      "extent refs/removed/phys": [
+       336,
+       32752
+      ]
+     },
+     "catalog": [
+      "changed inode 0x70bd: xf.8.alloced_size 22806528\u219216961536"
+     ],
+     "check": 2,
+     "check_findings": [
+      {
+       "block": null,
+       "invariant": 8,
+       "message": "main free queue has 10 nodes, more than its limit of 8",
+       "name": "queues",
+       "object": 1029
+      },
+      {
+       "block": null,
+       "invariant": 7,
+       "message": "volume 0: stream 0x70bd has size 39190528, beyond its extents' 16961536",
+       "name": "streams",
+       "object": 28861
+      }
+     ],
+     "fsck_exit": "0",
+     "fsck_tail": null
+    },
+    {
+     "xid": 916,
+     "steps": [
+      "w-916"
+     ],
+     "main_queue": {
+      "entries": 1218,
+      "blocks": 2751,
+      "nodes": 13,
+      "node_limit": 8
+     },
+     "reaper": {
+      "completed_id": 0,
+      "flags": 1,
+      "fs_oid": 0,
+      "head": 0,
+      "next_reap_id": 1,
+      "nrle_flags": 0,
+      "oid": 0,
+      "rlcount": 0,
+      "size": 0,
+      "state_buffer_nonzero": false,
+      "state_buffer_size": 3984,
+      "tail": 0,
+      "type": 0,
+      "xid": 0
+     },
+     "reap_lists": [],
+     "free": 11570,
+     "volume": {
+      "alloc_count": "20653 \u2192 18109",
+      "total_blocks_freed": "19880 \u2192 22403"
+     },
+     "census_counts": {
+      "container/changed/container": 1,
+      "space manager/changed/space": 1,
+      "container omap/removed/oid": 1,
+      "container omap/added/oid": 1,
+      "volume/changed/volume": 1,
+      "volume omap/removed/oid": 16,
+      "volume omap/added/oid": 4,
+      "catalog/changed/inode": 1,
+      "catalog/removed/extent": 1000,
+      "extent refs/removed/phys": 1000
+     },
+     "census_ranges": {
+      "catalog/removed/extent": [
+       6627328,
+       16953344
+      ],
+      "extent refs/removed/phys": [
+       570,
+       32762
+      ]
+     },
+     "catalog": [
+      "changed inode 0x70bd: xf.8.alloced_size 16961536\u21926627328"
+     ],
+     "check": 2,
+     "check_findings": [
+      {
+       "block": null,
+       "invariant": 8,
+       "message": "main free queue has 13 nodes, more than its limit of 8",
+       "name": "queues",
+       "object": 1029
+      },
+      {
+       "block": null,
+       "invariant": 7,
+       "message": "volume 0: stream 0x70bd has size 39190528, beyond its extents' 6627328",
+       "name": "streams",
+       "object": 28861
+      }
+     ],
+     "fsck_exit": "0",
+     "fsck_tail": null
+    },
+    {
+     "xid": 917,
+     "steps": [
+      "w-917"
+     ],
+     "main_queue": {
+      "entries": 428,
+      "blocks": 1767,
+      "nodes": 6,
+      "node_limit": 8
+     },
+     "reaper": {
+      "completed_id": 0,
+      "flags": 1,
+      "fs_oid": 0,
+      "head": 0,
+      "next_reap_id": 1,
+      "nrle_flags": 0,
+      "oid": 0,
+      "rlcount": 0,
+      "size": 0,
+      "state_buffer_nonzero": false,
+      "state_buffer_size": 3984,
+      "tail": 0,
+      "type": 0,
+      "xid": 0
+     },
+     "reap_lists": [],
+     "free": 14177,
+     "volume": {
+      "alloc_count": "18109 \u2192 16486",
+      "total_blocks_freed": "22403 \u2192 24021"
+     },
+     "census_counts": {
+      "container/changed/container": 1,
+      "space manager/changed/space": 1,
+      "container omap/removed/oid": 1,
+      "container omap/added/oid": 1,
+      "volume/changed/volume": 1,
+      "volume omap/removed/oid": 7,
+      "volume omap/added/oid": 3,
+      "catalog/changed/inode": 1,
+      "catalog/removed/extent": 280,
+      "extent refs/removed/phys": 280
+     },
+     "census_ranges": {
+      "catalog/removed/extent": [
+       0,
+       6610944
+      ],
+      "extent refs/removed/phys": [
+       2360,
+       32755
+      ]
+     },
+     "catalog": [
+      "changed inode 0x70bd: xf.8.alloced_size 6627328\u21920"
+     ],
+     "check": 1,
+     "check_findings": [
+      {
+       "block": null,
+       "invariant": 7,
+       "message": "volume 0: stream 0x70bd has size 39190528, beyond its extents' 0",
+       "name": "streams",
+       "object": 28861
+      }
+     ],
+     "fsck_exit": "0",
+     "fsck_tail": null
+    },
+    {
+     "xid": 918,
+     "steps": [
+      "w-918",
+      "closed-idle"
+     ],
+     "main_queue": {
+      "entries": 10,
+      "blocks": 10,
+      "nodes": 1,
+      "node_limit": 8
+     },
+     "reaper": {
+      "completed_id": 0,
+      "flags": 1,
+      "fs_oid": 0,
+      "head": 0,
+      "next_reap_id": 1,
+      "nrle_flags": 0,
+      "oid": 0,
+      "rlcount": 0,
+      "size": 0,
+      "state_buffer_nonzero": false,
+      "state_buffer_size": 3984,
+      "tail": 0,
+      "type": 0,
+      "xid": 0
+     },
+     "reap_lists": [],
+     "free": 15934,
+     "volume": {},
+     "census_counts": {
+      "container/changed/container": 1,
+      "space manager/changed/space": 1,
+      "container omap/removed/oid": 1,
+      "container omap/added/oid": 1,
+      "volume/changed/volume": 1,
+      "volume omap/removed/oid": 3,
+      "volume omap/added/oid": 3,
+      "catalog/changed/inode": 1,
+      "catalog/removed/drec": 1,
+      "catalog/removed/inode": 1,
+      "catalog/removed/dstream": 1
+     },
+     "census_ranges": {},
+     "catalog": [
+      "changed inode 0x3: nchildren_or_nlink 1\u21920; write_generation_counter 2\u21923",
+      "removed drec 0x3 \"0x70bd-dead\": date_added=1795669847707315365; file_id=28861; flags=8; key.name_len_and_hash=3601255436",
+      "removed inode 0x70bd: access_time=1795669877824551746; bsd_flags=0; change_time=1795669877824497038; create_time=1795669717916838502; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795669877824497038",
+      "removed dstream 0x70bd: refcnt=1"
+     ],
+     "check": 0,
+     "check_findings": [],
+     "fsck_exit": "0",
+     "fsck_tail": null
+    },
+    {
+     "xid": 919,
+     "steps": [
+      "w-919"
+     ],
+     "main_queue": {
+      "entries": 23,
+      "blocks": 23,
+      "nodes": 1,
+      "node_limit": 8
+     },
+     "reaper": {
+      "completed_id": 0,
+      "flags": 1,
+      "fs_oid": 0,
+      "head": 0,
+      "next_reap_id": 1,
+      "nrle_flags": 0,
+      "oid": 0,
+      "rlcount": 0,
+      "size": 0,
+      "state_buffer_nonzero": false,
+      "state_buffer_size": 3984,
+      "tail": 0,
+      "type": 0,
+      "xid": 0
+     },
+     "reap_lists": [],
+     "free": 15919,
+     "volume": {
+      "alloc_count": "16486 \u2192 16488",
+      "num_files": "14432 \u2192 14434"
+     },
+     "census_counts": {
+      "container/changed/container": 1,
+      "space manager/changed/space": 1,
+      "container omap/removed/oid": 1,
+      "container omap/added/oid": 1,
+      "volume/changed/volume": 1,
+      "volume omap/removed/oid": 3,
+      "volume omap/added/oid": 3,
+      "catalog/changed/inode": 2,
+      "catalog/added/drec": 2,
+      "catalog/added/inode": 2,
+      "catalog/added/dstream": 2,
+      "catalog/added/extent": 2,
+      "extent refs/added/phys": 2
+     },
+     "census_ranges": {
+      "catalog/added/extent": [
+       0,
+       0
+      ],
+      "extent refs/added/phys": [
+       2373,
+       2377
+      ]
+     },
+     "catalog": [
+      "changed inode 0x10: access_time 1795669652915029475\u21921795669908234453543; nchildren_or_nlink 18\u219220; write_generation_counter 19\u219221",
+      "added drec 0x10 \"0000000000320bbe\": date_added=1795669908234433001; file_id=28865; flags=8; key.name_len_and_hash=173805585",
+      "added drec 0x10 \"0000000000320bbf\": date_added=1795669908234748126; file_id=28866; flags=8; key.name_len_and_hash=2155410449",
+      "changed inode 0x11: access_time 1795669720357561000\u21921795669908234857000; xf.8.total_bytes_read 0\u219236",
+      "added inode 0x70c1: access_time=1795669908234433001; bsd_flags=0; change_time=1795669908234607876; create_time=1795669908234433001; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795669908234607876",
+      "added dstream 0x70c1: refcnt=1",
+      "added inode 0x70c2: access_time=1795669908234748126; bsd_flags=0; change_time=1795669908234835376; create_time=1795669908234748126; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795669908234835376",
+      "added dstream 0x70c2: refcnt=1"
+     ],
+     "check": 0,
+     "check_findings": [],
+     "fsck_exit": "0",
+     "fsck_tail": null
+    },
+    {
+     "xid": 920,
+     "steps": [
+      "w-920"
+     ],
+     "main_queue": {
+      "entries": 26,
+      "blocks": 30,
+      "nodes": 1,
+      "node_limit": 8
+     },
+     "reaper": {
+      "completed_id": 0,
+      "flags": 1,
+      "fs_oid": 0,
+      "head": 0,
+      "next_reap_id": 1,
+      "nrle_flags": 0,
+      "oid": 0,
+      "rlcount": 0,
+      "size": 0,
+      "state_buffer_nonzero": false,
+      "state_buffer_size": 3984,
+      "tail": 0,
+      "type": 0,
+      "xid": 0
+     },
+     "reap_lists": [],
+     "free": 15912,
+     "volume": {},
+     "census_counts": {
+      "container/changed/container": 1,
+      "space manager/changed/space": 1,
+      "container omap/removed/oid": 1,
+      "container omap/added/oid": 1,
+      "volume/changed/volume": 1,
+      "volume omap/removed/oid": 1,
+      "volume omap/added/oid": 1,
+      "catalog/changed/inode": 1
+     },
+     "census_ranges": {},
+     "catalog": [
+      "changed inode 0x70c0: access_time 1795669720357503409\u21921795669908338385545; xf.8.total_bytes_read 0\u219271"
+     ],
+     "check": 0,
+     "check_findings": [],
+     "fsck_exit": "0",
+     "fsck_tail": null
+    },
+    {
+     "xid": 921,
+     "steps": [
+      "w-921",
+      "unmounted"
+     ],
+     "main_queue": {
+      "entries": 29,
+      "blocks": 33,
+      "nodes": 1,
+      "node_limit": 8
+     },
+     "reaper": {
+      "completed_id": 0,
+      "flags": 1,
+      "fs_oid": 0,
+      "head": 0,
+      "next_reap_id": 1,
+      "nrle_flags": 0,
+      "oid": 0,
+      "rlcount": 0,
+      "size": 0,
+      "state_buffer_nonzero": false,
+      "state_buffer_size": 3984,
+      "tail": 0,
+      "type": 0,
+      "xid": 0
+     },
+     "reap_lists": [],
+     "free": 15909,
+     "volume": {},
+     "census_counts": {
+      "container/changed/container": 1,
+      "space manager/changed/space": 1,
+      "container omap/removed/oid": 1,
+      "container omap/added/oid": 1,
+      "volume/changed/volume": 1
+     },
+     "census_ranges": {},
+     "catalog": [],
+     "check": 0,
+     "check_findings": [],
+     "fsck_exit": "0",
+     "fsck_tail": null
+    }
+   ],
+   "recoveries": [
+    {
+     "from": "w-883",
+     "xid_after": 925,
+     "free": 15984,
+     "versus_final": {
+      "container/changed/container": 1,
+      "space manager/changed/space": 1,
+      "container omap/removed/oid": 1,
+      "container omap/added/oid": 1,
+      "volume/changed/volume": 1,
+      "volume omap/removed/oid": 25,
+      "volume omap/added/oid": 22,
+      "catalog/changed/inode": 4,
+      "catalog/changed/drec": 1,
+      "catalog/added/drec": 2,
+      "catalog/removed/drec": 19,
+      "catalog/removed/inode": 18,
+      "catalog/removed/dstream": 18,
+      "catalog/removed/extent": 37,
+      "catalog/changed/extent": 2,
+      "catalog/added/inode": 1,
+      "catalog/added/dstream": 1,
+      "catalog/added/extent": 1,
+      "extent refs/removed/phys": 37,
+      "extent refs/changed/phys": 2,
+      "extent refs/added/phys": 1
+     },
+     "volume": {
+      "alloc_count": "16488 \u2192 16420",
+      "num_files": "14434 \u2192 14417",
+      "total_blocks_freed": "24021 \u2192 24087"
+     },
+     "catalog": [
+      "changed inode 0x3: ",
+      "changed inode 0x10: access_time 1795669908234453543\u21921795669911864006067; nchildren_or_nlink 20\u21923; write_generation_counter 21\u219240",
+      "changed drec 0x10 \"fseventsd-uuid\": date_added 1795669652915116900\u21921795669913086799881; file_id 17\u219228865",
+      "added drec 0x10 \"0000000000320d73\": date_added=1795669932906198319; file_id=28866; flags=8; key.name_len_and_hash=3669688337",
+      "removed drec 0x10 \"000000000031a817\": date_added=1795669711111270688; file_id=28858; flags=8; key.name_len_and_hash=2971537425",
+      "removed drec 0x10 \"0000000000320bbe\": date_added=1795669908234433001; file_id=28865; flags=8; key.name_len_and_hash=173805585",
+      "removed drec 0x10 \"0000000000307608\": date_added=1795669666675113930; file_id=20555; flags=8; key.name_len_and_hash=2110330897",
+      "removed drec 0x10 \"00000000003203fe\": date_added=1795669720357503409; file_id=28864; flags=8; key.name_len_and_hash=2179209233",
+      "removed drec 0x10 \"000000000031e825\": date_added=1795669720300165713; file_id=28862; flags=8; key.name_len_and_hash=759045137",
+      "added drec 0x10 \"0000000000320d74\": date_added=1795669932906697028; file_id=28867; flags=8; key.name_len_and_hash=3629656081",
+      "removed drec 0x10 \"0000000000318819\": date_added=1795669711095182358; file_id=28857; flags=8; key.name_len_and_hash=3933874193",
+      "removed drec 0x10 \"00000000002faff7\": date_added=1795669660496496128; file_id=12397; flags=8; key.name_len_and_hash=471346193",
+      "removed drec 0x10 \"00000000002edae1\": date_added=1795669657050595912; file_id=4869; flags=8; key.name_len_and_hash=2082031633",
+      "removed drec 0x10 \"000000000031c821\": date_added=1795669713390176742; file_id=28859; flags=8; key.name_len_and_hash=1727940625",
+      "removed drec 0x10 \"000000000030b60a\": date_added=1795669670251081378; file_id=24649; flags=8; key.name_len_and_hash=2851754001",
+      "removed drec 0x10 \"00000000003035fd\": date_added=1795669663168018869; file_id=16478; flags=8; key.name_len_and_hash=4203895825",
+      "removed drec 0x10 \"0000000000313617\": date_added=1795669700275880734; file_id=28798; flags=8; key.name_len_and_hash=2184997905",
+      "removed drec 0x10 \"00000000002ff601\": date_added=1795669663163332726; file_id=16453; flags=8; key.name_len_and_hash=2406116369",
+      "removed drec 0x10 \"0000000000316815\": date_added=1795669708976388736; file_id=28856; flags=8; key.name_len_and_hash=612988945",
+      "removed drec 0x10 \"00000000002f220a\": date_added=1795669658818257090; file_id=8674; flags=8; key.name_len_and_hash=1896391697",
+      "removed drec 0x10 \"00000000002f66e0\": date_added=1795669658821861622; file_id=8679; flags=8; key.name_len_and_hash=1058975761",
+      "removed drec 0x10 \"000000000030f60f\": date_added=1795669670254290144; file_id=24683; flags=8; key.name_len_and_hash=3114980369",
+      "removed drec 0x10 \"0000000000320bbf\": date_added=1795669908234748126; file_id=28866; flags=8; key.name_len_and_hash=2155410449",
+      "removed drec 0x10 \"00000000003203fd\": date_added=1795669720356267158; file_id=28863; flags=8; key.name_len_and_hash=2538534929",
+      "removed inode 0x11: access_time=1795669908234857000; bsd_flags=0; change_time=1795669908234874668; create_time=1795669652915116900; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795669908234857000",
+      "removed dstream 0x11: refcnt=1",
+      "removed inode 0x1305: access_time=1795669657050595912; bsd_flags=0; change_time=1795669657051663120; create_time=1795669657050595912; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795669657051663120",
+      "removed dstream 0x1305: refcnt=1",
+      "removed inode 0x21e2: access_time=1795669658818257090; bsd_flags=0; change_time=1795669658819200195; create_time=1795669658818257090; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795669658819200195",
+      "removed dstream 0x21e2: refcnt=1",
+      "removed inode 0x21e7: access_time=1795669658821861622; bsd_flags=0; change_time=1795669658822827770; create_time=1795669658821861622; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795669658822827770",
+      "removed dstream 0x21e7: refcnt=1",
+      "removed inode 0x306d: access_time=1795669660496496128; bsd_flags=0; change_time=1795669660497566191; create_time=1795669660496496128; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795669660497566191",
+      "removed dstream 0x306d: refcnt=1",
+      "removed inode 0x4045: access_time=1795669663163332726; bsd_flags=0; change_time=1795669663164346108; create_time=1795669663163332726; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795669663164346108",
+      "removed dstream 0x4045: refcnt=1",
+      "removed inode 0x405e: access_time=1795669663168018869; bsd_flags=0; change_time=1795669663169028626; create_time=1795669663168018869; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795669663169028626",
+      "removed dstream 0x405e: refcnt=1",
+      "removed inode 0x504b: access_time=1795669666675113930; bsd_flags=0; change_time=1795669666676251850; create_time=1795669666675113930; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795669666676251850",
+      "removed dstream 0x504b: refcnt=1",
+      "removed inode 0x6049: access_time=1795669670251081378; bsd_flags=0; change_time=1795669670252287499; create_time=1795669670251081378; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795669670252287499",
+      "removed dstream 0x6049: refcnt=1",
+      "removed inode 0x606b: access_time=1795669670254290144; bsd_flags=0; change_time=1795669670255245590; create_time=1795669670254290144; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795669670255245590",
+      "removed dstream 0x606b: refcnt=1",
+      "removed inode 0x707e: access_time=1795669700275880734; bsd_flags=0; change_time=1795669700455860201; create_time=1795669700275880734; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795669700455860201",
+      "removed dstream 0x707e: refcnt=1",
+      "removed inode 0x70b8: access_time=1795669708976388736; bsd_flags=0; change_time=1795669708977430738; create_time=1795669708976388736; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795669708977430738",
+      "removed dstream 0x70b8: refcnt=1",
+      "removed inode 0x70b9: access_time=1795669711095182358; bsd_flags=0; change_time=1795669711109356183; create_time=1795669711095182358; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795669711109356183",
+      "removed dstream 0x70b9: refcnt=1",
+      "removed inode 0x70ba: access_time=1795669711111270688; bsd_flags=0; change_time=1795669711117104201; create_time=1795669711111270688; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795669711117104201",
+      "removed dstream 0x70ba: refcnt=1",
+      "removed inode 0x70bb: access_time=1795669713390176742; bsd_flags=0; change_time=1795669713446933102; create_time=1795669713390176742; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795669713446933102",
+      "removed dstream 0x70bb: refcnt=1",
+      "removed inode 0x70be: access_time=1795669720300165713; bsd_flags=0; change_time=1795669720301252923; create_time=1795669720300165713; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795669720301252923",
+      "removed dstream 0x70be: refcnt=1",
+      "removed inode 0x70bf: access_time=1795669720356267158; bsd_flags=0; change_time=1795669720357240951; create_time=1795669720356267158; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795669720357240951",
+      "removed dstream 0x70bf: refcnt=1",
+      "removed inode 0x70c0: access_time=1795669908338385545; bsd_flags=0; change_time=1795669720357549243; create_time=1795669720357503409; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795669720357549243",
+      "removed dstream 0x70c0: refcnt=1",
+      "changed inode 0x70c1: access_time 1795669908234433001\u21921795669932906844000; create_time 1795669908234433001\u21921795669913086799881; write_generation_counter 3\u21922; xf.4 \"0000000000320bbe\"\u2192\"fseventsd-uuid\"; xf.8.size 62\u219236; xf.8.total_bytes_read 0\u219236; xf.8.total_bytes_written 62\u219236",
+      "changed inode 0x70c2: access_time 1795669908234748126\u21921795669932906198319; create_time 1795669908234748126\u21921795669932906198319; xf.4 \"0000000000320bbf\"\u2192\"0000000000320d73\"; xf.8.size 71\u219247; xf.8.total_bytes_written 71\u219247",
+      "added inode 0x70c3: access_time=1795669932906697028; bsd_flags=0; change_time=1795669932906811028; create_time=1795669932906697028; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795669932906811028",
+      "added dstream 0x70c3: refcnt=1"
+     ],
+     "check": 0,
+     "fsck_exit": "0",
+     "final_free": 15909
+    },
+    {
+     "from": "w-900",
+     "xid_after": 929,
+     "free": 15984,
+     "versus_final": {
+      "container/changed/container": 1,
+      "space manager/changed/space": 1,
+      "container omap/removed/oid": 1,
+      "container omap/added/oid": 1,
+      "volume/changed/volume": 1,
+      "volume omap/removed/oid": 25,
+      "volume omap/added/oid": 22,
+      "catalog/changed/inode": 4,
+      "catalog/changed/drec": 1,
+      "catalog/removed/drec": 19,
+      "catalog/added/drec": 2,
+      "catalog/removed/inode": 18,
+      "catalog/removed/dstream": 18,
+      "catalog/removed/extent": 37,
+      "catalog/changed/extent": 2,
+      "catalog/added/inode": 1,
+      "catalog/added/dstream": 1,
+      "catalog/added/extent": 1,
+      "extent refs/removed/phys": 37,
+      "extent refs/changed/phys": 2,
+      "extent refs/added/phys": 1
+     },
+     "volume": {
+      "alloc_count": "16488 \u2192 16420",
+      "num_files": "14434 \u2192 14417",
+      "total_blocks_freed": "24021 \u2192 24087"
+     },
+     "catalog": [
+      "changed inode 0x3: ",
+      "changed inode 0x10: access_time 1795669908234453543\u21921795669934601216058; nchildren_or_nlink 20\u21923; write_generation_counter 21\u219240",
+      "changed drec 0x10 \"fseventsd-uuid\": date_added 1795669652915116900\u21921795669935565000408; file_id 17\u219228865",
+      "removed drec 0x10 \"000000000031a817\": date_added=1795669711111270688; file_id=28858; flags=8; key.name_len_and_hash=2971537425",
+      "removed drec 0x10 \"0000000000320bbe\": date_added=1795669908234433001; file_id=28865; flags=8; key.name_len_and_hash=173805585",
+      "removed drec 0x10 \"0000000000307608\": date_added=1795669666675113930; file_id=20555; flags=8; key.name_len_and_hash=2110330897",
+      "removed drec 0x10 \"00000000003203fe\": date_added=1795669720357503409; file_id=28864; flags=8; key.name_len_and_hash=2179209233",
+      "removed drec 0x10 \"000000000031e825\": date_added=1795669720300165713; file_id=28862; flags=8; key.name_len_and_hash=759045137",
+      "removed drec 0x10 \"0000000000318819\": date_added=1795669711095182358; file_id=28857; flags=8; key.name_len_and_hash=3933874193",
+      "removed drec 0x10 \"00000000002faff7\": date_added=1795669660496496128; file_id=12397; flags=8; key.name_len_and_hash=471346193",
+      "removed drec 0x10 \"00000000002edae1\": date_added=1795669657050595912; file_id=4869; flags=8; key.name_len_and_hash=2082031633",
+      "removed drec 0x10 \"000000000031c821\": date_added=1795669713390176742; file_id=28859; flags=8; key.name_len_and_hash=1727940625",
+      "removed drec 0x10 \"000000000030b60a\": date_added=1795669670251081378; file_id=24649; flags=8; key.name_len_and_hash=2851754001",
+      "removed drec 0x10 \"00000000003035fd\": date_added=1795669663168018869; file_id=16478; flags=8; key.name_len_and_hash=4203895825",
+      "added drec 0x10 \"0000000000320df2\": date_added=1795669955610324145; file_id=28867; flags=8; key.name_len_and_hash=3874448401",
+      "removed drec 0x10 \"0000000000313617\": date_added=1795669700275880734; file_id=28798; flags=8; key.name_len_and_hash=2184997905",
+      "removed drec 0x10 \"00000000002ff601\": date_added=1795669663163332726; file_id=16453; flags=8; key.name_len_and_hash=2406116369",
+      "removed drec 0x10 \"0000000000316815\": date_added=1795669708976388736; file_id=28856; flags=8; key.name_len_and_hash=612988945",
+      "added drec 0x10 \"0000000000320df1\": date_added=1795669955609964645; file_id=28866; flags=8; key.name_len_and_hash=1825275921",
+      "removed drec 0x10 \"00000000002f220a\": date_added=1795669658818257090; file_id=8674; flags=8; key.name_len_and_hash=1896391697",
+      "removed drec 0x10 \"00000000002f66e0\": date_added=1795669658821861622; file_id=8679; flags=8; key.name_len_and_hash=1058975761",
+      "removed drec 0x10 \"000000000030f60f\": date_added=1795669670254290144; file_id=24683; flags=8; key.name_len_and_hash=3114980369",
+      "removed drec 0x10 \"0000000000320bbf\": date_added=1795669908234748126; file_id=28866; flags=8; key.name_len_and_hash=2155410449",
+      "removed drec 0x10 \"00000000003203fd\": date_added=1795669720356267158; file_id=28863; flags=8; key.name_len_and_hash=2538534929",
+      "removed inode 0x11: access_time=1795669908234857000; bsd_flags=0; change_time=1795669908234874668; create_time=1795669652915116900; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795669908234857000",
+      "removed dstream 0x11: refcnt=1",
+      "removed inode 0x1305: access_time=1795669657050595912; bsd_flags=0; change_time=1795669657051663120; create_time=1795669657050595912; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795669657051663120",
+      "removed dstream 0x1305: refcnt=1",
+      "removed inode 0x21e2: access_time=1795669658818257090; bsd_flags=0; change_time=1795669658819200195; create_time=1795669658818257090; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795669658819200195",
+      "removed dstream 0x21e2: refcnt=1",
+      "removed inode 0x21e7: access_time=1795669658821861622; bsd_flags=0; change_time=1795669658822827770; create_time=1795669658821861622; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795669658822827770",
+      "removed dstream 0x21e7: refcnt=1",
+      "removed inode 0x306d: access_time=1795669660496496128; bsd_flags=0; change_time=1795669660497566191; create_time=1795669660496496128; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795669660497566191",
+      "removed dstream 0x306d: refcnt=1",
+      "removed inode 0x4045: access_time=1795669663163332726; bsd_flags=0; change_time=1795669663164346108; create_time=1795669663163332726; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795669663164346108",
+      "removed dstream 0x4045: refcnt=1",
+      "removed inode 0x405e: access_time=1795669663168018869; bsd_flags=0; change_time=1795669663169028626; create_time=1795669663168018869; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795669663169028626",
+      "removed dstream 0x405e: refcnt=1",
+      "removed inode 0x504b: access_time=1795669666675113930; bsd_flags=0; change_time=1795669666676251850; create_time=1795669666675113930; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795669666676251850",
+      "removed dstream 0x504b: refcnt=1",
+      "removed inode 0x6049: access_time=1795669670251081378; bsd_flags=0; change_time=1795669670252287499; create_time=1795669670251081378; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795669670252287499",
+      "removed dstream 0x6049: refcnt=1",
+      "removed inode 0x606b: access_time=1795669670254290144; bsd_flags=0; change_time=1795669670255245590; create_time=1795669670254290144; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795669670255245590",
+      "removed dstream 0x606b: refcnt=1",
+      "removed inode 0x707e: access_time=1795669700275880734; bsd_flags=0; change_time=1795669700455860201; create_time=1795669700275880734; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795669700455860201",
+      "removed dstream 0x707e: refcnt=1",
+      "removed inode 0x70b8: access_time=1795669708976388736; bsd_flags=0; change_time=1795669708977430738; create_time=1795669708976388736; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795669708977430738",
+      "removed dstream 0x70b8: refcnt=1",
+      "removed inode 0x70b9: access_time=1795669711095182358; bsd_flags=0; change_time=1795669711109356183; create_time=1795669711095182358; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795669711109356183",
+      "removed dstream 0x70b9: refcnt=1",
+      "removed inode 0x70ba: access_time=1795669711111270688; bsd_flags=0; change_time=1795669711117104201; create_time=1795669711111270688; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795669711117104201",
+      "removed dstream 0x70ba: refcnt=1",
+      "removed inode 0x70bb: access_time=1795669713390176742; bsd_flags=0; change_time=1795669713446933102; create_time=1795669713390176742; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795669713446933102",
+      "removed dstream 0x70bb: refcnt=1",
+      "removed inode 0x70be: access_time=1795669720300165713; bsd_flags=0; change_time=1795669720301252923; create_time=1795669720300165713; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795669720301252923",
+      "removed dstream 0x70be: refcnt=1",
+      "removed inode 0x70bf: access_time=1795669720356267158; bsd_flags=0; change_time=1795669720357240951; create_time=1795669720356267158; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795669720357240951",
+      "removed dstream 0x70bf: refcnt=1",
+      "removed inode 0x70c0: access_time=1795669908338385545; bsd_flags=0; change_time=1795669720357549243; create_time=1795669720357503409; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795669720357549243",
+      "removed dstream 0x70c0: refcnt=1",
+      "changed inode 0x70c1: access_time 1795669908234433001\u21921795669955610440000; create_time 1795669908234433001\u21921795669935565000408; write_generation_counter 3\u21922; xf.4 \"0000000000320bbe\"\u2192\"fseventsd-uuid\"; xf.8.size 62\u219236; xf.8.total_bytes_read 0\u219236; xf.8.total_bytes_written 62\u219236",
+      "changed inode 0x70c2: access_time 1795669908234748126\u21921795669955609964645; create_time 1795669908234748126\u21921795669955609964645; xf.4 \"0000000000320bbf\"\u2192\"0000000000320df1\"; xf.8.size 71\u219247; xf.8.total_bytes_written 71\u219247",
+      "added inode 0x70c3: access_time=1795669955610324145; bsd_flags=0; change_time=1795669955610390979; create_time=1795669955610324145; default_protection_class=0; group=99; internal_flags=32768; mod_time=1795669955610390979",
+      "added dstream 0x70c3: refcnt=1"
+     ],
+     "check": 0,
+     "fsck_exit": "0",
+     "final_free": 15909
+    }
+   ],
+   "whole": {
+    "container/changed/container": 1,
+    "space manager/changed/space": 1,
+    "container omap/removed/oid": 1,
+    "container omap/added/oid": 1,
+    "volume/changed/volume": 1,
+    "volume omap/removed/oid": 81,
+    "volume omap/added/oid": 6,
+    "catalog/changed/inode": 5,
+    "catalog/removed/drec": 1,
+    "catalog/added/drec": 2,
+    "catalog/removed/inode": 1,
+    "catalog/removed/dstream": 1,
+    "catalog/removed/extent": 6280,
+    "catalog/added/inode": 2,
+    "catalog/added/dstream": 2,
+    "catalog/added/extent": 2,
+    "extent refs/removed/phys": 6279,
+    "extent refs/changed/phys": 1,
+    "extent refs/added/phys": 1
+   }
+  }
+ }
+}

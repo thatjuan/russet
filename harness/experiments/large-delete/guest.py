@@ -30,8 +30,8 @@ in <bin dir>: `probe spaceman` (queues and reaper), `russet check --json`, `russ
 xid-<N>.json for each checkpoint, with the census summarized (see summarize()). recover()
 first mounts copies of two intermediate checkpoints read-write and examines what macOS leaves
 (rec-<N>.json). Clones are deleted at the end; only JSON stays. With LARGE_DELETE_KEEP=1,
-base.img.gz, the image before the deletes, and <case>-mid.img.gz, the first checkpoint taken
-while macOS was still deleting, stay too.
+base.img.gz, the image before the deletes, and <case>-<xid>.img.gz for each checkpoint whose
+only finding from `russet check` is invariant 7 (a stream shorter than its size), stay too.
 """
 import errno
 import fcntl
@@ -359,6 +359,14 @@ def examine(out, steps, bins):
         img = images[xid]
         r = examine_image(img, previous, bins)
         r["xid"] = xid
+        # A checkpoint whose only finding is a stream shorter than its size (invariant 7)
+        # is one taken partway through the delete, for the checker's tests.
+        findings = r["check"].get("findings") if isinstance(r["check"], dict) else None
+        if (os.environ.get("LARGE_DELETE_KEEP") == "1" and findings
+                and all(f["invariant"] == 7 for f in findings)):
+            kept = os.path.join(os.path.dirname(out), f"{os.path.basename(out)}-{xid}.img")
+            sh("cp", "-c", img, kept)
+            sh("gzip", "-9", kept)
         with open(os.path.join(out, f"xid-{xid}.json"), "w") as f:
             json.dump(r, f, indent=1)
         previous = img
@@ -386,11 +394,6 @@ def main():
         out, steps = capture(run, base, case, info["file_size"])
         with open(os.path.join(out, "steps.json"), "w") as f:
             json.dump(steps, f, indent=1)
-        mid = busy_clones(steps)
-        if os.environ.get("LARGE_DELETE_KEEP") == "1" and mid:
-            sh("cp", "-c", os.path.join(out, f'{mid[0]["step"]}.img'),
-               os.path.join(run, f"{case}-mid.img"))
-            sh("gzip", "-9", os.path.join(run, f"{case}-mid.img"))
         recover(out, steps, bins)
         examine(out, steps, bins)
     if os.environ.get("LARGE_DELETE_KEEP") == "1":

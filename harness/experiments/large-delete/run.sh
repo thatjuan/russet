@@ -12,8 +12,9 @@
 # pull their folders back, shut the VM down and unpack into
 # target/experiments/large-delete/<vm>/<layout>/. Then analyze.py summarizes each run into
 # results/<vm>-<layout>.json and .txt beside this script. LARGE_DELETE_KEEP=1 also brings back
-# each layout's image before the deletes (base.img.gz) and the first checkpoint of each case
-# taken mid-delete (closed-mid.img.gz, open-mid.img.gz), for running russet on them.
+# each layout's image before the deletes (base.img.gz) and the mid-delete checkpoints of each
+# case that `russet check` flags only for invariant 7 (<case>-<xid>.img.gz), for running
+# russet on them.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
