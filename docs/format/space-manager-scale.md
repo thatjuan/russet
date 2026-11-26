@@ -74,3 +74,11 @@ WRITE-DESIGN.md "What a read-write mount accepts" names these shapes in this pul
 ## Fixtures
 
 A compressed specimen of the 20 GiB container is about 93 MB with gzip, because gzip reads the image's holes as zeros, which is more than the few megabytes the fixtures allow. The script regenerates the specimens instead: `harness/locked.sh harness/experiments/scale/run.sh` makes all of them in under half an hour, and the `format 20g` and `cibs` jobs of `guest.py` make the 20 GiB ones.
+
+## Two-block pool bitmap at 2 TB
+
+macOS 27.2.1 (26B131) and 26.6.2 (25G83) formatted the same space-manager layout on sparse images of 488,370,192 blocks of 4,096 bytes, about 1.82 TiB. The images had one plain or one encrypted volume. There were 14,904 chunks, 119 directly listed chunk-info blocks, no address blocks and zero allocation zones. The descriptor and data rings held 280 and 27,820 blocks, and the pool and main free-queue node limits were 40 and 512. The internal pool held 45,069 blocks, so its bitmap needed two blocks. The pool bitmap ring held 32 individual block slots.
+
+For each logical bitmap block, the space manager stores its xid as a `u64` at `sm_ip_bm_xid_offset` and its current physical slot as a `u16` at `sm_ip_bitmap_offset`. These arrays follow bitmap order, with each block covering the next 32,768 pool blocks. The slot number is a block offset from `sm_ip_bm_base`. A bitmap's blocks can occupy nonadjacent slots. The `sm_ip_bm_free_next_offset` array has one `u16` per physical slot. `0xffff` ends the free list and is also stored in the link for each current slot. On these images the xid, slot, free-link and chunk-info address arrays began at bytes 2,520, 2,536, 2,544 and 2,608.
+
+At format, both bitmap blocks had xid 1 and occupied slots 0 and 1, with free head 2 and tail 31. As macOS created and replaced the volume, the first bitmap block advanced to slots 2, 3 and 4, each taken from the free head. The old slot went to the free tail. The second bitmap block stayed in slot 1 with xid 1. The old one-block writer guard refused this two-block bitmap geometry. The directly listed chunk-info blocks already fit its existing layout.
