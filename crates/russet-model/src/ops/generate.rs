@@ -386,7 +386,7 @@ impl Generator {
                 } else {
                     let len = lengths[pick - short.len()];
                     let mut long = "t/".repeat(len / 2);
-                    if len % 2 != 0 {
+                    if !len.is_multiple_of(2) {
                         long.push('t');
                     }
                     long
