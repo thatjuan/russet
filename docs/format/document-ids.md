@@ -1,6 +1,6 @@
 # Document ids
 
-macOS gives a file a document id so that apps can find a document again after an editor saves it by writing a new file and renaming it over the old one. The id is a field of the inode, and the volume keeps an index from each id back to its inode. The reference describes the field and the `UF_TRACKED` flag (pp. 58, 110) but not the index, nor what a rename does to either. This page describes both from the census captures of [#186](https://github.com/thatjuan/russet/issues/186), taken on plain volumes under macOS 27.2.1 and 26.6.2. The two releases wrote the same records and fields in every capture.
+macOS gives a file a document id so that apps can find a document again after an editor saves it by writing a new file and renaming it over the old one. The id is a field of the inode, and the volume keeps an index from each id back to its inode. The reference describes the field and the `UF_TRACKED` flag (pp. 58, 110) but not the index, nor what a rename does to either. This page describes both from the census captures of [#186](https://github.com/thatjuan/russet/issues/186), taken under macOS 27.2.1 and 26.6.2 on plain volumes and, for [#195](https://github.com/thatjuan/russet/issues/195), on one-key volumes encrypted when created. The two releases wrote the same records and fields in every capture.
 
 ## On the inode
 
@@ -32,6 +32,8 @@ The index is a B-tree of fixed-size records, mapped through the volume's object 
 Keys sort as unsigned numbers. A 4096-byte root leaf has 4000 bytes after its header and footer, room for 250 records of 4 + 8 bytes with a 4-byte table entry each. macOS gives it a table of 252 entries, 250 rounded up to a multiple of four. The object maps' tables follow the same rule (111 rounded to 112, 142 to 144), as does a free queue's before it grows.
 
 A removed record goes to the node's free lists, as in other fixed-size trees: after [docid-unlink](census/docid-unlink.md) the key free list holds 4 bytes and the value free list 8.
+
+On an encrypted volume the index is encrypted as the catalog is ([enc-docid-set](census/enc-docid-set.md)). Each node is ciphertext on disk, decrypted with the volume key and a tweak from its block address, and its object-map value carries `OMAP_VAL_ENCRYPTED` (0x4). Its records, and what each operation does to them, are the same as on a plain volume.
 
 Each inode with a document-id field has exactly one record, its id mapped to it, and no record names an inode without that id. Every id in the index is below `next_doc_id`.
 
@@ -67,8 +69,7 @@ Unlinking a tracked file's last name removes its record with the inode ([docid-u
 - A directory with an id, renamed or replacing one.
 - Ids on both files when the target survives by another link.
 - Unlinking one name of a tracked file that has others, or unlinking a tracked file while it is held open.
-- Any of this on an encrypted volume, where it is not known whether the index's nodes are encrypted.
 
 ## How russet uses this
 
-The checker walks the index and checks it against the catalog as described above. The writer never assigns an id. It moves one across a replacing rename, and drops the record when the inode goes. A file unlinked or replaced while open gives up its id when it moves to the private directory, so that only the live file holds it. That order was a choice: the open-target capture saw only the end state. Renames of directories with ids, and a target with an id surviving by another link while the source has its own, are refused with `EOPNOTSUPP`. Volumes that are encrypted and have an index are not written.
+The checker walks the index and checks it against the catalog as described above. The writer never assigns an id. It moves one across a replacing rename, and drops the record when the inode goes. A file unlinked or replaced while open gives up its id when it moves to the private directory, so that only the live file holds it. That order was a choice: the open-target capture saw only the end state. Renames of directories with ids, and a target with an id surviving by another link while the source has its own, are refused with `EOPNOTSUPP` ([#196](https://github.com/thatjuan/russet/issues/196)).

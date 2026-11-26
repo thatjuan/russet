@@ -64,6 +64,9 @@ pub struct Volume {
     live: Box<ApfsSuperblock>,
     rule: NameRule,
     blocks: Blocks,
+    /// What the catalog and the document-id index are read through: the volume key's
+    /// decrypting view on an encrypted volume, else `blocks`.
+    virtual_blocks: Blocks,
     catalog: BTree,
     /// A sealed volume's file-extent tree, which replaces the catalog's extent records.
     fext: Option<BTree>,
@@ -257,6 +260,7 @@ impl Volume {
             Ok(entry.paddr)
         };
         let rule = name_rule(&sb);
+        let virtual_blocks = catalog_blocks.clone();
         let catalog = BTree::open(
             catalog_blocks,
             nodes.clone(),
@@ -305,6 +309,7 @@ impl Volume {
             live,
             rule,
             blocks,
+            virtual_blocks,
             catalog,
             fext,
             xts,
@@ -861,21 +866,26 @@ impl Volume {
     }
 
     /// The document-id index, document id to inode, ordered by
-    /// `catalog::compare_document_ids` (docs/format/document-ids.md). `None` on a volume
-    /// without one, and on an encrypted volume, whose index has not been captured.
+    /// `catalog::compare_document_ids` (docs/format/document-ids.md); `None` on a volume
+    /// without one. On an encrypted volume its nodes are encrypted as the catalog's are.
     pub fn document_ids(&self) -> Result<Option<BTree>> {
         let root = self.sb.doc_id_tree_oid.get();
-        if root == 0 || self.sb.fs_flags.get() & FS_UNENCRYPTED == 0 {
+        if root == 0 {
             return Ok(None);
         }
+        let encrypted = self.sb.fs_flags.get() & FS_UNENCRYPTED == 0;
         let (omap, xid) = (Arc::clone(&self.omap), self.xid);
         let resolve = move |oid| {
-            omap.lookup(oid, xid)?
-                .map(|e| e.paddr)
-                .ok_or(corrupt("document-id index mapping", oid))
+            let entry = omap
+                .lookup(oid, xid)?
+                .ok_or(corrupt("document-id index mapping", oid))?;
+            if (entry.flags & VAL_ENCRYPTED != 0) != encrypted {
+                return Err(corrupt("document-id index encryption flag", entry.paddr));
+            }
+            Ok(entry.paddr)
         };
         let tree = BTree::open(
-            self.blocks.clone(),
+            self.virtual_blocks.clone(),
             self.nodes.clone(),
             root,
             compare_document_ids,

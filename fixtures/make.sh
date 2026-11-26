@@ -9,7 +9,7 @@
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
-all=(plain-ci plain-cs gpt enc-new enc-rolled compressed plain-cs-100 enc-new-100 enc-rolled-100 plain-ci-1g enc-new-1g docid-100)
+all=(plain-ci plain-cs gpt enc-new enc-rolled compressed plain-cs-100 enc-new-100 enc-rolled-100 plain-ci-1g enc-new-1g docid-100 enc-docid-100)
 # shellcheck source-path=SCRIPTDIR source=lib.sh
 source "$here/lib.sh"
 
@@ -55,6 +55,16 @@ build() {
 		replace_volume APFSX DocId100
 		mount_rw "$root"
 		python3 "$here/content.py" small "$root" --case-pair --tracked
+		;;
+	enc-docid-100)
+		# docid-100 on a volume encrypted when created, as enc-new-100 is, for #195.
+		passphrase=test-passphrase-8
+		udif 100m Scratch "$img"
+		attach "$img"
+		replace_volume APFSX EncDocId100 -passphrase "$passphrase" -passphraseHint hint
+		mkdir -p "$root"
+		diskutil apfs unlockVolume "$volume" -user disk -passphrase "$passphrase" -mountpoint "$root" >/dev/null
+		python3 "$here/content.py" small "$root" --case-pair --tracked --marker
 		;;
 	gpt)
 		img=$work/$name.img
