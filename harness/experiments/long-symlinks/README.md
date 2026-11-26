@@ -23,7 +23,7 @@ Use `host:main-mac`, `russet-macos27` or `russet-macos26` for `mac`.
 harness/locked.sh --target "$mac" harness/experiments/long-symlinks/run.sh \
     "$mac" native "$RUSSET_LONG_SYMLINKS/native.img"
 harness/locked.sh --target "$mac" harness/experiments/long-symlinks/run.sh \
-    "$mac" probe "$RUSSET_LONG_SYMLINKS"/{embedded,streamed}*.img
+    "$mac" probe "$RUSSET_LONG_SYMLINKS"/embedded-*.img "$RUSSET_LONG_SYMLINKS"/streamed-*.img
 ```
 
 Results go in `target/harness/long-symlinks/$mac/`. Compare the `native.img`

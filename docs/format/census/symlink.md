@@ -9,14 +9,15 @@ It agrees with section 2 of [the write-path note](../../../research/notes/write/
 ## Long targets
 
 [The long-target experiment](../../../harness/experiments/long-symlinks/) used a
-disposable `plain-cs-100` image on macOS 27.2.1 (26B131) on main-mac. Native
-`symlink` accepted 1,023 bytes and returned `ENAMETOOLONG` at 1,024, 2,000,
-3,803 and 4,095 bytes. The catalog census gave the 1,023-byte target the same
-embedded attribute with flags `0x6` and a 1,024-byte value including the NUL.
+disposable `plain-cs-100` image on macOS 27.2.1 (26B131) on main-mac and macOS
+26.6.2 (25G83) in the VM. Both releases gave the same results. Native `symlink`
+accepted 1,023 bytes and returned `ENAMETOOLONG` at 1,024, 2,000, 3,803 and
+4,095 bytes. The catalog census gave the 1,023-byte target an embedded attribute
+with flags `0x6` and a 1,024-byte value including the NUL on both releases.
 
-Russet wrote the same targets into separate copies of `plain-cs-100`. Every
-image mounted and passed `fsck_apfs -n -W` on macOS 27.2.1. The targets are
-relative paths to the same existing file.
+The Linux probes supplied the same targets in separate copies of `plain-cs-100`.
+Every image mounted and passed `fsck_apfs -n -W` on both releases. The targets
+are relative paths to the same existing file.
 
 | Target bytes | Attribute layout | `readlink` syscall with 8 KiB | macOS `readlink` utility | `stat -L` |
 |---|---|---|---|---|
@@ -24,7 +25,7 @@ relative paths to the same existing file.
 | 1,024 | Embedded, `0x6` | Exact | 1,023 bytes | `ENAMETOOLONG` |
 | 2,000 | Embedded, `0x6` | Exact | 1,023 bytes | `ENAMETOOLONG` |
 | 3,803 | Embedded, `0x6` | Exact | 1,023 bytes | `ENAMETOOLONG` |
-| 4,095 | Stream, `0x05` or `0x15` | 47 bytes starting with the stream ID | 2 bytes | Does not reach the file |
+| 4,095 | Stream, `0x05` or `0x15` | 47 bytes starting with the stream ID | 2 bytes | Reports a different inode |
 
 The streamed records used the layout of a [large user attribute](setxattr-large.md)
 with the file-system ownership bit set. Both variants, with and without the
@@ -33,6 +34,9 @@ less than the 48 bytes of the stream descriptor, and the `stat` syscall returned
 `ENOENT`. The writer keeps the embedded layout and refuses targets that exceed
 3,803 bytes with `ENAMETOOLONG`. The `readlink` syscall can retrieve those
 embedded targets on macOS even when its pathname limit prevents traversal.
+Python's `os.readlink` returned only the first 1,024 bytes of the 2,000- and
+3,803-byte targets. The fixture manifest uses the length reported by `lstat`
+to size its `readlink` buffer.
 
 ## Against russet's writer
 
