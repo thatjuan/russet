@@ -65,8 +65,10 @@ impl From<bool> for RenameOptions {
 /// (`docs/format/census/rename-*.md`). A linked entry keeps its sibling id, and its
 /// sibling link follows it; the inode's own parent and name follow only its primary
 /// entry. A replaced target loses its name as by `unlink`. Renaming an entry to itself,
-/// or to another name of its inode, returns `None`. A replacement involving a document
-/// identifier is refused until a capture settles how macOS keeps it.
+/// or to another name of its inode, returns `None`. A file replacing one with a document
+/// id takes the id unless it has its own, as macOS does (docs/format/document-ids.md);
+/// a directory with an id, and ids on both with the target surviving by another link,
+/// are refused, not having been captured.
 pub fn rename<D: WritableDevice + 'static>(
     session: &Session<D>,
     tx: &mut Txn,
@@ -214,9 +216,10 @@ pub fn rename<D: WritableDevice + 'static>(
             } else {
                 retire_entry(&mut edited, target, keep_target, now)?
             };
-            // A target that survives, by another link or held open until its last close,
-            // gives up the id it handed on, so that one inode holds it.
-            if inherited.is_some() && (target_linked || retained.is_some()) {
+            // A target that survives by another link gives up the id it hands on, so
+            // that one inode holds it; one held open until its last close gave it up
+            // when it was retired.
+            if inherited.is_some() && target_linked {
                 let key = key_header(target.inode.id.0, TYPE_INODE);
                 let value = edited
                     .catalog()
@@ -231,6 +234,17 @@ pub fn rename<D: WritableDevice + 'static>(
         }
         None => None,
     };
+    // The index follows the id to its new inode (docs/format/document-ids.md).
+    if let Some((_, data)) = &inherited {
+        let index = edited.document_ids_mut()?;
+        let key = document_key(data)?;
+        let value = Some(id.0.to_le_bytes().to_vec());
+        if target_linked {
+            index.replace(&key, value)?;
+        } else {
+            index.insert(&key, value)?;
+        }
+    }
     let catalog = edited.catalog_mut();
     // Keep the target key in place when possible, as macOS does.
     if target.as_ref().is_some_and(|t| t.entry.key == new_key) {
@@ -450,6 +464,21 @@ fn document_id(entry: &Entry) -> Result<Option<(XField, Vec<u8>)>, Error> {
         .into_iter()
         .find(|(f, _)| f.x_type == INO_EXT_TYPE_DOCUMENT_ID)
         .map(|(f, data)| (f, data.to_vec())))
+}
+
+/// The document-id index key of an `INO_EXT_TYPE_DOCUMENT_ID` field's `data`: the id.
+fn document_key(data: &[u8]) -> Result<[u8; 4], Error> {
+    data.first_chunk::<4>()
+        .copied()
+        .ok_or(Error::Corrupt("document id field"))
+}
+
+/// Drops document id `id` from the volume's index, as its inode goes or gives it up.
+fn unindex(tx: &mut Txn, id: Option<u32>) -> Result<(), Error> {
+    match id {
+        Some(id) => Ok(tx.document_ids_mut()?.remove(&id.to_le_bytes())?),
+        None => Ok(()),
+    }
 }
 
 /// An inode record `value` with document id `field` and UF_TRACKED, or, for `None`,
@@ -917,7 +946,13 @@ fn retire_entry(
         return Err(Error::NotFile);
     }
     let id = entry.inode.id;
-    let mut value = entry.value.clone();
+    // Retired until its last close, the inode gives up its document id now: macOS
+    // left none on a replaced file once it was closed (docs/format/document-ids.md).
+    let mut value = match entry.inode.document_id {
+        Some(_) => with_document_id(&entry.value, None)?,
+        None => entry.value.clone(),
+    };
+    unindex(tx, entry.inode.document_id)?;
     let (raw, _) =
         InodeVal::mut_from_prefix(&mut value).map_err(|_| Error::Corrupt("unlinked inode"))?;
     raw.nchildren_or_nlink = 0.into();
@@ -980,6 +1015,7 @@ fn delete_inode(tx: &mut Txn, entry: &Entry) -> Result<(), Error> {
     }
     tx.catalog_mut()
         .remove(&key_header(inode.id.0, TYPE_INODE))?;
+    unindex(tx, inode.document_id)?;
     for attr in &attrs {
         tx.catalog_mut().remove(&attr.key)?;
     }

@@ -291,31 +291,25 @@ fn links_and_renames_keep_the_sibling_records_macos_writes() {
     }
 }
 
-/// An editor's safe save renames a new file over one carrying a document id. Until a
-/// capture shows how macOS keeps the id, that replacement is refused; plain renames of
-/// such a file, and replacements of others, go ahead.
-#[test]
-fn a_replacement_involving_a_document_id_is_refused() {
+/// Gives inode `id` document id `doc`, as a field before its name, without the index
+/// entry macOS would add: enough for the refusals, which come before any index edit.
+fn give_document_id(tx: &mut Txn, id: InodeId, doc: u32) {
     use russet_core::catalog::key_header;
-    use russet_core::ondisk::catalog::{INO_EXT_TYPE_DOCUMENT_ID, TYPE_INODE, XField, XfBlob};
+    use russet_core::ondisk::catalog::{
+        INO_EXT_TYPE_DOCUMENT_ID, InodeVal, TYPE_INODE, XField, XfBlob,
+    };
     use zerocopy::{FromBytes, IntoBytes};
 
-    let image = Image::new("document-id", "plain-ci");
-    let session = image.session();
-    let mut tx = image.begin(&session);
-    let files = find(&tx, "files");
-    let file = find(&tx, "files/size-1");
-    // Give the file a document id, as a field before its name.
-    let key = key_header(file.0, TYPE_INODE);
+    let key = key_header(id.0, TYPE_INODE);
     let value = tx.catalog().get(&key).unwrap().unwrap().value.unwrap();
-    let (head, fields) = russet_core::ondisk::catalog::InodeVal::read_from_prefix(&value).unwrap();
+    let (head, fields) = InodeVal::read_from_prefix(&value).unwrap();
     let (blob, rest) = XfBlob::read_from_prefix(fields).unwrap();
     let count = usize::from(blob.num_exts.get());
     let (headers, data) = <[XField]>::ref_from_prefix_with_elems(rest, count).unwrap();
     let mut out = head.as_bytes().to_vec();
-    let id = XField {
+    let field = XField {
         x_type: INO_EXT_TYPE_DOCUMENT_ID,
-        x_flags: 0,
+        x_flags: 0x22,
         x_size: 4.into(),
     };
     let blob = XfBlob {
@@ -323,52 +317,67 @@ fn a_replacement_involving_a_document_id_is_refused() {
         used_data: (blob.used_data.get() + 8).into(),
     };
     out.extend_from_slice(blob.as_bytes());
-    out.extend_from_slice(id.as_bytes());
+    out.extend_from_slice(field.as_bytes());
     for h in headers {
         out.extend_from_slice(h.as_bytes());
     }
-    out.extend_from_slice(&[7, 0, 0, 0, 0, 0, 0, 0]);
+    out.extend_from_slice(&doc.to_le_bytes());
+    out.extend_from_slice(&[0; 4]);
     out.extend_from_slice(data);
     tx.catalog_mut().replace(&key, Some(out)).unwrap();
+}
 
+/// The replacements the docid census did not cover are refused: a directory with a
+/// document id, and ids on both files when the target survives by another link
+/// (docs/format/document-ids.md). A plain rename of a file with an id goes ahead.
+#[test]
+fn uncaptured_replacements_involving_document_ids_are_refused() {
+    let image = Image::new("document-id", "plain-ci");
+    let session = image.session();
+    let mut tx = image.begin(&session);
+    let (files, links) = (find(&tx, "files"), find(&tx, "links"));
     let mut staged = Vec::new();
-    ops::create(&mut tx, &mut staged, files, b"save", 0o644, NOW).unwrap();
-    let over = ops::rename(
+    let refused = |result: Result<_, ops::Error>| {
+        assert_eq!(result.err().map(|e| e.errno()), Some(libc::EOPNOTSUPP));
+    };
+
+    let tracked = ops::mkdir(&mut tx, &mut staged, files, b"tracked", 0o755, NOW).unwrap();
+    ops::mkdir(&mut tx, &mut staged, files, b"plain", 0o755, NOW).unwrap();
+    give_document_id(&mut tx, tracked, 3);
+    let (tracked_name, plain_name): (&[u8], &[u8]) = (b"tracked", b"plain");
+    for (from, to) in [(tracked_name, plain_name), (plain_name, tracked_name)] {
+        let result = ops::rename(
+            &session,
+            &mut tx,
+            &mut staged,
+            (files, from),
+            (files, to),
+            false,
+            NOW,
+        );
+        refused(result);
+    }
+
+    let (source, target) = (find(&tx, "files/size-0"), find(&tx, "files/size-1"));
+    ops::link(&session, &mut tx, &mut staged, target, links, b"twin", NOW).unwrap();
+    give_document_id(&mut tx, source, 4);
+    give_document_id(&mut tx, target, 5);
+    let result = ops::rename(
         &session,
         &mut tx,
         &mut staged,
-        (files, b"save"),
+        (files, b"size-0"),
         (files, b"size-1"),
         false,
         NOW,
     );
-    assert_eq!(over.err().map(|e| e.errno()), Some(libc::EOPNOTSUPP));
-    let away = ops::rename(
-        &session,
-        &mut tx,
-        &mut staged,
-        (files, b"size-1"),
-        (files, b"save"),
-        false,
-        NOW,
-    );
-    assert_eq!(away.err().map(|e| e.errno()), Some(libc::EOPNOTSUPP));
-    ops::rename(
-        &session,
-        &mut tx,
-        &mut staged,
-        (files, b"size-1"),
-        (files, b"kept"),
-        false,
-        NOW,
-    )
-    .unwrap();
+    refused(result);
     ops::rename(
         &session,
         &mut tx,
         &mut staged,
         (files, b"size-0"),
-        (files, b"save"),
+        (files, b"kept"),
         false,
         NOW,
     )

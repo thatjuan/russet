@@ -152,6 +152,11 @@ pub enum Refusal {
     RevertPending,
     #[error("the volume is encrypted with more than one key, which this version does not write")]
     Encrypted,
+    #[error(
+        "the volume is encrypted and tracks files by document id, which russet writes only \
+         on a plain volume"
+    )]
+    EncryptedDocumentIds,
     #[error("the volume is locked; unlock it to write to it")]
     Locked,
     #[error("encryption, decryption or key rolling is in progress; let it finish on a Mac")]
@@ -596,6 +601,11 @@ fn volume_refusals(
         }
         if !unlocked {
             refusals.push(Refusal::Locked);
+        }
+        // The document-id index was captured on plain volumes only
+        // (docs/format/document-ids.md).
+        if sb.doc_id_tree_oid.get() != 0 {
+            refusals.push(Refusal::EncryptedDocumentIds);
         }
     }
     refusals.extend(features(
