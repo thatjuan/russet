@@ -490,7 +490,9 @@ fn with_document_id(value: &[u8], field: Option<&(XField, Vec<u8>)>) -> Result<V
     Ok(out)
 }
 
-/// Removes one name of a regular file, symlink or special file.
+/// Removes one name of a regular file, symlink or special file. A file whose removal
+/// does not fit one commit comes back `deferred`, waiting in the private directory for
+/// the caller to finish it with `reap_unlinked`.
 pub fn unlink<D: WritableDevice + 'static>(
     session: &Session<D>,
     tx: &mut Txn,
@@ -498,8 +500,8 @@ pub fn unlink<D: WritableDevice + 'static>(
     parent: InodeId,
     name: &[u8],
     now: u64,
-) -> Result<InodeId, Error> {
-    remove(session, tx, staged, (parent, name), Remove::File, now).map(|r| r.inode)
+) -> Result<Unlink, Error> {
+    remove(session, tx, staged, (parent, name), Remove::File, now)
 }
 
 /// Unlinks a regular file whose handles still need its inode and data.
@@ -514,9 +516,14 @@ pub fn unlink_open<D: WritableDevice + 'static>(
     remove(session, tx, staged, (parent, name), Remove::OpenFile, now)
 }
 
+#[derive(Debug)]
 pub struct Unlink {
     pub inode: InodeId,
+    /// The file waits in the private directory: for its open handles, or, when
+    /// `deferred`, for the caller to remove it with `reap_unlinked`, a commit at a time.
     pub retained: bool,
+    /// The removal did not fit one commit, so only the name went (docs/format/large-delete.md).
+    pub deferred: bool,
 }
 
 /// Removes an eligible empty directory and its records.
@@ -555,54 +562,122 @@ fn remove<D: WritableDevice + 'static>(
     }
     check_removal(&entry.inode, matches!(removal, Remove::Directory))?;
     let sibling = link_to_remove(tx, &entry, parent)?;
-    let mut edited = tx.clone();
-    let dir = update_parent(&mut edited, parent, -1, now)?;
-    edited.catalog_mut().remove(&entry.entry.key)?;
-    if let Some(sibling) = &sibling {
-        edited.catalog_mut().remove(&sibling.link_key)?;
-        edited.catalog_mut().remove(&sibling.map_key)?;
-    }
-    let retained = if entry.inode.kind != FileKind::Dir && entry.inode.nlink > 1 {
-        update_links(&mut edited, &entry, sibling.and_then(|s| s.primary), now)?;
-        None
-    } else {
-        let keep_open = matches!(removal, Remove::OpenFile);
-        let retained = retire_entry(&mut edited, &entry, keep_open, now)?;
-        if keep_open {
-            let mut cleanup = edited.clone();
-            reap(&mut cleanup, id, now)?;
-            session.check_delete_fit(cleanup, now)?;
+    let linked = entry.inode.kind != FileKind::Dir && entry.inode.nlink > 1;
+    let stage = |keep: bool| {
+        let mut edited = tx.clone();
+        let dir = update_parent(&mut edited, parent, -1, now)?;
+        edited.catalog_mut().remove(&entry.entry.key)?;
+        if let Some(sibling) = &sibling {
+            edited.catalog_mut().remove(&sibling.link_key)?;
+            edited.catalog_mut().remove(&sibling.map_key)?;
         }
-        retained
+        let retained = if linked {
+            update_links(
+                &mut edited,
+                &entry,
+                sibling.as_ref().and_then(|s| s.primary.clone()),
+                now,
+            )?;
+            None
+        } else {
+            retire_entry(&mut edited, &entry, keep, now)?
+        };
+        edited.deleted.insert(id.0);
+        Ok::<_, Error>((edited, dir, retained))
     };
-    edited.deleted.insert(id.0);
-    session.check_delete_fit(edited.clone(), now)?;
+    let keep_open = matches!(removal, Remove::OpenFile);
+    let (mut edited, dir, mut retained) = stage(keep_open)?;
+    let deferred = if keep_open && retained.is_some() {
+        // An open descriptor still needs the entire stream. Rehearse cleanup on a
+        // copy before the public entry goes.
+        let mut cleanup = edited.clone();
+        reap_unlinked(session, &mut cleanup, &mut Vec::new(), id, now)?;
+        session.check_delete_fit(edited.clone(), now)?;
+        false
+    } else {
+        match session.check_delete_fit(edited.clone(), now) {
+            Ok(()) => false,
+            Err(Error::DeleteTooLarge)
+                if tx.is_empty() && !linked && entry.inode.kind == FileKind::File =>
+            {
+                (edited, _, retained) = stage(true)?;
+                // Admit the orphan and its first batch together. If even one extent
+                // cannot fit, the original transaction and public name remain intact.
+                if reap_unlinked(session, &mut edited, &mut Vec::new(), id, now)? {
+                    retained = None;
+                    false
+                } else {
+                    true
+                }
+            }
+            Err(err) => return Err(err),
+        }
+    };
     *tx = edited;
     let result = Unlink {
         inode: id,
         retained: retained.is_some(),
+        deferred,
     };
     update_removed(staged, id, retained);
     update_staged(staged, dir);
     Ok(result)
 }
 
-/// Removes the remaining records of a file held open after unlink in this session.
+/// Removes what is left of a file waiting in the private directory: all of it when that
+/// fits one commit, and `true`; otherwise the last extents of its data, as many as fit
+/// (at most `TRIM_MAX`), and `false`, for the caller to commit and call again. Each
+/// intermediate state is one macOS writes and finishes (docs/format/large-delete.md).
+/// The data a batch frees leaves the main queue two commits later (#168), so the
+/// queue stays bounded however many batches there are.
 pub fn reap_unlinked<D: WritableDevice + 'static>(
     session: &Session<D>,
     tx: &mut Txn,
     staged: &mut Vec<Created>,
     id: InodeId,
     now: u64,
-) -> Result<(), Error> {
+) -> Result<bool, Error> {
     require_current(session, tx)?;
     let mut edited = tx.clone();
     reap(&mut edited, id, now)?;
-    session.check_delete_fit(edited.clone(), now)?;
-    *tx = edited;
-    staged.retain(|entry| entry.inode.id != id);
-    Ok(())
+    match session.check_delete_fit(edited.clone(), now) {
+        Ok(()) => {
+            *tx = edited;
+            staged.retain(|entry| entry.inode.id != id);
+            return Ok(true);
+        }
+        Err(Error::DeleteTooLarge) if session.releases_main_queue() => {}
+        Err(err) => return Err(err),
+    }
+    let room = tx.headroom()?;
+    // Two batches can be queued together before the first can be released. Budget
+    // two one-block entries for a run that also stores its length.
+    let budget = room
+        .queue_room
+        .unwrap_or_default()
+        .saturating_sub(room.retired)
+        / 4;
+    let mut batch = usize::try_from(budget)
+        .unwrap_or(TRIM_MAX)
+        .clamp(1, TRIM_MAX);
+    loop {
+        let mut edited = tx.clone();
+        if !super::delete_data::trim_tail(&mut edited, id, batch)? {
+            return Err(Error::DeleteTooLarge);
+        }
+        match session.check_delete_fit(edited.clone(), now) {
+            Ok(()) => {
+                *tx = edited;
+                return Ok(false);
+            }
+            Err(Error::DeleteTooLarge) if batch > 1 => batch /= 2,
+            Err(err) => return Err(err),
+        }
+    }
 }
+
+/// The most file extents one batch of a large delete removes, as macOS's largest.
+const TRIM_MAX: usize = 5000;
 
 fn reap(tx: &mut Txn, id: InodeId, now: u64) -> Result<(), Error> {
     let name = unlinked_name(id);

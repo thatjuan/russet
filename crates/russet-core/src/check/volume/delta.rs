@@ -80,10 +80,12 @@ pub(in crate::check) fn check(
                 Ok(false)
             })?;
     }
+    let trimmed = trimmed_streams(&old, &new, volume, &session.changes.trimmed, findings)?;
     for &id in old.extents.keys() {
         if !previously_created.contains(&id)
             && !removed_streams.contains(&id)
             && !overwritten_streams.contains(&id)
+            && !trimmed.contains_key(&id)
         {
             findings.add(
                 Invariant::Streams,
@@ -236,7 +238,22 @@ pub(in crate::check) fn check(
             new.record(key, value, at, rule, "candidate stream", findings);
             Ok(true)
         })?;
-        new.check_stream(stream, ds, "candidate", false, findings);
+        let cutoff = trimmed.get(&stream);
+        if let Some(&cutoff) = cutoff
+            && new.extents.get(&stream).is_some_and(|extents| {
+                extents
+                    .iter()
+                    .any(|e| e.logical.saturating_add(e.len) > cutoff)
+            })
+        {
+            findings.add(
+                Invariant::Streams,
+                None,
+                Some(stream),
+                "a batched delete removed an extent before the end of its stream".into(),
+            );
+        }
+        new.check_stream(stream, ds, "candidate", cutoff.is_some(), findings);
     }
     for file in session.file_updates {
         let id = file.inode.0;
@@ -323,6 +340,49 @@ pub(in crate::check) fn check(
 }
 
 type Raw = (Vec<u8>, Vec<u8>);
+
+/// A delete batch may shorten only the tail of a stream whose inode is now an orphan.
+fn trimmed_streams(
+    old: &Catalog,
+    new: &Catalog,
+    volume: &Volume,
+    expected: &BTreeSet<u64>,
+    findings: &mut Findings,
+) -> Result<BTreeMap<u64, u64>> {
+    let mut trimmed = BTreeMap::new();
+    for &stream in expected {
+        let cutoff = old
+            .extents
+            .get(&stream)
+            .and_then(|extents| extents.iter().map(|e| e.logical).min());
+        let owner = new.inodes.iter().find(|&(_, inode)| {
+            inode.private_id == stream && inode.count == 0 && (inode.mode & S_IFMT) >> 12 == DT_REG
+        });
+        if let (Some(cutoff), Some((&id, inode))) = (cutoff, owner)
+            && !new.extents.contains_key(&stream)
+            && let (Some(before), Some(after)) =
+                (old.inodes.get(&id).and_then(|old| old.stream), inode.stream)
+            && before.size == after.size
+            && before.alloced_size.get() > after.alloced_size.get()
+            && volume
+                .lookup(
+                    InodeId(PRIV_DIR_INO_NUM),
+                    unlinked_name(InodeId(id)).as_bytes(),
+                )?
+                .is_some_and(|d| d.id.0 == id && d.kind == crate::FileKind::File)
+        {
+            trimmed.insert(stream, cutoff);
+        } else {
+            findings.add(
+                Invariant::Streams,
+                None,
+                Some(stream),
+                "a batched delete must shorten an unlinked inode's stream".into(),
+            );
+        }
+    }
+    Ok(trimmed)
+}
 
 fn records(changed: &[&Raw], rule: NameRule, findings: &mut Findings) -> Catalog {
     let mut catalog = Catalog::default();

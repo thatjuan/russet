@@ -136,6 +136,9 @@ pub struct MetadataChanges {
     pub attributed: BTreeSet<u64>,
     /// Every attribute the session set or removed, as it must read back.
     pub attributes: Vec<WrittenAttribute>,
+    /// Streams of inodes waiting in the private directory to be removed whose last
+    /// extents the session removed, a large delete's batch (docs/format/large-delete.md).
+    pub trimmed: BTreeSet<u64>,
 }
 
 /// What the writer staged. Block runs are pairs of (physical start, block count).

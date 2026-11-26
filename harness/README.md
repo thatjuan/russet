@@ -87,6 +87,8 @@ harness/delete-session.sh [<fixture>...]
 
 Each round trip's line in `results.jsonl` records the main queue after the Linux side and after macOS (`queue_before_macos`, `queue_after_macos`) and russet's share of it, and splits what russet's session queued in three. The starting checkpoint's metadata stays queued until the session ends (`pinned_before_macos`). The session's own allocations and the data its starting checkpoint's files held wait two transactions before release (`releasing_before_macos`, #109 and #168). The allocated blocks each side's session has already released are `cleared_by_linux` and `cleared_by_macos`. `roundtrip queue --entries <image>` lists the queue's entries.
 
+On spider, `harness/locked.sh --target russet-macos27 --target russet-macos26 harness/large-delete-batch.sh` checks a fragmented file's batched delete. Both macOS releases check the final and intermediate checkpoints with `fsck_apfs -n -W`, then finish the partial delete on a writable mount. Russet checks the recovered images and confirms the private entry is gone.
+
 ### main-mac as a host
 
 The target `host:main-mac` gives `vm.sh`'s verbs to main-mac itself, which runs macOS 27.2.1 (26B131) like `russet-macos27`. It exists for when that VM cannot be used: on 2026-11-24, VMPal could not shut it down or revert it. main-mac is Juan's development machine, so the target keeps to these rules:
