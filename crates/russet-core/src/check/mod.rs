@@ -204,6 +204,88 @@ impl Ref {
 /// index) when it is encrypted. A volume without its key is walked as far as its
 /// plaintext structures go, and the report says so.
 pub fn full(container: &Container, keys: &[(usize, VolumeKey)]) -> Report {
+    let Walk {
+        mut findings,
+        mut notes,
+        refs,
+        space,
+        snapshots,
+    } = walk(container, keys);
+    match (&space, snapshots) {
+        (Some(space), false) => reconcile(space, refs, &mut findings),
+        (_, true) => notes.push("a volume has snapshots: allocation was not reconciled".into()),
+        (None, _) => {
+            notes.push("the space manager could not be read: allocation was not reconciled".into())
+        }
+    }
+    Report {
+        findings: findings.0,
+        notes,
+    }
+}
+
+/// What a checkpoint allocates, queues and holds as its own metadata, for the crash
+/// harness's proofs of release order. Runs are (first block, block count).
+#[cfg(feature = "crash")]
+#[derive(Clone, Debug, Default)]
+pub struct Allocation {
+    /// The main device's allocated runs, from the chunk bitmaps.
+    pub allocated: Vec<(u64, u64)>,
+    /// The main free queue's entries, as (xid, first block, block count).
+    pub queued: Vec<(u64, u64, u64)>,
+    /// The container's fixed areas: block 0, the checkpoint areas and the internal pool,
+    /// which are rewritten in place or as a ring.
+    pub fixed: Vec<(u64, u64)>,
+    /// What the checkpoint's objects reference, but file data and the fixed areas.
+    pub metadata: Vec<(u64, u64)>,
+}
+
+/// The owners of the container's fixed areas, as `space` names them.
+#[cfg(feature = "crash")]
+const FIXED: [&str; 5] = [
+    "block 0",
+    "checkpoint descriptor area",
+    "checkpoint data area",
+    "internal pool",
+    "internal-pool bitmap ring",
+];
+
+/// Reads `container`'s checkpoint as `full` walks it; `None` when its space manager
+/// cannot be read.
+#[cfg(feature = "crash")]
+pub fn allocation(container: &Container, keys: &[(usize, VolumeKey)]) -> Option<Allocation> {
+    let Walk { refs, space, .. } = walk(container, keys);
+    let space = space?;
+    let runs = |keep: fn(&str) -> bool| {
+        refs.iter()
+            .filter(|r| r.len != 0 && keep(r.owner.what))
+            .map(|r| (r.start, r.len))
+            .collect()
+    };
+    Some(Allocation {
+        allocated: space.allocated,
+        queued: space
+            .main_queue
+            .iter()
+            .map(|e| (e.xid, e.start, e.len))
+            .collect(),
+        fixed: runs(|what| FIXED.contains(&what)),
+        metadata: runs(|what| !FIXED.contains(&what) && what != "physical extent"),
+    })
+}
+
+/// What `full` collects before it reconciles allocation.
+struct Walk {
+    findings: Findings,
+    notes: Vec<String>,
+    refs: Vec<Ref>,
+    space: Option<space::Space>,
+    /// Whether a volume has snapshots, whose blocks the walk does not reach.
+    snapshots: bool,
+}
+
+/// Walks the space manager, the container's object map, its keybag and every volume.
+fn walk(container: &Container, keys: &[(usize, VolumeKey)]) -> Walk {
     let mut findings = Findings::default();
     let mut notes = Vec::new();
     let mut refs = Vec::new();
@@ -255,16 +337,12 @@ pub fn full(container: &Container, keys: &[(usize, VolumeKey)]) -> Report {
         notes.push("allocation zones are set: the checker does not read them".into());
     }
     notes.extend(space.iter().flat_map(|s| s.over_limit.iter().cloned()));
-    match (&space, snapshots) {
-        (Some(space), false) => reconcile(space, refs, &mut findings),
-        (_, true) => notes.push("a volume has snapshots: allocation was not reconciled".into()),
-        (None, _) => {
-            notes.push("the space manager could not be read: allocation was not reconciled".into())
-        }
-    }
-    Report {
-        findings: findings.0,
+    Walk {
+        findings,
         notes,
+        refs,
+        space,
+        snapshots,
     }
 }
 
