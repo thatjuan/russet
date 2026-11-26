@@ -79,8 +79,8 @@ impl Eligible {
 }
 
 /// A part of the space manager outside the shape the writer accepts: directly listed
-/// chunk-info blocks, a one-block internal-pool bitmap, valid main-device allocation
-/// zones and no tier-2 device.
+/// chunk-info blocks, a one- or two-block internal-pool bitmap, valid main-device
+/// allocation zones and no tier-2 device.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SpaceShape {
     ChunkInfoBlocks(u32),
@@ -103,7 +103,7 @@ impl fmt::Display for SpaceShape {
             ),
             SpaceShape::PoolBitmapBlocks(n) => write!(
                 f,
-                "an internal-pool bitmap of {n} blocks, where the writer accepts one"
+                "an internal-pool bitmap of {n} blocks, where the writer accepts one or two"
             ),
             SpaceShape::AllocationZones => {
                 write!(
@@ -464,7 +464,10 @@ fn space_manager(
         SpaceShape::AddressBlocks(main.cab_count.get()),
     );
     let pool_bitmap = head.ip_bm_size_in_blocks.get();
-    shape(pool_bitmap != 1, SpaceShape::PoolBitmapBlocks(pool_bitmap));
+    shape(
+        !crate::alloc::supported_pool_bitmap(head),
+        SpaceShape::PoolBitmapBlocks(pool_bitmap),
+    );
     shape(
         crate::alloc::main_zones(&sm, container.block_count()).is_none(),
         SpaceShape::AllocationZones,

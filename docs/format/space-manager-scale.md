@@ -19,7 +19,7 @@ The scripts are in [harness/experiments/scale/](../../harness/experiments/scale/
 
 Block size 4096 throughout. `sm_blocks_per_chunk` is 32,768 (128 MiB), `sm_chunks_per_cib` 126 and `sm_cibs_per_cab` 507 at every size, `sm_flags` is `SM_FLAG_VERSIONED`, and the space manager is one block. Each checkpoint has one map block and four ephemeral objects at every size, including 8 TiB.
 
-| Size | Chunks | Chunk-info blocks | Address blocks | Internal pool | Pool bitmap ring (slots × blocks) | Descriptor ring | Data ring | Free-queue node limits (pool, main) |
+| Size | Chunks | Chunk-info blocks | Address blocks | Internal pool | Pool bitmap ring (16 × bitmap width) | Descriptor ring | Data ring | Free-queue node limits (pool, main) |
 |---|---|---|---|---|---|---|---|---|
 | 40 MiB (fixtures) | 1 | 1 | 0 | 6 | 16 × 1 | 8 | 124 | 1, 3 |
 | 1 GiB | 8 | 1 | 0 | 27 | 16 × 1 | 16 | 992 | 1, 116 |
@@ -33,7 +33,7 @@ These fit every size above:
 
 - Chunk-info blocks = ⌈chunks / 126⌉, and address blocks = ⌈chunk-info blocks / 507⌉ when there are any.
 - Internal pool = 3 × (chunks + chunk-info blocks + address blocks): three pool blocks for each bitmap, chunk-info block and address block.
-- `sm_ip_bm_size_in_blocks` = ⌈internal pool / 32,768⌉, one bit per pool block, and the ring has 16 slots of that many blocks (`sm_ip_bm_block_count` = 16 × that).
+- `sm_ip_bm_size_in_blocks` = ⌈internal pool / 32,768⌉, one bit per pool block. The bitmap ring has 16 times that many physical blocks (`sm_ip_bm_block_count`). See the [2 TB capture](#two-block-pool-bitmap-at-2-tb) for the mapping from bitmap blocks to physical slots.
 - Address blocks appear when the chunk-info addresses no longer fit in the space-manager block, not at 507 chunk-info blocks. The addresses start at `sm_dev[SD_MAIN].sm_addr_offset` (2,568 on small containers, 2,608 at 2 TiB, 2,816 at 8 TiB, growing with the pool-bitmap arrays before it), so a 4 KiB block has room for about 186 of them. At 8 TiB, 521 do not fit and the block lists the two address blocks instead. The threshold therefore lies between 131 chunk-info blocks (2 TiB, observed without) and about 186, roughly 2 to 2.9 TiB. The container-layer note's "above about 7.8 TiB" was taken from `sm_cibs_per_cab` and is wrong.
 - The main queue's node limit grows with the container and stops at 512; the pool queue's stays 1 up to 20 GiB and then grows. No simple formula fitted the two checkpoint rings, which grow quickly to 20 GiB and then barely. A writer never formats, so it reads these sizes from the superblock.
 
@@ -81,4 +81,6 @@ macOS 27.2.1 (26B131) and 26.6.2 (25G83) formatted the same space-manager layout
 
 For each logical bitmap block, the space manager stores its xid as a `u64` at `sm_ip_bm_xid_offset` and its current physical slot as a `u16` at `sm_ip_bitmap_offset`. These arrays follow bitmap order, with each block covering the next 32,768 pool blocks. The slot number is a block offset from `sm_ip_bm_base`. A bitmap's blocks can occupy nonadjacent slots. The `sm_ip_bm_free_next_offset` array has one `u16` per physical slot. `0xffff` ends the free list and is also stored in the link for each current slot. On these images the xid, slot, free-link and chunk-info address arrays began at bytes 2,520, 2,536, 2,544 and 2,608.
 
-At format, both bitmap blocks had xid 1 and occupied slots 0 and 1, with free head 2 and tail 31. As macOS created and replaced the volume, the first bitmap block advanced to slots 2, 3 and 4, each taken from the free head. The old slot went to the free tail. The second bitmap block stayed in slot 1 with xid 1. The old one-block writer guard refused this two-block bitmap geometry. The directly listed chunk-info blocks already fit its existing layout.
+At format, both bitmap blocks had xid 1 and occupied slots 0 and 1, with free head 2 and tail 31. As macOS created and replaced the volume, the first bitmap block advanced through the free list and its old slot went to the free tail. The second bitmap block stayed in slot 1 with xid 1. The old one-block writer guard refused this two-block bitmap geometry. The directly listed chunk-info blocks already fit its existing layout.
+
+russet writes both bitmap blocks on each commit. Each takes a slot from the free head in bitmap order, and its old slot goes to the free tail. The writer records the new slots and xids in the checkpoint's space manager and flushes both bitmap blocks before publishing the checkpoint superblock.

@@ -76,7 +76,7 @@ impl Allocation {
             pool_used
                 .iter()
                 .copied()
-                .chain([candidate.pool.bitmap])
+                .chain(candidate.pool.bitmap.iter().copied())
                 .map(|b| (b, 1)),
         );
         let ordinary = subtract(
@@ -181,12 +181,12 @@ fn check_pool(
     taken: &BTreeSet<u64>,
     findings: &mut Findings,
 ) {
-    if after.bitmap != before.next_bitmap || after.bitmap == before.bitmap {
+    if after.bitmap != before.next_bitmap {
         findings.add(
             Invariant::Allocation,
-            Some(after.bitmap),
+            after.bitmap.first().copied(),
             None,
-            "pool bitmap is outside its next slot".into(),
+            "pool bitmap blocks are outside their next slots".into(),
         );
     }
     let queued_now = merge(

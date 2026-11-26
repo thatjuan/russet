@@ -2,10 +2,13 @@
 //! follow the free queues, chunk-info and chunk-info address blocks, and the free-queue
 //! tree's records.
 
+use std::collections::{BTreeSet, VecDeque};
+
 use zerocopy::little_endian::{U16, U32, U64};
 use zerocopy::{FromBytes, Immutable, IntoBytes, KnownLayout, Unaligned};
 
 use super::ObjHeader;
+use super::snapshot::SpacemanHead;
 
 pub const TYPE_CHUNK_INFO_BLOCK: u32 = 0x07;
 pub const TYPE_CIB_ADDR_BLOCK: u32 = 0x06;
@@ -143,6 +146,64 @@ impl AllocationZones {
             }
         }
         Ok(())
+    }
+}
+
+pub const NO_BITMAP_SLOT: u16 = u16::MAX;
+
+/// The physical slots of the pool bitmap's blocks in logical order and the FIFO of
+/// available slots. Each bitmap block has its own physical slot and xid.
+#[derive(Clone)]
+pub struct PoolBitmapRing {
+    pub active: Vec<u16>,
+    pub free: VecDeque<u16>,
+}
+
+impl PoolBitmapRing {
+    pub fn parse(sm: &[u8], head: &SpacemanHead, tail: &SpacemanTail, xid: u64) -> Option<Self> {
+        let width = head.ip_bm_size_in_blocks.get() as usize;
+        let slots = usize::from(u16::try_from(head.ip_bm_block_count.get()).ok()?);
+        if width == 0 || width >= slots {
+            return None;
+        }
+        let array = |at: U32, count: usize, item_size: usize| {
+            let start = at.get() as usize;
+            let end = start.checked_add(count.checked_mul(item_size)?)?;
+            sm.get(start..end)
+        };
+        let xids = array(tail.ip_bm_xid_offset, width, size_of::<U64>())?;
+        let xids = <[U64]>::ref_from_bytes(xids).ok()?;
+        if xids.iter().any(|x| x.get() == 0 || x.get() > xid) {
+            return None;
+        }
+        let active = array(tail.ip_bitmap_offset, width, size_of::<U16>())?;
+        let active = <[U16]>::ref_from_bytes(active).ok()?;
+        let links = array(tail.ip_bm_free_next_offset, slots, size_of::<U16>())?;
+        let links = <[U16]>::ref_from_bytes(links).ok()?;
+        let mut seen = BTreeSet::new();
+        let mut current = Vec::with_capacity(width);
+        for at in active.iter().map(|s| s.get()) {
+            if !seen.insert(at) || links.get(usize::from(at))?.get() != NO_BITMAP_SLOT {
+                return None;
+            }
+            current.push(at);
+        }
+        let mut free = VecDeque::new();
+        let mut at = tail.ip_bm_free_head.get();
+        while at != NO_BITMAP_SLOT {
+            if !seen.insert(at) {
+                return None;
+            }
+            free.push_back(at);
+            at = links.get(usize::from(at))?.get();
+        }
+        if seen.len() != slots || free.back().copied() != Some(tail.ip_bm_free_tail.get()) {
+            return None;
+        }
+        Some(Self {
+            active: current,
+            free,
+        })
     }
 }
 

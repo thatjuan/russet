@@ -24,8 +24,8 @@ use crate::device::Bitmap;
 use pool::Pool;
 use queue::{Queue, QueueSource};
 use ranges::Runs;
-pub(crate) use space::valid_cib_count;
 use space::{Main, SpaceLayout, fixed_areas};
+pub(crate) use space::{supported_pool_bitmap, valid_cib_count};
 use zones::Zones;
 pub(crate) use zones::main_zones;
 
@@ -304,7 +304,7 @@ impl Allocator {
             }
         }
         let ip_queue = queue_source.load(pool_ref)?;
-        let pool = Pool::load(container, &sm, &head, &tail, &layout, ip_queue, live_pool)?;
+        let pool = Pool::load(container, &sm, &head, &tail, ip_queue, live_pool)?;
         check_accounting(
             container.block_count(),
             free_count,
@@ -784,7 +784,8 @@ impl Allocator {
         )?;
         self.pool.retire(self.xid, &retired, &self.queue_source)?;
         self.pool.queue.check_pool_limit()?;
-        writes.push(self.pool.rotate(self.xid, &mut self.sm, &self.layout)?);
+        self.pool
+            .rotate(self.xid, &mut self.sm, &self.layout, &mut writes)?;
         let mut objects = Vec::new();
         let mut ids = BTreeSet::new();
         let mut retired_queue_nodes = Vec::new();

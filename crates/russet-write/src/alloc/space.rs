@@ -32,6 +32,10 @@ pub(crate) fn valid_cib_count(head: &SpacemanHead) -> bool {
         && u64::from(main.cib_count.get()) == main.chunk_count.get().div_ceil(per_cib)
 }
 
+pub(crate) fn supported_pool_bitmap(head: &SpacemanHead) -> bool {
+    matches!(head.ip_bm_size_in_blocks.get(), 1 | 2)
+}
+
 #[derive(Clone)]
 pub(super) struct SpaceLayout {
     pub bitmap_xid: usize,
@@ -54,7 +58,7 @@ impl SpaceLayout {
             || head.flags.get() != 1
             || tail.version.get() != 1
             || main.cab_count.get() != 0
-            || head.ip_bm_size_in_blocks.get() != 1
+            || !supported_pool_bitmap(head)
             || tier2.block_count.get() != 0
             || tier2.chunk_count.get() != 0
             || tier2.cib_count.get() != 0
@@ -69,7 +73,7 @@ impl SpaceLayout {
             || nx.efi_jumpstart.get() != 0
         {
             return Err(Error::Unsupported(
-                "expected directly listed chunk-info blocks, a one-block pool bitmap, and no secondary device",
+                "expected directly listed chunk-info blocks, a one- or two-block pool bitmap, and no secondary device",
             ));
         }
         if !valid_cib_count(head) {
@@ -101,9 +105,13 @@ impl SpaceLayout {
         if prefix < zones_end {
             return Err(Error::Corrupt("space manager structure size"));
         }
+        let bitmap_blocks = head.ip_bm_size_in_blocks.get() as usize;
         let mut arrays = [
-            (layout.bitmap_xid, 8),
-            (layout.slot, 2),
+            (
+                layout.bitmap_xid,
+                bitmap_blocks.saturating_mul(size_of::<u64>()),
+            ),
+            (layout.slot, bitmap_blocks.saturating_mul(size_of::<u16>())),
             (layout.links, links_bytes),
             (layout.cib, cib_bytes),
         ];
