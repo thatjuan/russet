@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use russet_core::names::NameRule;
-use russet_model::ops::{generate, generate_from};
+use russet_model::ops::{generate, generate_from, generate_sweep};
 use russet_model::{Errno, Model, Op, Step};
 
 fn manifests() -> Vec<(String, String)> {
@@ -323,4 +323,37 @@ fn step_c_deletes_a_preexisting_fifo() {
         })
         .count();
     assert!(deleted > 0);
+}
+
+#[test]
+fn a_sweep_deletes_most_of_the_largest_directory_before_its_sequence() {
+    let (_, plain) = manifests()
+        .into_iter()
+        .find(|(n, _)| n == "plain-cs.manifest.json")
+        .unwrap();
+    let start = Model::from_manifest(&plain, Step::C).unwrap();
+    let bigdir = start.resolve("bigdir").unwrap();
+    let Some(russet_model::Kind::Dir(entries)) = start.node(bigdir).map(|n| &n.kind) else {
+        panic!("bigdir is a directory");
+    };
+    let files = entries.len();
+    for seed in 0..4 {
+        let ops = generate_sweep(&start, seed, 24, &[russet_model::ops::Operation::Create]);
+        let unlinks = ops.iter().take_while(|op| !matches!(op, Op::Create { .. }));
+        let deleted: Vec<_> = unlinks
+            .filter(|op| matches!(op, Op::Unlink { .. }))
+            .collect();
+        assert!(deleted.len() >= files / 2 && deleted.len() <= files);
+        // A commit after each hundred, and the sequence after the sweep.
+        let commits = ops.iter().filter(|op| matches!(op, Op::Commit)).count();
+        assert_eq!(commits, deleted.len().div_ceil(100));
+        assert_eq!(ops.len(), deleted.len() + commits + 24);
+        let mut model = start.clone();
+        assert!(apply_all_ops(&mut model, &ops[..deleted.len() + commits]));
+    }
+}
+
+/// Whether every op applies.
+fn apply_all_ops(model: &mut Model, ops: &[Op]) -> bool {
+    ops.iter().all(|op| model.apply(op).is_ok())
 }

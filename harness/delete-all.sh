@@ -1,7 +1,7 @@
 #!/bin/bash
 # delete-all.sh [<vm>...]: delete every entry of plain-ci with russet, a commit after each
 # hundred, and check the result on Linux and in each VM (default russet-macos27, then
-# russet-macos26). Run on spider with built russet, opfuzz and roundtrip binaries.
+# russet-macos26). Run on spider with built russet, opfuzz, roundtrip and probe binaries.
 #
 # On Linux, `russet check` must find nothing, `russet verify` must match the model's empty
 # manifest, and the volume's object counters must be zero. In each VM, under the lock,
@@ -54,11 +54,17 @@ fields = {f["name"]: (f["before"], f["after"]) for f in volume["fields"]}
 for name in ["num_files", "num_directories", "num_symlinks", "num_other_fsobjects",
              "alloc_count", "total_blocks_freed"]:
     print(f"{name}: {fields.get(name, 'unchanged')}")
-assert all(fields[n][1] == 0 for n in ["num_files", "num_directories", "num_symlinks",
-                                       "num_other_fsobjects"]), fields
+assert all(fields[n][1] == "0" for n in ["num_files", "num_directories", "num_symlinks",
+                                         "num_other_fsobjects"]), fields
 PY
-"$bin/russet" census "$work/before.img" "$image" | grep -E '^(container|space manager|volume) ' -A40 |
-	grep -E 'free_count|free_queues|alloc_count|node_count|key_count' || true
+"$bin/russet" census "$work/before.img" "$image" | grep -E '^ +(devices\[0\]\.free_count|free_queues)' || true
+# The trees' shapes: the catalog is down to its root.
+"$bin/probe" trees "$image" | python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+for t in ["catalog", "extentref", "omap"]:
+    x = d[t]
+    print("%s: height %d, %d records, %d nodes" % (t, x["height"], x["key_count"], x["node_count"]))'
 rm "$work/before.img"
 [[ ${RUSSET_DELETE_LINUX_ONLY:-0} != 1 ]] || exit 0
 
