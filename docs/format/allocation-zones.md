@@ -1,0 +1,47 @@
+# Allocation zones
+
+`sm_datazone` starts 344 bytes into the version 1 space-manager object. It has eight 136-byte records for the main device, then eight for the Fusion tier-2 device. Apple gives the field layout on pp. 160–162 of the [Apple File System Reference](https://developer.apple.com/support/downloads/Apple-File-System-Reference.pdf).
+
+| Offset within a record | Bytes | Field |
+|---:|---:|---|
+| 0 | 16 | Current bounds, two little-endian 64-bit block addresses |
+| 16 | 112 | Seven pairs of previous bounds, in physical slot order |
+| 128 | 2 | Zone ID |
+| 130 | 2 | Previous-boundary index |
+| 132 | 4 | Reserved |
+
+A pair describes a half-open block range. `(0, 0)` is the uninitialized pair. An all-zero record is an unused slot. A record can also have a nonzero ID with no current or previous bounds, as the USB drive does immediately after format.
+
+## USB SSD
+
+The specimen is a single-volume, software-encrypted APFS container on a 1 TB USB SSD, last written by `apfs_kext (3288.41.1)`. It has 244,139,436 blocks of 4,096 bytes, 7,451 chunks of up to 32,768 blocks, 60 directly listed chunk-info blocks and a one-block internal-pool bitmap. The space manager has flags 1, version 1 and fixed size 2,520. `russet info` and `probe` opened the partition read-only on Linux. The checkpoint probe found 58 complete checkpoints and the space-manager copy in each matched that checkpoint's xid.
+
+| Main slot | Zone ID | Current bounds at xids 3–58 | Previous slots 0–6 | Previous index | Reserved |
+|---:|---:|---|---|---:|---:|
+| 0 | 1 | [2,326,528, 2,359,296) | All (0, 0) | 0 | 0 |
+| 1 | 2 | [2,359,296, 2,392,064) | All (0, 0) | 0 | 0 |
+| 2 | 3 | [2,392,064, 2,424,832) | All (0, 0) | 0 | 0 |
+| 3 | 4 | [2,424,832, 2,457,600) | All (0, 0) | 0 | 0 |
+
+Main slots 4–7 and every tier-2 slot are entirely zero at every xid. At xids 1 and 2, slots 0–3 already have their IDs and the remaining fields are zero. The bounds first appear at xid 3. Each active range is one 128 MiB chunk. They cover chunks 71–74 and stay byte-for-byte identical through xid 58.
+
+## Disk images and validation
+
+In [experiment #51](space-manager-scale.md#allocation-zones), macOS 27 left all records zero on sparse images from 1 GiB through 8 TiB. In a separate run on macOS 27.2.1 (26B131), `diskutil eraseDisk APFS … GPT` on a roughly 1 TB raw disk image again left the records zero, including after a mount, a 1 MiB write and clean unmount. The result held for a software-encrypted volume on an otherwise equivalent image. Linux reports the USB specimen as nonrotational. Disk Utility reports the test images as virtual and does not expose a solid-state flag for them. Size and software encryption alone did not reproduce the zones.
+
+On the same macOS release, a fresh 24 GiB disposable APFS image was cloned for each test below. The test changed only the zone table and recomputed its space-manager checksum. `fsck_apfs -n -W` checked the result before any mount. The unchanged control and the copy with the four USB drive ranges both passed. A native mount, a 1 MiB write and a clean unmount preserved the latter table.
+
+| Edited field | `fsck_apfs -n -W` |
+|---|---|
+| Current or previous bounds ordered within the device, including an end equal to block count | Pass |
+| Reversed bounds, a nonzero start with zero end, or an end beyond the device | Fail |
+| Equal bounds, zero start, unaligned bounds, or overlap between current ranges | Pass |
+| IDs 1 through 4, including ID 2 in slot 0 | Pass |
+| IDs 5 and 8, or a duplicate nonzero ID on the same device | Fail |
+| The same ID on both devices | Pass |
+| ID zero with nonzero bounds or index | Fail |
+| Previous index 0, 1, 2 or 6, including when the indexed slot is empty | Pass |
+| Previous index 7 | Fail |
+| Nonzero reserved word, including in a slot with ID zero and every other field zero | Pass |
+
+The bounds history on the USB specimen does not show any rotations. The image tests establish which fields macOS validates and that native writes preserve an injected table. They leave the mapping from IDs to allocation classes, the media conditions that enable zones and the rule for rotating boundaries open.
