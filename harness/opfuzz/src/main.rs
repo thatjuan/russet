@@ -56,6 +56,9 @@ enum Command {
     Crash {
         #[arg(long, default_value = "gpt")]
         fixture: Fixture,
+        /// Add step C's deletes to the vocabulary, with its queue release (#82).
+        #[arg(long)]
+        delete: bool,
         #[arg(long, default_value_t = default_threads())]
         threads: usize,
         /// Where each failing workload's operations and log are saved.
@@ -66,6 +69,9 @@ enum Command {
     CrashSample {
         #[arg(long, default_value = "gpt")]
         fixture: Fixture,
+        /// Sample step C's workloads, deletes included.
+        #[arg(long)]
+        delete: bool,
         #[arg(long, default_value_t = 1000)]
         count: usize,
         #[arg(long, default_value_t = 0)]
@@ -97,15 +103,16 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
     match cli.command {
         Command::Crash {
             fixture,
+            delete,
             threads,
             out,
-        } => crash_gate(&suite, fixture, threads, &out)?,
+        } => crash_gate(&suite, fixture, delete, threads, &out)?,
         Command::DeviceLog {
             device,
             fixture,
             workload,
         } => {
-            let ops = russet_opfuzz::crash::workloads()
+            let ops = russet_opfuzz::crash::workloads(false)
                 .into_iter()
                 .nth(workload)
                 .ok_or("no such workload")?;
@@ -127,10 +134,14 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
         }
         Command::CrashSample {
             fixture,
+            delete,
             count,
             seed,
             out,
-        } => println!("{}", suite.crash_sample(fixture, count, seed, &out)?),
+        } => println!(
+            "{}",
+            suite.crash_sample(fixture, count, seed, delete, &out)?
+        ),
         Command::CrashReplay { dir } => {
             let file = std::fs::File::open(dir.join("recorded.json"))?;
             let saved: SavedCrash = serde_json::from_reader(file)?;
@@ -314,19 +325,20 @@ fn first_failure(reports: &[RunReport]) -> String {
 fn crash_gate(
     suite: &Suite,
     fixture: Fixture,
+    delete: bool,
     threads: usize,
     out: &std::path::Path,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let pool = rayon::ThreadPoolBuilder::new()
         .num_threads(threads.max(1))
         .build()?;
-    let workloads = russet_opfuzz::crash::workloads();
+    let workloads = russet_opfuzz::crash::workloads(delete);
     let start = Instant::now();
     let results: Vec<_> = pool.install(|| {
         workloads
             .par_iter()
             .enumerate()
-            .map(|(i, ops)| (i, suite.crash(fixture, ops)))
+            .map(|(i, ops)| (i, suite.crash(fixture, ops, delete)))
             .collect()
     });
     let mut total = Totals::default();
