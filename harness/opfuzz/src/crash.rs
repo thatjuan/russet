@@ -154,7 +154,7 @@ fn overwrites() -> Vec<Op> {
 /// #85's changes to pre-existing objects every full fixture holds: a rename over another
 /// pre-existing file, a hard link, a rename of a linked name, a mode, time and owner
 /// change (#184), a large attribute replacing a small one, a streamed attribute's
-/// removal, and a FIFO and a character device (#187), which an encrypted volume refuses.
+/// removal, and a FIFO and a character device (#187, and #193 on encrypted volumes).
 fn metadata_changes() -> Vec<Op> {
     vec![
         Op::Rename {
