@@ -130,10 +130,6 @@ pub(super) fn check(
     let changed = check.map_changes(&changed_records, new.block_size(), value_flags);
     let new_mappings = mapping_addresses(&changed_records.new);
     let old_mappings = mapping_addresses(&changed_records.old);
-    // On a plain volume with a document-id index, its changed nodes go to that tree.
-    let doc_root = new_sb.doc_id_tree_oid.get();
-    let (old_mappings, old_indexed) = split_index(old.blocks(), old_mappings, doc_root)?;
-    let (new_mappings, new_indexed) = split_index(new.blocks(), new_mappings, doc_root)?;
 
     let info = new.find_volume(&crate::VolumeSelector::Index(index))?;
     let copy = |key: &VolumeKey| VolumeKey::from_bytes(*key.bytes());
@@ -147,6 +143,10 @@ pub(super) fn check(
         ),
         None => (old.blocks().clone(), new.blocks().clone()),
     };
+    // With a document-id index, its changed nodes go to that tree.
+    let doc_root = new_sb.doc_id_tree_oid.get();
+    let (old_mappings, old_indexed) = split_index(&old_blocks, old_mappings, doc_root)?;
+    let (new_mappings, new_indexed) = split_index(&new_blocks, new_mappings, doc_root)?;
     let cmp = compare_keys(volume.name_rule());
     let old_omap = omap::Omap::open(
         old.blocks().clone(),
@@ -220,16 +220,18 @@ pub(super) fn check(
     }
     if doc_root != 0 {
         let trees = [
-            tree(
+            tree_in(
                 old,
+                &old_blocks,
                 "document-id index",
                 &old_resolve,
                 &compare_document_ids,
                 Storage::Virtual,
                 TYPE_DOC_ID_TREE,
             ),
-            tree(
+            tree_in(
                 new,
+                &new_blocks,
                 "document-id index",
                 &new_resolve,
                 &compare_document_ids,
@@ -344,7 +346,7 @@ pub(super) fn check(
 
 /// Splits a volume object map's changed mappings into the catalog's and, when the
 /// volume has a document-id index at `root`, the index's, told apart by their nodes'
-/// subtype. Only a plain volume has an index here, so its nodes read in plaintext.
+/// subtype as read through `blocks`, the volume key's view on an encrypted volume.
 fn split_index(
     blocks: &Blocks,
     mappings: BTreeMap<u64, u64>,

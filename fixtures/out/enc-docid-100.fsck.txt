@@ -1,0 +1,19 @@
+** Checking the container superblock.
+   Checking the checkpoint with transaction ID 8.
+** Checking the space manager.
+** Checking the space manager free queue trees.
+** Checking the object map.
+** Checking the encryption key structures.
+** Checking volume /dev/rdisk23s1.
+** Checking the APFS volume superblock.
+   The volume EncDocId100 was formatted by storagekitd (3288.41.1) and last modified by apfs_kext (3288.41.1).
+** Checking the object map.
+** Checking the snapshot metadata tree.
+** Checking the snapshot metadata.
+** Checking the document ID tree.
+** Checking the fsroot tree.
+** Checking the extent ref tree.
+** Verifying volume object map space.
+** The volume /dev/rdisk23s1 with UUID EABE7694-BA7C-4EBD-94AD-73D6DBE43222 appears to be OK.
+** Verifying allocated space.
+** The container /dev/rdisk23 appears to be OK.

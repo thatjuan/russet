@@ -169,7 +169,7 @@ fn apply(dir: &Path, name: &str) {
 }
 
 /// The census operations russet performs, as `harness/guest/census-op.sh` names them.
-const OPS: [&str; 43] = [
+const OPS: [&str; 46] = [
     "create",
     "mkdir",
     "symlink",
@@ -213,6 +213,9 @@ const OPS: [&str; 43] = [
     "enc-mknod-blockdev",
     "enc-socket",
     "enc-unlink-fifo",
+    "enc-docid-rename-over",
+    "enc-docid-rename-linked",
+    "enc-docid-unlink",
 ];
 
 #[test]

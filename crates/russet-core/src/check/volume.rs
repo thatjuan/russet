@@ -298,15 +298,10 @@ pub(crate) fn check(
         catalog.check(v.index, &sb, &phys, rule, encrypted, bs, findings);
         let mut reached: BTreeSet<u64> = catalog.nodes.iter().copied().collect();
         let root = sb.doc_id_tree_oid.get();
-        if root != 0 && encrypted {
-            // Not captured on an encrypted volume: whether its nodes are encrypted.
-            notes.push(format!(
-                "volume {}: its document-id index ({root:#x}) is not checked",
-                v.index
+        if root != 0 {
+            reached.extend(document_ids(
+                container, v, &sb, &live, &catalog, encrypted, findings,
             ));
-            reached.extend(live.get(&root).map(|m| m.paddr));
-        } else if root != 0 {
-            reached.extend(document_ids(container, v, &sb, &live, &catalog, findings));
         }
         if !has_snapshots {
             for m in live.values().filter(|m| !reached.contains(&m.paddr)) {
@@ -340,13 +335,19 @@ fn document_ids(
     sb: &crate::ondisk::ApfsSuperblock,
     live: &BTreeMap<u64, OmapRecord>,
     catalog: &Catalog,
+    encrypted: bool,
     findings: &mut Findings,
 ) -> Vec<u64> {
     let what = format!("document-id index of volume {}", v.index);
     let resolve = |oid: u64| live.get(&oid).map(|m| m.paddr);
+    // Its nodes are encrypted as the catalog's are.
+    let blocks = match v.key.filter(|_| encrypted) {
+        Some(key) => container.blocks().decrypted(key.xts()),
+        None => container.blocks().clone(),
+    };
     let tree = Tree {
         what: what.clone(),
-        blocks: container.blocks(),
+        blocks: &blocks,
         resolve: &resolve,
         cmp: &compare_document_ids,
         storage: Storage::Virtual,

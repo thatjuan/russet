@@ -91,6 +91,10 @@ ops() {
 		enc-mknod-blockdev mknod a/newblock b 1 5, on an encrypted volume
 		enc-socket     bind a Unix-domain socket at a/newsocket, on an encrypted volume
 		enc-unlink-fifo rm a/fifo, a FIFO, on an encrypted volume
+		enc-docid-set  chflags UF_TRACKED a/file, on an encrypted volume
+		enc-docid-rename-over    mv a/new a/file, a/file having a document id, on an encrypted volume
+		enc-docid-rename-linked  as docid-rename-linked, on an encrypted volume
+		enc-docid-unlink rm a/file, which has a document id, on an encrypted volume
 	OPS
 }
 

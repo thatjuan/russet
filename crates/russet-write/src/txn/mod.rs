@@ -294,17 +294,12 @@ impl Txn {
         if catalog.storage() != Storage::Virtual || extentref.storage() != Storage::Physical {
             return Err(Error::Corrupt("catalog or extent-reference storage type"));
         }
+        // Encrypted as the catalog is on an encrypted volume (docs/format/document-ids.md).
         let doc_ids = match volume.doc_id_tree_oid.get() {
             0 => None,
-            // Captured on plain volumes only; eligibility refuses the others.
-            _ if encrypted => {
-                return Err(Error::Unsupported(
-                    "an encrypted volume's document-id index",
-                ));
-            }
             root => {
                 let tree = MutTree::load(
-                    blocks,
+                    &catalog_blocks,
                     root,
                     size_of::<u32>(),
                     compare_document_ids,
@@ -590,7 +585,7 @@ impl Txn {
         let xts = self.xts();
         placement.catalog(&self.catalog, &ids, &mut self.volume_omap, xts.as_ref())?;
         if let Some(tree) = &self.doc_ids {
-            placement.catalog(tree, &doc_ids, &mut self.volume_omap, None)?;
+            placement.catalog(tree, &doc_ids, &mut self.volume_omap, xts.as_ref())?;
         }
         let extent_root = placement.physical_tree(&self.extentref)?;
         let volume_map = placement.omap(self.volume_omap)?;
