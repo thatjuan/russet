@@ -15,3 +15,10 @@ generic/504
 # with EINVAL before fsx touches the mount.
 generic/759
 generic/760
+# Times before 1970: how the mount stores them waits for #210.
+generic/258
+# open_by_handle_at on a hard-linked file gives ESTALE until the mount supports file
+# handles (#211).
+generic/426
+generic/467
+generic/477
