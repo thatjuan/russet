@@ -5,7 +5,7 @@ Reads prove's verbose output (harness/pjdfstest.sh writes it to prove.txt) and p
 each failing assertion, "<test file> <assertion>  <reason>", where the reason traces the
 failure to an operation the read-write mount does not offer: the refused operation itself,
 a chown that stores no owner (the stat shows the old owner, or the test's other user is
-refused access), or, for any later failure in the same test file, the first of those it
+refused access, with no other cause earlier in the file), or, for any later failure in the same test file, the first of those it
 follows from. Prints to stderr every failing assertion it cannot trace, and exits 1 if there
 is one: those need a person, and a fix or a reason of their own, before they go in a list.
 <prefix> is the tests directory prove names (default /opt/pjdfstest/tests/, the suites
@@ -19,7 +19,7 @@ REFUSED = {
     "mkfifo": "creating a FIFO is refused",
     "mknod": "creating a device node is refused",
     "bind": "creating a socket is refused",
-    "link": "a hard link is refused",
+    "link": "a hard link to anything but a regular file is refused",
     "rename": "this rename is refused",
     "chflags": "chflags is refused",
     "lchflags": "chflags is refused",
@@ -61,8 +61,12 @@ def main():
         reason = None
         if op in REFUSED and got in ("EPERM", "EOPNOTSUPP"):
             reason = REFUSED[op]
-        elif op in ("stat", "lstat") and got and re.search(r"(^|,)0,0$", got) and re.search(
-            r"\d+,\d+$", expected or ""
+        elif (
+            op in ("stat", "lstat")
+            and cause in (None, "chown stores no owner")
+            and got
+            and re.search(r"(^|,)0,0$", got)
+            and re.search(r"\d+,\d+$", expected or "")
         ):
             reason = "chown stores no owner"
         elif other_user and got == "EACCES" and cause in (None, "chown stores no owner"):
