@@ -7,7 +7,7 @@
 
 # russet
 
-russet mounts Apple File System (APFS) volumes on Linux, including volumes encrypted with a password. Mounts are read-only unless you ask to write. On a plain or password-encrypted volume in an image file, russet can create and edit new entries and delete eligible existing entries. [Writing to an image](#writing-to-an-image)
+russet mounts Apple File System (APFS) volumes on Linux, including volumes encrypted with a password. Mounts are read-only unless you ask to write. A writable mount can create files and edit or delete eligible existing entries. [Writing to an image](#writing-to-an-image), [writing to a block device](#writing-to-a-block-device)
 
 It is a FUSE server written in Rust, under the MIT licence. Plug in a Mac-formatted external drive or Time Machine disk, or point it at a raw image, and russet mounts the volume as an ordinary directory. On the benchmarks in this repository it matches or beats the other Linux readers on every workload, and it reads an encrypted volume at least three quarters as fast as a plain one.
 

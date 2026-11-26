@@ -141,7 +141,7 @@ mount --bind "$work/write_cache" "$queue/write_cache"
 mount --bind "$work/rotational" "$queue/rotational"
 "$russet" info "$loop" | grep -F 'warning: the device reports write through'
 ln -s "$loop" "$work/device-alias"
-"$russet" mount "$work/device-alias" "$mnt" "${flags[@]}" </dev/null 2>"$log"
+"$russet" mount "$work/device-alias" "$mnt" "${flags[@]}" --owner=disk </dev/null 2>"$log"
 [[ $(findmnt -rn -o FSTYPE,VFS-OPTIONS --mountpoint "$mnt") == 'fuseblk.russet rw,'* ]]
 grep -Fq 'warning: the device reports write through' "$log"
 grep -Fq 'warning: the device is rotational' "$log"
@@ -149,6 +149,7 @@ grep -Fq "rollback file: $journal" "$log"
 grep -Fq 'wait for it to return before unplugging' "$log"
 [[ $(stat -c %a "$journal") == 600 ]]
 printf 'on the device\n' >"$mnt/committed"
+[[ $(stat -c '%u:%g' "$mnt/committed") == 0:0 ]]
 status=0
 "$russet" rollback "$loop" 2>"$work/rollback.err" || status=$?
 [[ $status == 1 ]]
@@ -158,8 +159,9 @@ umount "$queue/write_cache"
 umount "$queue/rotational"
 "$russet" check "$loop"
 "$russet" info "$loop" | grep -F 'writable: yes'
-"$russet" mount "$loop" "$mnt" 2>"$log"
+"$russet" mount "$loop" "$mnt" --owner=disk 2>"$log"
 [[ $(cat "$mnt/committed") == 'on the device' ]]
+[[ $(stat -c '%u:%g' "$mnt/committed") == 0:0 ]]
 umount "$mnt"
 "$russet" rollback "$loop"
 [[ ! -e $journal ]]
