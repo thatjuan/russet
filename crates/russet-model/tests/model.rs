@@ -297,3 +297,17 @@ fn rename_follows_posix() {
     let paths: Vec<_> = m.paths().into_iter().map(|(p, _)| p).collect();
     assert_eq!(paths, ["e", "e/b", "f"]);
 }
+
+#[test]
+fn step_c_deletes_a_preexisting_fifo() {
+    let (_, plain) = manifests()
+        .into_iter()
+        .find(|(n, _)| n == "plain-cs.manifest.json")
+        .unwrap();
+    let unlink = [r#"{"op":"unlink","path":"special/fifo"}"#];
+    let mut before = Model::from_manifest(&plain, Step::B).unwrap();
+    assert_eq!(apply_all(&mut before, &unlink), [Err(Errno::EPERM)]);
+    let mut model = Model::from_manifest(&plain, Step::C).unwrap();
+    assert_eq!(apply_all(&mut model, &unlink), [Ok(())]);
+    assert!(model.resolve("special/fifo").is_err());
+}

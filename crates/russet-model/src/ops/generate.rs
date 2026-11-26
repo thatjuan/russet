@@ -444,10 +444,13 @@ impl Generator {
             self.paths(|kind| matches!(kind, Kind::Dir(entries) if entries.is_empty()))
         } else {
             // The large fixture mostly contains empty files. Pick sharing and
-            // data-bearing inodes more often so their stream counts are exercised.
+            // data-bearing inodes more often so their stream counts are exercised,
+            // and now and then a special file, of which a fixture holds one.
             let shared = self.rng.chance(25);
             let with_data = self.rng.chance(50);
+            let special = self.rng.chance(5);
             self.paths_where(|node| match &node.kind {
+                _ if special => matches!(node.kind, Kind::Fifo),
                 Kind::File(content) => {
                     (!shared || node.nlink > 1) && (!with_data || content.size() != 0)
                 }
