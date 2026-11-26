@@ -79,15 +79,19 @@ for vm in "$@"; do
 	a=$("$here/vm.sh" push "$vm" "$work/russet.img")
 	b=$("$here/vm.sh" push "$vm" "$work/macos.img")
 	ops=$("$here/vm.sh" push "$vm" "$work/ops.jsonl")
-	"$here/vm.sh" run "$vm" harness/check.sh "$a" diff-russet 0
+	: >"$work/none.jsonl"
+	none=$("$here/vm.sh" push "$vm" "$work/none.jsonl")
+	# Both walks run as root, as the round trip's do: step D's chmod and chown can leave
+	# entries the guest's user may not read.
+	"$here/vm.sh" run "$vm" harness/roundtrip-guest.sh "$a" diff-russet 0 "$none"
 	"$here/vm.sh" run "$vm" harness/roundtrip-guest.sh "$b" diff-macos 0 "$ops"
 	mkdir -p "$work/$vm"
-	for f in diff-russet.manifest.json diff-macos.manifest2.json diff-macos.ops-results.txt; do
+	for f in diff-russet.manifest1.json diff-macos.manifest2.json diff-macos.ops-results.txt; do
 		"$here/vm.sh" pull "$vm" "out/$f" "$work/$vm"
 	done
 	! grep -vx ok "$work/$vm/diff-macos.ops-results.txt" ||
 		{ echo "$vm: macOS refused an operation russet applied" >&2; exit 1; }
-	python3 - "$work/$vm/diff-russet.manifest.json" "$work/$vm/diff-macos.manifest2.json" <<'PY'
+	python3 - "$work/$vm/diff-russet.manifest1.json" "$work/$vm/diff-macos.manifest2.json" <<'PY'
 import json, sys
 keys = ["type", "mode", "size", "sha256", "nlink", "flags", "symlink_target", "decmpfs_type", "xattrs"]
 def entries(path):
