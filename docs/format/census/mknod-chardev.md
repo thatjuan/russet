@@ -2,6 +2,14 @@
 
 `mknod a/newchar c 3 2, a character device node`, on the baseline of [harness/guest/census-op.sh](../../../harness/guest/census-op.sh), by `harness/census.sh`.
 
+## Against the write-path note
+
+It agrees with section 2 of [the write-path note](../../../research/notes/write/03-filesystem-layer.md#2-records-per-operation), which lists mknod with an inode and a directory entry. Creating a character device node adds the entry, whose flags are `DT_CHR` (2), and an inode of mode 8612 (0o20644) with its name field and `internal_flags` 0x8000, and nothing else: no data stream, stream-id record or attribute. A device node also gets an `INO_EXT_TYPE_RDEV` field (type 14) after its name, with flags 0x22 (`XF_SYSTEM_FIELD` and `XF_DO_NOT_COPY`) and four bytes, `02000003` here: the device 3, 2 in macOS's encoding of `dev_t`, major << 24 | minor, 0x03000002. Unlike a regular file, whose `default_protection_class` is 0 on a plain volume, the inode's is 4, as in [the unlink census](unlink-chardev.md)'s baseline. `num_other_fsobjects` rises by one, and the parent's `nchildren`, times and write generation change as for any create. Both releases wrote the same records and fields.
+
+## Against russet's writer
+
+`harness/census-russet.sh` performed the same operation with `russet_write::ops::mknod` on a copy of each release's baseline, and `russet census --compare` set its census against macOS's (2026-11-26). Every record and field matched, apart from addresses, xids, checksums and times, except the four of [create](create.md#against-russets-writer), the same on both releases: the new inode's `owner` and `group` are 99 where the census, run as root, made them 0; `modified_by[0]` names russet; the container superblock's `counters[0]` differs; and the space manager's free count and main queue differ by the second commit macOS's unmount makes.
+
 ## What macOS wrote
 
 macOS 26 changed the same records and fields, to the same values, as macOS 27.

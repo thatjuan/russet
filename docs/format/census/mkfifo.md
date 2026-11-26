@@ -2,6 +2,14 @@
 
 `mkfifo a/newfifo`, on the baseline of [harness/guest/census-op.sh](../../../harness/guest/census-op.sh), by `harness/census.sh`.
 
+## Against the write-path note
+
+It agrees with section 2 of [the write-path note](../../../research/notes/write/03-filesystem-layer.md#2-records-per-operation), which lists mknod with an inode and a directory entry. Creating a FIFO adds the entry, whose flags are `DT_FIFO` (1), and an inode of mode 4516 (0o10644) with its name field and `internal_flags` 0x8000, and nothing else: no data stream, stream-id record or attribute. It has no device field. Unlike a regular file, whose `default_protection_class` is 0 on a plain volume, the inode's is 4, as in [the unlink census](unlink-fifo.md)'s baseline. `num_other_fsobjects` rises by one, and the parent's `nchildren`, times and write generation change as for any create. Both releases wrote the same records and fields.
+
+## Against russet's writer
+
+`harness/census-russet.sh` performed the same operation with `russet_write::ops::mknod` on a copy of each release's baseline, and `russet census --compare` set its census against macOS's (2026-11-26). Every record and field matched, apart from addresses, xids, checksums and times, except the four of [create](create.md#against-russets-writer), the same on both releases: the new inode's `owner` and `group` are 99 where the census, run as root, made them 0; `modified_by[0]` names russet; the container superblock's `counters[0]` differs; and the space manager's free count and main queue differ by the second commit macOS's unmount makes.
+
 ## What macOS wrote
 
 macOS 26 changed the same records and fields, to the same values, as macOS 27.
