@@ -19,6 +19,8 @@
 # a/clone and, for the last-sharer cases, remove one name; each unlink of a special file
 # makes that file, a/fifo, a/socket, a/chardev or a/blockdev; each compressed-* op makes
 # a/inline and a/fork, compressed with the op's codec.
+# enc-<op> performs <op> on a volume encrypted when created, with passphrase
+# census-passphrase for the "disk" user, in place of the plain one newfs_apfs makes.
 # Commands run through sudo, since the volume's root belongs to root.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
@@ -83,12 +85,22 @@ ops() {
 		docid-rename-open    mv a/new a/file, a/file having a document id and held open
 		docid-unlink   rm a/file, which has a document id
 		docid-two      chflags UF_TRACKED a/empty, a/file having a document id already
+		enc-create     : > a/new, on an encrypted volume
+		enc-mkfifo     mkfifo a/newfifo, on an encrypted volume
+		enc-mknod-chardev  mknod a/newchar c 3 2, on an encrypted volume
+		enc-mknod-blockdev mknod a/newblock b 1 5, on an encrypted volume
+		enc-socket     bind a Unix-domain socket at a/newsocket, on an encrypted volume
+		enc-unlink-fifo rm a/fifo, a FIFO, on an encrypted volume
 	OPS
 }
 
 [[ $# -eq 1 ]] || { echo "usage: census-op.sh <op>, one of:" >&2; ops >&2; exit 2; }
-op=$1
-ops | awk '{ print $1 }' | grep -qx -- "$op" || { echo "census-op.sh: unknown op $op" >&2; ops >&2; exit 2; }
+name=$1
+ops | awk '{ print $1 }' | grep -qx -- "$name" || { echo "census-op.sh: unknown op $name" >&2; ops >&2; exit 2; }
+# The op itself, and the passphrase of an encrypted volume ("" for a plain one).
+op=${name#enc-}
+passphrase=""
+[[ $op == "$name" ]] || passphrase=census-passphrase
 
 # Random bytes for writes, so nothing compresses them.
 bytes() { head -c "$1" /dev/urandom; }
@@ -248,7 +260,7 @@ baseline() {
 	esac
 }
 
-out=$HOME/census/$op
+out=$HOME/census/$name
 rm -rf "$out"
 mkdir -p "$out"
 image=$out/image.img
@@ -259,17 +271,27 @@ truncate -s 40m "$image" 2>/dev/null || mkfile -n 40m "$image"
 disk=$(hdiutil attach -nobrowse -nomount -imagekey diskimage-class=CRawDiskImage "$image" 2> >(grep -v 'is deprecated' >&2) | awk 'NR == 1 { print $1 }')
 sudo newfs_apfs -v Census "$disk" >/dev/null
 "$here/detach.sh" "$image"
+if [[ -n $passphrase ]]; then
+	# Replace the plain volume with one encrypted when created, as the fixtures' enc-new is.
+	container=$("$here/attach.sh" "$image")
+	sudo diskutil apfs deleteVolume "${container}s1" >/dev/null
+	sudo diskutil apfs addVolume "$container" APFS Census -passphrase "$passphrase" -nomount >/dev/null
+	"$here/detach.sh" "$image"
+fi
 
 # step <name> <function>: mount, run the function on the mount point, unmount, keep a copy.
 step() {
 	local container mnt
 	container=$("$here/attach.sh" "$image")
-	mnt=$("$here/mount.sh" -w "${container}s1")
+	mnt=$("$here/mount.sh" -w ${passphrase:+-p "$passphrase"} "${container}s1")
 	"$2" "$mnt"
 	sync
 	"$here/detach.sh" "$image"
 	cp -c "$image" "$out/$1.img"
 	container=$("$here/attach.sh" "$image")
+	if [[ -n $passphrase ]]; then
+		diskutil apfs unlockVolume "${container}s1" -user disk -passphrase "$passphrase" -nomount >/dev/null
+	fi
 	"$here/fsck.sh" "$container" >"$out/$1.fsck.txt" 2>&1 || { cat "$out/$1.fsck.txt" >&2; exit 1; }
 	"$here/detach.sh" "$image"
 }

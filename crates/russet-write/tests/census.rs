@@ -10,18 +10,27 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use russet_core::{Container, FileDevice, Volume};
+use russet_core::{Container, FileDevice, Volume, VolumeKey, unlock};
 use russet_write::commit::{Session, rollback_path};
 use russet_write::ops::{self, AttrChange, SpecialNode, XattrChange};
 
+/// The passphrase of an `enc-*` op's volume, as `harness/guest/census-op.sh` makes it.
+const PASSPHRASE: &[u8] = b"census-passphrase";
+
 /// Writes `<vm>/<op>/russet.img`: `before.img` with the op as russet performs it, as
-/// `harness/guest/census-op.sh` does.
-fn apply(dir: &Path, op: &str) {
+/// `harness/guest/census-op.sh` does. An `enc-<op>` is `<op>` on an encrypted volume.
+fn apply(dir: &Path, name: &str) {
+    let op = name.strip_prefix("enc-").unwrap_or(name);
     let image = dir.join("russet.img");
     std::fs::copy(dir.join("before.img"), &image).unwrap();
     let container = Arc::new(Container::open(Arc::new(FileDevice::open(&image).unwrap())).unwrap());
+    let key = (op != name).then(|| {
+        let (_, sb) = container.volume_superblocks().unwrap().remove(0);
+        unlock(&container, &sb, PASSPHRASE, None).unwrap()
+    });
+    let copy = |k: &VolumeKey| VolumeKey::from_bytes(*k.bytes());
     let info = container.volumes().unwrap().remove(0);
-    let volume = Volume::open(container, &info, None, None).unwrap();
+    let volume = Volume::open(container, &info, key.as_ref().map(copy), None).unwrap();
     let find = |path: &str| {
         path.split('/').fold(volume.root(), |dir, name| {
             volume.lookup(dir, name.as_bytes()).unwrap().unwrap().id
@@ -37,7 +46,7 @@ fn apply(dir: &Path, op: &str) {
         .collect();
     drop(volume);
 
-    let mut session = Session::open_image(&image).unwrap();
+    let mut session = Session::open_image_keyed(&image, key).unwrap();
     // The census baselines are 40 MiB, below the step A floor.
     let mut tx = session.begin_with_floor(0).unwrap();
     let now = SystemTime::now()
