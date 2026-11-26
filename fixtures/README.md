@@ -16,6 +16,7 @@ Raw APFS images made on macOS 27.2.1 (26B131), each with a manifest of what it h
 | `enc-new-1g` | 1 GiB | 0 | `EncNew1G`, encrypted when created | `test-passphrase-7` (hint `hint`) | as `enc-new`; for the stage 1 soak |
 | `compressed` | 100 MiB | 0 | `Compressed`, case-insensitive | | compression matrix |
 | `docid-100` | 100 MiB | 0 | `DocId100`, case-sensitive | | as `plain-cs-100`, with document ids on six files: `files/size-0`, `files/size-1`, `files/size-4097`, `modes/0644`, `xattrs/small` and the hard-linked `links/a/file` |
+| `enc-docid-100` | 100 MiB | 0 | `EncDocId100`, case-sensitive, encrypted when created | `test-passphrase-8` (hint `hint`) | as `docid-100`, plus `marker.txt` |
 | `multi` | 1.2 GiB, sparse | 0 | `MultiCI`, `MultiCS` (case-sensitive) and `MultiEnc` (encrypted when created), indexes 0 to 2 | `test-passphrase-3` for `MultiEnc` | small matrix in each, plus `Case.txt` and `case.txt` in `MultiCS` and `marker.txt` in `MultiEnc` |
 | `snapshots` (not made yet) | 60 MiB | 0 | `Snapshots`, case-insensitive | | snapshots `snap-a` and `snap-b`; see below |
 | `enc-snap` (not made yet) | 40 MiB | 0 | `EncSnap`, encrypted when created | `test-passphrase-4` | small matrix in `a/` with `a/marker.txt`, snapshot `snap-1`, then edit step 1 |
@@ -25,11 +26,11 @@ Every encrypted volume unlocks as the "disk" user: `diskutil apfs unlockVolume <
 ## Regenerating
 
 ```sh
-fixtures/make.sh all            # the first twelve
+fixtures/make.sh all            # the first thirteen
 fixtures/make.sh enc-new gpt    # some of them
 ```
 
-It runs on a Mac as the normal user, without `sudo`, and needs only the tools macOS ships (`hdiutil`, `diskutil`, `aa`, `ditto`, `fsck_apfs`, Python 3). All twelve take about a minute. Working files go to a temporary directory under `$TMPDIR`, and every image it attaches is detached on exit, also after a failure.
+It runs on a Mac as the normal user, without `sudo`, and needs only the tools macOS ships (`hdiutil`, `diskutil`, `aa`, `ditto`, `fsck_apfs`, Python 3). All thirteen take about a minute. Working files go to a temporary directory under `$TMPDIR`, and every image it attaches is detached on exit, also after a failure.
 
 For each image `make.sh` creates the image, fills it with `content.py`, and detaches it. It then checks the raw file: `NXSB` must sit at byte 32 (20512 for `gpt`), and on the encrypted images the plaintext of `marker.txt` must appear zero times. Last, it reattaches the image read-only with the `owners` mount option, so the walk sees stored owners and changes nothing, saves `fsck_apfs -n -l` output (and stops unless both the container and the volume are reported OK), writes the manifest with `manifest.py`, detaches, and gzips the image.
 

@@ -52,6 +52,10 @@ For every operation, macOS 26 wrote the same records and fields as macOS 27, wit
 | [enc-mknod-blockdev](enc-mknod-blockdev.md) | `mknod a/newblock b 1 5, on an encrypted volume` | as mknod-blockdev |
 | [enc-socket](enc-socket.md) | `bind a Unix-domain socket at a/newsocket, on an encrypted volume` | as socket |
 | [enc-unlink-fifo](enc-unlink-fifo.md) | `rm a/fifo, a FIFO, on an encrypted volume` | as unlink-fifo |
+| [enc-docid-set](enc-docid-set.md) | `chflags UF_TRACKED a/file, on an encrypted volume` | as docid-set; the index is encrypted |
+| [enc-docid-rename-over](enc-docid-rename-over.md) | `mv a/new a/file, a/file having a document id, on an encrypted volume` | as docid-rename-over |
+| [enc-docid-rename-linked](enc-docid-rename-linked.md) | `as docid-rename-linked, on an encrypted volume` | as docid-rename-linked |
+| [enc-docid-unlink](enc-docid-unlink.md) | `rm a/file, which has a document id, on an encrypted volume` | as docid-unlink |
 | [docid-set](docid-set.md) | `chflags UF_TRACKED a/file, which gives it a document id` | not in the note; the document-id index is created |
 | [docid-two](docid-two.md) | `chflags UF_TRACKED a/empty, a/file having a document id already` | not in the note; the index gains a record |
 | [docid-unlink](docid-unlink.md) | `rm a/file, which has a document id` | not in the note; the record goes with the inode |
