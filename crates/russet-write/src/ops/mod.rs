@@ -26,6 +26,8 @@ use crate::eligibility::{may_create_in, may_modify, name_ok};
 use crate::txn::Txn;
 
 mod attr;
+mod decompress;
+pub use decompress::compressed_size;
 mod delete_data;
 mod names;
 pub use names::{

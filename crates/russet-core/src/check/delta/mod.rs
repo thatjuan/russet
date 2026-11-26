@@ -111,6 +111,9 @@ pub struct FileUpdate {
     pub size: u64,
     pub extents: Vec<crate::data::Extent>,
     pub retained: Vec<crate::data::Extent>,
+    /// The file was compressed: its `com.apple.decmpfs` and the resource fork that
+    /// held its payload went with this update, with their storage.
+    pub decompressed: bool,
 }
 
 /// What the writer staged. Block runs are pairs of (physical start, block count).

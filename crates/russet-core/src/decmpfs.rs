@@ -97,6 +97,12 @@ pub(crate) fn codec(kind: u32) -> Result<(Option<Codec>, Payload)> {
     })
 }
 
+/// Whether compression type `kind` keeps its payload in the resource fork rather than in
+/// `com.apple.decmpfs`; `Unsupported` for a type this reader does not decode.
+pub fn payload_in_fork(kind: u32) -> Result<bool> {
+    Ok(codec(kind)?.1 != Payload::Inline)
+}
+
 /// Decodes the inline payload of an attribute (`attr`, header included) to the file's
 /// content. A size over 16 MiB is `Corrupt`.
 pub(crate) fn decode_inline(codec: Option<Codec>, attr: &[u8], at: u64) -> Result<Vec<u8>> {

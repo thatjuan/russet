@@ -72,6 +72,12 @@ pub const INODE_WAS_EVER_CLONED: u64 = 0x0400;
 /// `INODE_NO_RSRC_FORK` in `internal_flags`: the inode has no resource fork. `fsck_apfs`
 /// requires it on every inode without one, directories included (docs/format/acceptance.md).
 pub const INODE_NO_RSRC_FORK: u64 = 0x8000;
+/// `INODE_HAS_RSRC_FORK` in `internal_flags`: the inode has a resource fork, as every
+/// file compressed into one does.
+pub const INODE_HAS_RSRC_FORK: u64 = 0x4000;
+/// `INODE_HAS_UNCOMPRESSED_SIZE` in `internal_flags`: the inode's `uncompressed_size`
+/// holds a compressed file's size.
+pub const INODE_HAS_UNCOMPRESSED_SIZE: u64 = 0x4_0000;
 
 /// `bsd_flags` bit of a file whose data is compressed (`UF_COMPRESSED`).
 pub const UF_COMPRESSED: u32 = 0x20;

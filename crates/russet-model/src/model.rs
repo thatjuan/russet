@@ -586,15 +586,18 @@ impl Model {
         }
         let check_flags = self.step == Step::Overwrite;
         let node = self.node_mut(id)?;
-        if check_flags && node.flags & (SF_DATALESS | UF_COMPRESSED) != 0 {
+        if check_flags && node.flags & SF_DATALESS != 0 {
             return Err(Errno::EPERM);
         }
+        // A content change rewrites a compressed file as an ordinary one; an empty write
+        // or a same-size truncate leaves it compressed.
         if let (Kind::File(content), Some(change)) = (&mut node.kind, change) {
             if matches!(change, Change::Truncate(size) if size == content.size()) {
                 return Ok(());
             }
             content.changes.push(change);
             node.decmpfs_type = None;
+            node.flags &= !UF_COMPRESSED;
             node.modified();
         }
         Ok(())

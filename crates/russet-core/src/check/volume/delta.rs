@@ -53,10 +53,9 @@ pub(in crate::check) fn check(
         }
     }
     for x in &old.xattrs {
-        if session.deleted.contains(&x.oid)
-            && !new.inodes.contains_key(&x.oid)
-            && let Some(stream) = &x.stream
-        {
+        let gone = (session.deleted.contains(&x.oid) && !new.inodes.contains_key(&x.oid))
+            || decompression_removed(x, volume, session)?;
+        if gone && let Some(stream) = &x.stream {
             removed_streams.insert(stream.xattr_obj_id.get());
         }
     }
@@ -513,6 +512,9 @@ fn attributes(
         {
             continue;
         }
+        if decompression_removed(x, volume, session)? {
+            continue;
+        }
         let allowed = if x.name == SYMLINK_EA_NAME {
             volume
                 .catalog()
@@ -581,6 +583,27 @@ fn attributes(
         }
     }
     Ok(())
+}
+
+/// Whether `x` is a compression attribute that a staged rewrite of its file as an
+/// ordinary one removed: `com.apple.decmpfs` or the resource fork, now gone, of a file
+/// the candidate no longer holds compressed.
+fn decompression_removed(
+    x: &XattrRec,
+    volume: &Volume,
+    session: &SessionExpectation<'_>,
+) -> Result<bool> {
+    if x.name != DECMPFS_EA_NAME && x.name != RESOURCE_FORK_EA_NAME
+        || !session
+            .file_updates
+            .iter()
+            .any(|file| file.decompressed && file.inode.0 == x.oid)
+    {
+        return Ok(false);
+    }
+    let key =
+        named_key(x.oid, TYPE_XATTR, &x.name).ok_or(crate::corrupt("attribute key", x.oid))?;
+    Ok(volume.catalog().get(&key)?.is_none() && !volume.inode(InodeId(x.oid))?.is_compressed())
 }
 
 fn user_attribute(x: &XattrRec) -> bool {

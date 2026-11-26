@@ -837,7 +837,11 @@ impl State {
         let tx = self.tx.as_mut().ok_or(Errno::EIO)?;
         let offset = match offset {
             Some(offset) => offset,
-            None => inode(tx, id)?.ok_or(Errno::ENOENT)?.size,
+            // A compressed file's record holds no data stream; its size is elsewhere.
+            None => match ops::compressed_size(tx, id).map_err(op_errno)? {
+                Some(size) => size,
+                None => inode(tx, id)?.ok_or(Errno::ENOENT)?.size,
+            },
         };
         Ok(ops::write(
             &mut self.session,

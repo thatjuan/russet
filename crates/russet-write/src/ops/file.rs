@@ -21,6 +21,7 @@ use zerocopy::{FromBytes, IntoBytes};
 use crate::commit::Session;
 use crate::txn::{self, Txn};
 
+use super::decompress;
 use super::delete_data::cut_physical;
 use super::{Error, data_fields, inode_fields, require_current};
 const INODE_IS_SPARSE: u64 = 0x0200;
@@ -36,7 +37,9 @@ pub struct StagedData {
 }
 
 /// Writes to an eligible regular file on an image. Committed blocks are copied
-/// before modification, while blocks reserved by this transaction can be reused.
+/// before modification, while blocks reserved by this transaction can be reused. A
+/// nonempty write to a compressed file first rewrites it as an ordinary one; an empty
+/// write leaves it compressed.
 pub fn write<D: WritableDevice + 'static>(
     session: &mut Session<D>,
     tx: &mut Txn,
@@ -52,6 +55,15 @@ pub fn write<D: WritableDevice + 'static>(
         .ok_or(Error::FileTooLarge)?;
     let bs = tx.block_size();
     check_size(end, bs)?;
+    if !tx.files.contains_key(&inode) && decompress::compressed_size(tx, inode)?.is_some() {
+        if bytes.is_empty() {
+            return Ok(0);
+        }
+        return converted(session, tx, created, inode, now, |session, tx, file| {
+            file.write(session, tx, inode, offset..end, bytes, now)
+        })
+        .map(|()| bytes.len());
+    }
     let mut file = take_file(tx, inode, bs)?;
     let result = if bytes.is_empty() {
         Ok(())
@@ -81,6 +93,16 @@ pub fn truncate<D: WritableDevice + 'static>(
     require_current(session, tx)?;
     let bs = tx.block_size();
     check_size(size, bs)?;
+    if !tx.files.contains_key(&inode)
+        && let Some(current) = decompress::compressed_size(tx, inode)?
+    {
+        if size == current {
+            return Ok(());
+        }
+        return converted(session, tx, created, inode, now, |session, tx, file| {
+            file.resize(session, tx, inode, size, now)
+        });
+    }
     let mut file = take_file(tx, inode, bs)?;
     let changed = size != file.size;
     let result = if changed {
@@ -90,6 +112,25 @@ pub fn truncate<D: WritableDevice + 'static>(
     };
     save_file(tx, created, inode, file, result.is_ok() && changed)?;
     result
+}
+
+/// Rewrites compressed file `inode` as an ordinary one and applies `change` to it, on a
+/// copy of `tx` that replaces it only if both succeed, so that a failure leaves the
+/// compressed original as it was.
+fn converted<D: WritableDevice + 'static>(
+    session: &mut Session<D>,
+    tx: &mut Txn,
+    created: &mut [Created],
+    inode: InodeId,
+    now: u64,
+    change: impl FnOnce(&mut Session<D>, &mut Txn, &mut FileData) -> Result<(), Error>,
+) -> Result<(), Error> {
+    let mut edited = tx.clone();
+    let mut file = decompress::decompress(session, &mut edited, inode, now)?;
+    change(session, &mut edited, &mut file)?;
+    save_file(&mut edited, created, inode, file, true)?;
+    *tx = edited;
+    Ok(())
 }
 
 fn check_size(size: u64, bs: u64) -> Result<(), Error> {
@@ -245,6 +286,9 @@ pub(crate) struct FileData {
     bytes_read: u64,
     modified: u64,
     dirty: bool,
+    /// Rewritten from a compressed file in this transaction, whose compression
+    /// attributes the delta check then lets go.
+    decompressed: bool,
     // Full-block hashes also cover the zero padding if EOF moves to a later block.
     hashes: BTreeMap<u64, [u8; 32]>,
     eof_hash: Option<[u8; 32]>,
@@ -252,7 +296,7 @@ pub(crate) struct FileData {
 }
 
 impl FileData {
-    fn load(tx: &Txn, id: InodeId, bs: u64) -> Result<Self, Error> {
+    pub(super) fn load(tx: &Txn, id: InodeId, bs: u64) -> Result<Self, Error> {
         let raw = inode_record(tx, id)?;
         let (ino, fields) =
             InodeVal::ref_from_prefix(&raw).map_err(|_| Error::Corrupt("file inode"))?;
@@ -306,6 +350,7 @@ impl FileData {
             bytes_read: ds.map_or(0, |d| d.total_bytes_read.get()),
             modified: ino.mod_time.get(),
             dirty: false,
+            decompressed: false,
         };
         let mut at = 0;
         let mut bad = false;
@@ -369,6 +414,25 @@ impl FileData {
 
     fn spans(&self, start: u64, end: u64) -> Vec<Run> {
         spans(&self.runs, start, end)
+    }
+
+    /// Marks the file as rewritten from a compressed one in this transaction.
+    pub(super) fn mark_decompressed(&mut self) {
+        self.decompressed = true;
+        self.dirty = true;
+    }
+
+    /// Stages decoded bytes of a file being rewritten from its compressed form.
+    pub(super) fn write_decoded<D: WritableDevice + 'static>(
+        &mut self,
+        session: &mut Session<D>,
+        tx: &mut Txn,
+        id: InodeId,
+        span: Range<u64>,
+        bytes: &[u8],
+        now: u64,
+    ) -> Result<(), Error> {
+        self.write(session, tx, id, span, bytes, now)
     }
 
     fn metadata(&self, bs: u64) -> StagedData {
@@ -909,6 +973,7 @@ impl FileData {
             broke_clone: self.broke_clone(),
             stream: self.stream.0,
             size: self.size,
+            decompressed: self.decompressed,
             extents: self
                 .spans(0, self.size.div_ceil(bs))
                 .into_iter()
