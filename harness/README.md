@@ -89,6 +89,17 @@ Each round trip's line in `results.jsonl` records the main queue after the Linux
 
 On spider, `harness/locked.sh --target russet-macos27 --target russet-macos26 harness/large-delete-batch.sh` checks a fragmented file's batched delete. Both macOS releases check the final and intermediate checkpoints with `fsck_apfs -n -W`, then finish the partial delete on a writable mount. Russet checks the recovered images and confirms the private entry is gone.
 
+### Checking overwrites
+
+```sh
+harness/compressed-batch.sh [<target>...]
+harness/clone-batch.sh [<target>...]
+harness/differential.sh [<target>...]
+harness/suites.sh fsx|pjdfstest|fstests <fixture> [<argument>...]
+```
+
+`compressed-batch.sh` rewrites and keeps the `compressed` fixture's files and truncates some to zero, and `clone-batch.sh` breaks the fixtures' clones from both sides, each checked by both systems. `differential.sh` applies one seeded sequence, the operations the model accepts, with russet to one copy of an image and with macOS to another, and the two walks must agree; it also checks that the compressed files russet keeps on a writable open or a same-size truncate read as macOS's rewritten ones do. `suites.sh` runs fsx, pjdfstest or the generic group of fstests as root through a read-write mount in a privileged container, built from `suites/Dockerfile`, on hare or spider. pjdfstest's failures are compared with an expected list that `pjdfstest-expected.py` drafts from a run and a person reviews; fstests' exclusions are in `fstests-exclude.txt`. `RUSSET_GATE_STEP=D harness/step-gate.sh` runs them all with the step D gate (#87), under `RUSSET_GATE_D_RULES` (Overwrite until #85 lands, then D).
+
 ### main-mac as a host
 
 The target `host:main-mac` gives `vm.sh`'s verbs to main-mac itself, which runs macOS 27.2.1 (26B131) like `russet-macos27`. It exists for when that VM cannot be used: on 2026-11-24, VMPal could not shut it down or revert it. main-mac is Juan's development machine, so the target keeps to these rules:

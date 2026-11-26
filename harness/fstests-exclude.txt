@@ -1,0 +1,4 @@
+# fstests the step D gate leaves out of the generic group (check -E), one name per line
+# with its reason in a comment above it. A test fstests itself does not run here (it needs
+# a scratch device, which an APFS image on Linux cannot be made into, or an operation the
+# mount does not offer) is not listed: check reports it as not run.

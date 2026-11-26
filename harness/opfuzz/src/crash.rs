@@ -105,7 +105,8 @@ impl Mode {
 
 /// Step D's changes to pre-existing files every full fixture holds: a write across a block
 /// boundary, writes inside a clone and its original, a write into a sparse file's hole,
-/// a shrink and a growth.
+/// a shrink and a growth. #85's renames over names, links, attributes and ownership join
+/// this list once the writer offers them.
 fn overwrites() -> Vec<Op> {
     let write = |path: &str, offset, len, seed| Op::Write {
         path: path.into(),

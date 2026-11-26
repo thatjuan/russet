@@ -44,7 +44,7 @@ echo "seed $seed: $(wc -l <"$work/ops.jsonl") operations under $step's rules on 
 # shellcheck disable=SC2216 # cp reads the stream from /dev/stdin.
 gzip -dc "$source/$template.img.gz" | cp --sparse=always /dev/stdin "$work/russet.img"
 cp --sparse=always "$work/russet.img" "$work/macos.img"
-"$bin/opfuzz" apply "$work/russet.img" "$work/ops.jsonl" >"$work/applied"
+"$bin/opfuzz" apply --step "$step" "$work/russet.img" "$work/ops.jsonl" >"$work/applied"
 ! grep -v '^Ok' "$work/applied" || { echo "russet refused an operation the model accepts" >&2; exit 1; }
 "$bin/russet" check "$work/russet.img"
 

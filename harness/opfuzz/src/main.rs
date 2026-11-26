@@ -57,8 +57,8 @@ enum Command {
     Replay { case: PathBuf },
     /// Apply ops.jsonl, one `russet_model::Op` per line, to an image file as
     /// `russet mount --read-write` would, printing each operation's result; for
-    /// replaying a round trip's Linux side (`roundtrip ops`). `--step D` adds step D's
-    /// changes of pre-existing objects; `--passphrase-file` unlocks an encrypted volume.
+    /// replaying a round trip's Linux side (`roundtrip ops`). `--step Overwrite` adds step D's
+    /// writes to existing files and `--step D` all its changes of pre-existing objects; `--passphrase-file` unlocks an encrypted volume.
     Apply {
         image: PathBuf,
         ops: PathBuf,
@@ -248,6 +248,7 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
                 .collect::<Result<Vec<_>, _>>()?;
             let step = match step.as_str() {
                 "C" => russet_model::Step::C,
+                "Overwrite" => russet_model::Step::Overwrite,
                 "D" => russet_model::Step::D,
                 other => return Err(format!("unknown step {other}").into()),
             };
