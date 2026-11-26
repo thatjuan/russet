@@ -69,7 +69,7 @@ A leaf holds about 144 entries with values (16-byte key, 8-byte value, 4-byte ta
 
 ## How full the main queue's nodes are
 
-macOS fills a queue node before it starts the next. The [large-delete](large-delete.md) and [checkpoint-map](commit.md#checkpoints-with-more-than-one-map-block) captures of #177 record every main-queue node's keys in each checkpoint, in key order (`results/` of [harness/experiments/checkpoint-map/](../../harness/experiments/checkpoint-map/), and the `nodes` of each checkpoint of the large-delete experiment):
+macOS fills a queue node before it starts the next. The [large-delete](large-delete.md) and [checkpoint-map](commit.md#checkpoints-with-more-than-one-map-block) captures of #177 record every main-queue node's keys in each checkpoint, in key order (`results/*-queue-nodes.json` of [harness/experiments/checkpoint-map/](../../harness/experiments/checkpoint-map/) and [harness/experiments/large-delete/](../../harness/experiments/large-delete/)):
 
 A leaf has 4,040 bytes for its entries: 28 for an entry with a value (key, value and table entry), 20 for a ghost, so 144 entries with values or 202 ghosts. Taking every leaf but the two oldest and the newest, in every checkpoint with more than ten leaves:
 
