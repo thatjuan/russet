@@ -1,15 +1,16 @@
 # macOS round-trip harness
 
-Two macOS VMs on main-mac, made with VMPal, and the scripts that drive them from spider or from a Mac. Every experiment and round trip in [WRITE-DESIGN.md](../docs/WRITE-DESIGN.md#verification) runs in them: they can be reset, the harness account has passwordless `sudo`, and nothing needs a person once they are set up.
+The macOS VMs on main-mac are made with VMPal. The scripts drive them from Linux or from a Mac. Every experiment and round trip in [WRITE-DESIGN.md](../docs/WRITE-DESIGN.md#verification) can run in them. They can be reset, the harness account has passwordless `sudo`, and nothing needs a person once they are set up.
 
 | VM | macOS | CPUs, memory, disk | Folder on main-mac |
 |---|---|---|---|
 | `russet-macos27` | 27.2.1 (26B131) | 4, 8 GiB, 100 GB limit | `/Volumes/ExtendedStorage/VMPal/russet-macos27.vmpal` |
 | `russet-macos26` | 26.6.2 (25G83) | 4, 8 GiB, 100 GB limit | `/Volumes/ExtendedStorage/VMPal/russet-macos26.vmpal` |
+| `russet-macos15` | 15.6.1 (24G90) | 4, 8 GiB, 50 GB limit | `/Volumes/ExtendedStorage/VMPal/russet-macos15.vmpal` |
 
 Each has an administrator account `russet` with passwordless `sudo`, SSH on, Spotlight off on every volume and on volumes attached later, automatic updates off, no sleep, and the Command Line Tools (for `python3`). Its display is fixed at 1280×800 at 1x, it shares no folder of the Mac's, and it has one snapshot, `clean`, taken shut down after setup. VMPal keeps the account's password; nothing in the harness needs it.
 
-Apple's licence allows two macOS guests running at once on one Mac. `mac.sh start` refuses when two other macOS VMs are running, and the scripts start a VM only for the work at hand and shut it down afterwards.
+Apple's licence allows two macOS guests running at once on one Mac. `mac.sh start` serializes the check and startup on main-mac and refuses when two other macOS guests are already active. The scripts start a VM for each run and shut it down afterwards.
 
 ## Using it
 
@@ -23,11 +24,11 @@ This runs one image through `russet-macos27` and then `russet-macos26`. For each
 
 ```sh
 cargo build --release -p russet -p russet-roundtrip
-target/release/roundtrip run [--rounds 200] [--release 27|26]... [--step A] [--plant]
+target/release/roundtrip run [--rounds 200] [--release 27|26|15]... [--step A] [--plant]
 target/release/roundtrip replay target/roundtrip/<seed>/results.jsonl <line>
 ```
 
-`roundtrip run` is the round trip of the verification note, section 2, in a loop, and the gate each write-design step passes through. It holds the harness lock for the whole run, taking it through `locked.sh` itself, and runs the releases it is given in parallel, one VM each (both by default). Each round trip goes:
+`roundtrip run` is the round trip of the verification note, section 2, in a loop, and the gate each write-design step passes through. It takes the harness locks through `locked.sh` for the whole run and runs the selected releases in parallel. The defaults are macOS 27 and 26. Use `--release 15` for Sequoia. Each round trip goes:
 
 1. **On Linux.** Take the image the last round left, or a template from `fixtures/out/` (`plain-ci`, `plain-cs` and `gpt` in turn). Generate a seeded sequence of `russet_model` operations under the step's rules and hand it to the `Writer`. `NoopWriter` applies nothing until russet writes, so the model is unchanged. Run the full checker, and write the expected manifest from the model.
 2. **To the VM.** Push the image with `vm.sh push`, with a second seeded sequence for macOS, generated at step D, since macOS has no step's limits.
@@ -114,7 +115,7 @@ For example, `harness/roundtrip.sh fixtures/out/plain-cs.img.gz fixtures/out/pla
 
 ### One run at a time on each target
 
-Every run reverts the VMs it uses, or empties the host's run folder, so two runs on one target break each other. Each target therefore has its own lock: an `flock` on `~/.russet-harness-<target>.lock` on spider (`russet-macos26`, `russet-macos27`, `host-main-mac`). It is taken directly on spider, and through an SSH session to spider from any other host, so runs from spider, main-mac and jmbp all queue on the same locks. A run takes the locks of the targets it uses, in a fixed order, so two runs never wait on each other in a cycle, and runs on different targets go on side by side:
+Every run reverts the VMs it uses or empties the host's run folder. Each target has its own `flock` on `~/.russet-harness-<target>.lock` on spider (`russet-macos26`, `russet-macos27`, `russet-macos15`, `host-main-mac`). Runs on other hosts take the same locks over SSH. Locks are taken in a fixed order. A run on `russet-macos15` also reserves the two other guest locks for its duration. This lets a gate run using both guests finish before the Sequoia run starts and keeps older copies of the harness from starting another guest during it.
 
 - `vm.sh` takes its target's lock for one call, unless the script running it holds it already.
 - `roundtrip`, `roundtrip.sh`, `census.sh` and `damage.sh` take the locks of the targets they are given, for their whole run.
@@ -209,10 +210,21 @@ vmpal set russet-macos26 --display 1280x800@1x --unshare Downloads
 
 The install takes about 10 minutes. macOS 26 then sets its account up in Setup Assistant, in the VM's window (VMPal's `vmpal ui` or MCP tools can drive it): language English, country Canada, set up as new, the default languages, no accessibility features, then the account, full name and account name `russet`, with a generated password of 20 letters and digits and the Apple Account reset box cleared; sign in later, skip, agree to the licence, adult, no Location Services, the default time zone, no analytics, Screen Time later, no FileVault, the default look, and updates only downloaded. Give VMPal the password with `vmpal set russet-macos26 --user russet --account-password-file <file>`. VMPal Tools do not install themselves in an account made by hand: open My Shared Files › VMPal Tools › Install VMPal Tools in the guest's Finder, and deny the Accessibility request that follows (the harness does not use the screen). About 5 minutes in all.
 
-Then, for either VM:
+For `russet-macos15`, check the available space on ExtendedStorage first. Use Apple's 15.6.1 restore image and the same Setup Assistant and VMPal Tools steps as macOS 26. Hold all three VM locks during installation and setup, including the first boot.
 
 ```sh
-vm=russet-macos27  # or russet-macos26
+cd /Volumes/ExtendedStorage/development/installers
+curl -fC - -O https://updates.cdn-apple.com/2025SummerFCS/fullrestores/093-10809/CFD6DD38-DAF0-40DA-854F-31AAD1294C6F/UniversalMac_15.6.1_24G90_Restore.ipsw
+printf '%s  %s\n' 3d87686b691ac765eb6a6b3082b2334e2af9710096a00432dd519af89ff2ea78 UniversalMac_15.6.1_24G90_Restore.ipsw | shasum -a 256 -c -
+vmpal create --file UniversalMac_15.6.1_24G90_Restore.ipsw --name russet-macos15 --cpus 4 --memory 8 --disk 50 \
+  --location /Volumes/ExtendedStorage/VMPal
+vmpal set russet-macos15 --display 1280x800@1x --unshare Downloads
+```
+
+Then, for each VM:
+
+```sh
+vm=russet-macos27  # or russet-macos26 or russet-macos15
 # The harness keys of main-mac and spider.
 vmpal exec "$vm" -- /bin/sh -c 'mkdir -p ~/.ssh && chmod 700 ~/.ssh && printf "%s\n" "$0" "$1" > ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys' \
   "$(cat ~/.ssh/russet-harness.pub)" "$(ssh user@spider cat .ssh/russet-harness.pub)"

@@ -10,9 +10,9 @@
 #   vm.sh pull <vm> <guest path> [<dir>]   copy a file or folder out of the guest into <dir> (default .)
 #   vm.sh run <vm> <command...>            run a command in the guest as russet, over SSH
 #
-# The VMs are russet-macos27 and russet-macos26. The target host:main-mac runs the same verbs
-# on main-mac itself, as the user that logs in there and without root, in a run folder that
-# start and revert make afresh and stop deletes; see README.md, "main-mac as a host".
+# The VMs are russet-macos27, russet-macos26 and russet-macos15. The target host:main-mac
+# runs the same verbs on main-mac itself, as the user that logs in there and without root,
+# in a run folder that start and revert make afresh and stop deletes. See README.md.
 # Lifecycle verbs go through mac.sh on main-mac;
 # everything else is SSH to the guest, with mac.sh as the ProxyCommand. Both authenticate with
 # the key ~/.ssh/russet-harness. Each call takes the harness lock (lock.sh) unless the

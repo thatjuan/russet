@@ -10,7 +10,7 @@ pub struct Vm {
 }
 
 impl Vm {
-    /// Where macOS `release` (27 or 26) runs: `target` when given, such as
+    /// Where a macOS release runs: `target` when given, such as
     /// `host:main-mac`, else the VM `russet-macos<release>`.
     pub fn of_release(root: &Path, release: &str, target: Option<&str>) -> Vm {
         Vm {
