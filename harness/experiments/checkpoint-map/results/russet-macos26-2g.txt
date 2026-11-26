@@ -1,0 +1,408 @@
+    0.00s before     phase=start   xid=135 
+    0.43s w-136      phase=delete  xid=136 {"previous": 135}
+    0.60s w-137      phase=delete  xid=137 {"previous": 136}
+    0.76s w-138      phase=delete  xid=138 {"previous": 137}
+    0.90s w-139      phase=delete  xid=139 {"previous": 138}
+    1.08s w-140      phase=delete  xid=140 {"previous": 139}
+    1.23s w-141      phase=delete  xid=141 {"previous": 140}
+    1.40s w-142      phase=delete  xid=142 {"previous": 141}
+    1.53s w-143      phase=delete  xid=143 {"previous": 142}
+    1.79s w-144      phase=delete  xid=144 {"previous": 143}
+    1.90s w-145      phase=delete  xid=145 {"previous": 144}
+    2.05s w-146      phase=delete  xid=146 {"previous": 145}
+    2.25s w-147      phase=delete  xid=147 {"previous": 146}
+    2.39s w-148      phase=delete  xid=148 {"previous": 147}
+    2.57s w-149      phase=delete  xid=149 {"previous": 148}
+    2.75s w-150      phase=delete  xid=150 {"previous": 149}
+    2.92s w-151      phase=delete  xid=151 {"previous": 150}
+    3.09s w-152      phase=delete  xid=152 {"previous": 151}
+    3.30s w-153      phase=delete  xid=153 {"previous": 152}
+    3.46s w-154      phase=delete  xid=154 {"previous": 153}
+    3.60s w-155      phase=delete  xid=155 {"previous": 154}
+    3.77s w-156      phase=delete  xid=156 {"previous": 155}
+    3.99s w-157      phase=delete  xid=157 {"previous": 156}
+    4.19s w-158      phase=delete  xid=158 {"previous": 157}
+    4.38s w-159      phase=delete  xid=159 {"previous": 158}
+    4.59s w-160      phase=delete  xid=160 {"previous": 159}
+    4.75s w-161      phase=delete  xid=161 {"previous": 160}
+    4.92s w-162      phase=delete  xid=162 {"previous": 161}
+    5.08s w-163      phase=delete  xid=163 {"previous": 162}
+    5.23s w-164      phase=delete  xid=164 {"previous": 163}
+    5.38s w-165      phase=delete  xid=165 {"previous": 164}
+    5.58s w-166      phase=delete  xid=166 {"previous": 165}
+    5.79s w-167      phase=delete  xid=167 {"previous": 166}
+    6.00s w-168      phase=delete  xid=168 {"previous": 167}
+    6.19s w-169      phase=delete  xid=169 {"previous": 168}
+    6.39s w-170      phase=delete  xid=170 {"previous": 169}
+    6.57s w-171      phase=delete  xid=171 {"previous": 170}
+    6.78s w-172      phase=delete  xid=172 {"previous": 171}
+    7.00s w-173      phase=delete  xid=173 {"previous": 172}
+    7.16s w-174      phase=delete  xid=174 {"previous": 173}
+    7.36s w-175      phase=delete  xid=175 {"previous": 174}
+    7.59s w-176      phase=delete  xid=176 {"previous": 175}
+    7.74s w-177      phase=delete  xid=177 {"previous": 176}
+    7.96s w-178      phase=delete  xid=178 {"previous": 177}
+    8.16s w-179      phase=delete  xid=179 {"previous": 178}
+    8.36s w-180      phase=delete  xid=180 {"previous": 179}
+    8.56s w-181      phase=delete  xid=181 {"previous": 180}
+    8.73s w-182      phase=delete  xid=182 {"previous": 181}
+    8.97s w-183      phase=delete  xid=183 {"previous": 182}
+    9.16s w-184      phase=delete  xid=184 {"previous": 183}
+    9.35s w-185      phase=delete  xid=185 {"previous": 184}
+    9.52s w-186      phase=delete  xid=186 {"previous": 185}
+    9.72s w-187      phase=delete  xid=187 {"previous": 186}
+    9.96s w-188      phase=delete  xid=188 {"previous": 187}
+   10.14s w-189      phase=delete  xid=189 {"previous": 188}
+   10.40s w-190      phase=delete  xid=190 {"previous": 189}
+   10.56s w-191      phase=delete  xid=191 {"previous": 190}
+   10.80s w-192      phase=delete  xid=192 {"previous": 191}
+   11.00s w-193      phase=delete  xid=193 {"previous": 192}
+   11.19s w-194      phase=delete  xid=194 {"previous": 193}
+   11.37s w-195      phase=delete  xid=195 {"previous": 194}
+   11.57s w-196      phase=delete  xid=196 {"previous": 195}
+   11.77s w-197      phase=delete  xid=197 {"previous": 196}
+   11.99s w-198      phase=delete  xid=198 {"previous": 197}
+   12.23s w-199      phase=delete  xid=199 {"previous": 198}
+   12.40s w-200      phase=delete  xid=200 {"previous": 199}
+   12.60s w-201      phase=delete  xid=201 {"previous": 200}
+   12.84s w-202      phase=sync    xid=202 {"previous": 201}
+   13.10s w-203      phase=sync    xid=203 {"previous": 202}
+   13.14s deleted    phase=sync    xid=204 {"seconds": 13.135}
+   13.14s w-204      phase=idle    xid=204 {"previous": 203}
+   43.33s w-205      phase=ticks   xid=205 {"previous": 204}
+   43.47s w-206      phase=ticks   xid=206 {"previous": 205}
+   43.62s w-207      phase=ticks   xid=207 {"previous": 206}
+   43.77s w-208      phase=ticks   xid=208 {"previous": 207}
+   43.90s w-209      phase=ticks   xid=209 {"previous": 208}
+   44.09s w-210      phase=ticks   xid=210 {"previous": 209}
+   44.24s w-211      phase=ticks   xid=211 {"previous": 210}
+   44.39s w-212      phase=ticks   xid=212 {"previous": 211}
+   44.55s w-213      phase=ticks   xid=213 {"previous": 212}
+   44.68s w-214      phase=ticks   xid=214 {"previous": 213}
+   44.85s w-215      phase=ticks   xid=215 {"previous": 214}
+   45.00s w-216      phase=ticks   xid=216 {"previous": 215}
+   45.14s w-217      phase=ticks   xid=217 {"previous": 216}
+   45.29s w-218      phase=ticks   xid=218 {"previous": 217}
+   45.43s w-219      phase=ticks   xid=219 {"previous": 218}
+   45.58s w-220      phase=ticks   xid=220 {"previous": 219}
+   45.73s w-221      phase=ticks   xid=221 {"previous": 220}
+   45.87s w-222      phase=ticks   xid=222 {"previous": 221}
+   46.01s w-223      phase=ticks   xid=223 {"previous": 222}
+   46.15s w-224      phase=ticks   xid=224 {"previous": 223}
+   46.30s w-225      phase=ticks   xid=225 {"previous": 224}
+   46.45s w-226      phase=ticks   xid=226 {"previous": 225}
+   46.59s w-227      phase=ticks   xid=227 {"previous": 226}
+   46.74s w-228      phase=ticks   xid=228 {"previous": 227}
+   46.88s w-229      phase=ticks   xid=229 {"previous": 228}
+   47.00s w-230      phase=ticks   xid=230 {"previous": 229}
+   47.18s w-231      phase=ticks   xid=231 {"previous": 230}
+   47.34s w-232      phase=ticks   xid=232 {"previous": 231}
+   47.48s w-233      phase=ticks   xid=233 {"previous": 232}
+   47.63s w-234      phase=ticks   xid=234 {"previous": 233}
+   47.77s w-235      phase=ticks   xid=235 {"previous": 234}
+   47.91s w-236      phase=ticks   xid=236 {"previous": 235}
+   48.10s w-237      phase=ticks   xid=237 {"previous": 236}
+   48.23s w-238      phase=ticks   xid=238 {"previous": 237}
+   48.36s w-239      phase=ticks   xid=239 {"previous": 238}
+   48.50s w-240      phase=ticks   xid=240 {"previous": 239}
+   48.63s w-241      phase=ticks   xid=241 {"previous": 240}
+   48.74s w-242      phase=ticks   xid=242 {"previous": 241}
+   48.89s w-243      phase=ticks   xid=243 {"previous": 242}
+   49.02s w-244      phase=unmount xid=244 {"previous": 243}
+   49.25s w-245      phase=unmount xid=245 {"previous": 244}
+   49.45s w-246      phase=unmount xid=246 {"previous": 245}
+   50.06s unmounted  phase=unmount xid=246 
+
+rings: {'desc_base': 1, 'desc_blocks': 24, 'data_base': 25, 'data_blocks': 1964}
+
+xid 135 : desc {'desc_index': 4, 'desc_len': 2, 'desc_next': 6} data {'data_index': 1302, 'data_len': 35, 'data_next': 1337}; map blocks [4] [{'count': 35, 'flags': 1}]; 35 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 5258 entries, 8417 blocks, 32/231 nodes; findings 0; notes []; fsck exit 0
+
+xid 136 : desc {'desc_index': 6, 'desc_len': 2, 'desc_next': 8} data {'data_index': 1337, 'data_len': 40, 'data_next': 1377}; map blocks [6] [{'count': 40, 'flags': 1}]; 40 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 6286 entries, 9507 blocks, 37/231 nodes; findings 0; notes []; fsck exit 0
+  incomplete checkpoints in the ring: [{'xid': 125, 'problems': ['desc[8] is not a map of xid 125 (checksum true, type 0x4000000c, xid 137)', 'no map block with CHECKPOINT_MAP_LAST']}]
+
+xid 137 : desc {'desc_index': 8, 'desc_len': 2, 'desc_next': 10} data {'data_index': 1377, 'data_len': 41, 'data_next': 1418}; map blocks [8] [{'count': 41, 'flags': 1}]; 41 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 6555 entries, 9741 blocks, 38/231 nodes; findings 0; notes []; fsck exit 0
+  incomplete checkpoints in the ring: [{'xid': 126, 'problems': ['desc[10] is not a map of xid 126 (checksum true, type 0x4000000c, xid 138)', 'no map block with CHECKPOINT_MAP_LAST']}]
+
+xid 138 : desc {'desc_index': 10, 'desc_len': 2, 'desc_next': 12} data {'data_index': 1418, 'data_len': 44, 'data_next': 1462}; map blocks [10] [{'count': 44, 'flags': 1}]; 44 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 6909 entries, 10051 blocks, 41/231 nodes; findings 0; notes []; fsck exit 0
+  incomplete checkpoints in the ring: [{'xid': 127, 'problems': ['desc[12] is not a map of xid 127 (checksum true, type 0x4000000c, xid 139)', 'no map block with CHECKPOINT_MAP_LAST']}]
+
+xid 139 : desc {'desc_index': 12, 'desc_len': 2, 'desc_next': 14} data {'data_index': 1462, 'data_len': 46, 'data_next': 1508}; map blocks [12] [{'count': 46, 'flags': 1}]; 46 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 7229 entries, 10331 blocks, 43/231 nodes; findings 0; notes []; fsck exit 0
+  incomplete checkpoints in the ring: [{'xid': 128, 'problems': ['desc[14] is not a map of xid 128 (checksum true, type 0x4000000c, xid 140)', 'no map block with CHECKPOINT_MAP_LAST']}]
+
+xid 140 : desc {'desc_index': 14, 'desc_len': 2, 'desc_next': 16} data {'data_index': 1508, 'data_len': 47, 'data_next': 1555}; map blocks [14] [{'count': 47, 'flags': 1}]; 47 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 7522 entries, 10622 blocks, 44/231 nodes; findings 0; notes []; fsck exit 0
+  incomplete checkpoints in the ring: [{'xid': 129, 'problems': ['desc[16] is not a map of xid 129 (checksum true, type 0x4000000c, xid 141)', 'no map block with CHECKPOINT_MAP_LAST']}]
+
+xid 141 : desc {'desc_index': 16, 'desc_len': 2, 'desc_next': 18} data {'data_index': 1555, 'data_len': 49, 'data_next': 1604}; map blocks [16] [{'count': 49, 'flags': 1}]; 49 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 7835 entries, 10868 blocks, 46/231 nodes; findings 0; notes []; fsck exit 0
+  incomplete checkpoints in the ring: [{'xid': 130, 'problems': ['desc[18] is not a map of xid 130 (checksum true, type 0x4000000c, xid 142)', 'no map block with CHECKPOINT_MAP_LAST']}]
+
+xid 142 : desc {'desc_index': 18, 'desc_len': 2, 'desc_next': 20} data {'data_index': 1604, 'data_len': 50, 'data_next': 1654}; map blocks [18] [{'count': 50, 'flags': 1}]; 50 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 8295 entries, 11386 blocks, 47/231 nodes; findings 0; notes []; fsck exit 0
+  incomplete checkpoints in the ring: [{'xid': 131, 'problems': ['desc[20] is not a map of xid 131 (checksum true, type 0x4000000c, xid 143)', 'no map block with CHECKPOINT_MAP_LAST']}]
+
+xid 143 : desc {'desc_index': 20, 'desc_len': 2, 'desc_next': 22} data {'data_index': 1654, 'data_len': 52, 'data_next': 1706}; map blocks [20] [{'count': 52, 'flags': 1}]; 52 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 8593 entries, 11703 blocks, 49/231 nodes; findings 0; notes []; fsck exit 0
+  incomplete checkpoints in the ring: [{'xid': 132, 'problems': ['desc[22] is not a map of xid 132 (checksum true, type 0x4000000c, xid 144)', 'no map block with CHECKPOINT_MAP_LAST']}]
+
+xid 144 : desc {'desc_index': 22, 'desc_len': 2, 'desc_next': 0} data {'data_index': 1706, 'data_len': 54, 'data_next': 1760}; map blocks [22] [{'count': 54, 'flags': 1}]; 54 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 8952 entries, 12016 blocks, 51/231 nodes; findings 0; notes []; fsck exit 0
+  incomplete checkpoints in the ring: [{'xid': 133, 'problems': ['desc[0] is not a map of xid 133 (checksum true, type 0x4000000c, xid 145)', 'no map block with CHECKPOINT_MAP_LAST']}]
+
+xid 145 : desc {'desc_index': 0, 'desc_len': 2, 'desc_next': 2} data {'data_index': 1760, 'data_len': 56, 'data_next': 1816}; map blocks [0] [{'count': 56, 'flags': 1}]; 56 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 9284 entries, 12334 blocks, 53/231 nodes; findings 0; notes []; fsck exit 0
+  incomplete checkpoints in the ring: [{'xid': 134, 'problems': ['desc[2] is not a map of xid 134 (checksum true, type 0x4000000c, xid 146)', 'no map block with CHECKPOINT_MAP_LAST']}]
+
+xid 146 : desc {'desc_index': 2, 'desc_len': 2, 'desc_next': 4} data {'data_index': 1816, 'data_len': 58, 'data_next': 1874}; map blocks [2] [{'count': 58, 'flags': 1}]; 58 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 9589 entries, 12609 blocks, 55/231 nodes; findings 0; notes []; fsck exit 0
+  incomplete checkpoints in the ring: [{'xid': 135, 'problems': ['desc[4] is not a map of xid 135 (checksum true, type 0x4000000c, xid 147)', 'no map block with CHECKPOINT_MAP_LAST']}]
+
+xid 147 : desc {'desc_index': 4, 'desc_len': 2, 'desc_next': 6} data {'data_index': 1874, 'data_len': 59, 'data_next': 1933}; map blocks [4] [{'count': 59, 'flags': 1}]; 59 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 9918 entries, 12906 blocks, 56/231 nodes; findings 0; notes []; fsck exit 0
+  incomplete checkpoints in the ring: [{'xid': 136, 'problems': ['desc[6] is not a map of xid 136 (checksum true, type 0x4000000c, xid 148)', 'no map block with CHECKPOINT_MAP_LAST']}]
+
+xid 148 : desc {'desc_index': 6, 'desc_len': 2, 'desc_next': 8} data {'data_index': 1933, 'data_len': 61, 'data_next': 30}; map blocks [6] [{'count': 61, 'flags': 1}]; 61 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 10266 entries, 13227 blocks, 58/231 nodes; findings 0; notes []; fsck exit 0
+  incomplete checkpoints in the ring: [{'xid': 137, 'problems': ['desc[8] is not a map of xid 137 (checksum true, type 0x4000000c, xid 149)', 'no map block with CHECKPOINT_MAP_LAST']}]
+
+xid 149 : desc {'desc_index': 8, 'desc_len': 2, 'desc_next': 10} data {'data_index': 30, 'data_len': 64, 'data_next': 94}; map blocks [8] [{'count': 64, 'flags': 1}]; 64 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 10667 entries, 13585 blocks, 61/231 nodes; findings 0; notes []; fsck exit 0
+  incomplete checkpoints in the ring: [{'xid': 138, 'problems': ['desc[10] is not a map of xid 138 (checksum true, type 0x4000000c, xid 150)', 'no map block with CHECKPOINT_MAP_LAST']}]
+
+xid 150 : desc {'desc_index': 10, 'desc_len': 2, 'desc_next': 12} data {'data_index': 94, 'data_len': 65, 'data_next': 159}; map blocks [10] [{'count': 65, 'flags': 1}]; 65 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 11021 entries, 13924 blocks, 62/231 nodes; findings 0; notes []; fsck exit 0
+  incomplete checkpoints in the ring: [{'xid': 139, 'problems': ['desc[12] is not a map of xid 139 (checksum true, type 0x4000000c, xid 151)', 'no map block with CHECKPOINT_MAP_LAST']}]
+
+xid 151 : desc {'desc_index': 12, 'desc_len': 2, 'desc_next': 14} data {'data_index': 159, 'data_len': 67, 'data_next': 226}; map blocks [12] [{'count': 67, 'flags': 1}]; 67 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 11311 entries, 14213 blocks, 64/231 nodes; findings 0; notes []; fsck exit 0
+  incomplete checkpoints in the ring: [{'xid': 140, 'problems': ['desc[14] is not a map of xid 140 (checksum true, type 0x4000000c, xid 152)', 'no map block with CHECKPOINT_MAP_LAST']}]
+
+xid 152 : desc {'desc_index': 14, 'desc_len': 2, 'desc_next': 16} data {'data_index': 226, 'data_len': 69, 'data_next': 295}; map blocks [14] [{'count': 69, 'flags': 1}]; 69 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 11663 entries, 14518 blocks, 66/231 nodes; findings 0; notes []; fsck exit 0
+  incomplete checkpoints in the ring: [{'xid': 141, 'problems': ['desc[16] is not a map of xid 141 (checksum true, type 0x4000000c, xid 153)', 'no map block with CHECKPOINT_MAP_LAST']}]
+
+xid 153 : desc {'desc_index': 16, 'desc_len': 2, 'desc_next': 18} data {'data_index': 295, 'data_len': 71, 'data_next': 366}; map blocks [16] [{'count': 71, 'flags': 1}]; 71 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 11964 entries, 14787 blocks, 68/231 nodes; findings 0; notes []; fsck exit 0
+  incomplete checkpoints in the ring: [{'xid': 142, 'problems': ['desc[18] is not a map of xid 142 (checksum true, type 0x4000000c, xid 154)', 'no map block with CHECKPOINT_MAP_LAST']}]
+
+xid 154 : desc {'desc_index': 18, 'desc_len': 2, 'desc_next': 20} data {'data_index': 366, 'data_len': 73, 'data_next': 439}; map blocks [18] [{'count': 73, 'flags': 1}]; 73 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 12278 entries, 15081 blocks, 70/231 nodes; findings 0; notes []; fsck exit 0
+  incomplete checkpoints in the ring: [{'xid': 143, 'problems': ['desc[20] is not a map of xid 143 (checksum true, type 0x4000000c, xid 155)', 'no map block with CHECKPOINT_MAP_LAST']}]
+
+xid 155 : desc {'desc_index': 20, 'desc_len': 2, 'desc_next': 22} data {'data_index': 439, 'data_len': 75, 'data_next': 514}; map blocks [20] [{'count': 75, 'flags': 1}]; 75 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 12585 entries, 15351 blocks, 72/231 nodes; findings 0; notes []; fsck exit 0
+  incomplete checkpoints in the ring: [{'xid': 144, 'problems': ['desc[22] is not a map of xid 144 (checksum true, type 0x4000000c, xid 156)', 'no map block with CHECKPOINT_MAP_LAST']}]
+
+xid 156 : desc {'desc_index': 22, 'desc_len': 2, 'desc_next': 0} data {'data_index': 514, 'data_len': 76, 'data_next': 590}; map blocks [22] [{'count': 76, 'flags': 1}]; 76 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 12923 entries, 15638 blocks, 73/231 nodes; findings 0; notes []; fsck exit 0
+  incomplete checkpoints in the ring: [{'xid': 145, 'problems': ['desc[0] is not a map of xid 145 (checksum true, type 0x4000000c, xid 157)', 'no map block with CHECKPOINT_MAP_LAST']}]
+
+xid 157 : desc {'desc_index': 0, 'desc_len': 2, 'desc_next': 2} data {'data_index': 590, 'data_len': 79, 'data_next': 669}; map blocks [0] [{'count': 79, 'flags': 1}]; 79 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 13242 entries, 15899 blocks, 76/231 nodes; findings 0; notes []; fsck exit 0
+  incomplete checkpoints in the ring: [{'xid': 146, 'problems': ['desc[2] is not a map of xid 146 (checksum true, type 0x4000000c, xid 158)', 'no map block with CHECKPOINT_MAP_LAST']}]
+
+xid 158 : desc {'desc_index': 2, 'desc_len': 2, 'desc_next': 4} data {'data_index': 669, 'data_len': 79, 'data_next': 748}; map blocks [2] [{'count': 79, 'flags': 1}]; 79 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 13531 entries, 16191 blocks, 76/231 nodes; findings 0; notes []; fsck exit 0
+  incomplete checkpoints in the ring: [{'xid': 147, 'problems': ['desc[4] is not a map of xid 147 (checksum true, type 0x4000000c, xid 159)', 'no map block with CHECKPOINT_MAP_LAST']}]
+
+xid 159 : desc {'desc_index': 4, 'desc_len': 2, 'desc_next': 6} data {'data_index': 748, 'data_len': 46, 'data_next': 794}; map blocks [4] [{'count': 46, 'flags': 1}]; 46 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 7289 entries, 8352 blocks, 43/231 nodes; findings 0; notes []; fsck exit 0
+  incomplete checkpoints in the ring: [{'xid': 148, 'problems': ['desc[6] is not a map of xid 148 (checksum true, type 0x4000000c, xid 160)', 'no map block with CHECKPOINT_MAP_LAST']}]
+
+xid 160 : desc {'desc_index': 6, 'desc_len': 2, 'desc_next': 8} data {'data_index': 794, 'data_len': 50, 'data_next': 844}; map blocks [6] [{'count': 50, 'flags': 1}]; 50 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 7810 entries, 8920 blocks, 47/231 nodes; findings 0; notes []; fsck exit 0
+  incomplete checkpoints in the ring: [{'xid': 149, 'problems': ['desc[8] is not a map of xid 149 (checksum true, type 0x4000000c, xid 161)', 'no map block with CHECKPOINT_MAP_LAST']}]
+
+xid 161 : desc {'desc_index': 8, 'desc_len': 2, 'desc_next': 10} data {'data_index': 844, 'data_len': 53, 'data_next': 897}; map blocks [8] [{'count': 53, 'flags': 1}]; 53 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 8303 entries, 9457 blocks, 50/231 nodes; findings 0; notes []; fsck exit 0
+  incomplete checkpoints in the ring: [{'xid': 150, 'problems': ['desc[10] is not a map of xid 150 (checksum true, type 0x4000000c, xid 162)', 'no map block with CHECKPOINT_MAP_LAST']}]
+
+xid 162 : desc {'desc_index': 10, 'desc_len': 2, 'desc_next': 12} data {'data_index': 897, 'data_len': 57, 'data_next': 954}; map blocks [10] [{'count': 57, 'flags': 1}]; 57 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 8829 entries, 10039 blocks, 54/231 nodes; findings 0; notes []; fsck exit 0
+  incomplete checkpoints in the ring: [{'xid': 151, 'problems': ['desc[12] is not a map of xid 151 (checksum true, type 0x4000000c, xid 163)', 'no map block with CHECKPOINT_MAP_LAST']}]
+
+xid 163 : desc {'desc_index': 12, 'desc_len': 2, 'desc_next': 14} data {'data_index': 954, 'data_len': 59, 'data_next': 1013}; map blocks [12] [{'count': 59, 'flags': 1}]; 59 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 9282 entries, 10568 blocks, 56/231 nodes; findings 0; notes []; fsck exit 0
+  incomplete checkpoints in the ring: [{'xid': 152, 'problems': ['desc[14] is not a map of xid 152 (checksum true, type 0x4000000c, xid 164)', 'no map block with CHECKPOINT_MAP_LAST']}]
+
+xid 164 : desc {'desc_index': 14, 'desc_len': 2, 'desc_next': 16} data {'data_index': 1013, 'data_len': 64, 'data_next': 1077}; map blocks [14] [{'count': 64, 'flags': 1}]; 64 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 9824 entries, 11130 blocks, 61/231 nodes; findings 0; notes []; fsck exit 0
+  incomplete checkpoints in the ring: [{'xid': 153, 'problems': ['desc[16] is not a map of xid 153 (checksum true, type 0x4000000c, xid 165)', 'no map block with CHECKPOINT_MAP_LAST']}]
+
+xid 165 : desc {'desc_index': 16, 'desc_len': 2, 'desc_next': 18} data {'data_index': 1077, 'data_len': 66, 'data_next': 1143}; map blocks [16] [{'count': 66, 'flags': 1}]; 66 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 10275 entries, 11660 blocks, 63/231 nodes; findings 0; notes []; fsck exit 0
+  incomplete checkpoints in the ring: [{'xid': 154, 'problems': ['desc[18] is not a map of xid 154 (checksum true, type 0x4000000c, xid 166)', 'no map block with CHECKPOINT_MAP_LAST']}]
+
+xid 166 : desc {'desc_index': 18, 'desc_len': 2, 'desc_next': 20} data {'data_index': 1143, 'data_len': 70, 'data_next': 1213}; map blocks [18] [{'count': 70, 'flags': 1}]; 70 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 10743 entries, 12229 blocks, 67/231 nodes; findings 0; notes []; fsck exit 0
+  incomplete checkpoints in the ring: [{'xid': 155, 'problems': ['desc[20] is not a map of xid 155 (checksum true, type 0x4000000c, xid 167)', 'no map block with CHECKPOINT_MAP_LAST']}]
+
+xid 167 : desc {'desc_index': 20, 'desc_len': 2, 'desc_next': 22} data {'data_index': 1213, 'data_len': 73, 'data_next': 1286}; map blocks [20] [{'count': 73, 'flags': 1}]; 73 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 11233 entries, 12811 blocks, 70/231 nodes; findings 0; notes []; fsck exit 0
+  incomplete checkpoints in the ring: [{'xid': 156, 'problems': ['desc[22] is not a map of xid 156 (checksum true, type 0x4000000c, xid 168)', 'no map block with CHECKPOINT_MAP_LAST']}]
+
+xid 168 : desc {'desc_index': 22, 'desc_len': 2, 'desc_next': 0} data {'data_index': 1286, 'data_len': 77, 'data_next': 1363}; map blocks [22] [{'count': 77, 'flags': 1}]; 77 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 11845 entries, 13460 blocks, 74/231 nodes; findings 0; notes []; fsck exit 0
+  incomplete checkpoints in the ring: [{'xid': 157, 'problems': ['desc[0] is not a map of xid 157 (checksum true, type 0x4000000c, xid 169)', 'no map block with CHECKPOINT_MAP_LAST']}]
+
+xid 169 : desc {'desc_index': 0, 'desc_len': 2, 'desc_next': 2} data {'data_index': 1363, 'data_len': 80, 'data_next': 1443}; map blocks [0] [{'count': 80, 'flags': 1}]; 80 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 12445 entries, 14085 blocks, 77/231 nodes; findings 0; notes []; fsck exit 0
+  incomplete checkpoints in the ring: [{'xid': 158, 'problems': ['desc[2] is not a map of xid 158 (checksum true, type 0x4000000c, xid 170)', 'no map block with CHECKPOINT_MAP_LAST']}]
+
+xid 170 : desc {'desc_index': 2, 'desc_len': 2, 'desc_next': 4} data {'data_index': 1443, 'data_len': 83, 'data_next': 1526}; map blocks [2] [{'count': 83, 'flags': 1}]; 83 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 12985 entries, 14647 blocks, 80/231 nodes; findings 0; notes []; fsck exit 0
+  incomplete checkpoints in the ring: [{'xid': 159, 'problems': ['desc[4] is not a map of xid 159 (checksum true, type 0x4000000c, xid 171)', 'no map block with CHECKPOINT_MAP_LAST']}]
+
+xid 171 : desc {'desc_index': 4, 'desc_len': 2, 'desc_next': 6} data {'data_index': 1526, 'data_len': 86, 'data_next': 1612}; map blocks [4] [{'count': 86, 'flags': 1}]; 86 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 13543 entries, 15235 blocks, 83/231 nodes; findings 0; notes []; fsck exit 0
+  incomplete checkpoints in the ring: [{'xid': 160, 'problems': ['desc[6] is not a map of xid 160 (checksum true, type 0x4000000c, xid 172)', 'no map block with CHECKPOINT_MAP_LAST']}]
+
+xid 172 : desc {'desc_index': 6, 'desc_len': 2, 'desc_next': 8} data {'data_index': 1612, 'data_len': 89, 'data_next': 1701}; map blocks [6] [{'count': 89, 'flags': 1}]; 89 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 14088 entries, 15799 blocks, 86/231 nodes; findings 0; notes []; fsck exit 0
+  incomplete checkpoints in the ring: [{'xid': 161, 'problems': ['desc[8] is not a map of xid 161 (checksum true, type 0x4000000c, xid 173)', 'no map block with CHECKPOINT_MAP_LAST']}]
+
+xid 173 : desc {'desc_index': 8, 'desc_len': 2, 'desc_next': 10} data {'data_index': 1701, 'data_len': 92, 'data_next': 1793}; map blocks [8] [{'count': 92, 'flags': 1}]; 92 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 14685 entries, 16402 blocks, 89/231 nodes; findings 0; notes []; fsck exit 0
+  incomplete checkpoints in the ring: [{'xid': 162, 'problems': ['desc[10] is not a map of xid 162 (checksum true, type 0x4000000c, xid 174)', 'no map block with CHECKPOINT_MAP_LAST']}]
+
+xid 174 : desc {'desc_index': 10, 'desc_len': 2, 'desc_next': 12} data {'data_index': 1793, 'data_len': 51, 'data_next': 1844}; map blocks [10] [{'count': 51, 'flags': 1}]; 51 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 7412 entries, 8066 blocks, 48/231 nodes; findings 0; notes []; fsck exit 0
+  incomplete checkpoints in the ring: [{'xid': 163, 'problems': ['desc[12] is not a map of xid 163 (checksum true, type 0x4000000c, xid 175)', 'no map block with CHECKPOINT_MAP_LAST']}]
+
+xid 175 : desc {'desc_index': 12, 'desc_len': 2, 'desc_next': 14} data {'data_index': 1844, 'data_len': 54, 'data_next': 1898}; map blocks [12] [{'count': 54, 'flags': 1}]; 54 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 7875 entries, 8540 blocks, 51/231 nodes; findings 0; notes []; fsck exit 0
+  incomplete checkpoints in the ring: [{'xid': 164, 'problems': ['desc[14] is not a map of xid 164 (checksum true, type 0x4000000c, xid 176)', 'no map block with CHECKPOINT_MAP_LAST']}]
+
+xid 176 : desc {'desc_index': 14, 'desc_len': 2, 'desc_next': 16} data {'data_index': 1898, 'data_len': 57, 'data_next': 1955}; map blocks [14] [{'count': 57, 'flags': 1}]; 57 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 8377 entries, 9064 blocks, 54/231 nodes; findings 0; notes []; fsck exit 0
+  incomplete checkpoints in the ring: [{'xid': 165, 'problems': ['desc[16] is not a map of xid 165 (checksum true, type 0x4000000c, xid 177)', 'no map block with CHECKPOINT_MAP_LAST']}]
+
+xid 177 : desc {'desc_index': 16, 'desc_len': 2, 'desc_next': 18} data {'data_index': 1955, 'data_len': 60, 'data_next': 51}; map blocks [16] [{'count': 60, 'flags': 1}]; 60 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 8872 entries, 9589 blocks, 57/231 nodes; findings 0; notes []; fsck exit 0
+  incomplete checkpoints in the ring: [{'xid': 166, 'problems': ['desc[18] is not a map of xid 166 (checksum true, type 0x4000000c, xid 178)', 'no map block with CHECKPOINT_MAP_LAST']}]
+
+xid 178 : desc {'desc_index': 18, 'desc_len': 2, 'desc_next': 20} data {'data_index': 51, 'data_len': 63, 'data_next': 114}; map blocks [18] [{'count': 63, 'flags': 1}]; 63 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 9357 entries, 10124 blocks, 60/231 nodes; findings 0; notes []; fsck exit 0
+  incomplete checkpoints in the ring: [{'xid': 167, 'problems': ['desc[20] is not a map of xid 167 (checksum true, type 0x4000000c, xid 179)', 'no map block with CHECKPOINT_MAP_LAST']}]
+
+xid 179 : desc {'desc_index': 20, 'desc_len': 2, 'desc_next': 22} data {'data_index': 114, 'data_len': 66, 'data_next': 180}; map blocks [20] [{'count': 66, 'flags': 1}]; 66 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 9861 entries, 10648 blocks, 63/231 nodes; findings 0; notes []; fsck exit 0
+  incomplete checkpoints in the ring: [{'xid': 168, 'problems': ['desc[22] is not a map of xid 168 (checksum true, type 0x4000000c, xid 180)', 'no map block with CHECKPOINT_MAP_LAST']}]
+
+xid 180 : desc {'desc_index': 22, 'desc_len': 2, 'desc_next': 0} data {'data_index': 180, 'data_len': 69, 'data_next': 249}; map blocks [22] [{'count': 69, 'flags': 1}]; 69 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 10405 entries, 11214 blocks, 66/231 nodes; findings 0; notes []; fsck exit 0
+  incomplete checkpoints in the ring: [{'xid': 169, 'problems': ['desc[0] is not a map of xid 169 (checksum true, type 0x4000000c, xid 181)', 'no map block with CHECKPOINT_MAP_LAST']}]
+
+xid 181 : desc {'desc_index': 0, 'desc_len': 2, 'desc_next': 2} data {'data_index': 249, 'data_len': 72, 'data_next': 321}; map blocks [0] [{'count': 72, 'flags': 1}]; 72 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 10918 entries, 11757 blocks, 69/231 nodes; findings 0; notes []; fsck exit 0
+  incomplete checkpoints in the ring: [{'xid': 170, 'problems': ['desc[2] is not a map of xid 170 (checksum true, type 0x4000000c, xid 182)', 'no map block with CHECKPOINT_MAP_LAST']}]
+
+xid 182 : desc {'desc_index': 2, 'desc_len': 2, 'desc_next': 4} data {'data_index': 321, 'data_len': 75, 'data_next': 396}; map blocks [2] [{'count': 75, 'flags': 1}]; 75 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 11428 entries, 12295 blocks, 72/231 nodes; findings 0; notes []; fsck exit 0
+  incomplete checkpoints in the ring: [{'xid': 171, 'problems': ['desc[4] is not a map of xid 171 (checksum true, type 0x4000000c, xid 183)', 'no map block with CHECKPOINT_MAP_LAST']}]
+
+xid 183 : desc {'desc_index': 4, 'desc_len': 2, 'desc_next': 6} data {'data_index': 396, 'data_len': 78, 'data_next': 474}; map blocks [4] [{'count': 78, 'flags': 1}]; 78 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 11909 entries, 12801 blocks, 75/231 nodes; findings 0; notes []; fsck exit 0
+  incomplete checkpoints in the ring: [{'xid': 172, 'problems': ['desc[6] is not a map of xid 172 (checksum true, type 0x4000000c, xid 184)', 'no map block with CHECKPOINT_MAP_LAST']}]
+
+xid 184 : desc {'desc_index': 6, 'desc_len': 2, 'desc_next': 8} data {'data_index': 474, 'data_len': 81, 'data_next': 555}; map blocks [6] [{'count': 81, 'flags': 1}]; 81 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 12427 entries, 13345 blocks, 78/231 nodes; findings 0; notes []; fsck exit 0
+  incomplete checkpoints in the ring: [{'xid': 173, 'problems': ['desc[8] is not a map of xid 173 (checksum true, type 0x4000000c, xid 185)', 'no map block with CHECKPOINT_MAP_LAST']}]
+
+xid 185 : desc {'desc_index': 8, 'desc_len': 2, 'desc_next': 10} data {'data_index': 555, 'data_len': 84, 'data_next': 639}; map blocks [8] [{'count': 84, 'flags': 1}]; 84 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 12898 entries, 13844 blocks, 81/231 nodes; findings 0; notes []; fsck exit 0
+  incomplete checkpoints in the ring: [{'xid': 174, 'problems': ['desc[10] is not a map of xid 174 (checksum true, type 0x4000000c, xid 186)', 'no map block with CHECKPOINT_MAP_LAST']}]
+
+xid 186 : desc {'desc_index': 10, 'desc_len': 2, 'desc_next': 12} data {'data_index': 639, 'data_len': 87, 'data_next': 726}; map blocks [10] [{'count': 87, 'flags': 1}]; 87 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 13419 entries, 14404 blocks, 84/231 nodes; findings 0; notes []; fsck exit 0
+  incomplete checkpoints in the ring: [{'xid': 175, 'problems': ['desc[12] is not a map of xid 175 (checksum true, type 0x4000000c, xid 187)', 'no map block with CHECKPOINT_MAP_LAST']}]
+
+xid 187 : desc {'desc_index': 12, 'desc_len': 2, 'desc_next': 14} data {'data_index': 726, 'data_len': 90, 'data_next': 816}; map blocks [12] [{'count': 90, 'flags': 1}]; 90 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 13871 entries, 14888 blocks, 87/231 nodes; findings 0; notes []; fsck exit 0
+  incomplete checkpoints in the ring: [{'xid': 176, 'problems': ['desc[14] is not a map of xid 176 (checksum true, type 0x4000000c, xid 188)', 'no map block with CHECKPOINT_MAP_LAST']}]
+
+xid 188 : desc {'desc_index': 14, 'desc_len': 2, 'desc_next': 16} data {'data_index': 816, 'data_len': 93, 'data_next': 909}; map blocks [14] [{'count': 93, 'flags': 1}]; 93 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 14398 entries, 15440 blocks, 90/231 nodes; findings 0; notes []; fsck exit 0
+  incomplete checkpoints in the ring: [{'xid': 177, 'problems': ['desc[16] is not a map of xid 177 (checksum true, type 0x4000000c, xid 189)', 'no map block with CHECKPOINT_MAP_LAST']}]
+
+xid 189 : desc {'desc_index': 16, 'desc_len': 2, 'desc_next': 18} data {'data_index': 909, 'data_len': 96, 'data_next': 1005}; map blocks [16] [{'count': 96, 'flags': 1}]; 96 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 14893 entries, 15965 blocks, 93/231 nodes; findings 0; notes []; fsck exit 0
+  incomplete checkpoints in the ring: [{'xid': 178, 'problems': ['desc[18] is not a map of xid 178 (checksum true, type 0x4000000c, xid 190)', 'no map block with CHECKPOINT_MAP_LAST']}]
+
+xid 190 : desc {'desc_index': 18, 'desc_len': 2, 'desc_next': 20} data {'data_index': 1005, 'data_len': 100, 'data_next': 1105}; map blocks [18] [{'count': 100, 'flags': 1}]; 100 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 15413 entries, 16541 blocks, 97/231 nodes; findings 0; notes []; fsck exit 0
+  incomplete checkpoints in the ring: [{'xid': 179, 'problems': ['desc[20] is not a map of xid 179 (checksum true, type 0x4000000c, xid 191)', 'no map block with CHECKPOINT_MAP_LAST']}]
+
+xid 191 : desc {'desc_index': 20, 'desc_len': 2, 'desc_next': 22} data {'data_index': 1105, 'data_len': 51, 'data_next': 1156}; map blocks [20] [{'count': 51, 'flags': 1}]; 51 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 7552 entries, 8020 blocks, 48/231 nodes; findings 0; notes []; fsck exit 0
+  incomplete checkpoints in the ring: [{'xid': 180, 'problems': ['desc[22] is not a map of xid 180 (checksum true, type 0x4000000c, xid 192)', 'no map block with CHECKPOINT_MAP_LAST']}]
+
+xid 192 : desc {'desc_index': 22, 'desc_len': 2, 'desc_next': 0} data {'data_index': 1156, 'data_len': 54, 'data_next': 1210}; map blocks [22] [{'count': 54, 'flags': 1}]; 54 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 8030 entries, 8551 blocks, 51/231 nodes; findings 0; notes []; fsck exit 0
+  incomplete checkpoints in the ring: [{'xid': 181, 'problems': ['desc[0] is not a map of xid 181 (checksum true, type 0x4000000c, xid 193)', 'no map block with CHECKPOINT_MAP_LAST']}]
+
+xid 193 : desc {'desc_index': 0, 'desc_len': 2, 'desc_next': 2} data {'data_index': 1210, 'data_len': 58, 'data_next': 1268}; map blocks [0] [{'count': 58, 'flags': 1}]; 58 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 8552 entries, 9101 blocks, 55/231 nodes; findings 0; notes []; fsck exit 0
+  incomplete checkpoints in the ring: [{'xid': 182, 'problems': ['desc[2] is not a map of xid 182 (checksum true, type 0x4000000c, xid 194)', 'no map block with CHECKPOINT_MAP_LAST']}]
+
+xid 194 : desc {'desc_index': 2, 'desc_len': 2, 'desc_next': 4} data {'data_index': 1268, 'data_len': 61, 'data_next': 1329}; map blocks [2] [{'count': 61, 'flags': 1}]; 61 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 9084 entries, 9641 blocks, 58/231 nodes; findings 0; notes []; fsck exit 0
+  incomplete checkpoints in the ring: [{'xid': 183, 'problems': ['desc[4] is not a map of xid 183 (checksum true, type 0x4000000c, xid 195)', 'no map block with CHECKPOINT_MAP_LAST']}]
+
+xid 195 : desc {'desc_index': 4, 'desc_len': 2, 'desc_next': 6} data {'data_index': 1329, 'data_len': 64, 'data_next': 1393}; map blocks [4] [{'count': 64, 'flags': 1}]; 64 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 9626 entries, 10196 blocks, 61/231 nodes; findings 0; notes []; fsck exit 0
+  incomplete checkpoints in the ring: [{'xid': 184, 'problems': ['desc[6] is not a map of xid 184 (checksum true, type 0x4000000c, xid 196)', 'no map block with CHECKPOINT_MAP_LAST']}]
+
+xid 196 : desc {'desc_index': 6, 'desc_len': 2, 'desc_next': 8} data {'data_index': 1393, 'data_len': 67, 'data_next': 1460}; map blocks [6] [{'count': 67, 'flags': 1}]; 67 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 10129 entries, 10729 blocks, 64/231 nodes; findings 0; notes []; fsck exit 0
+  incomplete checkpoints in the ring: [{'xid': 185, 'problems': ['desc[8] is not a map of xid 185 (checksum true, type 0x4000000c, xid 197)', 'no map block with CHECKPOINT_MAP_LAST']}]
+
+xid 197 : desc {'desc_index': 8, 'desc_len': 2, 'desc_next': 10} data {'data_index': 1460, 'data_len': 70, 'data_next': 1530}; map blocks [8] [{'count': 70, 'flags': 1}]; 70 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 10685 entries, 11304 blocks, 67/231 nodes; findings 0; notes []; fsck exit 0
+  incomplete checkpoints in the ring: [{'xid': 186, 'problems': ['desc[10] is not a map of xid 186 (checksum true, type 0x4000000c, xid 198)', 'no map block with CHECKPOINT_MAP_LAST']}]
+
+xid 198 : desc {'desc_index': 10, 'desc_len': 2, 'desc_next': 12} data {'data_index': 1530, 'data_len': 73, 'data_next': 1603}; map blocks [10] [{'count': 73, 'flags': 1}]; 73 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 11172 entries, 11802 blocks, 70/231 nodes; findings 0; notes []; fsck exit 0
+  incomplete checkpoints in the ring: [{'xid': 187, 'problems': ['desc[12] is not a map of xid 187 (checksum true, type 0x4000000c, xid 199)', 'no map block with CHECKPOINT_MAP_LAST']}]
+
+xid 199 : desc {'desc_index': 12, 'desc_len': 2, 'desc_next': 14} data {'data_index': 1603, 'data_len': 76, 'data_next': 1679}; map blocks [12] [{'count': 76, 'flags': 1}]; 76 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 11704 entries, 12350 blocks, 73/231 nodes; findings 0; notes []; fsck exit 0
+  incomplete checkpoints in the ring: [{'xid': 188, 'problems': ['desc[14] is not a map of xid 188 (checksum true, type 0x4000000c, xid 200)', 'no map block with CHECKPOINT_MAP_LAST']}]
+
+xid 200 : desc {'desc_index': 14, 'desc_len': 2, 'desc_next': 16} data {'data_index': 1679, 'data_len': 79, 'data_next': 1758}; map blocks [14] [{'count': 79, 'flags': 1}]; 79 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 12211 entries, 12873 blocks, 76/231 nodes; findings 0; notes []; fsck exit 0
+  incomplete checkpoints in the ring: [{'xid': 189, 'problems': ['desc[16] is not a map of xid 189 (checksum true, type 0x4000000c, xid 201)', 'no map block with CHECKPOINT_MAP_LAST']}]
+
+xid 201 : desc {'desc_index': 16, 'desc_len': 2, 'desc_next': 18} data {'data_index': 1758, 'data_len': 82, 'data_next': 1840}; map blocks [16] [{'count': 82, 'flags': 1}]; 82 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 12756 entries, 13428 blocks, 79/231 nodes; findings 0; notes []; fsck exit 0
+  incomplete checkpoints in the ring: [{'xid': 190, 'problems': ['desc[18] is not a map of xid 190 (checksum true, type 0x4000000c, xid 202)', 'no map block with CHECKPOINT_MAP_LAST']}]
+
+xid 202 : desc {'desc_index': 18, 'desc_len': 2, 'desc_next': 20} data {'data_index': 1840, 'data_len': 85, 'data_next': 1925}; map blocks [18] [{'count': 85, 'flags': 1}]; 85 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 13274 entries, 13970 blocks, 82/231 nodes; findings 0; notes []; fsck exit 0
+  incomplete checkpoints in the ring: [{'xid': 191, 'problems': ['desc[20] is not a map of xid 191 (checksum true, type 0x4000000c, xid 203)', 'no map block with CHECKPOINT_MAP_LAST']}]
+
+xid 203 : desc {'desc_index': 20, 'desc_len': 2, 'desc_next': 22} data {'data_index': 1925, 'data_len': 88, 'data_next': 49}; map blocks [20] [{'count': 88, 'flags': 1}]; 88 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 13807 entries, 14538 blocks, 85/231 nodes; findings 0; notes []; fsck exit 0
+  incomplete checkpoints in the ring: [{'xid': 192, 'problems': ['desc[22] is not a map of xid 192 (checksum true, type 0x4000000c, xid 204)', 'no map block with CHECKPOINT_MAP_LAST']}]
+
+xid 204 : desc {'desc_index': 22, 'desc_len': 2, 'desc_next': 0} data {'data_index': 49, 'data_len': 91, 'data_next': 140}; map blocks [22] [{'count': 91, 'flags': 1}]; 91 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 14307 entries, 15069 blocks, 88/231 nodes; findings 0; notes []; fsck exit 0
+
+xid 205 : desc {'desc_index': 0, 'desc_len': 2, 'desc_next': 2} data {'data_index': 140, 'data_len': 91, 'data_next': 231}; map blocks [0] [{'count': 91, 'flags': 1}]; 91 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 14317 entries, 15082 blocks, 88/231 nodes; findings 0; notes []; fsck exit 0
+
+xid 206 : desc {'desc_index': 2, 'desc_len': 2, 'desc_next': 4} data {'data_index': 231, 'data_len': 91, 'data_next': 322}; map blocks [2] [{'count': 91, 'flags': 1}]; 91 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 14321 entries, 15096 blocks, 88/231 nodes; findings 0; notes []; fsck exit 0
+
+xid 207 : desc {'desc_index': 4, 'desc_len': 2, 'desc_next': 6} data {'data_index': 322, 'data_len': 91, 'data_next': 413}; map blocks [4] [{'count': 91, 'flags': 1}]; 91 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 14333 entries, 15111 blocks, 88/231 nodes; findings 0; notes []; fsck exit 0
+
+xid 208 : desc {'desc_index': 6, 'desc_len': 2, 'desc_next': 8} data {'data_index': 413, 'data_len': 91, 'data_next': 504}; map blocks [6] [{'count': 91, 'flags': 1}]; 91 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 14339 entries, 15125 blocks, 88/231 nodes; findings 0; notes []; fsck exit 0
+
+xid 209 : desc {'desc_index': 8, 'desc_len': 2, 'desc_next': 10} data {'data_index': 504, 'data_len': 88, 'data_next': 592}; map blocks [8] [{'count': 88, 'flags': 1}]; 88 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 13844 entries, 14616 blocks, 85/231 nodes; findings 0; notes []; fsck exit 0
+
+xid 210 : desc {'desc_index': 10, 'desc_len': 2, 'desc_next': 12} data {'data_index': 592, 'data_len': 86, 'data_next': 678}; map blocks [10] [{'count': 86, 'flags': 1}]; 86 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 13360 entries, 14105 blocks, 83/231 nodes; findings 0; notes []; fsck exit 0
+
+xid 211 : desc {'desc_index': 12, 'desc_len': 2, 'desc_next': 14} data {'data_index': 678, 'data_len': 83, 'data_next': 761}; map blocks [12] [{'count': 83, 'flags': 1}]; 83 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 12880 entries, 13583 blocks, 80/231 nodes; findings 0; notes []; fsck exit 0
+
+xid 212 : desc {'desc_index': 14, 'desc_len': 2, 'desc_next': 16} data {'data_index': 761, 'data_len': 80, 'data_next': 841}; map blocks [14] [{'count': 80, 'flags': 1}]; 80 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 12379 entries, 13073 blocks, 77/231 nodes; findings 0; notes []; fsck exit 0
+
+xid 213 : desc {'desc_index': 16, 'desc_len': 2, 'desc_next': 18} data {'data_index': 841, 'data_len': 77, 'data_next': 918}; map blocks [16] [{'count': 77, 'flags': 1}]; 77 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 11838 entries, 12520 blocks, 74/231 nodes; findings 0; notes []; fsck exit 0
+
+xid 214 : desc {'desc_index': 18, 'desc_len': 2, 'desc_next': 20} data {'data_index': 918, 'data_len': 74, 'data_next': 992}; map blocks [18] [{'count': 74, 'flags': 1}]; 74 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 11337 entries, 11991 blocks, 71/231 nodes; findings 0; notes []; fsck exit 0
+
+xid 215 : desc {'desc_index': 20, 'desc_len': 2, 'desc_next': 22} data {'data_index': 992, 'data_len': 71, 'data_next': 1063}; map blocks [20] [{'count': 71, 'flags': 1}]; 71 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 10831 entries, 11467 blocks, 68/231 nodes; findings 0; notes []; fsck exit 0
+
+xid 216 : desc {'desc_index': 22, 'desc_len': 2, 'desc_next': 0} data {'data_index': 1063, 'data_len': 68, 'data_next': 1131}; map blocks [22] [{'count': 68, 'flags': 1}]; 68 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 10359 entries, 10975 blocks, 65/231 nodes; findings 0; notes []; fsck exit 0
+
+xid 217 : desc {'desc_index': 0, 'desc_len': 2, 'desc_next': 2} data {'data_index': 1131, 'data_len': 65, 'data_next': 1196}; map blocks [0] [{'count': 65, 'flags': 1}]; 65 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 9850 entries, 10445 blocks, 62/231 nodes; findings 0; notes []; fsck exit 0
+
+xid 218 : desc {'desc_index': 2, 'desc_len': 2, 'desc_next': 4} data {'data_index': 1196, 'data_len': 62, 'data_next': 1258}; map blocks [2] [{'count': 62, 'flags': 1}]; 62 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 9388 entries, 9960 blocks, 59/231 nodes; findings 0; notes []; fsck exit 0
+
+xid 219 : desc {'desc_index': 4, 'desc_len': 2, 'desc_next': 6} data {'data_index': 1258, 'data_len': 59, 'data_next': 1317}; map blocks [4] [{'count': 59, 'flags': 1}]; 59 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 8873 entries, 9414 blocks, 56/231 nodes; findings 0; notes []; fsck exit 0
+
+xid 220 : desc {'desc_index': 6, 'desc_len': 2, 'desc_next': 8} data {'data_index': 1317, 'data_len': 56, 'data_next': 1373}; map blocks [6] [{'count': 56, 'flags': 1}]; 56 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 8430 entries, 8945 blocks, 53/231 nodes; findings 0; notes []; fsck exit 0
+
+xid 221 : desc {'desc_index': 8, 'desc_len': 2, 'desc_next': 10} data {'data_index': 1373, 'data_len': 53, 'data_next': 1426}; map blocks [8] [{'count': 53, 'flags': 1}]; 53 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 7912 entries, 8407 blocks, 50/231 nodes; findings 0; notes []; fsck exit 0
+
+xid 222 : desc {'desc_index': 10, 'desc_len': 2, 'desc_next': 12} data {'data_index': 1426, 'data_len': 50, 'data_next': 1476}; map blocks [10] [{'count': 50, 'flags': 1}]; 50 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 7425 entries, 7896 blocks, 47/231 nodes; findings 0; notes []; fsck exit 0
+
+xid 223 : desc {'desc_index': 12, 'desc_len': 2, 'desc_next': 14} data {'data_index': 1476, 'data_len': 46, 'data_next': 1522}; map blocks [12] [{'count': 46, 'flags': 1}]; 46 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 6912 entries, 7333 blocks, 43/231 nodes; findings 0; notes []; fsck exit 0
+
+xid 224 : desc {'desc_index': 14, 'desc_len': 2, 'desc_next': 16} data {'data_index': 1522, 'data_len': 46, 'data_next': 1568}; map blocks [14] [{'count': 46, 'flags': 1}]; 46 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 6908 entries, 7328 blocks, 43/231 nodes; findings 0; notes []; fsck exit 0
+
+xid 225 : desc {'desc_index': 16, 'desc_len': 2, 'desc_next': 18} data {'data_index': 1568, 'data_len': 42, 'data_next': 1610}; map blocks [16] [{'count': 42, 'flags': 1}]; 42 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 6440 entries, 6811 blocks, 39/231 nodes; findings 0; notes []; fsck exit 0
+
+xid 226 : desc {'desc_index': 18, 'desc_len': 2, 'desc_next': 20} data {'data_index': 1610, 'data_len': 40, 'data_next': 1650}; map blocks [18] [{'count': 40, 'flags': 1}]; 40 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 5927 entries, 6275 blocks, 37/231 nodes; findings 0; notes []; fsck exit 0
+
+xid 227 : desc {'desc_index': 20, 'desc_len': 2, 'desc_next': 22} data {'data_index': 1650, 'data_len': 37, 'data_next': 1687}; map blocks [20] [{'count': 37, 'flags': 1}]; 37 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 5406 entries, 5749 blocks, 34/231 nodes; findings 0; notes []; fsck exit 0
+
+xid 228 : desc {'desc_index': 22, 'desc_len': 2, 'desc_next': 0} data {'data_index': 1687, 'data_len': 34, 'data_next': 1721}; map blocks [22] [{'count': 34, 'flags': 1}]; 34 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 4870 entries, 5208 blocks, 31/231 nodes; findings 0; notes []; fsck exit 0
+
+xid 229 : desc {'desc_index': 0, 'desc_len': 2, 'desc_next': 2} data {'data_index': 1721, 'data_len': 31, 'data_next': 1752}; map blocks [0] [{'count': 31, 'flags': 1}]; 31 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 4376 entries, 4689 blocks, 28/231 nodes; findings 0; notes []; fsck exit 0
+
+xid 230 : desc {'desc_index': 2, 'desc_len': 2, 'desc_next': 4} data {'data_index': 1752, 'data_len': 28, 'data_next': 1780}; map blocks [2] [{'count': 28, 'flags': 1}]; 28 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 3831 entries, 4129 blocks, 25/231 nodes; findings 0; notes []; fsck exit 0
+
+xid 231 : desc {'desc_index': 4, 'desc_len': 2, 'desc_next': 6} data {'data_index': 1780, 'data_len': 25, 'data_next': 1805}; map blocks [4] [{'count': 25, 'flags': 1}]; 25 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 3348 entries, 3645 blocks, 22/231 nodes; findings 0; notes []; fsck exit 0
+
+xid 232 : desc {'desc_index': 6, 'desc_len': 2, 'desc_next': 8} data {'data_index': 1805, 'data_len': 22, 'data_next': 1827}; map blocks [6] [{'count': 22, 'flags': 1}]; 22 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 2826 entries, 3111 blocks, 19/231 nodes; findings 0; notes []; fsck exit 0
+
+xid 233 : desc {'desc_index': 8, 'desc_len': 2, 'desc_next': 10} data {'data_index': 1827, 'data_len': 19, 'data_next': 1846}; map blocks [8] [{'count': 19, 'flags': 1}]; 19 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 2329 entries, 2602 blocks, 16/231 nodes; findings 0; notes []; fsck exit 0
+
+xid 234 : desc {'desc_index': 10, 'desc_len': 2, 'desc_next': 12} data {'data_index': 1846, 'data_len': 16, 'data_next': 1862}; map blocks [10] [{'count': 16, 'flags': 1}]; 16 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 1794 entries, 2062 blocks, 13/231 nodes; findings 0; notes []; fsck exit 0
+
+xid 235 : desc {'desc_index': 12, 'desc_len': 2, 'desc_next': 14} data {'data_index': 1862, 'data_len': 13, 'data_next': 1875}; map blocks [12] [{'count': 13, 'flags': 1}]; 13 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 1285 entries, 1534 blocks, 10/231 nodes; findings 0; notes []; fsck exit 0
+
+xid 236 : desc {'desc_index': 14, 'desc_len': 2, 'desc_next': 16} data {'data_index': 1875, 'data_len': 10, 'data_next': 1885}; map blocks [14] [{'count': 10, 'flags': 1}]; 10 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 754 entries, 979 blocks, 7/231 nodes; findings 0; notes []; fsck exit 0
+
+xid 237 : desc {'desc_index': 16, 'desc_len': 2, 'desc_next': 18} data {'data_index': 1885, 'data_len': 7, 'data_next': 1892}; map blocks [16] [{'count': 7, 'flags': 1}]; 7 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 258 entries, 463 blocks, 4/231 nodes; findings 0; notes []; fsck exit 0
+
+xid 238 : desc {'desc_index': 18, 'desc_len': 2, 'desc_next': 20} data {'data_index': 1892, 'data_len': 7, 'data_next': 1899}; map blocks [18] [{'count': 7, 'flags': 1}]; 7 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 253 entries, 464 blocks, 4/231 nodes; findings 0; notes []; fsck exit 0
+
+xid 239 : desc {'desc_index': 20, 'desc_len': 2, 'desc_next': 22} data {'data_index': 1899, 'data_len': 7, 'data_next': 1906}; map blocks [20] [{'count': 7, 'flags': 1}]; 7 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 254 entries, 464 blocks, 4/231 nodes; findings 0; notes []; fsck exit 0
+
+xid 240 : desc {'desc_index': 22, 'desc_len': 2, 'desc_next': 0} data {'data_index': 1906, 'data_len': 6, 'data_next': 1912}; map blocks [22] [{'count': 6, 'flags': 1}]; 6 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 248 entries, 463 blocks, 3/231 nodes; findings 0; notes []; fsck exit 0
+
+xid 241 : desc {'desc_index': 0, 'desc_len': 2, 'desc_next': 2} data {'data_index': 1912, 'data_len': 6, 'data_next': 1918}; map blocks [0] [{'count': 6, 'flags': 1}]; 6 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 254 entries, 462 blocks, 3/231 nodes; findings 0; notes []; fsck exit 0
+
+xid 242 : desc {'desc_index': 2, 'desc_len': 2, 'desc_next': 4} data {'data_index': 1918, 'data_len': 6, 'data_next': 1924}; map blocks [2] [{'count': 6, 'flags': 1}]; 6 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 258 entries, 461 blocks, 3/231 nodes; findings 0; notes []; fsck exit 0
+
+xid 243 : desc {'desc_index': 4, 'desc_len': 2, 'desc_next': 6} data {'data_index': 1924, 'data_len': 6, 'data_next': 1930}; map blocks [4] [{'count': 6, 'flags': 1}]; 6 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 258 entries, 461 blocks, 3/231 nodes; findings 0; notes []; fsck exit 0
+
+xid 244 : desc {'desc_index': 6, 'desc_len': 2, 'desc_next': 8} data {'data_index': 1930, 'data_len': 6, 'data_next': 1936}; map blocks [6] [{'count': 6, 'flags': 1}]; 6 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 262 entries, 462 blocks, 3/231 nodes; findings 0; notes []; fsck exit 0
+
+xid 245 : desc {'desc_index': 8, 'desc_len': 2, 'desc_next': 10} data {'data_index': 1936, 'data_len': 6, 'data_next': 1942}; map blocks [8] [{'count': 6, 'flags': 1}]; 6 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 268 entries, 462 blocks, 3/231 nodes; findings 0; notes []; fsck exit 0
+
+xid 246 : desc {'desc_index': 10, 'desc_len': 2, 'desc_next': 12} data {'data_index': 1942, 'data_len': 6, 'data_next': 1948}; map blocks [10] [{'count': 6, 'flags': 1}]; 6 ephemeral ['btree', 'btree_node', 'nx_reaper', 'spaceman']; main queue 268 entries, 452 blocks, 3/231 nodes; findings 0; notes []; fsck exit 0
