@@ -61,23 +61,33 @@ pub(super) fn remove_inode_data(
 /// Removes the file extents of `streams`, their last references, and retires or
 /// releases the blocks that reach zero.
 pub(super) fn remove_streams(tx: &mut Txn, streams: BTreeSet<u64>) -> Result<(), Error> {
-    let mut cuts = BTreeMap::new();
+    let mut records = Vec::new();
     for stream in streams {
-        for record in records_of_type(tx, stream, TYPE_FILE_EXTENT)? {
-            let extent = record
-                .value
-                .as_deref()
-                .and_then(|v| FileExtentVal::read_from_bytes(v).ok())
-                .ok_or(Error::Corrupt("file extent"))?;
-            let start = extent.phys_block_num.get();
-            if start != 0 {
-                let blocks =
-                    (extent.len_and_flags.get() & FILE_EXTENT_LEN_MASK).div_ceil(tx.block_size());
-                let end = start.checked_add(blocks).ok_or(Error::Overflow)?;
-                cut_physical(tx, &mut cuts, start..end, 1)?;
-            }
-            tx.catalog_mut().remove(&record.key)?;
+        records.extend(records_of_type(tx, stream, TYPE_FILE_EXTENT)?);
+    }
+    remove_file_extents(tx, &records)
+}
+
+fn file_extent(record: &Record) -> Result<FileExtentVal, Error> {
+    record
+        .value
+        .as_deref()
+        .and_then(|v| FileExtentVal::read_from_bytes(v).ok())
+        .ok_or(Error::Corrupt("file extent"))
+}
+
+fn remove_file_extents(tx: &mut Txn, records: &[Record]) -> Result<(), Error> {
+    let mut cuts = BTreeMap::new();
+    for record in records {
+        let extent = file_extent(record)?;
+        let start = extent.phys_block_num.get();
+        if start != 0 {
+            let blocks =
+                (extent.len_and_flags.get() & FILE_EXTENT_LEN_MASK).div_ceil(tx.block_size());
+            let end = start.checked_add(blocks).ok_or(Error::Overflow)?;
+            cut_physical(tx, &mut cuts, start..end, 1)?;
         }
+        tx.catalog_mut().remove(&record.key)?;
     }
     let (mut release, mut retire) = (Vec::new(), Vec::new());
     for (start, cut) in cuts {
@@ -211,4 +221,66 @@ impl PhysicalCut {
         }
         Ok(())
     }
+}
+
+/// Removes the last `count` file extents of the data stream of inode `id`, which waits in
+/// the private directory to be removed, with their references, retiring or releasing
+/// the blocks that reach zero, and lowers the stream's allocated size to what is left.
+/// The size stays, as macOS leaves it (docs/format/large-delete.md). `false` when the
+/// inode has no extents left to remove, or shares its stream with a clone.
+pub(super) fn trim_tail(tx: &mut Txn, id: InodeId, count: usize) -> Result<bool, Error> {
+    /// `INODE_IS_SPARSE`, which follows the stream's holes.
+    const SPARSE: u64 = 0x0200;
+    let value = super::names::inode_value(tx, id)?;
+    let (mut raw, fields) =
+        InodeVal::read_from_prefix(&value).map_err(|_| Error::Corrupt("dying inode"))?;
+    let Some(mut ds) = inode_fields(fields)?
+        .into_iter()
+        .find(|(f, _)| f.x_type == INO_EXT_TYPE_DSTREAM)
+        .map(|(_, bytes)| Dstream::read_from_bytes(bytes))
+        .transpose()
+        .map_err(|_| Error::Corrupt("dying inode's data stream"))?
+    else {
+        return Ok(false);
+    };
+    let stream = raw.private_id.get();
+    if !records_of_type(tx, id.0, TYPE_XATTR)?.is_empty() {
+        // The captured multi-commit state covers a single stream without attributes.
+        return Ok(false);
+    }
+    let refs = tx
+        .catalog()
+        .get(&key_header(stream, TYPE_DSTREAM_ID))?
+        .and_then(|r| r.value)
+        .and_then(|v| <[u8; 4]>::try_from(v).ok())
+        .map(u32::from_le_bytes);
+    if refs != Some(1) {
+        return Ok(false);
+    }
+    let records = records_of_type(tx, stream, TYPE_FILE_EXTENT)?;
+    if records.is_empty() {
+        return Ok(false);
+    }
+    let keep = records.len().saturating_sub(count.max(1));
+    let (kept, removed) = records.split_at(keep);
+    remove_file_extents(tx, removed)?;
+    let (mut alloced, mut holes) = (0u64, 0u64);
+    for record in kept {
+        let e = file_extent(record)?;
+        let len = e.len_and_flags.get() & FILE_EXTENT_LEN_MASK;
+        alloced = alloced.checked_add(len).ok_or(Error::Overflow)?;
+        if e.phys_block_num.get() == 0 {
+            holes = holes.checked_add(len).ok_or(Error::Overflow)?;
+        }
+    }
+    ds.alloced_size = alloced.into();
+    let flags = raw.internal_flags.get() & !SPARSE;
+    raw.internal_flags = (flags | if holes != 0 { SPARSE } else { 0 }).into();
+    let mut value = raw.as_bytes().to_vec();
+    value.extend(data_fields(fields, Some(&ds), holes)?);
+    tx.catalog_mut()
+        .replace(&key_header(id.0, TYPE_INODE), Some(value))?;
+    tx.files.remove(&id);
+    tx.changes.trimmed.insert(stream);
+    Ok(true)
 }

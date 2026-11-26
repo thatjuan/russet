@@ -502,7 +502,7 @@ impl Writer {
     pub fn remove(&self, parent: InodeId, name: &OsStr, directory: bool) -> Result<(), Errno> {
         let mut state = self.lock();
         let state = &mut *state;
-        let (id, retained) = match state.remove(parent, name, directory)? {
+        let unlinked = match state.remove(parent, name, directory)? {
             Err(err)
                 if refused_for_room(&err) && state.tx.as_ref().is_some_and(|tx| !tx.is_empty()) =>
             {
@@ -512,12 +512,19 @@ impl Writer {
             other => other,
         }
         .map_err(op_errno)?;
+        let id = unlinked.inode;
         state.touched.extend([parent.0, id.0]);
-        if retained {
+        if unlinked.retained {
             state.unlinked.insert(id);
             state.touched.insert(PRIV_DIR_INO_NUM);
         }
         state.names.insert((parent, name.as_bytes().to_vec()));
+        if unlinked.deferred {
+            // Publish the name move and first batch, then finish the delete.
+            self.commit(state)?;
+            self.reap_with_retry(state, id)?;
+            return self.commit(state);
+        }
         self.changed(state)
     }
 
@@ -629,13 +636,23 @@ impl Writer {
         }
     }
 
+    /// Removes a file waiting in the private directory, committing after each batch of a
+    /// large delete (docs/format/large-delete.md); a batch refused for room in a busy
+    /// transaction is tried once more after a commit.
     fn reap_with_retry(&self, state: &mut State, id: InodeId) -> Result<(), Errno> {
-        let result = state.reap_unlinked(id);
-        if result == Err(Errno::ENOSPC) && state.tx.as_ref().is_some_and(|tx| !tx.is_empty()) {
+        loop {
+            let step = match state.reap_unlinked(id) {
+                Err(Errno::ENOSPC) if state.tx.as_ref().is_some_and(|tx| !tx.is_empty()) => {
+                    self.commit(state)?;
+                    state.reap_unlinked(id)
+                }
+                other => other,
+            };
+            if step? {
+                return Ok(());
+            }
             self.commit(state)?;
-            return state.reap_unlinked(id);
         }
-        result
     }
 
     /// Commits whatever is staged and returns once it is durable.
@@ -841,7 +858,7 @@ impl State {
         parent: InodeId,
         name: &OsStr,
         directory: bool,
-    ) -> Result<Result<(InodeId, bool), ops::Error>, Errno> {
+    ) -> Result<Result<ops::Unlink, ops::Error>, Errno> {
         self.begin()?;
         let tx = self.tx.as_mut().ok_or(Errno::EIO)?;
         let name_bytes = name.as_bytes();
@@ -854,7 +871,11 @@ impl State {
                 name_bytes,
                 now(),
             )
-            .map(|id| (id, false))
+            .map(|inode| ops::Unlink {
+                inode,
+                retained: false,
+                deferred: false,
+            })
         } else if has_open_entry(tx, &self.handles, parent, name)? {
             ops::unlink_open(
                 &self.session,
@@ -864,7 +885,6 @@ impl State {
                 name_bytes,
                 now(),
             )
-            .map(|unlinked| (unlinked.inode, unlinked.retained))
         } else {
             ops::unlink(
                 &self.session,
@@ -874,18 +894,22 @@ impl State {
                 name_bytes,
                 now(),
             )
-            .map(|id| (id, false))
         };
         Ok(result)
     }
 
-    fn reap_unlinked(&mut self, id: InodeId) -> Result<(), Errno> {
+    /// One step of removing a file waiting in the private directory: `true` once it is
+    /// gone, `false` after a batch of a large delete, which the caller commits.
+    fn reap_unlinked(&mut self, id: InodeId) -> Result<bool, Errno> {
         self.begin()?;
         let tx = self.tx.as_mut().ok_or(Errno::EIO)?;
-        ops::reap_unlinked(&self.session, tx, &mut self.staged, id, now()).map_err(op_errno)?;
-        self.unlinked.remove(&id);
+        let done =
+            ops::reap_unlinked(&self.session, tx, &mut self.staged, id, now()).map_err(op_errno)?;
+        if done {
+            self.unlinked.remove(&id);
+        }
         self.touched.extend([id.0, PRIV_DIR_INO_NUM]);
-        Ok(())
+        Ok(done)
     }
 
     /// Stages a write in the open transaction, beginning one if none is. The outer

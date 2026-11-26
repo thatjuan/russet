@@ -301,6 +301,10 @@ impl<D: WritableDevice + 'static> Session<D> {
         self.read_only
     }
 
+    pub(crate) fn releases_main_queue(&self) -> bool {
+        self.allocation.is_some()
+    }
+
     /// Writes rejected by the guard before they reached the backing device.
     #[cfg(feature = "crash")]
     pub fn guard_refusals(&self) -> u64 {

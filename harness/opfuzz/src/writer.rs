@@ -57,6 +57,8 @@ pub(crate) struct Writer<D> {
     committed_early: bool,
     /// The write-design step whose changes to pre-existing objects the mount makes.
     step: Step,
+    /// The orphan the operation must finish deleting, and whether it staged a batch.
+    reaping: Option<(InodeId, bool)>,
     /// Whether `chown` stores ids, as under `--owner=disk`.
     stores_owner: bool,
 }
@@ -141,6 +143,7 @@ impl<D: WritableDevice + 'static> Writer<D> {
             committed_early: false,
             step,
             stores_owner: false,
+            reaping: None,
         };
         if writer.read_only.is_none() {
             writer.measure_room()?;
@@ -184,7 +187,18 @@ impl<D: WritableDevice + 'static> Writer<D> {
         if self.read_only.is_some() && changes(op) {
             return Ok(Err(libc::EROFS));
         }
-        let result = self.stage(op, plant)?;
+        let result = match self.stage(op, plant)? {
+            Err(Refused(libc::ENOSPC))
+                if matches!(op, Op::Unlink { .. })
+                    && self.tx.as_ref().is_some_and(|tx| !tx.is_empty()) =>
+            {
+                self.commit().map_err(show)?;
+                self.committed_early = true;
+                self.stage(op, plant)?
+            }
+            result => result,
+        };
+        self.finish_reaping()?;
         // A close can reclaim a file, which is a change too.
         if result.is_ok() && (changes(op) || matches!(op, Op::Close { .. })) {
             self.changed()?;
@@ -199,7 +213,9 @@ impl<D: WritableDevice + 'static> Writer<D> {
     /// own limits are never reached.
     pub fn apply_unchecked(&mut self, op: &Op) -> Result<Result<(), i32>, Broken> {
         self.committed_early = false;
-        Ok(self.stage(op, false)?.map_err(|Refused(errno)| errno))
+        let result = self.stage(op, false)?;
+        self.finish_reaping()?;
+        Ok(result.map_err(|Refused(errno)| errno))
     }
 
     /// The mount's check after every change: when one more operation might leave the
@@ -476,8 +492,8 @@ impl<D: WritableDevice + 'static> Writer<D> {
                     if unlinked.retained {
                         self.unlinked.insert(unlinked.inode);
                     }
-                } else {
-                    ops::unlink(session, tx, staged, dir, name, NOW)?;
+                } else if ops::unlink(session, tx, staged, dir, name, NOW)?.deferred {
+                    self.reaping = Some((found.id, true));
                 }
             }
             Op::Rmdir { path } => {
@@ -529,13 +545,40 @@ impl<D: WritableDevice + 'static> Writer<D> {
                     // The last close reclaims a file that lost its name, unless the
                     // mount is read-only, when it waits for macOS.
                     if !read_only && self.unlinked.remove(&id) {
-                        ops::reap_unlinked(session, tx, staged, id, NOW)?;
+                        self.reaping = Some((id, false));
                     }
                 }
             }
             Op::Commit | Op::Remount => {}
         }
         Ok(())
+    }
+
+    /// Finishes the large deletes the last operation began, a batch per commit, as the
+    /// mount does before it answers (docs/format/large-delete.md).
+    fn finish_reaping(&mut self) -> Result<(), Broken> {
+        let Some((id, mut batched)) = self.reaping.take() else {
+            return Ok(());
+        };
+        if batched {
+            self.commit().map_err(show)?;
+            self.committed_early = true;
+        }
+        loop {
+            self.tx().map_err(show)?;
+            let tx = self.tx.as_mut().ok_or("missing transaction")?;
+            let done = ops::reap_unlinked(&self.session, tx, &mut self.created, id, NOW)
+                .map_err(|e| format!("next batch of inode {}'s delete: {e}", id.0))?;
+            if done {
+                if batched {
+                    self.commit().map_err(show)?;
+                }
+                return Ok(());
+            }
+            self.commit().map_err(show)?;
+            self.committed_early = true;
+            batched = true;
+        }
     }
 
     /// Commits the open transaction. `Ok(false)` when there was nothing to commit or
@@ -558,11 +601,9 @@ impl<D: WritableDevice + 'static> Writer<D> {
     /// reclaimed and committed first, unless the mount is read-only.
     pub fn close(&mut self) -> Result<(), Broken> {
         if self.read_only.is_none() && !self.unlinked.is_empty() {
-            self.tx().map_err(show)?;
-            let tx = self.tx.as_mut().ok_or("missing transaction")?;
             for id in std::mem::take(&mut self.unlinked) {
-                ops::reap_unlinked(&self.session, tx, &mut self.created, id, NOW)
-                    .map_err(|e| format!("reclaim inode {} at unmount: {e}", id.0))?;
+                self.reaping = Some((id, false));
+                self.finish_reaping()?;
             }
             self.commit().map_err(show)?;
         }

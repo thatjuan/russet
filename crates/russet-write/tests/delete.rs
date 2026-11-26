@@ -205,7 +205,9 @@ fn unlinking_a_preexisting_fifo_lowers_the_other_objects_count() {
     let error = ops::rmdir(&session, &mut tx, &mut staged, special, b"fifo", NOW).unwrap_err();
     assert_eq!(error.errno(), libc::ENOTDIR);
     assert_eq!(
-        ops::unlink(&session, &mut tx, &mut staged, special, b"fifo", NOW).unwrap(),
+        ops::unlink(&session, &mut tx, &mut staged, special, b"fifo", NOW)
+            .unwrap()
+            .inode,
         fifo
     );
     let prepared = session.prepare(tx, NOW).unwrap();
