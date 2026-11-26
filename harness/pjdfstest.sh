@@ -1,0 +1,87 @@
+#!/bin/bash
+# pjdfstest.sh [<dir>...]: run pjdfstest's tests in <dir>s of its tests/ (default unlink and
+# rmdir, the parts step C supports) through a read-write russet mount of a copy of a
+# fixture, on spider. For the step C gate (#82).
+#
+#   harness/pjdfstest.sh
+#   RUSSET_PJD_FIXTURE=plain-cs-100 harness/pjdfstest.sh unlink rmdir
+#
+# The first run clones pjdfstest at $rev into target/pjdfstest/src and builds it,
+# statically, in a debian:13 container, since spider has no autotools. The tests need
+# root: russet mounts the copy as root with --allow-other, so that the tests' other users
+# reach it, and prove runs them as root from a fresh directory in the mount. Afterwards
+# russet unmounts, and `russet check` must find nothing in the image.
+#
+# Many assertions fail because the mount does not offer what they use: creating FIFOs,
+# sockets and device nodes, hard links, chown, and changes to what a test made in an
+# earlier mount. harness/pjdfstest-expected.txt lists those failures, as
+# "<test file> <assertion number>", each with its reason; the run fails if any other
+# assertion fails, or a listed one passes. Results go to target/pjdfstest/<fixture>/:
+# prove's verbose output (prove.txt), the failing assertions (failed.txt) and those
+# that differ from the list (unexpected.txt). RUSSET_BIN names the russet binary (default
+# target/release/russet).
+set -euo pipefail
+
+here=$(cd "$(dirname "$0")" && pwd)
+root=$(cd "$here/.." && pwd)
+rev=85a8aea9e685999ef0540392fd80535f873d7ff7
+fixture=${RUSSET_PJD_FIXTURE:-plain-ci}
+russet=$(realpath "${RUSSET_BIN:-$root/target/release/russet}")
+src=$root/target/pjdfstest/src
+out=$root/target/pjdfstest/$fixture
+[[ $# -gt 0 ]] || set -- unlink rmdir
+
+if [[ ! -x $src/pjdfstest ]]; then
+	rm -rf "$src"
+	git clone -q https://github.com/pjd/pjdfstest "$src"
+	git -C "$src" checkout -q "$rev"
+	docker run --rm -v "$src:/src" -w /src debian:13 sh -c "
+		apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq autoconf automake gcc make >/dev/null &&
+		autoreconf -ifs >/dev/null 2>&1 && ./configure -q && make -s LDFLAGS=-static &&
+		chown -R $(id -u):$(id -g) /src"
+fi
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/russet-pjd.XXXXXX")
+mnt=$work/mnt
+image=$work/$fixture.img
+mkdir "$mnt"
+cleanup() {
+	if mountpoint -q "$mnt"; then sudo fusermount3 -u -z "$mnt" 2>/dev/null || true; fi
+	sudo rm -rf "$work"
+}
+trap cleanup EXIT
+# shellcheck disable=SC2216 # cp reads the stream from /dev/stdin.
+gzip -dc "$root/fixtures/out/$fixture.img.gz" | cp --sparse=always /dev/stdin "$image"
+
+sudo "$russet" mount --read-write=require --allow-other "$image" "$mnt" 2>"$work/mount.err" ||
+	{ cat "$work/mount.err" >&2; exit 1; }
+sudo mkdir "$mnt/pjdfstest"
+mkdir -p "$out"
+dirs=()
+for dir in "$@"; do dirs+=("$src/tests/$dir"); done
+# prove exits non-zero when any assertion fails; the list decides.
+(cd "$mnt/pjdfstest" && sudo prove -rv "${dirs[@]}") >"$out/prove.txt" 2>&1 || true
+sudo "$russet" unmount "$mnt"
+"$russet" check "$image"
+
+# "<file> <n>" for each failing assertion, the file relative to tests/.
+python3 - "$out/prove.txt" "$src/tests/" >"$out/failed.txt" <<'PY'
+import re, sys
+current = None
+for line in open(sys.argv[1], errors="replace"):
+    if line.startswith(sys.argv[2]):
+        current = line.split(" ", 1)[0][len(sys.argv[2]):]
+    m = re.match(r"not ok (\d+)", line)
+    # prove itself passes the TODO assertions, which POSIX leaves open.
+    if m and current and "# TODO" not in line:
+        print(current, m.group(1))
+PY
+{ grep -vE '^\s*(#|$)' "$here/pjdfstest-expected.txt" || true; } | awk '{ print $1, $2 }' | sort >"$work/expected"
+sort "$out/failed.txt" >"$work/failed"
+comm -3 "$work/expected" "$work/failed" | sed 's/^\t/failed, not listed: /; t; s/^/listed, passed: /' >"$out/unexpected.txt"
+summary=$(grep -E '^(Files=|Result:)' "$out/prove.txt" | tr '\n' ' ')
+echo "pjdfstest $* on $fixture: $(wc -l <"$out/failed.txt") assertions failed, $(wc -l <"$out/unexpected.txt") unexpectedly; $summary"
+if [[ -s $out/unexpected.txt ]]; then
+	cat "$out/unexpected.txt"
+	exit 1
+fi
