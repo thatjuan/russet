@@ -25,7 +25,9 @@ fn workload() -> Vec<Op> {
 
 #[test]
 fn every_state_of_a_synced_workload_is_before_or_after_a_commit() {
-    let (recorded, reports) = Suite::default().crash(Fixture::Gpt, &workload()).unwrap();
+    let (recorded, reports) = Suite::default()
+        .crash(Fixture::Gpt, &workload(), false)
+        .unwrap();
     // The fsync's commit, then the final one and the unmount.
     assert_eq!(recorded.pieces.len(), 2);
     for report in &reports {
@@ -39,7 +41,7 @@ fn every_state_of_a_synced_workload_is_before_or_after_a_commit() {
 #[test]
 fn an_fsync_returned_before_its_commit_is_caught() {
     let suite = Suite::default();
-    let (mut recorded, _) = suite.crash(Fixture::Gpt, &workload()).unwrap();
+    let (mut recorded, _) = suite.crash(Fixture::Gpt, &workload(), false).unwrap();
     let ops = &mut recorded.log.ops;
     let mark = ops
         .iter()
@@ -68,7 +70,9 @@ fn block_zero_changes_only_its_first_sector_at_unmount() {
         .read_to_end(&mut image)
         .unwrap();
     let old = &image[offset as usize..offset as usize + 4096];
-    let (recorded, _) = Suite::default().crash(Fixture::Gpt, &workload()).unwrap();
+    let (recorded, _) = Suite::default()
+        .crash(Fixture::Gpt, &workload(), false)
+        .unwrap();
     let new = recorded
         .log
         .ops
@@ -90,7 +94,7 @@ fn block_zero_changes_only_its_first_sector_at_unmount() {
 #[test]
 fn plaintext_planted_on_an_encrypted_volume_is_caught() {
     let suite = Suite::default();
-    let (mut recorded, reports) = suite.crash(Fixture::EncNew, &workload()).unwrap();
+    let (mut recorded, reports) = suite.crash(Fixture::EncNew, &workload(), false).unwrap();
     assert!(reports.iter().all(|r| r.failed == 0), "{reports:?}");
     let marker = russet_opfuzz::crash::markers(&workload()).remove(0);
     let ops = &mut recorded.log.ops;
@@ -114,4 +118,30 @@ fn plaintext_planted_on_an_encrypted_volume_is_caught() {
     }
     let reports = suite.crash_replay(Fixture::EncNew, &recorded).unwrap();
     assert!(reports[0].plaintext > 0, "{reports:?}");
+}
+
+#[test]
+fn every_state_of_a_preexisting_delete_is_before_or_after_its_commit() {
+    // A clone original and a hard link's primary name go, the first synced through a
+    // file the workload makes; the first commit also releases old main-queue entries.
+    let ops = vec![
+        Op::Unlink {
+            path: "clones/original".into(),
+        },
+        Op::Create {
+            path: "a".into(),
+            mode: 0o644,
+        },
+        Op::Fsync { path: "a".into() },
+        Op::Unlink {
+            path: "links/a/file".into(),
+        },
+    ];
+    let (recorded, reports) = Suite::default().crash(Fixture::Gpt, &ops, true).unwrap();
+    assert!(recorded.delete);
+    assert_eq!(recorded.pieces.len(), 2);
+    for report in &reports {
+        assert_eq!(report.failed, 0, "{:?}", report.first_failure);
+        assert!(report.before > 0 && report.after > 0);
+    }
 }

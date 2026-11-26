@@ -1,4 +1,5 @@
-//! Every crash state of every one- and two-operation step-A workload (#71).
+//! Every crash state of every one- and two-operation step-A workload (#71), and with
+//! `delete` of step C's, whose vocabulary adds deletes of pre-existing entries (#82).
 //!
 //! A workload runs once through the writer on a `RecordingDevice` over a copy of the
 //! template, as the operation harness drives it, with `fsync` marks where each returns.
@@ -61,9 +62,37 @@ pub fn markers(ops: &[Op]) -> Vec<Vec<u8>> {
     out
 }
 
-/// Every step-A operation of the vocabulary.
-pub fn vocabulary() -> Vec<Op> {
+/// The step C vocabulary's deletes of entries every full fixture holds (`gpt`,
+/// `plain-cs` and the encrypted ones): data in one and two blocks, the primary and the
+/// other name of a hard link, an original and a diverged clone, a long symlink, a
+/// streamed attribute, a resource fork, a sparse file, a FIFO and an empty directory.
+const PREEXISTING: [&str; 10] = [
+    "files/size-4097",
+    "links/a/file",
+    "links/b/file",
+    "clones/original",
+    "clones/diverged",
+    "symlinks/long",
+    "xattrs/big",
+    "rsrc/file",
+    "sparse/8m-hole",
+    "special/fifo",
+];
+
+/// Every operation of the vocabulary: step A's, and with `delete` step C's deletes too,
+/// of pre-existing entries and of the names step A's operations make.
+pub fn vocabulary(delete: bool) -> Vec<Op> {
     let mut ops = Vec::new();
+    if delete {
+        ops.extend(PREEXISTING.map(|path| Op::Unlink { path: path.into() }));
+        ops.push(Op::Rmdir {
+            path: "empty".into(),
+        });
+        for path in ["a", "empty/a"] {
+            ops.push(Op::Unlink { path: path.into() });
+            ops.push(Op::Rmdir { path: path.into() });
+        }
+    }
     for dir in DIRS {
         for name in NAMES {
             let path = if dir.is_empty() {
@@ -98,8 +127,8 @@ pub fn vocabulary() -> Vec<Op> {
 
 /// Every workload of one operation, alone and followed by an `fsync` of its path, and
 /// of two, with and without an `fsync` of the first one's path between them.
-pub fn workloads() -> Vec<Vec<Op>> {
-    let vocabulary = vocabulary();
+pub fn workloads(delete: bool) -> Vec<Vec<Op>> {
+    let vocabulary = vocabulary(delete);
     let fsync = |op: &Op| Op::Fsync {
         path: op.path().unwrap_or_default().to_owned(),
     };
@@ -126,24 +155,32 @@ pub struct Recorded {
     /// Each piece as its first log entry and its first operation. The last piece runs
     /// to the end of the log, the unmount's write of block 0 included.
     pub pieces: Vec<(usize, usize)>,
+    /// Whether the writer ran with step C's deletes and queue release.
+    #[serde(default)]
+    pub delete: bool,
 }
 
 /// Runs `ops` on a recording copy of `template` and returns the log, cut at commits.
-/// Every errno must be the model's.
-pub(crate) fn record(template: &Template, ops: &[Op]) -> Result<Recorded, String> {
+/// Every errno must be the model's. With `delete` the writer deletes pre-existing
+/// entries and releases main-queue entries as step C does, and the model is step C's.
+pub(crate) fn record(template: &Template, ops: &[Op], delete: bool) -> Result<Recorded, String> {
     let device = Arc::new(RecordingDevice::new(MemDevice::new(
         template.image.to_vec(),
     )));
-    let mut writer = Writer::mount(
+    let mut writer = Writer::mount_with_options(
         device.clone(),
         template.floor,
         template.waive_floor,
+        russet_write::commit::Options {
+            release_session_blocks: delete,
+        },
         template.key(),
+        delete,
     )?;
     if writer.read_only().is_some() {
         return Err("the template mounts read-only".into());
     }
-    let mut model = template.model.clone();
+    let mut model = model_for(template, delete);
     let mut pieces = vec![(0, 0)];
     let mut cut = |device: &RecordingDevice<MemDevice>, next_op: usize| {
         let at = device.log().ops.len();
@@ -176,7 +213,17 @@ pub(crate) fn record(template: &Template, ops: &[Op]) -> Result<Recorded, String
         ops: ops.to_vec(),
         log,
         pieces,
+        delete,
     })
+}
+
+/// The template's model, at step C for a delete workload.
+fn model_for(template: &Template, delete: bool) -> Model {
+    let mut model = template.model.clone();
+    if delete {
+        model.set_step(russet_model::Step::C);
+    }
+    model
 }
 
 /// One commit's piece of a recording: its log, the image and model before it, and the
@@ -193,7 +240,7 @@ pub(crate) fn pieces<'a>(
     template: &Template,
     recorded: &'a Recorded,
 ) -> Result<Vec<Piece<'a>>, String> {
-    let mut model = template.model.clone();
+    let mut model = model_for(template, recorded.delete);
     let mut image = template.image.to_vec();
     let mut out = Vec::new();
     for (k, &(start, first)) in recorded.pieces.iter().enumerate() {
@@ -372,19 +419,20 @@ pub(crate) fn sample(
     template: &Template,
     count: usize,
     seed: u64,
+    delete: bool,
     out: &std::path::Path,
 ) -> Result<String, String> {
     use rayon::prelude::*;
     use russet_model::content::splitmix64;
     use std::io::Write;
 
-    let workloads = workloads();
+    let workloads = workloads(delete);
     // Every state of every piece, by workload, piece and position, with its kind.
     let all: Vec<(usize, usize, usize, bool)> = workloads
         .par_iter()
         .enumerate()
         .map(|(w, ops)| -> Result<Vec<_>, String> {
-            let recorded = record(template, ops)?;
+            let recorded = record(template, ops, delete)?;
             let mut found = Vec::new();
             for (k, piece) in pieces(template, &recorded)?.iter().enumerate() {
                 for (i, state) in russet_write::crash::states(&piece.log, &piece.image).enumerate()
@@ -427,7 +475,7 @@ pub(crate) fn sample(
     bin.write_all(b"RCS1").map_err(show)?;
     let mut id = 0usize;
     for (w, group) in chosen.chunk_by(|a, b| a.0 == b.0).map(|g| (g[0].0, g)) {
-        let recorded = record(template, &workloads[w])?;
+        let recorded = record(template, &workloads[w], delete)?;
         let pieces = pieces(template, &recorded)?;
         for (k, piece) in pieces.iter().enumerate() {
             let wanted: Vec<usize> = group.iter().filter(|s| s.1 == k).map(|s| s.2).collect();

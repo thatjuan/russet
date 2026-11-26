@@ -121,14 +121,16 @@ impl Suite {
             .map_err(Clone::clone)
     }
 
-    /// Records `ops` on `fixture` for the crash gate and judges every crash state.
+    /// Records `ops` on `fixture` for the crash gate and judges every crash state, with
+    /// step C's deletes and queue release when `delete` is set.
     pub fn crash(
         &self,
         fixture: Fixture,
         ops: &[Op],
+        delete: bool,
     ) -> Result<(crash::Recorded, Vec<russet_write::crash::RunReport>), String> {
         let template = self.template(fixture)?;
-        let recorded = crash::record(template, ops)?;
+        let recorded = crash::record(template, ops, delete)?;
         let reports = crash::judge(template, &recorded)?;
         Ok((recorded, reports))
     }
@@ -150,9 +152,10 @@ impl Suite {
         fixture: Fixture,
         count: usize,
         seed: u64,
+        delete: bool,
         out: &std::path::Path,
     ) -> Result<String, String> {
-        crash::sample(self.template(fixture)?, count, seed, out)
+        crash::sample(self.template(fixture)?, count, seed, delete, out)
     }
 
     /// Judges a saved recording again.

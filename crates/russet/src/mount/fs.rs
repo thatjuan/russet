@@ -27,7 +27,7 @@ use fuser::{
 use log::{debug, warn};
 use russet_core::device::AlignedBuf;
 use russet_core::{DirCursor, Error, FileKind, Inode, InodeId, Volume};
-use russet_write::ops::{AttrChange, XattrChange};
+use russet_write::ops::{AttrChange, NAME_MAX, XattrChange};
 use russet_write::txn::MAX_WRITE_BYTES;
 
 use super::writer::{Kind, Writer};
@@ -423,6 +423,11 @@ impl Filesystem for RussetFs {
 
     fn lookup(&self, _req: &Request, parent: INodeNo, name: &OsStr, reply: ReplyEntry) {
         self.count();
+        // No entry can have a longer name, and Linux filesystems answer so for any
+        // path through one (pjdfstest unlink/02.t and rmdir/02.t).
+        if name.len() > NAME_MAX {
+            return reply.error(Errno::ENAMETOOLONG);
+        }
         let dir = inode_id(parent);
         let found = match self
             .writer
