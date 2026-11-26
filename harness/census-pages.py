@@ -3,8 +3,8 @@
 
     harness/census-pages.py [<op>...]
 
-Reads target/harness/census/<vm>/<op>/census.json for russet-macos27 and russet-macos26
-and writes, for each op, the records and fields macOS changed. Changes that the noop
+Reads target/harness/census/<vm>/<op>/census.json for russet-macos27 and russet-macos26,
+and census-open.json when an open checkpoint was copied. Changes that the noop
 census (a mount and an unmount, nothing else) also shows, field for field apart from
 addresses, xids and times, are set apart as the cost of mounting. A page keeps the text above its "## What macOS wrote" heading when it exists
 already, so the hand-written comparison with the write-path note survives a rerun.
@@ -75,8 +75,8 @@ def signature(change):
     return (change["section"], change["change"], record_name(change), tuple(fields))
 
 
-def load(vm, op):
-    path = RESULTS / vm / op / "census.json"
+def load(vm, op, checkpoint):
+    path = RESULTS / vm / op / f"{checkpoint}.json"
     return json.loads(path.read_text())["changes"] if path.exists() else None
 
 
@@ -90,11 +90,10 @@ def rows(changes):
     return "\n".join(out)
 
 
-def section_for(vm, op, noop):
-    changes = load(vm, op)
+def section_for(vm, changes, noop):
     if changes is None:
         return f"### {VMS[vm]}\n\nNo census: the run failed or was not made.\n"
-    noise = {signature(c) for c in (noop or [])} if op != "noop" else set()
+    noise = {signature(c) for c in (noop or [])}
     own = [c for c in changes if signature(c) not in noise]
     shared = [c for c in changes if signature(c) in noise]
     text = [f"### {VMS[vm]}\n", rows(own) if own else "Nothing beyond what mounting writes.", ""]
@@ -104,8 +103,7 @@ def section_for(vm, op, noop):
     return "\n".join(text)
 
 
-def releases(op):
-    a, b = (load(vm, op) for vm in VMS)
+def releases(a, b):
     if a is None or b is None:
         return ""
     sa, sb = sorted(map(signature, a)), sorted(map(signature, b))
@@ -118,6 +116,12 @@ def releases(op):
     for s in only(sb, sa):
         lines.append(f"- only macOS 26: {s[0]} {s[1]} {s[2]}: {', '.join(s[3])}")
     return "\n".join(lines) + "\n"
+
+
+def capture(op, checkpoint):
+    changes = {vm: load(vm, op, checkpoint) for vm in VMS}
+    noop = {vm: load(vm, "noop", "census") if op != "noop" else None for vm in VMS}
+    return [releases(*changes.values()), *(section_for(vm, changes[vm], noop[vm]) for vm in VMS)]
 
 
 def describe(op):
@@ -138,9 +142,9 @@ def page(op):
         head = (f"# Census: {op}\n\n`{describe(op)}`, on the baseline of "
                 "[harness/guest/census-op.sh](../../../harness/guest/census-op.sh), "
                 "by `harness/census.sh`.\n\n")
-    noop = {vm: load(vm, "noop") for vm in VMS}
-    body = [MARK, "", releases(op)]
-    body += [section_for(vm, op, noop[vm]) for vm in VMS]
+    body = [MARK, "", *capture(op, "census")]
+    if any(load(vm, op, "census-open") is not None for vm in VMS):
+        body += ["## While the descriptor was open", "", *capture(op, "census-open")]
     path.write_text(head + "\n".join(body).rstrip() + "\n")
     return path
 

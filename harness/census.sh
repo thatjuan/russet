@@ -9,7 +9,9 @@
 # op (a fresh image, the baseline, the op, a copy of each state, fsck_apfs of each), pull the
 # two states, and shut it down. Then, on this host, `russet census` of each pair as a table
 # and as JSON. Results go to target/harness/census/<vm>/<op>/: before.img, after.img, their
-# fsck output, census.txt and census.json. Exits 1 if any op failed.
+# fsck output, census.txt and census.json. An open.img also gets census-open.txt and
+# census-open.json, covering the state before the open descriptor was closed.
+# Exits 1 if any op failed.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -58,6 +60,10 @@ for vm in "${vms[@]}"; do
 		fi
 		"$russet" census "${unlock[@]}" "$out/before.img" "$out/after.img" >"$out/census.txt"
 		"$russet" census "${unlock[@]}" --json "$out/before.img" "$out/after.img" >"$out/census.json"
+		if [[ -f $out/open.img ]]; then
+			"$russet" census "${unlock[@]}" "$out/before.img" "$out/open.img" >"$out/census-open.txt"
+			"$russet" census "${unlock[@]}" --json "$out/before.img" "$out/open.img" >"$out/census-open.json"
+		fi
 	done
 done
 exit $status
