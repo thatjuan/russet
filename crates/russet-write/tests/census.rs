@@ -1,8 +1,8 @@
 //! Applies russet's own create, mkdir and symlink, its unlink of each special file, its
 //! append to and truncate to zero of compressed files, and step D's renames, links,
-//! attribute, mode and time changes to the baselines
-//! `harness/census.sh` leaves, so that `harness/census-russet.sh` can compare russet's
-//! census of each with macOS's. Ignored unless `RUSSET_CENSUS` names the census results
+//! attribute, mode and time changes to the baselines `harness/census.sh` leaves, so that
+//! `harness/census-russet.sh` can compare russet's census of each with macOS's. An `enc-*`
+//! op is its op on an encrypted baseline. Ignored unless `RUSSET_CENSUS` names the census results
 //! (`target/harness/census`).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
@@ -169,7 +169,7 @@ fn apply(dir: &Path, name: &str) {
 }
 
 /// The census operations russet performs, as `harness/guest/census-op.sh` names them.
-const OPS: [&str; 37] = [
+const OPS: [&str; 43] = [
     "create",
     "mkdir",
     "symlink",
@@ -207,6 +207,12 @@ const OPS: [&str; 37] = [
     "removexattr-large",
     "chmod",
     "utimens",
+    "enc-create",
+    "enc-mkfifo",
+    "enc-mknod-chardev",
+    "enc-mknod-blockdev",
+    "enc-socket",
+    "enc-unlink-fifo",
 ];
 
 #[test]
