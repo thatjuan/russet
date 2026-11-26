@@ -1,6 +1,6 @@
 # Deleting a large file
 
-A capture on macOS 27.2.1 (26B131) and 26.6.2 (25G83) shows how APFS deletes a file whose removal is too large for one checkpoint. macOS moves the file's last name to the private directory, then removes its extents from the end of the file toward offset 0, a few thousand per commit, and removes the inode last. Every intermediate checkpoint passed `fsck_apfs -n -W` on both releases, and a writable mount of any of them finished the delete. A file of a few extents is deleted in one commit, as before. Both releases did the same, batch sizes aside. This answers the capture that [WRITE-DESIGN.md](../WRITE-DESIGN.md#open-descriptors-large-deletes-and-the-reaper) and issue #161 ask for.
+A capture on macOS 27.2.1 (26B131) and 26.6.2 (25G83) shows how APFS deletes a file whose removal is too large for one checkpoint. macOS moves the file's last name to the private directory, then removes its extents from the end of the file toward offset 0, 1,000 to 5,000 per commit, and removes the inode last. Every intermediate checkpoint passed `fsck_apfs -n -W` on both releases, and a writable mount of any of them finished the delete. A file of a few extents is deleted in one commit, as before. Both releases did the same, batch sizes aside. This answers the capture that [WRITE-DESIGN.md](../WRITE-DESIGN.md#open-descriptors-large-deletes-and-the-reaper) and issue #161 ask for.
 
 The scripts are in [harness/experiments/large-delete/](../../harness/experiments/large-delete/), and its `results/` folder has each run's timeline and the census of every checkpoint.
 
@@ -12,6 +12,7 @@ Each layout starts from a raw image formatted by `newfs_apfs` with one plain vol
 |---|---|---|
 | `contiguous` | 3 GiB | 2 GiB written front to back and synced with `F_FULLFSYNC`: 3 file extents |
 | `fragmented` | 4.5 GiB | 2 GiB written into the holes left by filling the volume with about 144,000 files of 32 KiB and deleting every other one: about 60,700 file extents, almost all 32 KiB and apart from each other |
+| `small` | 128 MiB | The same with 4 KiB files, about 28,800 of them, and a file of 60% of the space then free: 39 MB in about 9,300 file extents, with the volume left about 80% full |
 
 Each layout's image is cloned twice and the file deleted on each clone, once closed and once held open read-write. The closed case unlinks the file, syncs the root directory with `F_FULLFSYNC`, idles 30 s and unmounts. The open case does the same, then reads and writes through the descriptor, closes it, syncs, idles 30 s and unmounts. A thread reads the newest checkpoint's xid from the backing file every 10 ms and clones the file (`cp -c`) when it changes. No run missed an xid: each clone's predecessor was the previous xid, and no clone held a later checkpoint than the one it was taken for.
 
@@ -42,6 +43,12 @@ In the open cases the first, small batch shared its commit with the descriptor's
 
 macOS releases the main free queue during the delete, so the queue stays small even though about 526,000 blocks were freed: its tree reached 58 nodes on macOS 27 and 56 on macOS 26, of a node limit of 512, and the checkpoint map listed at most 61 ephemeral objects. A batch queues about 5,000 entries, one per 32 KiB hole, and the queue releases them by the size rule of [free-queues.md](free-queues.md#the-main-queue) within one or two commits. The reaper stayed idle in every checkpoint: `nr_next_reap_id` 1, `nr_completed_id` 0, flags `NR_BHM_FLAG`, no reap list.
 
+## The small volume
+
+On the 128 MiB volume the delete took 3.2 s on macOS 27 and 3.9 s on macOS 26, closed, and both cases made the same commits. The first commit moved the name to the private entry and removed no extents. The next 27 commits on macOS 27, 29 on macOS 26, changed only the container superblock and the space manager: macOS was releasing the main free queue, which held the blocks of the fill files deleted before. Then seven commits removed the extents from the end, 1,000 per commit and the remainder last, and the next commit removed the inode.
+
+The main queue's tree passed its node limit of 8 while the extents went: up to 11 nodes on macOS 27 and 13 on macOS 26, back to 6 or fewer after the last batch. `fsck_apfs` passed those checkpoints too (#169).
+
 ## The contiguous file
 
 Closed, the whole delete committed with the directory sync: one commit removed the name, the inode, its three file extents, their physical records and the stream-id record, as the [unlink census](census/unlink.md) shows for a small file. There was no private entry and no intermediate checkpoint.
@@ -50,9 +57,9 @@ Held open, the file followed [open-unlink.md](open-unlink.md) until it was close
 
 ## What macOS accepts
 
-`fsck_apfs -n -W` passed every checkpoint of every run, intermediate ones included: 71 intermediate images across the two releases.
+`fsck_apfs -n -W` passed every checkpoint of every run, intermediate ones included: 99 images across the two releases hold an inode partway through its delete.
 
-`russet check` found one thing in each intermediate image and nothing in the others: invariant 7 ([checker.md](checker.md#the-invariants)), "stream has size 2147483648, beyond its extents'" `alloced_size`. That is the orphan's state described above, which macOS writes and accepts.
+Before the change that accepts it, `russet check` found invariant 7 ([checker.md](checker.md#the-invariants)) in each of those images and nothing in the others, apart from the queue on the small volume: "stream has size 2147483648, beyond its extents'" `alloced_size`. That is the orphan's state described above, which macOS writes and accepts. On the small volume it also found invariant 8 where the queue passed its node limit, in 6 checkpoints per case on macOS 27 and 3 on macOS 26. `fixtures/out/large-delete-26` and `large-delete-27` keep two of the small volume's checkpoints, with about 6,300 extents left and with none.
 
 A writable mount finished every delete it was given. Each recovery mount started from a checkpoint with the private entry and some or none of the extents left; after it, the private entry, inode, stream-id record and the remaining extents and physical records were gone, and the volume's file count, allocation count and `total_blocks_freed` equalled those of the case's own final image. The recovered images from the open cases differ from the final ones in `.fseventsd` only: the recovery mount, starting from an unclean checkpoint, replaced the event logs. `fsck_apfs` and `russet check` found nothing in any recovered image.
 
@@ -63,12 +70,14 @@ A writable mount finished every delete it was given. Each recovery mount started
 | Fragmented, closed: middle of the delete | finished | finished |
 | Fragmented, open: first batch committed | finished | finished |
 | Fragmented, open: middle of the delete | finished | finished |
+| Small, closed and open: name moved, no extents removed | finished | finished |
+| Small, closed and open: queue release under way, no extents removed | finished | finished |
 
 ## For a writer
 
 A writer may carry a large delete across commits in the state macOS writes:
 
-1. In the first commit, move the last name to `0x<inode>-dead` under the private directory, set the link count to 0, lower the volume's file count, and remove any number of the file's last extents.
+1. In the first commit, move the last name to `0x<inode>-dead` under the private directory, set the link count to 0, lower the volume's file count, and remove any number of the file's last extents, none included.
 2. In each later commit, remove further extents from the end, with their physical records or reference counts, lowering `alloced_size` to the remaining extents' length and the volume's allocation count by the blocks freed. Split a physical record at a batch's boundary where needed. Leave `size` alone.
 3. When no extent is left, remove the private entry, the inode, its attributes and its stream-id record.
 

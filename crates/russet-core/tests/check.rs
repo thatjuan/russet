@@ -54,3 +54,39 @@ fn every_fixture_checks_clean() {
     }
     assert!(dirty.is_empty(), "findings on {dirty:?}");
 }
+
+/// Checkpoints macOS wrote partway through deleting a fragmented file of 9,300 extents
+/// (docs/format/large-delete.md): its inode sits under the private directory with its size
+/// intact, and with the first 6,300 extents left (`large-delete-26`) or none
+/// (`large-delete-27`). The checker must accept them.
+#[test]
+fn large_delete_in_progress_checks_clean() {
+    use russet_core::ondisk::catalog::PRIV_DIR_INO_NUM;
+    use russet_core::{InodeId, Volume};
+    for name in ["large-delete-26", "large-delete-27"] {
+        let device = Arc::new(FileDevice::open(fixture(name)).unwrap());
+        let container = Arc::new(Container::open(device).unwrap());
+        let info = common::first_volume(&container);
+        let volume = Volume::open(container.clone(), &info, None, None).unwrap();
+        let mut orphans = Vec::new();
+        volume
+            .read_dir(InodeId(PRIV_DIR_INO_NUM), None, &mut |e, _| {
+                orphans.push(e.id);
+                true
+            })
+            .unwrap();
+        let [orphan] = orphans[..] else {
+            panic!("{name}: private directory holds {orphans:?}");
+        };
+        let inode = volume.inode(orphan).unwrap();
+        assert_eq!(inode.nlink, 0, "{name}");
+        assert!(
+            inode.allocated < inode.size,
+            "{name}: not mid-delete: allocated {} of {}",
+            inode.allocated,
+            inode.size
+        );
+        let report = check::full(&container, &[]);
+        assert!(report.findings.is_empty(), "{name}: {:?}", report.findings);
+    }
+}

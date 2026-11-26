@@ -133,6 +133,10 @@ Every route still needs `mount_apfs -s` on a Mac to walk the snapshots for their
 
 `multi` is a sparse raw file of 1,288,699,904 bytes (`truncate -s 1229m`), attached with `-imagekey diskimage-class=CRawDiskImage` and formatted with `newfs_apfs`. A container takes one volume per 512 MiB, rounded up, so this is the smallest size that takes three; a fourth `addVolume` fails with -69493. It is 2.9 MB gzipped, but tests that unpack it should write the zeros as holes.
 
+## Large deletes in progress
+
+`large-delete-26` and `large-delete-27` are checkpoints macOS 26.6.2 and 27.2.1 wrote partway through deleting a 39 MB file of about 9,300 extents on a 128 MiB volume: the file's inode is under the private directory as `0x<inode>-dead`, with its size intact and about 6,300 extents left (`large-delete-26`) or none (`large-delete-27`). `harness/experiments/large-delete/run.sh` made them (the `small` layout, `LARGE_DELETE_KEEP=1`), and [docs/format/large-delete.md](../docs/format/large-delete.md) describes the state. They have no manifest; `crates/russet-core/tests/check.rs` checks that the checker accepts them.
+
 ## Specimens we lack
 
 Investigated on macOS 27.2.1 (26B131), Apple silicon, 2026-11-23, without `sudo` and without touching the Mac's own disks.
