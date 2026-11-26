@@ -8,6 +8,7 @@ mod pool;
 mod queue;
 mod ranges;
 mod space;
+mod zones;
 
 use std::collections::BTreeSet;
 use std::ops::Range;
@@ -25,6 +26,7 @@ use queue::{Queue, QueueSource};
 use ranges::Runs;
 pub(crate) use space::valid_cib_count;
 use space::{Main, SpaceLayout, fixed_areas};
+use zones::Zones;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -212,6 +214,7 @@ pub struct Allocator {
     first_oid: u64,
     floor: u64,
     layout: SpaceLayout,
+    zones: Zones,
     chunk_geometry: ChunkGeometry,
     sm: AlignedBuf,
     main: Main,
@@ -267,6 +270,7 @@ impl Allocator {
             addr,
         )?;
         let layout = SpaceLayout::new(container, &sm, &head, &tail)?;
+        let zones = Zones::load(&sm, container.block_count())?;
         let (main, live_pool) = Main::load(container, &sm, &head, &layout)?;
         let free_count = main.free.total()?;
         let (fixed, fixed_and_superblocks, counts) = fixed_areas(container, &head)?;
@@ -325,6 +329,7 @@ impl Allocator {
             first_oid,
             floor,
             layout,
+            zones,
             chunk_geometry,
             sm,
             main,
@@ -396,7 +401,8 @@ impl Allocator {
             .saturating_add(self.retired.block_count())
     }
 
-    /// Reserves one contiguous run. Try forward from the hint, then wrap to first fit.
+    /// Reserves one contiguous run, searching the matching zone before general space.
+    /// Try forward from the hint within each search, then wrap to first fit.
     /// A caller that knows the size of a metadata batch can reserve it in one call.
     pub fn alloc(&mut self, blocks: u64, hint: Option<u64>) -> Result<Extent, Error> {
         if blocks == 0 {
@@ -413,10 +419,11 @@ impl Allocator {
                 floor: self.floor,
             });
         }
+        let free = &self.main.free;
         let range = self
-            .main
-            .free
-            .find(blocks, hint)
+            .zones
+            .preferred(free, blocks, hint)
+            .or_else(|| self.zones.general(free, blocks, hint, false))
             .ok_or(Error::NoSpace { blocks })?;
         self.taken.insert(range.clone())?;
         self.main.free.remove(range.clone())?;
@@ -454,8 +461,15 @@ impl Allocator {
             let mut left = need;
             let mut group = Vec::new();
             while left != 0 {
-                let range = free
-                    .find_fragment(left, hint)
+                // If the whole request does not fit its zone, every fragment uses
+                // general space, even when a remainder is small enough for a zone.
+                let preferred = if left == need {
+                    self.zones.preferred(&free, need, hint)
+                } else {
+                    None
+                };
+                let range = preferred
+                    .or_else(|| self.zones.general(&free, left, hint, true))
                     .ok_or(Error::NoSpace { blocks })?;
                 let len = range.end.saturating_sub(range.start);
                 group.push(Extent {

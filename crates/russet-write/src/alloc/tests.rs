@@ -8,7 +8,7 @@ use russet_core::ondisk::checkpoint::{CheckpointMap, CheckpointMapping, MAP_LAST
 use russet_core::ondisk::object::{OBJ_PHYSICAL, TYPE_CHECKPOINT_MAP};
 use russet_core::ondisk::snapshot::TYPE_SPACEMAN;
 use russet_core::ondisk::spaceman::{
-    CI_COUNT_MASK, ChunkInfo, ChunkInfoBlock, TYPE_SPACEMAN_FREE_QUEUE,
+    CI_COUNT_MASK, ChunkInfo, ChunkInfoBlock, TYPE_SPACEMAN_FREE_QUEUE, ZONES_LEN, ZONES_OFFSET,
 };
 use russet_core::ondisk::volume::FS_UNENCRYPTED;
 use russet_core::{FileDevice, MemDevice, VolumeKey, WritableDevice, check, unlock};
@@ -62,6 +62,63 @@ fn allocations_skip_queued_fixed_and_already_reserved_blocks() {
                 - taken.len() as u64
         );
     }
+}
+
+#[test]
+fn small_allocations_prefer_their_zone_and_a_commit_preserves_the_table() {
+    let (device, old) = fixture(PLAIN);
+    let initial = Allocator::load_with_floor(&old, 0).unwrap();
+    let base = initial.main.free.find(24, Some(4096)).unwrap().start;
+    let (address, mut sm) = old.space_manager_object().unwrap();
+    // The record order is independent of the size it serves.
+    let starts = [base, base + 1, base + 3, base + 6];
+    for (index, (start, blocks)) in starts.into_iter().rev().zip([4u64, 3, 2, 1]).enumerate() {
+        let at = ZONES_OFFSET + index * 136;
+        sm[at..at + 8].copy_from_slice(&start.to_le_bytes());
+        sm[at + 8..at + 16].copy_from_slice(&(start + blocks).to_le_bytes());
+        sm[at + 128..at + 130].copy_from_slice(&(blocks as u16).to_le_bytes());
+    }
+    sm[ZONES_OFFSET + 16..ZONES_OFFSET + 24].copy_from_slice(&128u64.to_le_bytes());
+    sm[ZONES_OFFSET + 24..ZONES_OFFSET + 32].copy_from_slice(&256u64.to_le_bytes());
+    sm[ZONES_OFFSET + 130] = 6;
+    sm[ZONES_OFFSET + 132] = 1;
+    stamp(&mut sm).unwrap();
+    device
+        .write_at(address * u64::from(old.block_size()), &sm)
+        .unwrap();
+
+    let container = Container::open(device).unwrap();
+    let mut allocator = Allocator::load_with_floor(&container, 0).unwrap();
+    // A five-block request must avoid the zones even when all their bits are clear.
+    assert_eq!(
+        allocator.alloc_scattered(&[5], Some(base), |_| 0).unwrap(),
+        [vec![Extent {
+            start: base + 10,
+            blocks: 5
+        }]]
+    );
+    let first = allocator
+        .alloc_scattered(&[1, 2], Some(base + 15), |_| 0)
+        .unwrap();
+    // The two-block zone is full, but the three- and four-block zones still have
+    // room. A hint there must still fall back to general space.
+    assert_eq!(allocator.alloc(2, Some(base + 3)).unwrap().start, base + 15);
+    let last = allocator
+        .alloc_scattered(&[3, 4], Some(base + 15), |_| 0)
+        .unwrap();
+    for (start, group) in starts.into_iter().zip(first.into_iter().chain(last)) {
+        assert_eq!(group.len(), 1);
+        assert_eq!(group[0].start, start);
+    }
+    let mut counts = allocator.committed_counts();
+    counts.volume_blocks += 17;
+    let sealed = allocator
+        .seal(counts, container.superblock().next_oid.get())
+        .unwrap();
+    assert_eq!(
+        sealed.ephemeral[0].bytes[ZONES_OFFSET..ZONES_OFFSET + ZONES_LEN],
+        sm[ZONES_OFFSET..ZONES_OFFSET + ZONES_LEN]
+    );
 }
 
 #[test]

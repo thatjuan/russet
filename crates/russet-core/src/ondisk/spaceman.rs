@@ -42,10 +42,12 @@ pub const ZONES_LEN: usize = size_of::<AllocationZones>();
 
 const ZONES_PER_DEVICE: usize = 8;
 const PREVIOUS_BOUNDARIES: usize = 7;
-const MAX_ZONE_ID: u16 = 4;
+pub const MAX_ZONE_ID: usize = 4;
 
 /// The half-open range of one allocation zone (docs/format/allocation-zones.md).
-#[derive(FromBytes, Immutable, KnownLayout, Unaligned, Clone, Copy, Debug)]
+#[derive(
+    FromBytes, IntoBytes, Immutable, KnownLayout, Unaligned, Clone, Copy, Debug, PartialEq, Eq,
+)]
 #[repr(C)]
 pub struct ZoneBounds {
     pub start: U64,
@@ -63,7 +65,9 @@ impl ZoneBounds {
     }
 }
 
-#[derive(FromBytes, Immutable, KnownLayout, Unaligned, Clone, Copy, Debug)]
+#[derive(
+    FromBytes, IntoBytes, Immutable, KnownLayout, Unaligned, Clone, Copy, Debug, PartialEq, Eq,
+)]
 #[repr(C)]
 pub struct AllocationZone {
     pub current: ZoneBounds,
@@ -73,7 +77,7 @@ pub struct AllocationZone {
     pub reserved: U32,
 }
 
-#[derive(FromBytes, Immutable, KnownLayout, Unaligned, Clone, Copy, Debug)]
+#[derive(FromBytes, Immutable, KnownLayout, Unaligned, Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(C)]
 pub struct AllocationZones {
     pub devices: [[AllocationZone; ZONES_PER_DEVICE]; 2],
@@ -90,7 +94,7 @@ impl AllocationZones {
     /// denotes an absent device, whose bounds cannot be checked against a size.
     pub fn validate(&self, device_blocks: [u64; 2]) -> Result<(), String> {
         for (device, (zones, blocks)) in self.devices.iter().zip(device_blocks).enumerate() {
-            let mut seen = [None; MAX_ZONE_ID as usize + 1];
+            let mut seen = [None; MAX_ZONE_ID + 1];
             for (slot, zone) in zones.iter().enumerate() {
                 let problem = |why| {
                     Err(format!(

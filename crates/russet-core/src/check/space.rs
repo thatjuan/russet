@@ -15,7 +15,7 @@ use crate::ondisk::snapshot::{SFQ_MAIN, SpacemanFreeQueue, SpacemanHead};
 use crate::ondisk::spaceman::{
     AllocationZones, CI_COUNT_MASK, ChunkInfo, ChunkInfoBlock, CibAddrBlock, FreeQueueKey, SFQ_IP,
     SPACEMAN_TAIL_OFFSET, SpacemanTail, TYPE_CHUNK_INFO_BLOCK, TYPE_CIB_ADDR_BLOCK,
-    TYPE_SPACEMAN_FREE_QUEUE, ZONES_LEN, ZONES_OFFSET,
+    TYPE_SPACEMAN_FREE_QUEUE,
 };
 use crate::ondisk::superblock::XP_NONCONTIGUOUS;
 
@@ -35,8 +35,8 @@ pub(crate) struct Space {
     /// Allocated runs of the main device, from the chunk bitmaps.
     pub allocated: Vec<(u64, u64)>,
     pub main_queue: Vec<QueueEntry>,
-    /// Whether any allocation-zone record is set, which the writer does not support.
-    pub zones_set: bool,
+    /// The version 1 allocation-zone table, including opaque reserved bytes.
+    pub(super) zones: Option<AllocationZones>,
     /// Each free queue whose tree has more nodes than its `sfq_tree_node_limit`, said in
     /// words. macOS writes such queues (docs/format/free-queues.md), so the full check only
     /// notes them; the writer's candidate must stay within the limit.
@@ -317,11 +317,10 @@ pub(super) fn read_space(
         );
     }
 
-    let zones_set = buf
-        .get(ZONES_OFFSET..ZONES_OFFSET.saturating_add(ZONES_LEN))
-        .is_some_and(|z| z.iter().any(|&b| b != 0));
-    if head.flags.get() & 1 != 0 && tail.version.get() == 1 {
-        let valid = AllocationZones::read(&buf)
+    let zones = if head.flags.get() & 1 != 0 && tail.version.get() == 1 {
+        let zones = AllocationZones::read(&buf).copied();
+        let valid = zones
+            .as_ref()
             .ok_or_else(|| "missing allocation-zone table".to_owned())
             .and_then(|zones| {
                 zones.validate(head.devices.each_ref().map(|dev| dev.block_count.get()))
@@ -329,11 +328,14 @@ pub(super) fn read_space(
         if let Err(why) = valid {
             findings.add(Invariant::Allocation, Some(sm_addr), None, why);
         }
-    }
+        zones
+    } else {
+        None
+    };
     Some(Space {
         allocated,
         main_queue,
-        zones_set,
+        zones,
         over_limit,
         chunks,
         free_count: head.devices.first()?.free_count.get(),
