@@ -6,8 +6,9 @@
 #
 # `roundtrip ops --accepted` draws RUSSET_DIFF_OPS operations (default 60) from
 # RUSSET_DIFF_SEED under RUSSET_DIFF_STEP's rules (default D; Overwrite for data changes),
-# keeping those the model accepts, on RUSSET_DIFF_TEMPLATE (default plain-cs-100), with
-# set-id bits taken out of new objects' modes, which macOS drops on creation. russet
+# keeping those the model accepts and macOS can apply alike, on RUSSET_DIFF_TEMPLATE
+# (default plain-cs-100): no set-id bits on new objects, which macOS drops, no socket
+# with a name past bind(2)'s limit, and nothing in .fseventsd. russet
 # applies them to one copy, every one must succeed, and `russet check` must find nothing.
 # In the VM macOS walks that copy, applies the same operations to the other with
 # apply-ops.py, every one succeeding, and walks it. The two walks must agree in every
@@ -40,17 +41,7 @@ trap cleanup EXIT
 source=$root/fixtures/out
 
 "$bin/roundtrip" ops "$source/$template.manifest.json" "$seed" --count "${RUSSET_DIFF_OPS:-60}" \
-	--step "$step" --accepted | grep -v '"\.fseventsd' >"$work/generated.jsonl" || true
-# macOS's open(2) and mkdir(2) drop the set-user-ID and set-group-ID bits of a new file's
-# mode, even for root, where Linux and russet keep them: both sides create without them.
-python3 - "$work/generated.jsonl" >"$work/ops.jsonl" <<'PY'
-import json, sys
-for line in open(sys.argv[1]):
-    op = json.loads(line)
-    if op["op"] in ("create", "mkdir"):
-        op["mode"] &= ~0o6000
-    print(json.dumps(op, separators=(",", ":")))
-PY
+	--step "$step" --accepted >"$work/ops.jsonl"
 echo "seed $seed: $(wc -l <"$work/ops.jsonl") operations under $step's rules on $template"
 # shellcheck disable=SC2216 # cp reads the stream from /dev/stdin.
 gzip -dc "$source/$template.img.gz" | cp --sparse=always /dev/stdin "$work/russet.img"

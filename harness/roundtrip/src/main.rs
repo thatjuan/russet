@@ -29,7 +29,8 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use clap::{Parser, Subcommand};
 use russet_model::content::splitmix64;
-use russet_model::{Model, Step};
+use russet_model::ops::NodeKind;
+use russet_model::{Model, Op, Step};
 use serde_json::Value;
 
 use chain::{Chain, Config, Plan};
@@ -109,8 +110,8 @@ enum Cmd {
         /// The step whose rules the operations follow.
         #[arg(long, default_value = "A", value_parser = ["A", "B", "C", "Overwrite", "D"])]
         step: String,
-        /// Print only the operations the model accepts, for a sequence two systems
-        /// should apply alike (harness/differential.sh).
+        /// Print only operations the model accepts and macOS can apply alike, for a
+        /// sequence both systems apply (harness/differential.sh): see `alike`.
         #[arg(long)]
         accepted: bool,
     },
@@ -184,6 +185,38 @@ fn targets_of(cmd: &Cmd) -> Vec<String> {
             .and_then(|row| row["vm"].as_str().map(str::to_owned))
             .into_iter()
             .collect(),
+    }
+}
+
+/// `op` as macOS can apply it too, or None. macOS's open(2) and mkdir(2) drop a new
+/// object's set-user-ID and set-group-ID bits, even for root, where Linux keeps them; it
+/// makes a socket only by bind(2), whose path holds 103 bytes, so `apply-ops.py`, binding
+/// by name from the directory, cannot make one with a longer name; and nothing goes into
+/// `.fseventsd`, which fseventsd writes. Dropping an operation before the model applies
+/// it drops those that depend on it too.
+fn alike(op: Op) -> Option<Op> {
+    let fseventsd = |p: &str| p.starts_with(".fseventsd");
+    match op {
+        Op::Rename { ref from, ref to } | Op::Link { ref from, ref to }
+            if fseventsd(from) || fseventsd(to) =>
+        {
+            None
+        }
+        ref op if op.path().is_some_and(fseventsd) => None,
+        Op::Mknod {
+            kind: NodeKind::Socket,
+            ref path,
+            ..
+        } if path.rsplit('/').next().unwrap_or(path).len() > 103 => None,
+        Op::Create { path, mode } => Some(Op::Create {
+            path,
+            mode: mode & !0o6000,
+        }),
+        Op::Mkdir { path, mode } => Some(Op::Mkdir {
+            path,
+            mode: mode & !0o6000,
+        }),
+        op => Some(op),
     }
 }
 
@@ -356,7 +389,11 @@ fn main() -> ExitCode {
             .and_then(|text| Model::from_manifest(&text, step_of(&step)).map_err(|e| e.to_string()))
             .map(|mut model| {
                 for op in russet_model::ops::generate_from(&model.clone(), seed, count) {
-                    if model.apply(&op).is_ok() || !accepted {
+                    if !accepted {
+                        println!("{}", op.to_line());
+                    } else if let Some(op) = alike(op)
+                        && model.apply(&op).is_ok()
+                    {
                         println!("{}", op.to_line());
                     }
                 }
