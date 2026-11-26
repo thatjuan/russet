@@ -32,10 +32,10 @@
 # queued, pinned and cleared on each side (roundtrip's results.jsonl).
 #
 # Step D changes existing files and entries: overwrites, clones and compressed files
-# included, and #85's renames over names, links, attributes and ownership. The round trips
-# follow RUSSET_GATE_D_RULES (D; Overwrite for the data changes alone) on all four
-# templates, and every round compares whole files with the model,
-# which knows the templates' bytes. The fuzzer runs half its sequences with --metadata on
+# included, #85's renames over names, links, attributes and ownership, and FIFOs, sockets
+# and device nodes (#187). The round trips follow RUSSET_GATE_D_RULES (D; Overwrite for
+# the data changes alone) on all four templates, and every round compares whole files with
+# the model, which knows the templates' bytes. The fuzzer runs half its sequences with --metadata on
 # the plain fixtures and half on the encrypted ones, then 20,000 on the compressed fixture
 # and 100,000 on damaged images, where no block the original allocates may change. The
 # crash states cover step D's vocabulary on gpt, plain-cs, enc-new, enc-rolled and

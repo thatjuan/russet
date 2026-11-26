@@ -12,7 +12,7 @@
 # In the VM macOS walks that copy, applies the same operations to the other with
 # apply-ops.py, every one succeeding, and walks it. The two walks must agree in every
 # entry's path, type, mode (but a symlink's), size, content, links, attributes and
-# symlink target; inode numbers and times differ by nature.
+# symlink target, and a device's numbers; inode numbers and times differ by nature.
 #
 # Then the compressed files the decision keeps: on copies of the compressed fixture, russet
 # and macOS each open ditto/text-200k and ditto/sub/text-64k for writing and truncate
@@ -105,7 +105,7 @@ for vm in "$@"; do
 		{ echo "$vm: macOS refused an operation russet applied" >&2; exit 1; }
 	python3 - "$work/$vm/diff-russet.manifest1.json" "$work/$vm/diff-macos.manifest2.json" <<'PY'
 import json, sys
-keys = ["type", "mode", "size", "sha256", "nlink", "flags", "symlink_target", "decmpfs_type", "xattrs"]
+keys = ["type", "mode", "size", "sha256", "nlink", "flags", "symlink_target", "decmpfs_type", "xattrs", "rdev"]
 def entries(path):
     out = {}
     for e in json.load(open(path))["entries"]:
