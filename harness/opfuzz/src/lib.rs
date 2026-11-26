@@ -85,6 +85,9 @@ pub struct Case {
     /// Step D's renames, links and attribute changes of pre-existing objects (#85).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub metadata: bool,
+    /// Whether the mount stores the owners `chown` gives, as `--owner=disk` does.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub stored_owner: bool,
     pub ops: Vec<Op>,
 }
 
@@ -103,7 +106,7 @@ impl Case {
 
 /// What sequences are made of: every operation of the model, held-open descriptors
 /// included. Hard links are refused by the mount, which the model expects of step A.
-const OPERATIONS: [Operation; 18] = [
+const OPERATIONS: [Operation; 19] = [
     Operation::Create,
     Operation::Mkdir,
     Operation::Symlink,
@@ -122,7 +125,10 @@ const OPERATIONS: [Operation; 18] = [
     Operation::Remount,
     Operation::Open,
     Operation::Close,
+    Operation::Chown,
 ];
+/// Mixed into a seed to draw a step D case's owner mode.
+const OWNER_MODE: u64 = 0x0_77e5;
 const DATA_OPERATIONS: [Operation; 5] = [
     Operation::Write,
     Operation::Truncate,
@@ -294,6 +300,7 @@ impl Suite {
             delete,
             overwrite: false,
             metadata: false,
+            stored_owner: false,
             ops,
         })
     }
@@ -313,6 +320,7 @@ impl Suite {
             delete: false,
             overwrite: true,
             metadata: false,
+            stored_owner: false,
             ops: generate_from_subset(model, seed, length, &DATA_OPERATIONS),
         })
     }
@@ -327,6 +335,9 @@ impl Suite {
     ) -> Result<Case, String> {
         let mut model = self.template(fixture)?.overwrite_model()?.clone();
         model.set_step(russet_model::Step::D);
+        // Half the seeds mount as --owner=disk does, the rest with the default.
+        let stored_owner = splitmix64(seed ^ OWNER_MODE).is_multiple_of(2);
+        model.set_stores_owner(stored_owner);
         Ok(Case {
             seed,
             fixture,
@@ -335,6 +346,7 @@ impl Suite {
             delete: false,
             overwrite: false,
             metadata: true,
+            stored_owner,
             ops: generate_from_subset(&model, seed, length, &OPERATIONS),
         })
     }
@@ -478,6 +490,7 @@ fn exercise(
             template.key(),
             case.step(),
         )
+        .map(|writer| writer.storing_owners(case.stored_owner))
     };
     let mut writer = mount().map_err(|e| Failure::new("open", 0, e))?;
     let mut model = if case.step() >= russet_model::Step::Overwrite {
@@ -488,6 +501,7 @@ fn exercise(
     if case.step() >= russet_model::Step::C {
         model.set_step(case.step());
     }
+    model.set_stores_owner(case.stored_owner);
     let mut reference = Reference::new(model);
     notice_read_only(&writer, &mut reference, disk, template.floor, 0, damaged)?;
     for (at, op) in case.ops.iter().enumerate() {

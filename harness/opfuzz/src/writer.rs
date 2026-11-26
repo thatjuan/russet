@@ -56,6 +56,8 @@ pub(crate) struct Writer<D> {
     committed_early: bool,
     /// The write-design step whose changes to pre-existing objects the mount makes.
     step: Step,
+    /// Whether `chown` stores ids, as under `--owner=disk`.
+    stores_owner: bool,
 }
 
 /// A failure of the writer itself, rather than an errno to compare.
@@ -137,11 +139,18 @@ impl<D: WritableDevice + 'static> Writer<D> {
             unlinked: BTreeSet::new(),
             committed_early: false,
             step,
+            stores_owner: false,
         };
         if writer.read_only.is_none() {
             writer.measure_room()?;
         }
         Ok(writer)
+    }
+
+    /// The mount with `--owner=disk`'s ownership rule, or the default one.
+    pub fn storing_owners(mut self, stores: bool) -> Self {
+        self.stores_owner = stores;
+        self
     }
 
     pub fn refusals(&self) -> u64 {
@@ -350,6 +359,44 @@ impl<D: WritableDevice + 'static> Writer<D> {
                     ..AttrChange::default()
                 };
                 ops::setattr(tx, staged, id, change, NOW)?;
+            }
+            Op::Chown { path, uid, gid } => {
+                let (id, kind) = resolve(tx, path)?;
+                if !metadata && !made(id, staged) {
+                    return Err(libc::EPERM.into());
+                }
+                // The kernel drops set-user-ID, and set-group-ID with group execute, from
+                // all but a directory, and FUSE passes that on as a mode change.
+                let record = tx.catalog().get(&key_header(id.0, TYPE_INODE));
+                let value = record
+                    .ok()
+                    .flatten()
+                    .and_then(|r| r.value)
+                    .ok_or(Refused(libc::EIO))?;
+                let inode = decode_inode(id, &value, 0).map_err(|_| Refused(libc::EIO))?;
+                let mode = inode.mode & 0o7777;
+                let kept = if kind == FileKind::Dir {
+                    mode
+                } else {
+                    let mode = mode & !0o4000;
+                    if mode & 0o2010 == 0o2010 {
+                        mode & !0o2000
+                    } else {
+                        mode
+                    }
+                };
+                // As the mount's setattr: by default the ids stay, and an empty change
+                // changes nothing.
+                let stores = self.stores_owner;
+                let change = AttrChange {
+                    mode: (kept != mode).then_some(kept),
+                    uid: uid.filter(|_| stores),
+                    gid: gid.filter(|_| stores),
+                    ..AttrChange::default()
+                };
+                if change != AttrChange::default() {
+                    ops::setattr(tx, staged, id, change, NOW)?;
+                }
             }
             Op::Rename { from, to } => {
                 let (src_dir, src_name) = split(tx, from)?;

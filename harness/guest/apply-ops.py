@@ -7,13 +7,16 @@ Each line of ops.jsonl is one `russet_model::Op` (`Op::to_line`). Paths are rela
 the mount point; nothing follows a final symlink. File and attribute contents are
 `content::data(seed, len)`, regenerated here. Prints one line per op: `ok`, or the errno
 name the call raised. `remount` is skipped, and so is, on main-mac as a host, a chmod that
-would leave a directory unreadable to its owner. Standard library only; macOS only.
+would leave a directory unreadable to its owner. A chown follows Linux's rule, which the
+model has: the set-user-ID bit, and set-group-ID with group execute, go from anything but
+a directory, whoever calls. Standard library only; macOS only.
 """
 
 import ctypes
 import errno
 import json
 import os
+import stat
 import sys
 
 GOLDEN = 0x9E3779B97F4A7C15
@@ -80,6 +83,19 @@ def apply(root, op):
         os.chmod(p("path"), op["mode"], follow_symlinks=False)
     elif kind == "utimens":
         os.utime(p("path"), ns=(op["atime_ns"], op["mtime_ns"]), follow_symlinks=False)
+    elif kind == "chown":
+        st = os.lstat(p("path"))
+        mode = st.st_mode & 0o7777
+        kept = mode
+        if not stat.S_ISDIR(st.st_mode):
+            kept &= ~0o4000
+            if kept & 0o2010 == 0o2010:
+                kept &= ~0o2000
+        uid, gid = op["uid"], op["gid"]
+        if uid is not None or gid is not None:
+            os.chown(p("path"), -1 if uid is None else uid, -1 if gid is None else gid, follow_symlinks=False)
+        if not stat.S_ISLNK(st.st_mode) and os.lstat(p("path")).st_mode & 0o7777 != kept:
+            os.chmod(p("path"), kept, follow_symlinks=False)
     elif kind == "rename":
         os.rename(p("from"), p("to"))
     elif kind == "unlink":
