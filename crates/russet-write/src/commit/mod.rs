@@ -267,16 +267,32 @@ impl<D: WritableDevice + 'static> Session<D> {
         self.key.as_ref().map(|(_, key)| Arc::clone(key))
     }
 
-    /// Reads `len` bytes of file data from committed or reserved block `phys`, decrypted
-    /// on an encrypted volume. The writer stores every extent it reads with its first
-    /// block as `crypto_id`, so each block's tweak is its own address.
-    pub(crate) fn read_data(&self, phys: u64, len: usize) -> Result<AlignedBuf, Error> {
+    /// Reads file data from a committed or reserved block, using the extent's
+    /// stored tweak to decrypt it on an encrypted volume.
+    pub(crate) fn read_data(
+        &self,
+        phys: u64,
+        crypto_id: u64,
+        len: usize,
+    ) -> Result<AlignedBuf, Error> {
         let mut bytes = self.current.blocks().read(phys, len, "file data")?;
         if let Some((_, key)) = &self.key {
             key.xts()
-                .decrypt_units(first_unit(phys, self.current.block_size()), &mut bytes);
+                .decrypt_units(first_unit(crypto_id, self.current.block_size()), &mut bytes);
         }
         Ok(bytes)
+    }
+
+    // A device read needed to stage an edit has the same failure policy as a write.
+    pub(crate) fn read_data_for_edit(
+        &mut self,
+        phys: u64,
+        crypto_id: u64,
+        len: usize,
+    ) -> Result<AlignedBuf, Error> {
+        let result = self.read_data(phys, crypto_id, len);
+        self.latch(&result);
+        result
     }
 
     pub fn committed(&self) -> &Arc<Container> {
@@ -527,7 +543,7 @@ impl<D: WritableDevice + 'static> Session<D> {
                 eligible: &eligible,
             });
         let keys = self.keys();
-        let report = check::delta_for_session_with_deletes(
+        let report = check::delta_for_session_with_file_updates(
             &candidate,
             &self.current,
             &Expectation {
@@ -538,6 +554,7 @@ impl<D: WritableDevice + 'static> Session<D> {
             },
             self.created.ids(),
             &prepared.deleted,
+            &prepared.file_updates,
             release,
         );
         if !report.is_clean() {

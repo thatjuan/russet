@@ -328,13 +328,22 @@ impl Generator {
                 }
             }
             Pick::Write => {
-                let path = self.target(|k| matches!(k, Kind::File(_)));
+                let path = self.data_target();
                 self.write(path)
             }
-            Pick::Truncate => Op::Truncate {
-                path: self.target(|k| matches!(k, Kind::File(_))),
-                size: self.offset(),
-            },
+            Pick::Truncate => {
+                let path = self.data_target();
+                let size = if self.model.step() == Step::Overwrite && self.rng.chance(60) {
+                    let edge = (self.data_size(&path) / 4096).saturating_sub(1) * 4096;
+                    self.rng
+                        .pick(&[0, edge.saturating_sub(1), edge, edge.saturating_add(1)])
+                        .copied()
+                        .unwrap_or_default()
+                } else {
+                    self.offset()
+                };
+                Op::Truncate { path, size }
+            }
             Pick::Setxattr => {
                 let len = if self.rng.chance(20) {
                     // Around the largest value an embedded attribute holds.
@@ -399,7 +408,11 @@ impl Generator {
                 to: self.new_path(),
             },
             Pick::Fsync => {
-                let path = self.target(|k| matches!(k, Kind::File(_) | Kind::Dir(_)));
+                let path = if self.model.step() == Step::Overwrite {
+                    self.data_target()
+                } else {
+                    self.target(|k| matches!(k, Kind::File(_) | Kind::Dir(_)))
+                };
                 self.synced = Some(path.clone());
                 Op::Fsync { path }
             }
@@ -421,12 +434,71 @@ impl Generator {
     }
 
     fn write(&mut self, path: String) -> Op {
+        if self.model.step() == Step::Overwrite && self.rng.chance(60) {
+            let size = self.data_size(&path);
+            let (offset, len) = if path == "sparse/8m-hole" && size > 4 << 20 {
+                ((4 << 20) + 1, 1)
+            } else if path.starts_with("clones/") && self.rng.chance(65) {
+                // The diverged clone's private middle extent spans 64 to 128 KiB.
+                self.rng
+                    .pick(&[(65535, 1), (65535, 65538), (8193, 1)])
+                    .copied()
+                    .unwrap_or((8193, 1))
+            } else {
+                self.rng
+                    .pick(&[(size, 1), (size, 4097), (8193, 1), (4095, 1)])
+                    .copied()
+                    .unwrap_or((4095, 1))
+            };
+            return Op::Write {
+                path,
+                offset,
+                len,
+                seed: self.rng.next(),
+            };
+        }
         Op::Write {
             path,
             offset: self.offset(),
             len: *self.rng.pick(&LENGTHS).unwrap_or(&1),
             seed: self.rng.next(),
         }
+    }
+
+    fn data_size(&self, path: &str) -> u64 {
+        self.model
+            .resolve(path)
+            .ok()
+            .and_then(|id| self.model.node(id))
+            .and_then(|node| match &node.kind {
+                Kind::File(content) => Some(content.size()),
+                _ => None,
+            })
+            .unwrap_or_default()
+    }
+
+    fn data_target(&mut self) -> String {
+        if self.model.step() == Step::Overwrite {
+            let sparse = "sparse/8m-hole";
+            if self.rng.chance(5) && self.data_size(sparse) > 4 << 20 {
+                return sparse.to_owned();
+            }
+            let files =
+                self.paths(|kind| matches!(kind, Kind::File(content) if content.size() > 0));
+            if self.rng.chance(60) {
+                let clones: Vec<_> = files
+                    .iter()
+                    .filter(|path| path.starts_with("clones/"))
+                    .collect();
+                if let Some(path) = self.rng.pick(&clones) {
+                    return (*path).clone();
+                }
+            }
+            if let Some(path) = self.rng.pick(&files) {
+                return path.clone();
+            }
+        }
+        self.target(|kind| matches!(kind, Kind::File(_)))
     }
 
     /// An offset at, just before or just after a 4 KiB boundary, below 1 MiB.

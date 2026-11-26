@@ -50,6 +50,7 @@ pub(crate) struct Writer<D> {
     /// Whether the last operation committed early, for room.
     committed_early: bool,
     delete: bool,
+    overwrite: bool,
 }
 
 /// A failure of the writer itself, rather than an errno to compare.
@@ -75,6 +76,7 @@ impl<D: WritableDevice + 'static> Writer<D> {
             },
             key,
             false,
+            false,
         )
     }
 
@@ -86,6 +88,7 @@ impl<D: WritableDevice + 'static> Writer<D> {
         options: commit::Options,
         key: Option<VolumeKey>,
         delete: bool,
+        overwrite: bool,
     ) -> Result<Self, String> {
         let container = open(disk.clone())?;
         let infos = container.volumes().map_err(show)?;
@@ -131,6 +134,7 @@ impl<D: WritableDevice + 'static> Writer<D> {
             unlinked: BTreeSet::new(),
             committed_early: false,
             delete,
+            overwrite,
         };
         if writer.read_only.is_none() {
             writer.measure_room()?;
@@ -249,6 +253,9 @@ impl<D: WritableDevice + 'static> Writer<D> {
                 seed,
             } => {
                 let id = regular(tx, path)?;
+                if !self.overwrite && !made(id, staged) {
+                    return Err(libc::EPERM.into());
+                }
                 let bytes = data(*seed, *len);
                 let count = ops::write(session, tx, staged, id, *offset, &bytes, NOW)?;
                 if count != bytes.len() {
@@ -257,6 +264,9 @@ impl<D: WritableDevice + 'static> Writer<D> {
             }
             Op::Truncate { path, size } => {
                 let id = regular(tx, path)?;
+                if !self.overwrite && !made(id, staged) {
+                    return Err(libc::EPERM.into());
+                }
                 ops::truncate(session, tx, staged, id, *size, NOW)?;
             }
             Op::Setxattr {

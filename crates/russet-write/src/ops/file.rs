@@ -6,23 +6,23 @@ use std::collections::BTreeMap;
 use std::ops::Range;
 
 use russet_core::catalog::{key_header, split_key};
-use russet_core::check::{Created, WrittenRange};
+use russet_core::check::{Created, FileUpdate, WrittenRange};
 use russet_core::device::AlignedBuf;
 use russet_core::ondisk::catalog::{
     CRYPTO_SW_ID, DT_REG, Dstream, FILE_EXTENT_CRYPTO_FLAG, FILE_EXTENT_LEN_MASK, FileExtentVal,
-    INO_EXT_TYPE_DSTREAM, InodeVal, PHYSICAL_EXTENT_NEW, S_IFMT, TYPE_DSTREAM_ID, TYPE_FILE_EXTENT,
-    TYPE_INODE, TYPE_PHYSICAL_EXTENT,
+    INO_EXT_TYPE_DSTREAM, INODE_WAS_CLONED, INODE_WAS_EVER_CLONED, InodeVal, PHYSICAL_EXTENT_NEW,
+    PhysicalExtentVal, S_IFMT, TYPE_DSTREAM_ID, TYPE_FILE_EXTENT, TYPE_INODE, TYPE_PHYSICAL_EXTENT,
+    UF_COMPRESSED,
 };
 use russet_core::{InodeId, WritableDevice};
 use sha2::{Digest, Sha256};
 use zerocopy::{FromBytes, IntoBytes};
 
-use crate::alloc::Extent;
 use crate::commit::Session;
 use crate::txn::{self, Txn};
 
-use super::{Error, data_fields, inode_fields};
-
+use super::delete_data::cut_physical;
+use super::{Error, data_fields, inode_fields, require_current};
 const INODE_IS_SPARSE: u64 = 0x0200;
 
 /// The fields reads and getattr need before the next commit. APFS's allocated
@@ -35,7 +35,7 @@ pub struct StagedData {
     pub modified_at_ns: u64,
 }
 
-/// Writes to a regular file created by this mount. Committed blocks are copied
+/// Writes to an eligible regular file on an image. Committed blocks are copied
 /// before modification, while blocks reserved by this transaction can be reused.
 pub fn write<D: WritableDevice + 'static>(
     session: &mut Session<D>,
@@ -46,7 +46,7 @@ pub fn write<D: WritableDevice + 'static>(
     bytes: &[u8],
     now: u64,
 ) -> Result<usize, Error> {
-    super::require_created(session, tx, created, inode)?;
+    require_current(session, tx)?;
     let end = offset
         .checked_add(bytes.len() as u64)
         .ok_or(Error::FileTooLarge)?;
@@ -68,7 +68,7 @@ pub fn write<D: WritableDevice + 'static>(
     result.map(|()| bytes.len())
 }
 
-/// Resizes a session-created regular file. Growth creates a hole. A cut inside
+/// Resizes an eligible regular file. Growth creates a hole. A cut inside
 /// a data block writes a new, zero-padded copy before retiring the old block.
 pub fn truncate<D: WritableDevice + 'static>(
     session: &mut Session<D>,
@@ -78,7 +78,7 @@ pub fn truncate<D: WritableDevice + 'static>(
     size: u64,
     now: u64,
 ) -> Result<(), Error> {
-    super::require_created(session, tx, created, inode)?;
+    require_current(session, tx)?;
     let bs = tx.block_size();
     check_size(size, bs)?;
     let mut file = take_file(tx, inode, bs)?;
@@ -168,7 +168,7 @@ pub fn read_staged<D: WritableDevice + 'static>(
         let from = start.max(offset);
         let to = run.end().saturating_mul(bs).min(end);
         let length = bytes_for(run.blocks, bs)?;
-        let bytes = session.read_data(run.phys, length)?;
+        let bytes = session.read_data(run.phys, run.crypto_id, length)?;
         let src = bytes
             .get((from.saturating_sub(start) as usize)..(to.saturating_sub(start) as usize))
             .ok_or(Error::Corrupt("staged data read bounds"))?;
@@ -183,6 +183,7 @@ pub fn read_staged<D: WritableDevice + 'static>(
 struct Run {
     start: u64,
     phys: u64,
+    crypto_id: u64,
     blocks: u64,
     pending: bool,
 }
@@ -192,6 +193,7 @@ impl Run {
         Self {
             start,
             phys: 0,
+            crypto_id: 0,
             blocks: end.saturating_sub(start),
             pending: false,
         }
@@ -202,12 +204,31 @@ impl Run {
     }
 
     fn slice(self, start: u64, end: u64) -> Self {
+        let displacement = start.saturating_sub(self.start);
         Self {
             start,
-            phys: self.phys.saturating_add(start.saturating_sub(self.start)),
+            phys: self.phys.saturating_add(displacement),
+            crypto_id: if self.crypto_id == 0 {
+                0
+            } else {
+                self.crypto_id.saturating_add(displacement)
+            },
             blocks: end.saturating_sub(start),
             pending: self.pending,
         }
+    }
+}
+
+struct BlockEdit<'a> {
+    cut: Range<u64>,
+    bytes: &'a [u8],
+}
+
+impl BlockEdit<'_> {
+    fn written_end(&self, bs: u64) -> u64 {
+        self.cut
+            .start
+            .saturating_add(div(self.bytes.len() as u64, bs))
     }
 }
 
@@ -216,14 +237,18 @@ pub(crate) struct FileData {
     /// Data runs only. Logical holes are derived from the gaps.
     runs: Vec<Run>,
     size: u64,
+    stream: InodeId,
+    stream_refs: u32,
+    original_stream: Option<u64>,
+    was_shared_clone: bool,
     bytes_written: u64,
     bytes_read: u64,
     modified: u64,
     dirty: bool,
-    has_stream: bool,
     // Full-block hashes also cover the zero padding if EOF moves to a later block.
     hashes: BTreeMap<u64, [u8; 32]>,
     eof_hash: Option<[u8; 32]>,
+    boundaries: BTreeMap<u64, (u64, [u8; 32])>,
 }
 
 impl FileData {
@@ -234,7 +259,7 @@ impl FileData {
         if (ino.mode.get() & S_IFMT) >> 12 != DT_REG {
             return Err(Error::NotFile);
         }
-        if ino.private_id.get() != id.0 || !super::may_modify(ino) {
+        if !super::may_modify(ino) || ino.bsd_flags.get() & UF_COMPRESSED != 0 {
             return Err(Error::NotPermitted);
         }
         let ds = inode_fields(fields)?
@@ -244,26 +269,53 @@ impl FileData {
                 Dstream::read_from_bytes(bytes).map_err(|_| Error::Corrupt("file data stream"))
             })
             .transpose()?;
+        let size = ds.map_or(0, |d| d.size.get());
+        if ds.is_some_and(|d| d.alloced_size.get() > size.div_ceil(bs).saturating_mul(bs)) {
+            return Err(Error::UnsupportedFileData);
+        }
+        let stream = InodeId(ino.private_id.get());
+        let stream_refs = if ds.is_some() {
+            tx.catalog()
+                .get(&key_header(stream.0, TYPE_DSTREAM_ID))?
+                .and_then(|entry| entry.value)
+                .and_then(|bytes| <[u8; 4]>::try_from(bytes).ok())
+                .map(u32::from_le_bytes)
+                .filter(|&count| count != 0)
+                .ok_or(Error::Corrupt("file stream reference count"))?
+        } else {
+            0
+        };
+        let clone_flags = ino.internal_flags.get() & (INODE_WAS_CLONED | INODE_WAS_EVER_CLONED);
+        if (stream_refs > 1 && clone_flags != (INODE_WAS_CLONED | INODE_WAS_EVER_CLONED))
+            || ((stream != id || clone_flags & INODE_WAS_CLONED != 0)
+                && clone_flags & INODE_WAS_EVER_CLONED == 0)
+        {
+            return Err(Error::UnsupportedFileData);
+        }
         let mut file = Self {
             runs: Vec::new(),
             hashes: BTreeMap::new(),
             eof_hash: None,
-            size: ds.map_or(0, |d| d.size.get()),
+            boundaries: BTreeMap::new(),
+            size,
+            stream,
+            stream_refs,
+            original_stream: (stream_refs != 0).then_some(stream.0),
+            was_shared_clone: clone_flags & INODE_WAS_CLONED != 0,
             bytes_written: ds.map_or(0, |d| d.total_bytes_written.get()),
             bytes_read: ds.map_or(0, |d| d.total_bytes_read.get()),
             modified: ino.mod_time.get(),
             dirty: false,
-            has_stream: ds.is_some(),
         };
         let mut at = 0;
         let mut bad = false;
         let encrypted = tx.encrypted();
         tx.catalog()
-            .scan(&key_header(id.0, TYPE_FILE_EXTENT), |record| {
+            .scan(&key_header(stream.0, TYPE_FILE_EXTENT), |record| {
                 let Some((oid, TYPE_FILE_EXTENT, offset)) = split_key(&record.key) else {
                     return false;
                 };
-                if oid != id.0 {
+                if oid != stream.0 {
                     return false;
                 }
                 let entry = offset
@@ -282,15 +334,15 @@ impl FileData {
                 let len = val.len_and_flags.get() & FILE_EXTENT_LEN_MASK;
                 let flags = val.len_and_flags.get() & !FILE_EXTENT_LEN_MASK;
                 let phys = val.phys_block_num.get();
-                // The writer reads and extends only extents in the pattern it writes:
-                // on an encrypted volume an extent with data has its first block as
-                // crypto_id and flag 0x01, and a hole has neither.
-                let (crypto_id, crypto_flag) = extent_crypto(encrypted, phys);
+                let (default_tweak, crypto_flag) = extent_crypto(encrypted, phys);
+                let crypto_id = val.crypto_id.get();
                 if start != at
                     || len == 0
                     || !len.is_multiple_of(bs)
                     || flags != crypto_flag
-                    || val.crypto_id.get() != crypto_id
+                    || (crypto_id == 0) != (default_tweak == 0)
+                    || (crypto_id != 0 && crypto_id.checked_add(div(len, bs)).is_none())
+                    || phys.checked_add(div(len, bs)).is_none()
                     || start.checked_add(len).is_none()
                 {
                     bad = true;
@@ -302,6 +354,7 @@ impl FileData {
                     file.runs.push(Run {
                         start,
                         phys,
+                        crypto_id,
                         blocks: div(len, bs),
                         pending: false,
                     });
@@ -358,7 +411,9 @@ impl FileData {
             if start >= span.start && start.saturating_add(bs) <= span.end {
                 continue;
             }
-            if let Some(old) = self.read_block(session, block, bs)? {
+            if let Some(mut old) = self.read_block(session, block, bs)? {
+                let keep = self.size.saturating_sub(start).min(bs) as usize;
+                old.get_mut(keep..).ok_or(Error::Overflow)?.fill(0);
                 let at = bytes_for(block.saturating_sub(first), bs)?;
                 aligned
                     .get_mut(at..at.saturating_add(bs as usize))
@@ -372,16 +427,24 @@ impl FileData {
             )
             .ok_or(Error::Overflow)?
             .copy_from_slice(bytes);
-        self.replace_blocks(
-            session,
-            tx,
-            id,
-            first..end,
-            &aligned,
-            size,
-            bytes_written,
-            now,
-        )
+        let eof_block = div(self.size, bs);
+        let tail = if first > eof_block {
+            self.zero_tail(session, self.size, bs, false)?
+        } else {
+            None
+        };
+        let mut edits = Vec::with_capacity(2);
+        if let Some(tail) = tail.as_deref() {
+            edits.push(BlockEdit {
+                cut: eof_block..eof_block.saturating_add(1),
+                bytes: tail,
+            });
+        }
+        edits.push(BlockEdit {
+            cut: first..end,
+            bytes: &aligned,
+        });
+        self.replace_blocks(session, tx, id, &edits, size, bytes_written, now)
     }
 
     fn resize<D: WritableDevice + 'static>(
@@ -393,49 +456,63 @@ impl FileData {
         now: u64,
     ) -> Result<(), Error> {
         let bs = tx.block_size();
-        let last = div(size, bs);
-        let tail = size.checked_rem(bs).ok_or(Error::Overflow)?;
-        let mut bytes = None;
-        if size < self.size
-            && tail != 0
-            && let Some(mut block) = self.read_block(session, last, bs)?
-        {
-            block
-                .get_mut(tail as usize..)
-                .ok_or(Error::Overflow)?
-                .fill(0);
-            bytes = Some(block);
-        }
+        let end = self.size.div_ceil(bs);
+        let boundary = size.min(self.size);
+        let bytes = self.zero_tail(session, boundary, bs, size < self.size)?;
         let start = if bytes.is_some() {
-            last
+            div(boundary, bs)
         } else {
-            size.div_ceil(bs)
+            size.div_ceil(bs).min(end)
         };
-        let end = start.max(self.size.div_ceil(bs));
         self.replace_blocks(
             session,
             tx,
             id,
-            start..end,
-            bytes.as_deref().unwrap_or_default(),
+            &[BlockEdit {
+                cut: start..end,
+                bytes: bytes.as_deref().unwrap_or_default(),
+            }],
             size,
             self.bytes_written,
             now,
         )
     }
 
+    /// A partial EOF block may hold stale bytes beyond the logical file, especially
+    /// on an inode last changed by another writer.
+    fn zero_tail<D: WritableDevice + 'static>(
+        &self,
+        session: &mut Session<D>,
+        size: u64,
+        bs: u64,
+        shrinking: bool,
+    ) -> Result<Option<AlignedBuf>, Error> {
+        let tail = size.checked_rem(bs).ok_or(Error::Overflow)?;
+        if tail == 0 {
+            return Ok(None);
+        }
+        let Some(mut block) = self.read_block(session, div(size, bs), bs)? else {
+            return Ok(None);
+        };
+        let padding = block.get_mut(tail as usize..).ok_or(Error::Overflow)?;
+        if !shrinking && padding.iter().all(|&byte| byte == 0) {
+            return Ok(None);
+        }
+        padding.fill(0);
+        Ok(Some(block))
+    }
+
     fn read_block<D: WritableDevice + 'static>(
         &self,
-        session: &Session<D>,
+        session: &mut Session<D>,
         block: u64,
         bs: u64,
     ) -> Result<Option<AlignedBuf>, Error> {
-        let at = self.runs.partition_point(|run| run.end() <= block);
-        let Some(run) = self.runs.get(at).filter(|r| r.start <= block) else {
+        let Some(run) = self.run_at(block) else {
             return Ok(None);
         };
-        let phys = run.phys.saturating_add(block.saturating_sub(run.start));
-        let old = session.read_data(phys, bs as usize)?;
+        let run = run.slice(block, block.saturating_add(1));
+        let old = session.read_data_for_edit(run.phys, run.crypto_id, bs as usize)?;
         if run.pending {
             let digest: [u8; 32] = Sha256::digest(&*old).into();
             if self.hashes.get(&block) != Some(&digest) {
@@ -445,47 +522,87 @@ impl FileData {
         Ok(Some(old))
     }
 
-    /// Changes the runs covering `cut`. `bytes` supplies the leading blocks
-    /// of that range; any remaining blocks in the range are discarded.
+    fn run_at(&self, block: u64) -> Option<Run> {
+        let at = self.runs.partition_point(|run| run.end() <= block);
+        self.runs.get(at).copied().filter(|r| r.start <= block)
+    }
+
+    /// Stage the disjoint cuts together, including a separate copy of the old EOF
+    /// block when a write past EOF exposes its padding.
     #[allow(clippy::too_many_arguments)]
     fn replace_blocks<D: WritableDevice + 'static>(
         &mut self,
         session: &mut Session<D>,
         tx: &mut Txn,
         id: InodeId,
-        cut: Range<u64>,
-        bytes: &[u8],
+        edits: &[BlockEdit<'_>],
         size: u64,
         bytes_written: u64,
         now: u64,
     ) -> Result<(), Error> {
         let bs = tx.block_size();
-        let end = cut.start.saturating_add(div(bytes.len() as u64, bs));
-        let write = self.spans(cut.start, end);
+        let mut boundaries = Vec::new();
+        for edit in edits.iter().filter(|edit| !edit.cut.is_empty()) {
+            for block in edit
+                .cut
+                .start
+                .checked_sub(1)
+                .into_iter()
+                .chain([edit.cut.end])
+            {
+                if self.run_at(block).is_none_or(|run| run.pending)
+                    || edits.iter().any(|edit| edit.cut.contains(&block))
+                {
+                    continue;
+                }
+                let offset = block.saturating_mul(bs);
+                let len = size.min(self.size).saturating_sub(offset).min(bs);
+                if len == 0 {
+                    continue;
+                }
+                let data = self
+                    .read_block(session, block, bs)?
+                    .ok_or(Error::Corrupt("split boundary block is missing"))?;
+                let prefix = data.get(..len as usize).ok_or(Error::Overflow)?;
+                boundaries.push((block, (len, Sha256::digest(prefix).into())));
+            }
+        }
+        let write: Vec<_> = edits
+            .iter()
+            .flat_map(|edit| {
+                self.spans(edit.cut.start, edit.written_end(bs))
+                    .into_iter()
+                    .map(move |run| (run, edit))
+            })
+            .collect();
         let needs: Vec<_> = write
             .iter()
-            .filter(|r| !r.pending)
-            .map(|r| r.blocks)
+            .filter(|(run, _)| !run.pending)
+            .map(|(run, _)| run.blocks)
             .collect();
         let hint = self
             .runs
             .iter()
             .rev()
-            .find(|r| r.start <= cut.start)
+            .find(|r| edits.first().is_some_and(|edit| r.start <= edit.cut.start))
             .map(|r| r.phys.saturating_add(r.blocks));
         let tail = size.checked_rem(bs).ok_or(Error::Overflow)?;
         let last = div(size, bs);
         let eof_hash = if tail == 0 {
             None
-        } else if (cut.start..end).contains(&last) {
-            let at = bytes_for(last.saturating_sub(cut.start), bs)?;
-            let data = bytes
+        } else if let Some(edit) = edits
+            .iter()
+            .find(|edit| (edit.cut.start..edit.written_end(bs)).contains(&last))
+        {
+            let at = bytes_for(last.saturating_sub(edit.cut.start), bs)?;
+            let data = edit
+                .bytes
                 .get(at..at.saturating_add(tail as usize))
                 .ok_or(Error::Overflow)?;
             Some(Sha256::digest(data).into())
         } else if size == self.size {
             self.eof_hash
-        } else if self.hashes.contains_key(&last) && !cut.contains(&last) {
+        } else if self.hashes.contains_key(&last) && !edits.iter().any(|e| e.cut.contains(&last)) {
             let block = self
                 .read_block(session, last, bs)?
                 .ok_or(Error::Corrupt("hashed block is missing"))?;
@@ -500,25 +617,29 @@ impl FileData {
             tx.reserve_write(&needs, hint)?
         };
 
-        let mut runs = Vec::with_capacity(self.runs.len());
-        for run in self.runs.iter().copied() {
-            if cut.is_empty() || run.end() <= cut.start || run.start >= cut.end {
-                runs.push(run);
-                continue;
-            }
-            if run.start < cut.start {
-                runs.push(run.slice(run.start, cut.start));
-            }
-            if run.end() > cut.end {
-                runs.push(run.slice(cut.end, run.end()));
+        let mut runs = self.runs.clone();
+        for BlockEdit { cut, .. } in edits {
+            let previous = std::mem::take(&mut runs);
+            runs.reserve(previous.len());
+            for run in previous {
+                if cut.is_empty() || run.end() <= cut.start || run.start >= cut.end {
+                    runs.push(run);
+                    continue;
+                }
+                if run.start < cut.start {
+                    runs.push(run.slice(run.start, cut.start));
+                }
+                if run.end() > cut.end {
+                    runs.push(run.slice(cut.end, run.end()));
+                }
             }
         }
         let mut writes = Vec::new();
         let mut allocated = reservations.iter();
         let result = tx.edit(|tx| {
-            for run in write {
+            for (run, edit) in write {
                 if run.pending {
-                    writes.push(run);
+                    writes.push((run, edit));
                 } else {
                     let mut at = run.start;
                     for extent in allocated
@@ -528,15 +649,16 @@ impl FileData {
                         let added = Run {
                             start: at,
                             phys: extent.start,
+                            crypto_id: extent_crypto(tx.encrypted(), extent.start).0,
                             blocks: extent.blocks,
                             pending: true,
                         };
-                        writes.push(added);
+                        writes.push((added, edit));
                         at = added.end();
                     }
                 }
             }
-            runs.extend(writes.iter().copied());
+            runs.extend(writes.iter().map(|&(run, _)| run));
             runs.sort_unstable_by_key(|run| run.start);
             let mut merged: Vec<Run> = Vec::with_capacity(runs.len());
             for run in runs {
@@ -551,57 +673,92 @@ impl FileData {
                     merged.push(run);
                 }
             }
-            self.stage(tx, id, &merged, size, bytes_written, now)?;
+            let stream = self.stage(tx, id, &merged, size, bytes_written, now)?;
 
-            let (mut release, mut retire) = (Vec::new(), Vec::new());
-            for run in self
-                .spans(cut.start, cut.end)
-                .into_iter()
-                .filter(|r| r.phys != 0)
-            {
-                let from = if run.pending {
-                    end.max(run.start)
-                } else {
-                    run.start
-                };
-                if from < run.end() {
-                    let old = run.slice(from, run.end());
-                    let extent = Extent {
-                        start: old.phys,
-                        blocks: old.blocks,
-                    };
-                    if old.pending {
-                        release.push(extent);
-                    } else {
-                        retire.push(extent);
+            let mut refs = BTreeMap::new();
+            if self.stream_refs > 1 {
+                for run in merged.iter().copied().filter(|r| !r.pending) {
+                    cut_physical(tx, &mut refs, physical_range(run)?, -1)?;
+                }
+            } else {
+                for edit in edits {
+                    for run in self
+                        .spans(edit.cut.start, edit.cut.end)
+                        .into_iter()
+                        .filter(|r| r.phys != 0)
+                    {
+                        let from = if run.pending {
+                            edit.written_end(bs).max(run.start)
+                        } else {
+                            run.start
+                        };
+                        if from < run.end() {
+                            cut_physical(
+                                tx,
+                                &mut refs,
+                                physical_range(run.slice(from, run.end()))?,
+                                1,
+                            )?;
+                        }
                     }
                 }
             }
-            for run in writes {
-                write_run(session, tx, bytes, cut.start, run, bs)?;
+            let (mut release, mut retire) = (Vec::new(), Vec::new());
+            for (start, cut) in refs {
+                cut.apply(tx, start, &mut release, &mut retire)?;
             }
+            for extent in reservations.iter().flatten() {
+                let value = PhysicalExtentVal {
+                    len_and_kind: (PHYSICAL_EXTENT_NEW | extent.blocks).into(),
+                    owning_obj_id: id.0.into(),
+                    refcnt: 1.into(),
+                };
+                tx.extentref_mut().insert(
+                    &key_header(extent.start, TYPE_PHYSICAL_EXTENT),
+                    Some(value.as_bytes().to_vec()),
+                )?;
+            }
+            if !retire.is_empty() || self.original_stream.is_some() {
+                let mut candidate = tx.clone();
+                candidate.update_file_extents(&release, &retire)?;
+                session.check_delete_fit(candidate, now)?;
+            }
+            // A queue or floor refusal must occur before a pending block is rewritten.
             tx.update_file_extents(&release, &retire)?;
-            Ok(merged)
+            for (run, edit) in writes {
+                write_run(session, tx, edit.bytes, edit.cut.start, run, bs)?;
+            }
+            Ok((merged, stream))
         });
-        let merged = match result {
-            Ok(merged) => merged,
+        let (merged, stream) = match result {
+            Ok(staged) => staged,
             Err(err) => {
                 let unused: Vec<_> = reservations.into_iter().flatten().collect();
-                tx.update_file_extents(&unused, &[])?;
+                if !session.is_read_only() {
+                    tx.update_file_extents(&unused, &[])?;
+                }
                 return Err(err);
             }
         };
         // A cut can drop a large sparse range. Remove only hashes that exist.
-        let mut after = self.hashes.split_off(&cut.start);
-        self.hashes.append(&mut after.split_off(&cut.end));
-        for (block, bytes) in (cut.start..end).zip(bytes.chunks_exact(bs as usize)) {
-            self.hashes.insert(block, Sha256::digest(bytes).into());
+        for edit in edits {
+            let mut after = self.hashes.split_off(&edit.cut.start);
+            self.hashes.append(&mut after.split_off(&edit.cut.end));
+            let mut after = self.boundaries.split_off(&edit.cut.start);
+            self.boundaries.append(&mut after.split_off(&edit.cut.end));
+            for (block, bytes) in
+                (edit.cut.start..edit.written_end(bs)).zip(edit.bytes.chunks_exact(bs as usize))
+            {
+                self.hashes.insert(block, Sha256::digest(bytes).into());
+            }
         }
+        self.boundaries.extend(boundaries);
         self.runs = merged;
         self.size = size;
         self.bytes_written = bytes_written;
         self.modified = now;
-        self.has_stream |= size != 0;
+        self.stream = stream;
+        self.stream_refs = u32::from(size != 0);
         self.dirty = true;
         self.eof_hash = eof_hash;
         Ok(())
@@ -615,11 +772,24 @@ impl FileData {
         size: u64,
         bytes_written: u64,
         now: u64,
-    ) -> Result<(), Error> {
+    ) -> Result<InodeId, Error> {
         let bs = tx.block_size();
         let raw = inode_record(tx, id)?;
         let (mut ino, fields) =
             InodeVal::read_from_prefix(&raw).map_err(|_| Error::Corrupt("file inode"))?;
+        let original_stream_key = key_header(self.stream.0, TYPE_DSTREAM_ID);
+        let mut stream_id = self.stream;
+        if self.stream_refs > 1 {
+            let next = &mut tx.volume_counters_mut().next_obj_id;
+            stream_id = InodeId(*next);
+            *next = next.checked_add(1).ok_or(Error::Overflow)?;
+            ino.private_id = stream_id.0.into();
+            let remaining = self.stream_refs.checked_sub(1).ok_or(Error::Overflow)?;
+            tx.catalog_mut()
+                .replace(&original_stream_key, Some(remaining.to_le_bytes().to_vec()))?;
+        } else if self.stream_refs == 1 && size == 0 {
+            tx.catalog_mut().remove(&original_stream_key)?;
+        }
         ino.mod_time = now.into();
         ino.change_time = now.into();
         ino.write_generation_counter = ino
@@ -635,7 +805,7 @@ impl FileData {
             .sum::<u64>()
             .saturating_mul(bs);
         let sparse = allocated.saturating_sub(physical);
-        let previous = ino.internal_flags.get() & !INODE_IS_SPARSE;
+        let previous = ino.internal_flags.get() & !(INODE_IS_SPARSE | INODE_WAS_CLONED);
         ino.internal_flags = (previous | if sparse != 0 { INODE_IS_SPARSE } else { 0 }).into();
         let stream = Dstream {
             size: size.into(),
@@ -645,17 +815,14 @@ impl FileData {
             total_bytes_read: self.bytes_read.into(),
         };
         let mut value = ino.as_bytes().to_vec();
-        value.extend(data_fields(
-            fields,
-            (self.has_stream || size != 0).then_some(&stream),
-            sparse,
-        )?);
+        value.extend(data_fields(fields, (size != 0).then_some(&stream), sparse)?);
         tx.catalog_mut()
             .replace(&key_header(id.0, TYPE_INODE), Some(value))?;
-        let stream_key = key_header(id.0, TYPE_DSTREAM_ID);
-        if !self.has_stream && size != 0 {
-            tx.catalog_mut()
-                .insert(&stream_key, Some(1u32.to_le_bytes().to_vec()))?;
+        if size != 0 && self.stream_refs != 1 {
+            tx.catalog_mut().insert(
+                &key_header(stream_id.0, TYPE_DSTREAM_ID),
+                Some(1u32.to_le_bytes().to_vec()),
+            )?;
         }
 
         let encrypted = tx.encrypted();
@@ -663,13 +830,13 @@ impl FileData {
             spans(runs, 0, size.div_ceil(bs))
                 .into_iter()
                 .map(|run| {
-                    let (crypto_id, flag) = extent_crypto(encrypted, run.phys);
+                    let (_, flag) = extent_crypto(encrypted, run.phys);
                     (
-                        file_key(id, run.start, bs),
+                        file_key(stream_id, run.start, bs),
                         FileExtentVal {
                             len_and_flags: (run.blocks.saturating_mul(bs) | flag).into(),
                             phys_block_num: run.phys.into(),
-                            crypto_id: crypto_id.into(),
+                            crypto_id: run.crypto_id.into(),
                         }
                         .as_bytes()
                         .to_vec(),
@@ -677,17 +844,20 @@ impl FileData {
                 })
                 .collect::<BTreeMap<_, _>>()
         };
-        reconcile(
-            tx.catalog_mut(),
-            extents(&self.runs, self.size),
-            extents(runs, size),
-        )?;
-        reconcile(
-            tx.extentref_mut(),
-            phys_records(id, &self.runs),
-            phys_records(id, runs),
-        )?;
-        Ok(())
+        let mut old_extents = BTreeMap::new();
+        if self.stream_refs <= 1 {
+            tx.catalog().scan(&key_header(stream_id.0, TYPE_FILE_EXTENT), |record| {
+                if !matches!(split_key(&record.key), Some((id, TYPE_FILE_EXTENT, _)) if id == stream_id.0) {
+                    return false;
+                }
+                if let Some(value) = &record.value {
+                    old_extents.insert(record.key.clone(), value.clone());
+                }
+                true
+            })?;
+        }
+        reconcile(tx.catalog_mut(), old_extents, extents(runs, size))?;
+        Ok(stream_id)
     }
 
     pub(crate) fn written_ranges(
@@ -712,7 +882,46 @@ impl FileData {
                 sha256,
             });
         }
+        for (block, (len, sha256)) in self.boundaries {
+            hashes.push(WrittenRange {
+                inode: id,
+                offset: block.saturating_mul(bs),
+                len,
+                sha256,
+            });
+        }
         Ok(())
+    }
+    pub(crate) fn broke_clone(&self) -> bool {
+        self.dirty && self.was_shared_clone
+    }
+
+    pub(crate) fn expectation(&self, inode: InodeId, bs: u64) -> FileUpdate {
+        let as_extent = |run: Run| russet_core::data::Extent {
+            logical: run.start.saturating_mul(bs),
+            len: run.blocks.saturating_mul(bs),
+            phys: run.phys,
+            crypto_id: run.crypto_id,
+        };
+        FileUpdate {
+            inode,
+            original_stream: self.original_stream,
+            broke_clone: self.broke_clone(),
+            stream: self.stream.0,
+            size: self.size,
+            extents: self
+                .spans(0, self.size.div_ceil(bs))
+                .into_iter()
+                .map(as_extent)
+                .collect(),
+            retained: self
+                .runs
+                .iter()
+                .copied()
+                .filter(|run| !run.pending)
+                .map(as_extent)
+                .collect(),
+        }
     }
 }
 
@@ -763,15 +972,9 @@ fn reconcile(
     Ok(())
 }
 
-fn phys_records(id: InodeId, runs: &[Run]) -> BTreeMap<Vec<u8>, Vec<u8>> {
-    runs.iter()
-        .map(|run| {
-            let mut value = (PHYSICAL_EXTENT_NEW | run.blocks).to_le_bytes().to_vec();
-            value.extend_from_slice(&id.0.to_le_bytes());
-            value.extend_from_slice(&1u32.to_le_bytes());
-            (key_header(run.phys, TYPE_PHYSICAL_EXTENT).to_vec(), value)
-        })
-        .collect()
+fn physical_range(run: Run) -> Result<Range<u64>, Error> {
+    let end = run.phys.checked_add(run.blocks).ok_or(Error::Overflow)?;
+    Ok(run.phys..end)
 }
 
 fn inode_record(tx: &Txn, id: InodeId) -> Result<Vec<u8>, txn::Error> {

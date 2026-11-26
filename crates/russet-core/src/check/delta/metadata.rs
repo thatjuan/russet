@@ -106,7 +106,9 @@ pub(super) fn check(
         || new_sb.incompatible_features.get() & INCOMPAT_SEALED_VOLUME != 0
         || new_sb.extentref_tree_type.get() & OBJ_STORAGE_MASK != OBJ_PHYSICAL
         || new_sb.root_tree_type.get() & OBJ_STORAGE_MASK != 0
-        || !same_volume(&old_sb, &new_sb)
+        || !same_volume(
+            &old_sb, &new_sb, session.file_updates.iter().any(|f| f.broke_clone),
+        )
     {
         return Err(corrupt(
             "candidate volume identity, storage or feature flags",
@@ -266,8 +268,14 @@ pub(super) fn check(
     Ok(())
 }
 
-fn same_volume(old: &ApfsSuperblock, new: &ApfsSuperblock) -> bool {
+fn same_volume(old: &ApfsSuperblock, new: &ApfsSuperblock, broke_clone: bool) -> bool {
     let mut identity = new.clone();
+    if broke_clone {
+        if new.cloneinfo_xid != new.header.xid {
+            return false;
+        }
+        identity.cloneinfo_xid = old.cloneinfo_xid;
+    }
     identity.header.checksum = old.header.checksum;
     identity.header.xid = old.header.xid;
     identity.omap_oid = old.omap_oid;

@@ -176,6 +176,7 @@ pub(crate) fn record(template: &Template, ops: &[Op], delete: bool) -> Result<Re
         },
         template.key(),
         delete,
+        false,
     )?;
     if writer.read_only().is_some() {
         return Err("the template mounts read-only".into());

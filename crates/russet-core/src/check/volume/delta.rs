@@ -6,7 +6,8 @@ use crate::catalog::{named_key, plain_key};
 use crate::data::Mapping;
 use crate::ondisk::ApfsSuperblock;
 use crate::ondisk::catalog::{
-    CRYPTO_SW_ID, DECMPFS_EA_NAME, PHYSICAL_EXTENT_NEW, PhysicalExtentVal, SYMLINK_EA_NAME,
+    CRYPTO_SW_ID, DECMPFS_EA_NAME, INODE_WAS_CLONED, INODE_WAS_EVER_CLONED, PHYSICAL_EXTENT_NEW,
+    PhysicalExtentVal, SYMLINK_EA_NAME,
 };
 use crate::ondisk::volume::FS_UNENCRYPTED;
 use crate::{Result, Volume};
@@ -34,7 +35,13 @@ pub(in crate::check) fn check(
     names(&old, &new, volume, expected, findings)?;
     attributes(&old, &new, volume, session, findings)?;
     sibling_deletions(&old, &new, session.deleted, findings);
-    let mut removed_streams = stream_deletions(&old, &new, session.deleted, findings)?;
+    let mut removed_streams = stream_changes(&old, &new, session, findings)?;
+    let overwritten_streams: BTreeSet<_> = session
+        .file_updates
+        .iter()
+        .filter(|file| file.size != 0)
+        .map(|file| file.stream)
+        .collect();
     for id in old.drecs.iter().map(|d| d.file_id) {
         if !previously_created.contains(&id) && !session.deleted.contains(&id) {
             findings.add(
@@ -69,7 +76,10 @@ pub(in crate::check) fn check(
             })?;
     }
     for &id in old.extents.keys() {
-        if !previously_created.contains(&id) && !removed_streams.contains(&id) {
+        if !previously_created.contains(&id)
+            && !removed_streams.contains(&id)
+            && !overwritten_streams.contains(&id)
+        {
             findings.add(
                 Invariant::Streams,
                 None,
@@ -168,6 +178,7 @@ pub(in crate::check) fn check(
         if !streams.contains_key(&stream)
             && !old.inodes.contains_key(&stream)
             && !removed_streams.contains(&stream)
+            && !overwritten_streams.contains(&stream)
         {
             findings.add(
                 Invariant::Streams,
@@ -217,6 +228,52 @@ pub(in crate::check) fn check(
             Ok(true)
         })?;
         new.check_stream(stream, ds, "candidate", false, findings);
+    }
+    for file in session.file_updates {
+        let id = file.inode.0;
+        let previous = old.inodes.get(&id);
+        let original = previous.and_then(|inode| inode.stream.map(|_| inode.private_id));
+        let flags = previous.map_or(0, |inode| inode.internal_flags);
+        if original != file.original_stream
+            || file.broke_clone != (flags & INODE_WAS_CLONED != 0)
+            || !new.inodes.get(&id).is_some_and(|inode| {
+                inode.internal_flags & (INODE_WAS_CLONED | INODE_WAS_EVER_CLONED)
+                    == flags & INODE_WAS_EVER_CLONED
+                    && inode.private_id == file.stream
+                    && (inode.mode & S_IFMT) >> 12 == DT_REG
+                    && if file.size == 0 {
+                        inode.stream.is_none()
+                    } else {
+                        inode.stream.is_some_and(|d| d.size.get() == file.size)
+                    }
+            })
+        {
+            findings.add(
+                Invariant::Streams,
+                None,
+                Some(id),
+                "staged file stream identity, size or clone flags differ on readback".into(),
+            );
+        }
+        let mapped = new
+            .extents
+            .get(&file.stream)
+            .into_iter()
+            .flatten()
+            .map(|extent| crate::data::Extent {
+                logical: extent.logical,
+                len: extent.len,
+                phys: extent.phys,
+                crypto_id: extent.crypto_id,
+            });
+        if !mapped.eq(file.extents.iter().copied()) {
+            findings.add(
+                Invariant::Streams,
+                None,
+                Some(id),
+                "staged file extent mappings differ on readback".into(),
+            );
+        }
     }
     let mut hashed = Vec::new();
     for range in expected.written_ranges {
@@ -690,31 +747,48 @@ fn sibling_deletions(
     }
 }
 
-fn stream_deletions(
+fn stream_changes(
     old: &Catalog,
     new: &Catalog,
-    deleted: &BTreeSet<u64>,
+    session: &SessionExpectation<'_>,
     findings: &mut Findings,
 ) -> Result<BTreeSet<u64>> {
-    let mut dropped = BTreeMap::<u64, u32>::new();
+    let mut changes = BTreeMap::<u64, i64>::new();
+    let mut changed = |id: u64, delta: i64| -> Result<()> {
+        let count = changes.entry(id).or_default();
+        *count = count
+            .checked_add(delta)
+            .ok_or(crate::corrupt("stream references", id))?;
+        Ok(())
+    };
     for (&id, inode) in &old.inodes {
-        if deleted.contains(&id) && !new.inodes.contains_key(&id) && inode.stream.is_some() {
-            let refs = dropped.entry(inode.private_id).or_default();
-            *refs = refs
-                .checked_add(1)
-                .ok_or(crate::corrupt("stream references", id))?;
+        if session.deleted.contains(&id) && !new.inodes.contains_key(&id) && inode.stream.is_some()
+        {
+            changed(inode.private_id, -1)?;
+        }
+    }
+    for file in session.file_updates {
+        let original = file.original_stream;
+        let updated = (file.size != 0).then_some(file.stream);
+        if original != updated {
+            if let Some(stream) = original {
+                changed(stream, -1)?;
+            }
+            if let Some(stream) = updated {
+                changed(stream, 1)?;
+            }
         }
     }
     let mut removed = BTreeSet::new();
-    for (stream, count) in dropped {
+    for (stream, delta) in changes.into_iter().filter(|(_, delta)| *delta != 0) {
         let before = old.stream_ids.get(&stream).copied().unwrap_or_default();
         let after = new.stream_ids.get(&stream).copied().unwrap_or_default();
-        if before.checked_sub(count) != Some(after) {
+        if i64::from(before).checked_add(delta) != Some(i64::from(after)) {
             findings.add(
                 Invariant::Streams,
                 None,
                 Some(stream),
-                "stream count disagrees with the removed inodes".into(),
+                "stream count disagrees with the changes in inode references".into(),
             );
         }
         if after == 0 {

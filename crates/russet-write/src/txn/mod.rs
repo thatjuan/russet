@@ -121,6 +121,7 @@ pub struct Prepared {
     pub data_extents: Vec<Extent>,
     pub(crate) streamed: Vec<Range<u64>>,
     pub(crate) written_ranges: Vec<WrittenRange>,
+    pub(crate) file_updates: Vec<russet_core::check::FileUpdate>,
     /// Data and metadata going onto the main free queue under `xid`.
     pub retired_extents: Vec<Extent>,
     pub(crate) deleted: BTreeSet<u64>,
@@ -463,8 +464,12 @@ impl Txn {
             ));
         }
         let mut written_ranges = Vec::new();
+        let mut file_updates = Vec::new();
         let block_size = self.block_size;
+        let mut broke_clone = false;
         for (inode, file) in std::mem::take(&mut self.files) {
+            broke_clone |= file.broke_clone();
+            file_updates.push(file.expectation(inode, block_size));
             file.written_ranges(inode, block_size, &mut written_ranges)?;
         }
         let xid = self.xid();
@@ -514,6 +519,7 @@ impl Txn {
             !mount.stamped,
             self.counters,
             VolumePlacement {
+                broke_clone,
                 extent_root,
                 volume_map,
                 volume_blocks,
@@ -546,6 +552,7 @@ impl Txn {
             data_extents: self.data_extents,
             streamed: self.streamed,
             written_ranges,
+            file_updates,
             retired_extents: plan.retired,
             deleted: self.deleted,
             container_superblock,
@@ -590,6 +597,7 @@ impl Txn {
 }
 
 struct VolumePlacement {
+    broke_clone: bool,
     extent_root: u64,
     volume_map: u64,
     volume_blocks: u64,
@@ -614,6 +622,9 @@ fn volume_header(
     v.total_blocks_alloced = add(v.total_blocks_alloced.get(), placed.data_added)?.into();
     v.total_blocks_freed = add(v.total_blocks_freed.get(), placed.data_retired)?.into();
     v.last_mod_time = now.into();
+    if placed.broke_clone {
+        v.cloneinfo_xid = xid.into();
+    }
     counters.store(v);
     if stamp {
         let mut id = [0; 32];

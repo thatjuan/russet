@@ -145,9 +145,9 @@ mkdir -p "$mnt/new/a/b/c"
 chmod 600 "$mnt/new/file"
 touch -d 2001-02-03T04:05:06Z "$mnt/new/file"
 [[ $(stat -c '%a %Y' "$mnt/new/file") == "600 981173106" ]] || fail "chmod and touch -d gave $(stat -c '%a %Y' "$mnt/new/file")"
-echo "== write and rename of pre-existing files are refused"
-for op in "os.open(p, os.O_WRONLY)" "os.chmod(p, 0o600)" "os.utime(p)" \
-    "os.rename(p, p + '.x')" "os.link(p, p + '.l')" "os.truncate(p, 0)" \
+echo "== unsupported metadata changes of pre-existing files are refused"
+for op in "os.chmod(p, 0o600)" "os.utime(p)" \
+    "os.rename(p, p + '.x')" "os.link(p, p + '.l')" \
     "os.setxattr(p, 'user.x', b'1')" "os.removexattr(p, 'user.x')"; do
     got=$(errno_of "$op" "$mnt/files/size-1")
     [[ $got == EPERM ]] || fail "$op on a pre-existing file gave $got"
@@ -230,11 +230,43 @@ mount_rw
 [[ $(stat -c '%a %Y' "$mnt/new/file") == "600 981173106" ]] || fail "the attributes did not survive"
 cmp -s "$work/data" "$mnt/new/data" || fail "the data did not survive a remount"
 cmp -s "$work/hello" "$mnt/new/saved" || fail "the renamed file did not survive"
-for op in "os.rename(p, p + '.x')" "os.truncate(p, 1)" \
-    "os.open(p, os.O_WRONLY)" "os.removexattr(p, 'user.keep')"; do
+for op in "os.rename(p, p + '.x')" "os.removexattr(p, 'user.keep')"; do
     got=$(errno_of "$op" "$mnt/new/saved")
     [[ $got == EPERM ]] || fail "$op on a file from a previous mount gave $got"
 done
+echo "== overwrite, truncate and append to a file from a previous mount"
+python3 - "$mnt/new/data" <<'PY'
+import os, sys
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from threading import Barrier
+
+path = Path(sys.argv[1])
+old = path.read_bytes()
+with path.open("r+b", buffering=0) as f:
+    f.seek(4095)
+    f.write(b"xy")
+    f.truncate(4101)
+    f.truncate(8201)
+    os.fsync(f.fileno())
+barrier = Barrier(2)
+
+def append(record):
+    with path.open("ab", buffering=0) as file:
+        barrier.wait()
+        for _ in range(32):
+            assert file.write(record) == len(record)
+        os.fsync(file.fileno())
+
+with ThreadPoolExecutor(2) as workers:
+    list(workers.map(append, [b"aaaa", b"bbbb"]))
+prefix = old[:4095] + b"xy" + old[4097:4101] + bytes(4100)
+result = path.read_bytes()
+assert result.startswith(prefix)
+tail = result[len(prefix):]
+assert Counter(tail[i:i+4] for i in range(0, len(tail), 4)) == {b"aaaa": 32, b"bbbb": 32}
+PY
 echo "== an open pre-existing file survives its last unlink"
 python3 - "$mnt" <<PYCODE
 import os, sys

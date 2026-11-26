@@ -63,6 +63,12 @@ pub const FILE_EXTENT_CRYPTO_FLAG: u64 = 0x01 << 56;
 /// stream there carries as its `default_crypto_id`.
 pub const CRYPTO_SW_ID: u64 = 4;
 
+/// An inode can share its data stream with another clone. Cleared on the next
+/// data change, with or without a remaining peer (docs/format/census/clone-transitions.md).
+pub const INODE_WAS_CLONED: u64 = 0x0010;
+/// The inode was cloned at some point. Kept when the shared-stream flag clears.
+pub const INODE_WAS_EVER_CLONED: u64 = 0x0400;
+
 /// `INODE_NO_RSRC_FORK` in `internal_flags`: the inode has no resource fork. `fsck_apfs`
 /// requires it on every inode without one, directories included (docs/format/acceptance.md).
 pub const INODE_NO_RSRC_FORK: u64 = 0x8000;
