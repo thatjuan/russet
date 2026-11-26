@@ -34,9 +34,6 @@ REFUSED = {
 
 # Test files whose other failures have a reason of their own, checked by hand.
 KNOWN = {
-    # crates/russet/src/mount/fs.rs: the kernel counts subdirectories itself, and 1 tells
-    # tools like find not to rely on the count.
-    "rename/24.t": "directories report st_nlink 1",
     # A symlink's target is an embedded attribute below 3,804 bytes until targets can be
     # streamed; the test's target is just under PATH_MAX.
     "symlink/03.t": "symlink targets of 3,804 bytes or more are refused",

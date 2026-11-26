@@ -151,8 +151,9 @@ fn overwrites() -> Vec<Op> {
 }
 
 /// #85's changes to pre-existing objects every full fixture holds: a rename over another
-/// pre-existing file, a hard link, a rename of a linked name, a mode and a time change, a
-/// large attribute replacing a small one, and a streamed attribute's removal.
+/// pre-existing file, a hard link, a rename of a linked name, a mode, time and owner
+/// change (#184), a large attribute replacing a small one, and a streamed attribute's
+/// removal.
 fn metadata_changes() -> Vec<Op> {
     vec![
         Op::Rename {
@@ -175,6 +176,11 @@ fn metadata_changes() -> Vec<Op> {
             path: "files/size-1".into(),
             atime_ns: 1,
             mtime_ns: 2,
+        },
+        Op::Chown {
+            path: "files/size-4097".into(),
+            uid: Some(501),
+            gid: Some(20),
         },
         Op::Setxattr {
             path: "xattrs/small".into(),
