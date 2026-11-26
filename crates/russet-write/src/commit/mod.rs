@@ -32,6 +32,8 @@ use crate::txn::{MountSession, Prepared, Txn};
 
 use layout::{Checkpoint, Layout, stamp};
 use rollback::{Anchor, Journal};
+#[cfg(target_os = "linux")]
+pub use rollback::{DeviceJournal, rollback_block};
 pub use rollback::{rollback_image, rollback_path};
 
 #[derive(Debug, thiserror::Error)]
@@ -111,7 +113,7 @@ impl Session<FileDevice<ReadWrite>> {
         if !std::fs::metadata(image)?.is_file() {
             return Err(Error::Invalid("read-write sessions require an image file"));
         }
-        let device = Arc::new(FileDevice::open_rw(image)?);
+        let device = Arc::new(FileDevice::open_image_rw(image)?);
         Self::with_rollback_keyed(device, rollback_path(image), Options::default(), key)
     }
 }

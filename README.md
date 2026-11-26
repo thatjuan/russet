@@ -7,7 +7,7 @@
 
 # russet
 
-russet mounts Apple File System (APFS) volumes on Linux, including volumes encrypted with a password. Mounts are read-only unless you ask to write. On a plain or password-encrypted volume in an image file, russet can create and edit new entries and delete eligible existing entries. [Writing to an image](#writing-to-an-image)
+russet mounts Apple File System (APFS) volumes on Linux, including volumes encrypted with a password. Mounts are read-only unless you ask to write. A writable mount can create files and edit or delete eligible existing entries. [Writing to an image](#writing-to-an-image), [writing to a block device](#writing-to-a-block-device)
 
 It is a FUSE server written in Rust, under the MIT licence. Plug in a Mac-formatted external drive or Time Machine disk, or point it at a raw image, and russet mounts the volume as an ordinary directory. On the benchmarks in this repository it matches or beats the other Linux readers on every workload, and it reads an encrypted volume at least three quarters as fast as a plain one.
 
@@ -122,7 +122,7 @@ cp -r photos ~/mnt/
 russet unmount ~/mnt
 ```
 
-Writing works on image files.
+Writable mounts support these operations.
 
 - A mount can create files, directories, symlinks, FIFOs, sockets and character and block device nodes, and hard links to regular files. A device number that macOS's `dev_t` cannot hold (a major above 255 or a minor above 2^24 - 1) returns `EINVAL`.
 - On eligible entries, including those from before the mount, it can rename (also across directories and over another entry), `chmod`, `touch`, and set and remove user attributes; a value above 3,804 bytes goes to a data stream, as on macOS. A file replacing one with a document identifier takes the identifier, as on macOS, so an editor's save keeps it; renaming a directory with one over another, or a rename over a file that keeps another name when both files have one, returns `EOPNOTSUPP`.
@@ -131,13 +131,23 @@ Writing works on image files.
 - `fallocate` and `copy_file_range` return `EPERM`.
 - New files are stored with owner and group 99, which macOS shows as whoever looks, and a `chown` succeeds and leaves the stored ids alone. With `--owner=disk`, new files store the creator's ids and `chown` stores the ids it is given.
 - An encrypted volume is written once it is unlocked with its password, as for a read-only mount, if it is encrypted in software with one key, as "APFS (Encrypted)" volumes are. New data and catalog nodes are encrypted as macOS encrypts them, and the keybags are never changed.
-- russet refuses block devices, other kinds of encryption, containers of more than one volume, volumes with snapshots, a role or a seal, volumes last written by a macOS release it has not been tested against (macOS 27.2.1 and 26.6.2 so far), and containers with too little free space. Such a volume is mounted read-only and every reason is printed; `--read-write=require` fails with exit code 6 instead. `russet info` gives the same reasons without mounting.
+- russet refuses other kinds of encryption, containers of more than one volume, volumes with snapshots, a role or a seal, volumes last written by a macOS release it has not been tested against (macOS 27.2.1 and 26.6.2 so far), and containers with too little free space. Such a volume is mounted read-only and every reason is printed; `--read-write=require` fails with exit code 6 instead. `russet info` gives the same reasons without mounting.
 
 Writes are committed at `fsync`, a few seconds after a change, and at unmount. Before its first commit, a mount saves the blocks it will overwrite to `<image>.russet-rollback`. `russet rollback <image>` puts the image back as it was before the mount, and refuses once macOS has written to it since. `russet check <image>` checks every invariant of the container's metadata, which the writer also checks before each commit.
 
 The first changed checkpoint records `russet (<version>)` in the APFS writer history. Russet preserves the existing FSEvents logs. An open file remains readable after its last name is unlinked. If an interrupted session leaves that file awaiting cleanup, mount the volume read-write on macOS to recover it.
 
 The full option reference is [docs/man/russet.1.md](docs/man/russet.1.md); `russet mount --help` gives a summary.
+
+### Writing to a block device
+
+On Linux, run `russet mount` as root with `--read-write --i-have-a-backup` and type the exact volume name at the prompt. In a script, pass `--yes-i-typed-it='Volume Name'`. Write support is new, and a defect could damage the volume. Keep a separate backup.
+
+`russet info <device>` shows whether the volume qualifies and prints the device warnings. At mount, russet warns if Linux reports no write cache or write-through caching, if the device is rotational, and if it uses a USB bridge. Write-through suppresses cache flushes, so a power cut could lose a commit. The USB warning gives the bridge's vendor and product IDs. A mount or device-mapper holder can prevent russet from taking exclusive access.
+
+Before the first write, russet saves the rollback file at `/var/lib/russet/rollback/<container-uuid>.bin` and prints its path. `sudo russet rollback <device>` restores the saved state after unmount. A failed device I/O ends the server with an error and logs the last known durable checkpoint.
+
+Run `umount` and wait for it to return before unplugging. With `umount -l`, the server may still be writing after the command returns. See the [full option reference](docs/man/russet.1.md).
 
 ### Recovering a damaged block 0
 
@@ -238,9 +248,9 @@ On macOS, `russet info` fails on block devices such as `/dev/disk4s1`; it reads 
 
 ## Safety
 
-russet opens the device read-only and mounts with `ro`, `nosuid` and `nodev`, with the kernel checking permissions, unless asked for `--read-write` on an image file that qualifies. It verifies the checksum of every metadata block before using it. A writable mount never overwrites a block the committed state uses, and it reads back and checks every commit before the superblock that makes it visible is written; a failed check drops the mount to read-only with the image as it was at the last commit.
+Mounts default to read-only and use `nosuid`, `nodev` and kernel permission checks. Russet verifies the checksum of every metadata block before using it. A writable mount never overwrites a block the committed state uses. It reads back and checks every commit before publishing its superblock. A failed check drops the mount to read-only at the last commit.
 
-Once the mount exists and before it answers the first request, the server confines itself: it sets `no_new_privs`, drops every capability if it runs as root, and applies a Landlock rule set that allows no file-system access and no TCP connections. It keeps only the descriptors it already holds, the device, `/dev/fuse` and standard error, so a bug in the parser is shut in a process that can read one device. Its unconfined parent, which holds nothing but the mount point, stays behind to unmount. On a kernel without Landlock the server logs one warning and runs without it. `--no-sandbox` turns the confinement off for debugging.
+Once the mount exists and before it answers the first request, the server confines itself. It sets `no_new_privs`, drops every capability if it runs as root, and applies a Landlock rule set that allows no file-system access and no TCP connections. It can use only the descriptors it already opened. Its unconfined parent stays behind to unmount. On a kernel without Landlock the server logs one warning and runs without it. `--no-sandbox` turns the confinement off for debugging.
 
 Passwords, derived keys and volume keys are held in locked memory and zeroed after use; the server disables core dumps and never logs key material. The mount tests check that the password appears neither in `ps` nor in a debug log, that the server cannot dump core, and that the confined server cannot open `/etc/passwd`.
 

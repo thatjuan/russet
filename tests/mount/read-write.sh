@@ -14,7 +14,7 @@
 # open descriptors across unlink and replacement, including across group commits and
 # after remount; removal of a pre-existing file, symlink and directory; step D's mode,
 # time, link, rename and attribute changes of what existed before the mount, large
-# attributes included, across a remount; mknod of a FIFO;
+# attributes included, across a remount; FIFO creation;
 # a copy of a tree of empty files with cp -r; `russet unmount`
 # waiting for the server; a file whose fsync returned surviving SIGKILL of the server
 # and its keeper; SIGTERM committing and leaving block 0 current; and two writers with
@@ -169,8 +169,8 @@ os.removexattr(file, "user.small")
 os.rename(root / "files/size-0", root / "new/size-0")
 os.rename(root / "new/size-0", root / "files/size-0")
 PY
-got=$(errno_of "os.mknod(p, 0o644 | __import__('stat').S_IFIFO)" "$mnt/new/fifo")
-[[ $got == ok && -p $mnt/new/fifo ]] || fail "mknod of a FIFO gave $got"
+mkfifo -m 640 "$mnt/new/fifo" || fail "mkfifo failed"
+[[ -p $mnt/new/fifo ]] || fail "mkfifo did not create a FIFO"
 long=$(printf 'n%.0s' {1..256})
 for op in "os.unlink(p)" "os.rmdir(p)" "os.stat(p)"; do
     got=$(errno_of "$op" "$mnt/$long")
@@ -243,6 +243,7 @@ check_image "the first session"
 mount_rw
 [[ -L $mnt/new/link && -d $mnt/new/a/b/c && -f $mnt/files/also-new ]] || fail "the creations did not survive a remount"
 [[ $(stat -c '%a %Y' "$mnt/new/file") == "600 981173106" ]] || fail "the attributes did not survive"
+[[ -p $mnt/new/fifo && $(stat -c %a "$mnt/new/fifo") == 640 ]] || fail "the FIFO did not survive"
 cmp -s "$work/data" "$mnt/new/data" || fail "the data did not survive a remount"
 cmp -s "$work/hello" "$mnt/new/saved" || fail "the renamed file did not survive"
 python3 - "$mnt" <<'PY' || fail "the step D changes did not survive a remount"

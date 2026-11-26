@@ -557,8 +557,13 @@ fn the_device_is_judged_from_the_options() {
         let options = Options { target, access };
         assert_eq!(eligible(&c, &v, None, &options).unwrap_err(), want);
     }
-    // A block device is refused in stage 1 whatever else is true, and all reasons are
-    // collected.
+    let device = Options {
+        target: Target::LinuxBlockDevice,
+        access: Access::Exclusive,
+    };
+    assert!(eligible(&c, &v, None, &device).is_ok());
+
+    // On an unsupported platform the device is refused and all reasons are collected.
     let enc = self::image("enc-new");
     let c = container(&enc);
     let block_device = Options {
@@ -570,7 +575,7 @@ fn the_device_is_judged_from_the_options() {
     assert!(refused.len() > 3);
     assert_eq!(
         Refusal::BlockDevice.to_string(),
-        "the target is a block device; this version writes only to image files"
+        "writing to block devices requires Linux"
     );
     assert_eq!(
         Refusal::Held.to_string(),

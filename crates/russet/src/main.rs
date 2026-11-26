@@ -42,10 +42,10 @@ enum Command {
         #[arg(long)]
         write: bool,
     },
-    /// Restore an image to its state before its last russet write session.
+    /// Restore a device or image to its state before its last russet write session.
     Rollback {
-        /// The image with its .russet-rollback file alongside it.
-        image: PathBuf,
+        /// The device or image whose rollback file russet saved.
+        device: PathBuf,
     },
     /// List a container's volumes and whether each can be mounted.
     Info {
@@ -118,10 +118,10 @@ enum Command {
 fn main() -> ExitCode {
     match Cli::parse().command {
         Command::RepairBlock0 { image, write } => report(repair::block_zero(&image, write)),
-        Command::Rollback { image } => {
+        Command::Rollback { device } => {
             #[cfg(target_os = "linux")]
             let _ = env_logger::try_init();
-            match russet_write::commit::rollback_image(&image) {
+            match rollback(&device) {
                 Ok(xid) => {
                     println!("Restored checkpoint {xid}");
                     ExitCode::SUCCESS
@@ -181,6 +181,33 @@ fn main() -> ExitCode {
         #[cfg(target_os = "linux")]
         Command::Unmount { mountpoint } => mount::unmount(&mountpoint),
     }
+}
+
+fn rollback(path: &Path) -> Result<u64, russet_write::commit::Error> {
+    use russet_write::commit::{Error, rollback_image};
+    use russet_write::eligibility::Target;
+
+    let metadata = std::fs::metadata(path)?;
+    if writable::target(&metadata) == Target::ImageFile {
+        return rollback_image(path);
+    }
+    #[cfg(target_os = "linux")]
+    {
+        use russet_write::eligibility::{Access, Refusal};
+        use std::os::unix::fs::MetadataExt;
+
+        let dev = metadata.rdev();
+        let refusal = match writable::probe_block(path, dev) {
+            Access::Exclusive => return russet_write::commit::rollback_block(path, dev),
+            Access::Held => Refusal::Held,
+            Access::Denied(reason) => Refusal::Unwritable(reason),
+        };
+        Err(Error::Io(std::io::Error::other(refusal)))
+    }
+    #[cfg(not(target_os = "linux"))]
+    Err(Error::Rollback(
+        "rolling back a block device requires Linux",
+    ))
 }
 
 /// Runs the full invariant checker on `device`, unlocking one encrypted volume with the
@@ -400,17 +427,21 @@ fn read_census(path: &Path) -> Result<Vec<census::Change>, String> {
 }
 
 fn info(path: &Path, json: bool, recover_block0: bool) -> Result<(), Error> {
-    let container = open_container(Arc::new(FileDevice::open(path)?), recover_block0)?;
+    let file = FileDevice::open(path)?;
+    let metadata = file.metadata()?;
+    let target = writable::target(&metadata);
+    let container = open_container(Arc::new(file), recover_block0)?;
     let volumes = container.volumes()?;
     let snapshots = volumes
         .iter()
         .map(|v| container.snapshots(v))
         .collect::<Result<Vec<_>, _>>()?;
     // Judged without a key: an encrypted volume shows as locked.
+    let (access, warnings) = writable::inspect(path, &metadata);
     let writable: Vec<Vec<_>> = volumes
         .iter()
         .map(|v| {
-            writable::judge(path, &container, v, None)
+            writable::judge(&container, v, None, target, access.clone())
                 .err()
                 .unwrap_or_default()
         })
@@ -422,7 +453,7 @@ fn info(path: &Path, json: bool, recover_block0: bool) -> Result<(), Error> {
             .zip(&writable)
             .map(|((v, s), w)| volume_json(v, s, w))
             .collect();
-        let out = serde_json::json!({
+        let mut out = serde_json::json!({
             "container": {
                 "uuid": uuid_string(&container.uuid()),
                 "block_size": container.block_size(),
@@ -432,6 +463,9 @@ fn info(path: &Path, json: bool, recover_block0: bool) -> Result<(), Error> {
             },
             "volumes": volumes,
         });
+        if target == russet_write::eligibility::Target::LinuxBlockDevice {
+            out["device_warnings"] = serde_json::json!(warnings);
+        }
         println!("{out:#}");
         return Ok(());
     }
@@ -443,6 +477,9 @@ fn info(path: &Path, json: bool, recover_block0: bool) -> Result<(), Error> {
         container.size(),
         container.xid(),
     );
+    for warning in warnings {
+        println!("  warning: {warning}");
+    }
     for ((v, snapshots), refusals) in volumes.iter().zip(&snapshots).zip(&writable) {
         let case = if v.case_insensitive {
             "case-insensitive"
@@ -465,6 +502,11 @@ fn info(path: &Path, json: bool, recover_block0: bool) -> Result<(), Error> {
             println!("  cannot be mounted: {refusal}");
         }
         match refusals.as_slice() {
+            [] if target == russet_write::eligibility::Target::LinuxBlockDevice => {
+                println!(
+                    "  writable: yes (with --read-write, --i-have-a-backup and the volume name acknowledgement)"
+                );
+            }
             [] => println!("  writable: yes"),
             refusals => println!("  writable: no ({})", writable::reasons(refusals)),
         }
@@ -619,7 +661,7 @@ mod tests {
             let mut documented: Vec<&str> = section
                 .lines()
                 .filter_map(|line| line.strip_prefix("| `--"))
-                .filter_map(|rest| rest.split([' ', '`']).next())
+                .filter_map(|rest| rest.split([' ', '`', '=']).next())
                 .collect();
             declared.sort_unstable();
             documented.sort_unstable();

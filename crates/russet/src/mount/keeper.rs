@@ -38,7 +38,7 @@ use crate::open::Failure;
 /// makes the mount, and only the server uses the descriptor afterwards.
 #[derive(Clone, Copy)]
 pub struct BlockMount<'a> {
-    pub device: &'a Path,
+    pub(super) source: &'a super::BlockSource,
     pub allow_other: bool,
 }
 
@@ -107,7 +107,7 @@ pub fn split<T>(
             // The device, the container and any secret are the server's alone.
             drop(held);
             if detached {
-                let _ = super::dev_null().and_then(|null| super::quiet(&null));
+                let _ = super::dev_null().and_then(|null| super::quiet(&null, false));
             }
             let code = keep(
                 mountpoint,
@@ -226,13 +226,43 @@ fn mount_block(block: BlockMount<'_>, fuse: File, point: &Path, writable: bool) 
     if !writable {
         flags |= MsFlags::MS_RDONLY;
     }
+    // The kernel needs a different exclusive hold for fuseblk. Probe immediately
+    // before the mount, then let mount(2) acquire its own claim before any writes.
+    if writable {
+        drop(
+            crate::writable::claim_block(&block.source.path, block.source.dev).map_err(|err| {
+                if err.kind() == io::ErrorKind::ResourceBusy {
+                    Errno::EBUSY
+                } else {
+                    err.raw_os_error().map_or(Errno::EIO, Errno::from_raw)
+                }
+            })?,
+        );
+    }
     nix::mount::mount(
-        Some(block.device),
+        Some(block.source.path.as_path()),
         point,
         Some("fuseblk.russet"),
         flags,
         Some(options.as_str()),
-    )
+    )?;
+
+    // An existing fuseblk superblock can be reused by mount(2). That would leave
+    // our FUSE fd unattached, so refuse the mount even if the requested device matched.
+    let mut poll = [PollFd::new(fuse.as_fd(), PollFlags::POLLOUT)];
+    let attached = nix::poll::poll(&mut poll, PollTimeout::ZERO).is_ok()
+        && poll[0]
+            .revents()
+            .is_some_and(|events| events.contains(PollFlags::POLLOUT));
+    let expected = crate::writable::device_number(block.source.dev);
+    let mounted = std::fs::read_to_string("/proc/self/mountinfo")
+        .ok()
+        .and_then(|info| super::russet_mount(&info, point, &block.source.path.to_string_lossy()));
+    if !attached || mounted.as_deref() != Some(expected.as_str()) {
+        let _ = nix::mount::umount2(point, MntFlags::MNT_DETACH);
+        return Err(Errno::EBUSY);
+    }
+    Ok(())
 }
 
 /// Whether the FUSE mount on `mountpoint` has lost its server: the kernel then answers

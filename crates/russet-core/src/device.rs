@@ -171,7 +171,7 @@ impl FileDevice {
     /// which is left out when the file system refuses that flag. On macOS, the path
     /// can be either the buffered block device or the raw character device.
     pub fn open(path: impl AsRef<Path>) -> io::Result<Self> {
-        Self::open_with(path.as_ref(), File::open(path.as_ref())?, ReadOnly)
+        Self::open_with(File::open(path.as_ref())?, ReadOnly)
     }
 
     /// Opens a regular image for inspection, using only the checked descriptor.
@@ -181,11 +181,10 @@ impl FileDevice {
 }
 
 impl FileDevice<ReadWrite> {
-    /// Opens and locks a regular image. The descriptor used to check its type is
-    /// also the one used for every read and write.
+    /// Opens and locks a regular image. Both I/O descriptors refer to the checked inode.
     pub fn open_image_rw(path: &Path) -> io::Result<Self> {
         let file = Self::lock(path, Self::image_file(path, true)?)?;
-        Self::from_image(file, ReadWrite::default())
+        Self::open_with(file, ReadWrite::default())
     }
 
     /// Opens `path` read-write, held exclusively: on Linux, a block device with `O_EXCL`, which
@@ -199,7 +198,51 @@ impl FileDevice<ReadWrite> {
     pub fn open_rw(path: impl AsRef<Path>) -> io::Result<Self> {
         let path = path.as_ref();
         let buffered = Self::open_exclusive(path)?;
-        Self::open_with(path, buffered, ReadWrite::default())
+        Self::open_with(buffered, ReadWrite::default())
+    }
+
+    /// Claims a Linux block device before mounting it. The claim must be dropped
+    /// before a `fuseblk` mount can take its own exclusive hold.
+    #[cfg(target_os = "linux")]
+    pub fn claim_block(path: &Path, dev: u64) -> io::Result<File> {
+        Self::block_file(path, dev, libc::O_EXCL)
+    }
+
+    /// Opens the raw writer after the kernel has claimed the device for `fuseblk`.
+    #[cfg(target_os = "linux")]
+    pub fn open_mounted_block_rw(path: &Path, dev: u64) -> io::Result<Self> {
+        Self::open_with(Self::block_file(path, dev, 0)?, ReadWrite::default())
+    }
+
+    /// Opens the claimed block device for recovery without giving up the claim.
+    #[cfg(target_os = "linux")]
+    pub fn open_block_rw(path: &Path, dev: u64) -> io::Result<Self> {
+        Self::open_with(Self::claim_block(path, dev)?, ReadWrite::default())
+    }
+
+    #[cfg(target_os = "linux")]
+    fn block_file(path: &Path, dev: u64, flags: i32) -> io::Result<File> {
+        use std::os::unix::fs::{FileTypeExt, MetadataExt, OpenOptionsExt};
+
+        let unchanged =
+            |meta: std::fs::Metadata| meta.file_type().is_block_device() && meta.rdev() == dev;
+        let changed = || io::Error::other("the block device at this path changed");
+        if !unchanged(std::fs::metadata(path)?) {
+            return Err(changed());
+        }
+        let file = File::options()
+            .read(true)
+            .write(true)
+            .custom_flags(libc::O_NONBLOCK | flags)
+            .open(path)
+            .map_err(|err| match err.raw_os_error() {
+                Some(libc::EBUSY) if flags == libc::O_EXCL => held(path),
+                _ => err,
+            })?;
+        if !unchanged(file.metadata()?) {
+            return Err(changed());
+        }
+        Ok(file)
     }
 
     #[cfg(target_os = "linux")]
@@ -335,11 +378,10 @@ impl<M: Mode> FileDevice<M> {
         })
     }
 
-    /// Builds the device around `buffered`, already opened from `path` in the mode's
-    /// way, adding the `O_DIRECT` descriptor on Linux.
-    fn open_with(path: &Path, buffered: File, mode: M) -> io::Result<Self> {
+    /// Builds the device around `buffered`, adding the `O_DIRECT` descriptor on Linux.
+    fn open_with(buffered: File, mode: M) -> io::Result<Self> {
         let len = device_len(&buffered)?;
-        let direct = Self::open_direct(path, len)?;
+        let direct = Self::open_direct(&buffered, len)?;
         Ok(Self {
             buffered,
             direct,
@@ -350,19 +392,20 @@ impl<M: Mode> FileDevice<M> {
         })
     }
 
-    /// Opens `path` again with `O_DIRECT`, writable in a writable mode. The buffered
+    /// Opens the same inode with `O_DIRECT`, writable in a writable mode. The buffered
     /// descriptor remains usable if the flag is unsupported or the probe cannot read
     /// block zero.
     #[cfg(target_os = "linux")]
-    fn open_direct(path: &Path, len: u64) -> io::Result<Option<File>> {
+    fn open_direct(buffered: &File, len: u64) -> io::Result<Option<File>> {
+        use std::os::fd::AsRawFd;
         use std::os::unix::fs::OpenOptionsExt;
         let file = File::options()
             .read(true)
             .write(M::WRITABLE)
             .custom_flags(libc::O_DIRECT)
-            .open(path);
+            .open(format!("/proc/self/fd/{}", buffered.as_raw_fd()));
         match file {
-            Err(err) if err.raw_os_error() == Some(libc::EINVAL) => Ok(None),
+            Err(err) if matches!(err.raw_os_error(), Some(libc::EINVAL | libc::ENOENT)) => Ok(None),
             Ok(file)
                 if len >= ALIGN_U64
                     && file
@@ -377,8 +420,13 @@ impl<M: Mode> FileDevice<M> {
 
     /// Russet uses `O_DIRECT` on Linux only.
     #[cfg(not(target_os = "linux"))]
-    fn open_direct(_path: &Path, _len: u64) -> io::Result<Option<File>> {
+    fn open_direct(_buffered: &File, _len: u64) -> io::Result<Option<File>> {
         Ok(None)
+    }
+
+    /// Metadata for the opened target, independent of changes to its pathname.
+    pub fn metadata(&self) -> io::Result<std::fs::Metadata> {
+        self.buffered.metadata()
     }
 
     pub fn stats(&self) -> DeviceStats {
