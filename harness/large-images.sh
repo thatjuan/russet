@@ -5,7 +5,7 @@
 #   harness/large-images.sh                      # checked on russet-macos27 and russet-macos26
 #
 # macOS 27 in russet-macos27 formats two blank sparse containers, as the scale experiment
-# of #51 did (guest/large-blank.sh): large-8g of 8 GiB and large-1t of 1 TiB, whose 65
+# of #51 did (guest/large-blank.sh): large-8g of 8 GiB and large-1t of 1 TiB, whose 66
 # chunk-info blocks of 126 chunks of 128 MiB each are listed directly in the space manager.
 # Their images come back sparse with the walk of each blank volume. `opfuzz apply` then
 # writes, through russet's writer, with a commit every 2,000 operations:
@@ -16,7 +16,9 @@
 # `roundtrip expect` gives the manifest the model expects. `russet verify` compares each
 # image with it and `russet check` checks it. harness/roundtrip.sh then runs fsck_apfs -n
 # -W, mounts the volume and compares macOS's walk with the same manifest on each target.
-# Results go to target/large-images/. Exits 1 if anything fails.
+# Results go to target/large-images/. Exits 1 if anything fails. A trial on 2026-11-26 took
+# 19 minutes; the writer applied large-8g in 130 s and large-1t in 156 s, and large-1t's
+# data reached the second chunk-info block.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
