@@ -356,7 +356,14 @@ impl Generator {
                 Op::Truncate { path, size }
             }
             Pick::Setxattr => {
-                let len = if self.rng.chance(20) {
+                let len = if self.model.step() >= Step::D && self.rng.chance(25) {
+                    // Streams, from the first value too large to embed to past Linux's
+                    // limit.
+                    *self
+                        .rng
+                        .pick(&[3805, 4096, 4097, 8192, 12289, 65536, 65537])
+                        .unwrap_or(&4097)
+                } else if self.rng.chance(20) {
                     // Around the largest value an embedded attribute holds.
                     3800 + self.rng.below(8)
                 } else {
@@ -524,6 +531,10 @@ impl Generator {
     }
 
     fn xattr_name(&mut self) -> String {
+        // From step D, now and then the fixtures' own streamed attribute.
+        if self.model.step() >= Step::D && self.rng.chance(15) {
+            return "user.big".to_owned();
+        }
         self.rng
             .pick(&XATTRS)
             .copied()

@@ -48,6 +48,8 @@ pub const S_IFMT: u16 = 0o170000;
 // Inode extended-field types (`INO_EXT_TYPE_*`).
 pub const DREC_EXT_TYPE_SIBLING_ID: u8 = 1;
 pub const INO_EXT_TYPE_DIR_STATS_KEY: u8 = 10;
+/// The inode's document identifier, which macOS keeps across an editor's safe save.
+pub const INO_EXT_TYPE_DOCUMENT_ID: u8 = 3;
 pub const INO_EXT_TYPE_NAME: u8 = 4;
 pub const INO_EXT_TYPE_DSTREAM: u8 = 8;
 pub const INO_EXT_TYPE_SPARSE_BYTES: u8 = 13;

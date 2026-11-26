@@ -184,8 +184,11 @@ pub(crate) fn record(
             release_session_blocks: delete,
         },
         template.key(),
-        delete,
-        overwrite,
+        match (overwrite, delete) {
+            (true, _) => russet_model::Step::Overwrite,
+            (_, true) => russet_model::Step::C,
+            _ => russet_model::Step::A,
+        },
     )?;
     if writer.read_only().is_some() {
         return Err("the template mounts read-only".into());

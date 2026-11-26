@@ -1,4 +1,4 @@
-//! `setattr` of mode and times on an inode, as macOS changes them
+//! `setattr` of mode, ownership and times on an inode, as macOS changes them
 //! (`docs/format/census/chmod.md`, `utimens.md`): the fields asked for and the change
 //! time, without moving the write generation counter, and with the creation time
 //! following a modification time set before it.
@@ -18,13 +18,16 @@ use crate::txn::Txn;
 pub struct AttrChange {
     /// Permission bits; the type bits are kept.
     pub mode: Option<u16>,
+    /// Stored owner and group ids, under `--owner=disk`.
+    pub uid: Option<u32>,
+    pub gid: Option<u32>,
     pub atime: Option<u64>,
     pub mtime: Option<u64>,
 }
 
 /// Stages `change` on inode `id` at time `now` and returns the inode as the reader will
-/// then see it. The caller decides whether the inode may change; an inode created in
-/// this transaction has its entry in `staged` updated to match.
+/// then see it. A dataless or purgeable inode is refused; an inode created in this
+/// transaction has its entry in `staged` updated to match.
 pub fn setattr(
     tx: &mut Txn,
     staged: &mut [Created],
@@ -40,8 +43,17 @@ pub fn setattr(
         .ok_or(Error::NotFound)?;
     let (raw, _) =
         InodeVal::mut_from_prefix(&mut value).map_err(|_| Error::Corrupt("inode record"))?;
+    if !crate::eligibility::may_modify(raw) {
+        return Err(Error::NotPermitted);
+    }
     if let Some(mode) = change.mode {
         raw.mode = ((raw.mode.get() & S_IFMT) | (mode & !S_IFMT)).into();
+    }
+    if let Some(uid) = change.uid {
+        raw.owner = uid.into();
+    }
+    if let Some(gid) = change.gid {
+        raw.group = gid.into();
     }
     if let Some(atime) = change.atime {
         raw.access_time = atime.into();
@@ -98,6 +110,7 @@ mod tests {
             mode: Some(0o600),
             atime: Some(early),
             mtime: Some(early),
+            ..AttrChange::default()
         };
         let inode = setattr(&mut tx, &mut staged, id, change, NOW + 1).unwrap();
         assert_eq!(inode.mode, 0o100600);

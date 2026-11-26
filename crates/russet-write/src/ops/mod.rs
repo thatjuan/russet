@@ -15,9 +15,10 @@ use russet_core::catalog::{DrecKey, key_header, split_key};
 use russet_core::check::Created;
 use russet_core::names::{NameRule, hash};
 use russet_core::ondisk::catalog::{
-    DT_DIR, DT_LNK, DT_REG, DrecVal, Dstream, INO_EXT_TYPE_DSTREAM, INO_EXT_TYPE_NAME,
-    INO_EXT_TYPE_SPARSE_BYTES, INODE_NO_RSRC_FORK, InodeVal, S_IFMT, SYMLINK_EA_NAME, TYPE_DIR_REC,
-    TYPE_INODE, TYPE_XATTR, XATTR_DATA_EMBEDDED, XField, XattrVal, XfBlob,
+    DT_DIR, DT_LNK, DT_REG, DrecVal, Dstream, FILE_EXTENT_LEN_MASK, INO_EXT_TYPE_DSTREAM,
+    INO_EXT_TYPE_NAME, INO_EXT_TYPE_SPARSE_BYTES, INODE_NO_RSRC_FORK, InodeVal, S_IFMT,
+    SYMLINK_EA_NAME, TYPE_DIR_REC, TYPE_INODE, TYPE_XATTR, XATTR_DATA_EMBEDDED, XField, XattrVal,
+    XfBlob,
 };
 use russet_core::{FileKind, Inode, InodeId, WritableDevice};
 use zerocopy::{FromBytes, IntoBytes};
@@ -31,7 +32,8 @@ pub use decompress::compressed_size;
 mod delete_data;
 mod names;
 pub use names::{
-    Rename, RenameOptions, Unlink, lookup_entry, reap_unlinked, rename, rmdir, unlink, unlink_open,
+    Rename, RenameOptions, Unlink, link, lookup_entry, reap_unlinked, rename, rmdir, unlink,
+    unlink_open,
 };
 mod xattr;
 pub use attr::{AttrChange, setattr};
@@ -92,6 +94,8 @@ pub enum Error {
     FileTooLarge,
     #[error("this file data layout is not supported for writes")]
     UnsupportedFileData,
+    #[error("russet has not verified how macOS records {0}")]
+    Unverified(&'static str),
     #[error(transparent)]
     Allocation(#[from] crate::alloc::Error),
     #[error(transparent)]
@@ -119,7 +123,7 @@ impl Error {
             Error::DeleteTooLarge => libc::ENOSPC,
             Error::NotFile => libc::EISDIR,
             Error::FileTooLarge => libc::EFBIG,
-            Error::UnsupportedFileData => libc::EOPNOTSUPP,
+            Error::UnsupportedFileData | Error::Unverified(_) => libc::EOPNOTSUPP,
             Error::Allocation(
                 crate::alloc::Error::NoSpace { .. }
                 | crate::alloc::Error::FreeSpaceFloor { .. }
@@ -129,21 +133,6 @@ impl Error {
             _ => libc::EIO,
         }
     }
-}
-
-/// The inode must belong to this mount, whether the transaction has committed
-/// its creation or still holds it in the read-back list.
-fn require_created<D: WritableDevice + 'static>(
-    session: &crate::commit::Session<D>,
-    tx: &Txn,
-    staged: &[Created],
-    id: InodeId,
-) -> Result<(), Error> {
-    require_current(session, tx)?;
-    if !session.was_created(id) && !staged.iter().any(|c| c.inode.id == id) {
-        return Err(Error::NotPermitted);
-    }
-    Ok(())
 }
 
 fn require_current<D: WritableDevice + 'static>(

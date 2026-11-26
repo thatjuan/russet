@@ -5,8 +5,8 @@ use russet_core::catalog::{DirEntry, FileKind, decode_inode, key_header};
 use russet_core::check::Created;
 use russet_core::ondisk::catalog::{ROOT_DIR_INO_NUM, TYPE_INODE};
 use russet_core::{InodeId, VolumeKey};
-use russet_model::Op;
 use russet_model::content::data;
+use russet_model::{Op, Step};
 use russet_write::commit::{self, Session};
 use russet_write::eligibility::{self, Refusal};
 use russet_write::ops::{self, AttrChange, RenameOptions, SessionCreated, XattrChange};
@@ -22,6 +22,11 @@ const NOW: u64 = 1_795_000_000_000_000_000;
 const PATH_MAX: usize = 4096;
 /// Linux's limit on one path component, in bytes.
 const NAME_MAX: usize = 255;
+/// The largest attribute value stored embedded, which is all a mount stores before
+/// step D.
+const EMBEDDED_MAX: u64 = 3804;
+/// Linux's largest attribute value.
+const XATTR_SIZE_MAX: u64 = 65536;
 
 /// The writer's library interface driven the way `russet mount --read-write` drives
 /// it, without FUSE: the kernel's lookups and checks, then the mount's, then the
@@ -49,8 +54,8 @@ pub(crate) struct Writer<D> {
     unlinked: BTreeSet<InodeId>,
     /// Whether the last operation committed early, for room.
     committed_early: bool,
-    delete: bool,
-    overwrite: bool,
+    /// The write-design step whose changes to pre-existing objects the mount makes.
+    step: Step,
 }
 
 /// A failure of the writer itself, rather than an errno to compare.
@@ -75,8 +80,7 @@ impl<D: WritableDevice + 'static> Writer<D> {
                 release_session_blocks: false,
             },
             key,
-            false,
-            false,
+            Step::A,
         )
     }
 
@@ -87,8 +91,7 @@ impl<D: WritableDevice + 'static> Writer<D> {
         waive_floor: bool,
         options: commit::Options,
         key: Option<VolumeKey>,
-        delete: bool,
-        overwrite: bool,
+        step: Step,
     ) -> Result<Self, String> {
         let container = open(disk.clone())?;
         let infos = container.volumes().map_err(show)?;
@@ -133,8 +136,7 @@ impl<D: WritableDevice + 'static> Writer<D> {
             open: HashMap::new(),
             unlinked: BTreeSet::new(),
             committed_early: false,
-            delete,
-            overwrite,
+            step,
         };
         if writer.read_only.is_none() {
             writer.measure_room()?;
@@ -232,6 +234,11 @@ impl<D: WritableDevice + 'static> Writer<D> {
             self.made.contains(id) || staged.iter().any(|c| c.inode.id == id)
         };
         let read_only = self.read_only.is_some();
+        let (delete, overwrite, metadata) = (
+            self.step >= Step::C,
+            self.step >= Step::Overwrite,
+            self.step >= Step::D,
+        );
         match op {
             Op::Create { path, mode } => {
                 let (dir, name) = new_entry(tx, path)?;
@@ -263,7 +270,7 @@ impl<D: WritableDevice + 'static> Writer<D> {
                 seed,
             } => {
                 let id = regular(tx, path)?;
-                if !self.overwrite && !made(id, staged) {
+                if !overwrite && !made(id, staged) {
                     return Err(libc::EPERM.into());
                 }
                 let bytes = data(*seed, *len);
@@ -275,10 +282,10 @@ impl<D: WritableDevice + 'static> Writer<D> {
             Op::Truncate { path, size } => {
                 let id = regular(tx, path)?;
                 // Step C truncates a pre-existing compressed file to zero (#160).
-                let compressed_to_zero = self.delete
+                let compressed_to_zero = delete
                     && *size == 0
                     && ops::compressed_size(tx, id).is_ok_and(|s| s.is_some());
-                if !self.overwrite && !made(id, staged) && !compressed_to_zero {
+                if !overwrite && !made(id, staged) && !compressed_to_zero {
                     return Err(libc::EPERM.into());
                 }
                 ops::truncate(session, tx, staged, id, *size, NOW)?;
@@ -289,13 +296,27 @@ impl<D: WritableDevice + 'static> Writer<D> {
                 len,
                 seed,
             } => {
+                // The kernel refuses a value over XATTR_SIZE_MAX before the lookup.
+                if *len > XATTR_SIZE_MAX {
+                    return Err(libc::E2BIG.into());
+                }
                 let id = xattr_target(tx, path)?;
+                // Before step D only what the mount made, and only embedded values.
+                if !metadata && !made(id, staged) {
+                    return Err(libc::EPERM.into());
+                }
+                if !metadata && *len > EMBEDDED_MAX {
+                    return Err(libc::E2BIG.into());
+                }
                 let value = data(*seed, *len);
                 let change = XattrChange::Set(&value);
                 ops::change_xattr(session, tx, staged, id, name.as_bytes(), change, NOW)?;
             }
             Op::Removexattr { path, name } => {
                 let id = xattr_target(tx, path)?;
+                if !metadata && !made(id, staged) {
+                    return Err(libc::EPERM.into());
+                }
                 let change = XattrChange::Remove;
                 ops::change_xattr(session, tx, staged, id, name.as_bytes(), change, NOW)?;
             }
@@ -305,7 +326,7 @@ impl<D: WritableDevice + 'static> Writer<D> {
                 if kind == FileKind::Symlink {
                     return Err(libc::EOPNOTSUPP.into());
                 }
-                if !made(id, staged) {
+                if !metadata && !made(id, staged) {
                     return Err(libc::EPERM.into());
                 }
                 let change = AttrChange {
@@ -320,14 +341,14 @@ impl<D: WritableDevice + 'static> Writer<D> {
                 mtime_ns,
             } => {
                 let (id, _) = resolve(tx, path)?;
-                if !made(id, staged) {
+                if !metadata && !made(id, staged) {
                     return Err(libc::EPERM.into());
                 }
                 let time = |ns: i64| u64::try_from(ns).map_err(|_| Refused(libc::EINVAL));
                 let change = AttrChange {
-                    mode: None,
                     atime: Some(time(*atime_ns)?),
                     mtime: Some(time(*mtime_ns)?),
+                    ..AttrChange::default()
                 };
                 ops::setattr(tx, staged, id, change, NOW)?;
             }
@@ -352,6 +373,12 @@ impl<D: WritableDevice + 'static> Writer<D> {
                         _ => {}
                     }
                 }
+                // Before step D the mount renames only what it made, over what it made.
+                if !metadata
+                    && (!made(src.id, staged) || dst.as_ref().is_some_and(|d| !made(d.id, staged)))
+                {
+                    return Err(libc::EPERM.into());
+                }
                 // The mount keeps a replaced file that is still open.
                 let keep_target = dst.as_ref().is_some_and(|d| self.open.contains_key(&d.id));
                 let options = RenameOptions {
@@ -361,7 +388,9 @@ impl<D: WritableDevice + 'static> Writer<D> {
                 let from = (src_dir, src_name);
                 let to = (dst_dir, dst_name);
                 let moved = ops::rename(session, tx, staged, from, to, options, NOW)?;
-                if keep_target && let Some(replaced) = moved.and_then(|m| m.replaced) {
+                if let Some(moved) = moved.filter(|m| m.retained)
+                    && let Some(replaced) = moved.replaced
+                {
                     self.unlinked.insert(replaced);
                 }
             }
@@ -371,7 +400,7 @@ impl<D: WritableDevice + 'static> Writer<D> {
                 if found.kind == FileKind::Dir {
                     return Err(libc::EISDIR.into());
                 }
-                if !self.delete && !made(found.id, staged) {
+                if !delete && !made(found.id, staged) {
                     return Err(libc::EPERM.into());
                 }
                 if self.open.contains_key(&found.id) {
@@ -389,16 +418,20 @@ impl<D: WritableDevice + 'static> Writer<D> {
                 if found.kind != FileKind::Dir {
                     return Err(libc::ENOTDIR.into());
                 }
-                if !self.delete && !made(found.id, staged) {
+                if !delete && !made(found.id, staged) {
                     return Err(libc::EPERM.into());
                 }
                 ops::rmdir(session, tx, staged, dir, name, NOW)?;
             }
             Op::Link { from, to } => {
-                // The kernel refuses a link to a directory, and the mount any other.
-                resolve(tx, from)?;
-                new_entry(tx, to)?;
-                return Err(libc::EPERM.into());
+                // linkat without AT_SYMLINK_FOLLOW names the final component itself. The
+                // kernel refuses a link to a directory, and before step D the mount any.
+                let (id, kind) = resolve(tx, from)?;
+                let (dir, name) = new_entry(tx, to)?;
+                if !metadata || kind == FileKind::Dir {
+                    return Err(libc::EPERM.into());
+                }
+                ops::link(session, tx, staged, id, dir, name, NOW)?;
             }
             Op::Fsync { path } => {
                 if resolve(tx, path)?.1 == FileKind::Symlink {
@@ -413,7 +446,7 @@ impl<D: WritableDevice + 'static> Writer<D> {
                 self.fds.insert(self.next_fd, id);
                 self.next_fd = self.next_fd.wrapping_add(1);
                 // Only regular files need retention on unlink.
-                if kind == FileKind::File && (self.delete || made(id, staged)) {
+                if kind == FileKind::File && (delete || made(id, staged)) {
                     *self.open.entry(id).or_default() += 1;
                 }
             }

@@ -255,9 +255,15 @@ impl RussetFs {
     }
 
     /// The entry of a new inode, or the error, for `mkdir`, `symlink` and `create`.
-    fn make(&self, parent: INodeNo, name: &OsStr, kind: Kind<'_>) -> Result<FileAttr, Errno> {
+    fn make(
+        &self,
+        req: &Request,
+        parent: INodeNo,
+        name: &OsStr,
+        kind: Kind<'_>,
+    ) -> Result<FileAttr, Errno> {
         let writer = self.writer.as_ref().ok_or(Errno::EROFS)?;
-        let inode = writer.create(inode_id(parent), name, kind)?;
+        let inode = writer.create(inode_id(parent), name, kind, req.uid().zip(req.gid()))?;
         self.attr(&inode)
     }
 
@@ -779,9 +785,8 @@ impl Filesystem for RussetFs {
         }
     }
 
-    /// Mode and times of what this mount created. Ownership stays 99 on disk, so an
-    /// owner change is accepted and changes nothing, as on macOS. A size change waits
-    /// for the data path; a file with no data may be truncated to nothing.
+    /// Size, mode and times of eligible inodes. Under `--owner=disk` an ownership change
+    /// stores the ids; otherwise it is accepted and the stored ids stay, as on macOS.
     fn setattr(
         &self,
         _: &Request,
@@ -809,9 +814,10 @@ impl Filesystem for RussetFs {
         if flags.is_some() {
             return reply.error(self.refused());
         }
-        let _ = (uid, gid);
         let change = AttrChange {
             mode: mode.map(|m| (m & 0o7777) as u16),
+            uid,
+            gid,
             atime: atime.map(set_time),
             mtime: mtime.map(set_time),
         };
@@ -826,7 +832,7 @@ impl Filesystem for RussetFs {
 
     fn mkdir(
         &self,
-        _: &Request,
+        req: &Request,
         parent: INodeNo,
         name: &OsStr,
         mode: u32,
@@ -835,7 +841,7 @@ impl Filesystem for RussetFs {
         reply: ReplyEntry,
     ) {
         let mode = (mode & !umask & 0o7777) as u16;
-        match self.make(parent, name, Kind::Dir { mode }) {
+        match self.make(req, parent, name, Kind::Dir { mode }) {
             Ok(attr) => reply.entry(&self.ttl(), &attr, Generation(0)),
             Err(errno) => reply.error(errno),
         }
@@ -843,7 +849,7 @@ impl Filesystem for RussetFs {
 
     fn symlink(
         &self,
-        _: &Request,
+        req: &Request,
         parent: INodeNo,
         name: &OsStr,
         target: &Path,
@@ -851,7 +857,7 @@ impl Filesystem for RussetFs {
         reply: ReplyEntry,
     ) {
         let target = target.as_os_str().as_bytes();
-        match self.make(parent, name, Kind::Symlink { target }) {
+        match self.make(req, parent, name, Kind::Symlink { target }) {
             Ok(attr) => reply.entry(&self.ttl(), &attr, Generation(0)),
             Err(errno) => reply.error(errno),
         }
@@ -859,7 +865,7 @@ impl Filesystem for RussetFs {
 
     fn create(
         &self,
-        _: &Request,
+        req: &Request,
         parent: INodeNo,
         name: &OsStr,
         mode: u32,
@@ -871,7 +877,7 @@ impl Filesystem for RussetFs {
     ) {
         let mode = (mode & !umask & 0o7777) as u16;
         let writing = flags & libc::O_ACCMODE != libc::O_RDONLY;
-        let made = self.make(parent, name, Kind::File { mode, writing });
+        let made = self.make(req, parent, name, Kind::File { mode, writing });
         match made {
             Ok(attr) => reply.created(
                 &self.ttl(),
@@ -945,8 +951,23 @@ impl Filesystem for RussetFs {
         reply_empty(reply, result);
     }
 
-    fn link(&self, _: &Request, _: INodeNo, _: INodeNo, _: &OsStr, reply: ReplyEntry) {
-        reply.error(self.refused());
+    /// A hard link to a regular file.
+    fn link(
+        &self,
+        _: &Request,
+        ino: INodeNo,
+        new_parent: INodeNo,
+        new_name: &OsStr,
+        reply: ReplyEntry,
+    ) {
+        let result = self.writer.as_ref().ok_or(Errno::EROFS).and_then(|writer| {
+            let inode = writer.link(inode_id(ino), inode_id(new_parent), new_name)?;
+            self.attr(&inode)
+        });
+        match result {
+            Ok(attr) => reply.entry(&self.ttl(), &attr, Generation(0)),
+            Err(errno) => reply.error(errno),
+        }
     }
 
     /// Writes file data through to the device.

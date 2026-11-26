@@ -82,7 +82,23 @@ pub struct Case {
     pub delete: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub overwrite: bool,
+    /// Step D's renames, links and attribute changes of pre-existing objects (#85).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub metadata: bool,
     pub ops: Vec<Op>,
+}
+
+impl Case {
+    /// The write-design step whose rules the writer and the model follow.
+    pub fn step(&self) -> russet_model::Step {
+        use russet_model::Step;
+        match (self.metadata, self.overwrite, self.delete) {
+            (true, _, _) => Step::D,
+            (_, true, _) => Step::Overwrite,
+            (_, _, true) => Step::C,
+            _ => Step::A,
+        }
+    }
 }
 
 /// What sequences are made of: every operation of the model, held-open descriptors
@@ -277,6 +293,7 @@ impl Suite {
             plant: false,
             delete,
             overwrite: false,
+            metadata: false,
             ops,
         })
     }
@@ -295,7 +312,30 @@ impl Suite {
             plant: false,
             delete: false,
             overwrite: true,
+            metadata: false,
             ops: generate_from_subset(model, seed, length, &DATA_OPERATIONS),
+        })
+    }
+
+    /// A step D case: every operation, on pre-existing objects as on new ones, against
+    /// the model with the fixture's captured file contents.
+    pub fn generate_metadata(
+        &self,
+        seed: u64,
+        fixture: Fixture,
+        length: usize,
+    ) -> Result<Case, String> {
+        let mut model = self.template(fixture)?.overwrite_model()?.clone();
+        model.set_step(russet_model::Step::D);
+        Ok(Case {
+            seed,
+            fixture,
+            damage: None,
+            plant: false,
+            delete: false,
+            overwrite: false,
+            metadata: true,
+            ops: generate_from_subset(&model, seed, length, &OPERATIONS),
         })
     }
 
@@ -433,21 +473,20 @@ fn exercise(
             template.floor,
             template.waive_floor,
             russet_write::commit::Options {
-                release_session_blocks: (case.delete || case.overwrite) && !damaged,
+                release_session_blocks: case.step() >= russet_model::Step::C && !damaged,
             },
             template.key(),
-            case.delete,
-            case.overwrite,
+            case.step(),
         )
     };
     let mut writer = mount().map_err(|e| Failure::new("open", 0, e))?;
-    let mut model = if case.overwrite {
+    let mut model = if case.step() >= russet_model::Step::Overwrite {
         template.overwrite_model().map_err(Failure::input)?.clone()
     } else {
         template.model.clone()
     };
-    if case.delete {
-        model.set_step(russet_model::Step::C);
+    if case.step() >= russet_model::Step::C {
+        model.set_step(case.step());
     }
     let mut reference = Reference::new(model);
     notice_read_only(&writer, &mut reference, disk, template.floor, 0, damaged)?;
@@ -669,8 +708,7 @@ pub fn apply_to_image_for_step(
             false,
             options,
             key.as_ref().map(copy),
-            step >= russet_model::Step::C,
-            step >= russet_model::Step::Overwrite,
+            step,
         )
     };
     let mut writer = mount()?;

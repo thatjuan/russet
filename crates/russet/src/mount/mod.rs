@@ -583,7 +583,8 @@ fn start_writer(
         code: 1,
         message: format!("cannot open {} for writing: {err}", args.device.display()),
     };
-    Writer::new(device, rollback_path(&args.device), key, sizes).map_err(fail)
+    let store_owner = matches!(args.owner, Owner::Disk);
+    Writer::new(device, rollback_path(&args.device), key, sizes, store_owner).map_err(fail)
 }
 
 /// Decides whether the volume may be written, for `--read-write`, and returns the held

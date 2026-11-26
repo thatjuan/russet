@@ -137,6 +137,9 @@ struct State {
     handles: HashMap<InodeId, OpenHandles>,
     /// Files retained in the APFS private directory after unlink or replacement.
     unlinked: HashSet<InodeId>,
+    /// Whether ownership changes and new files store the caller's ids (`--owner=disk`);
+    /// otherwise owners stay as they are on disk and new files get 99.
+    store_owner: bool,
     /// Why the mount went read-only, once it has.
     failed: Option<String>,
     /// Whether a failure lost staged changes; stopping at the queue's bound loses none.
@@ -152,6 +155,7 @@ impl Writer {
         rollback: PathBuf,
         key: Option<VolumeKey>,
         sizes: CacheSizes,
+        store_owner: bool,
     ) -> Result<Self, String> {
         let borrowed = Arc::new(MountDevice {
             file: Arc::downgrade(&device),
@@ -174,6 +178,7 @@ impl Writer {
                 last_change: None,
                 handles: HashMap::new(),
                 unlinked: HashSet::new(),
+                store_owner,
                 failed: None,
                 lost: false,
                 closed: None,
@@ -316,7 +321,7 @@ impl Writer {
             .as_ref()
             .filter(|_| state.touched.contains(&id.0))?;
         Some(
-            ops::xattr(tx, id, SYMLINK_EA_NAME)
+            ops::xattr(&state.session, tx, id, SYMLINK_EA_NAME)
                 .map_err(op_errno)
                 .and_then(|target| {
                     let mut target = target.ok_or(Errno::EINVAL)?;
@@ -345,8 +350,16 @@ impl Writer {
         Some(list(tx, dir, after))
     }
 
-    /// Creates `name` in `parent` and returns its inode.
-    pub fn create(&self, parent: InodeId, name: &OsStr, kind: Kind<'_>) -> Result<Inode, Errno> {
+    /// Creates `name` in `parent` for the caller `owner`, when the kernel knows it, and
+    /// returns its inode. Under `--owner=disk` it stores the caller's ids; otherwise
+    /// macOS's unknown owner, 99.
+    pub fn create(
+        &self,
+        parent: InodeId,
+        name: &OsStr,
+        kind: Kind<'_>,
+        owner: Option<(u32, u32)>,
+    ) -> Result<Inode, Errno> {
         let mut state = self.lock();
         let now = now();
         let state = &mut *state;
@@ -360,6 +373,16 @@ impl Writer {
             Kind::Symlink { target } => ops::symlink(tx, staged, parent, name, target, now),
         };
         let id = made.map_err(op_errno)?;
+        if state.store_owner
+            && let Some((uid, gid)) = owner
+        {
+            let change = AttrChange {
+                uid: Some(uid),
+                gid: Some(gid),
+                ..AttrChange::default()
+            };
+            ops::setattr(tx, &mut state.staged, id, change, now).map_err(op_errno)?;
+        }
         state.touched.extend([parent.0, id.0]);
         state.names.insert((parent, name.to_vec()));
         let inode = state
@@ -375,18 +398,20 @@ impl Writer {
         Ok(inode)
     }
 
-    /// Resizes eligible files. Metadata-only changes still require a session inode.
+    /// Resizes eligible files and changes their mode, times and, under `--owner=disk`,
+    /// ownership. Otherwise an ownership change is accepted and the stored ids kept.
     pub fn setattr(
         &self,
         id: InodeId,
         size: Option<u64>,
-        change: AttrChange,
+        mut change: AttrChange,
     ) -> Result<Inode, Errno> {
         let mut state = self.lock();
         let state = &mut *state;
         state.writable()?;
-        if !state.session_made(id) && (size.is_none() || change != AttrChange::default()) {
-            return Err(Errno::EPERM);
+        if !state.store_owner {
+            change.uid = None;
+            change.gid = None;
         }
         let now = now();
         if let Some(size) = size {
@@ -446,7 +471,9 @@ impl Writer {
                 .touched
                 .extend([old_parent.0, new_parent.0, moved.inode.0]);
             state.touched.extend(moved.replaced.map(|id| id.0));
-            if keep_target && let Some(id) = moved.replaced {
+            if moved.retained
+                && let Some(id) = moved.replaced
+            {
                 state.unlinked.insert(id);
                 state.touched.insert(PRIV_DIR_INO_NUM);
             }
@@ -481,6 +508,29 @@ impl Writer {
         self.changed(state)
     }
 
+    /// Adds the name `new_name` in `new_parent` for the regular file `id`.
+    pub fn link(&self, id: InodeId, new_parent: InodeId, new_name: &OsStr) -> Result<Inode, Errno> {
+        let mut state = self.lock();
+        let state = &mut *state;
+        state.begin()?;
+        let tx = state.tx.as_mut().ok_or(Errno::EIO)?;
+        let name = new_name.as_bytes();
+        let inode = ops::link(
+            &state.session,
+            tx,
+            &mut state.staged,
+            id,
+            new_parent,
+            name,
+            now(),
+        )
+        .map_err(op_errno)?;
+        state.touched.extend([new_parent.0, id.0]);
+        state.names.insert((new_parent, name.to_vec()));
+        self.changed(state)?;
+        Ok(inode)
+    }
+
     pub fn change_xattr(
         &self,
         id: InodeId,
@@ -492,7 +542,7 @@ impl Writer {
         state.begin()?;
         let tx = state.tx.as_mut().ok_or(Errno::EIO)?;
         ops::change_xattr(
-            &state.session,
+            &mut state.session,
             tx,
             &mut state.staged,
             id,
@@ -505,8 +555,8 @@ impl Writer {
         self.changed(state)
     }
 
-    /// Extended attributes can use the transaction catalog for session inodes:
-    /// those files have only embedded attributes, even across commits.
+    /// An attribute of an inode the open transaction has touched, from its catalog and,
+    /// for a streamed value, the device; `None` means "ask the volume".
     pub fn staged_xattr(
         &self,
         id: InodeId,
@@ -516,8 +566,8 @@ impl Writer {
         let tx = state
             .tx
             .as_ref()
-            .filter(|_| state.touched.contains(&id.0) && state.session_made(id))?;
-        Some(ops::xattr(tx, id, name.as_bytes()).map_err(op_errno))
+            .filter(|_| state.touched.contains(&id.0))?;
+        Some(ops::xattr(&state.session, tx, id, name.as_bytes()).map_err(op_errno))
     }
 
     pub fn staged_xattr_names(&self, id: InodeId) -> Option<Result<Vec<Vec<u8>>, Errno>> {
@@ -525,7 +575,7 @@ impl Writer {
         let tx = state
             .tx
             .as_ref()
-            .filter(|_| state.touched.contains(&id.0) && state.session_made(id))?;
+            .filter(|_| state.touched.contains(&id.0))?;
         Some(ops::xattr_names(tx, id).map_err(op_errno))
     }
 
@@ -896,10 +946,6 @@ impl State {
             }
         }
         Ok(())
-    }
-
-    fn session_made(&self, id: InodeId) -> bool {
-        self.created.contains(id) || self.staged.iter().any(|c| c.inode.id == id)
     }
 
     fn writable(&self) -> Result<(), Errno> {

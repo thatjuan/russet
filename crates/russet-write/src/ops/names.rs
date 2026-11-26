@@ -1,9 +1,10 @@
-//! Rename of session-created entries, and removal of eligible directory entries.
+//! Rename, hard links and removal of eligible directory entries.
 
 use russet_core::catalog::{decode_drec, decode_inode, unlinked_name};
 use russet_core::ondisk::catalog::{
-    DREC_EXT_TYPE_SIBLING_ID, INO_EXT_TYPE_DIR_STATS_KEY, PRIV_DIR_INO_NUM, ROOT_DIR_INO_NUM,
-    TYPE_DIR_STATS, TYPE_DSTREAM_ID, TYPE_FILE_EXTENT, TYPE_SIBLING_LINK, TYPE_SIBLING_MAP,
+    DREC_EXT_TYPE_SIBLING_ID, INO_EXT_TYPE_DIR_STATS_KEY, INO_EXT_TYPE_DOCUMENT_ID,
+    PRIV_DIR_INO_NUM, ROOT_DIR_INO_NUM, TYPE_DIR_STATS, TYPE_DSTREAM_ID, TYPE_FILE_EXTENT,
+    TYPE_SIBLING_LINK, TYPE_SIBLING_MAP,
 };
 
 use super::*;
@@ -39,6 +40,9 @@ pub fn lookup_entry(
 pub struct Rename {
     pub inode: InodeId,
     pub replaced: Option<InodeId>,
+    /// Whether the replaced file lost its last name and waits, for its open handles, in
+    /// the private directory.
+    pub retained: bool,
 }
 
 #[derive(Default)]
@@ -57,8 +61,12 @@ impl From<bool> for RenameOptions {
     }
 }
 
-/// Moves a session-created entry, replacing an eligible session-created target.
-/// Renaming an entry to itself, including through a name alias, returns `None`.
+/// Moves an eligible entry, replacing an eligible target, as macOS does
+/// (`docs/format/census/rename-*.md`). A linked entry keeps its sibling id, and its
+/// sibling link follows it; the inode's own parent and name follow only its primary
+/// entry. A replaced target loses its name as by `unlink`. Renaming an entry to itself,
+/// or to another name of its inode, returns `None`. A replacement involving a document
+/// identifier is refused until a capture settles how macOS keeps it.
 pub fn rename<D: WritableDevice + 'static>(
     session: &Session<D>,
     tx: &mut Txn,
@@ -74,12 +82,19 @@ pub fn rename<D: WritableDevice + 'static>(
         no_replace,
         keep_target,
     } = options.into();
+    require_current(session, tx)?;
     let rule = tx.name_rule();
     check_name(rule, new_name)?;
-    let source = entry_to_change(session, tx, staged, old_parent, old_name)?;
+    check_delete_ancestry(tx, old_parent)?;
+    check_delete_ancestry(tx, new_parent)?;
+    let record = find_entry(tx, old_parent, old_name)?.ok_or(Error::NotFound)?;
+    let source = decode_entry(tx, old_parent, record)?;
+    let id = source.inode.id;
+    if id.0 <= PRIV_DIR_INO_NUM {
+        return Err(Error::NotPermitted);
+    }
     let new_key = drec_key(rule, new_parent.0, new_name)?;
-    let target = find_entry(tx, new_parent, new_name)?;
-    let target = match target {
+    let target = match find_entry(tx, new_parent, new_name)? {
         Some(record) if record.key == source.entry.key => {
             if no_replace {
                 return Err(Error::Exists);
@@ -87,75 +102,136 @@ pub fn rename<D: WritableDevice + 'static>(
             return Ok(None);
         }
         Some(record) => {
-            let target = changeable_entry(session, tx, staged, new_parent, record)?;
             if no_replace {
                 return Err(Error::Exists);
             }
+            let target = decode_entry(tx, new_parent, record)?;
+            if target.inode.id == id {
+                return Ok(None);
+            }
+            if target.inode.id.0 <= PRIV_DIR_INO_NUM {
+                return Err(Error::NotPermitted);
+            }
             check_removal(&target.inode, source.inode.kind == FileKind::Dir)?;
+            if has_document_id(&source)? || has_document_id(&target)? {
+                return Err(Error::Unverified(
+                    "replacing a name involving a document id",
+                ));
+            }
             Some(target)
         }
         None => None,
     };
-    let id = source.inode.id;
     if source.inode.kind == FileKind::Dir && old_parent != new_parent {
         check_ancestry(tx, id, new_parent)?;
     }
+    let sibling = entry_sibling(&source)?;
+    // The stored spelling, which the caller's may differ from by case or form.
+    let primary = source.inode.parent == old_parent
+        && source.inode.name.as_deref() == Some(source.name.as_slice());
     let replaced = target.as_ref().map(|t| t.inode.id);
+    // A replaced file with other names keeps its inode and loses just this one.
+    let target_linked = target
+        .as_ref()
+        .is_some_and(|t| t.inode.kind != FileKind::Dir && t.inode.nlink > 1);
     let (mut raw, old_fields) =
         InodeVal::read_from_prefix(&source.value).map_err(|_| Error::Corrupt("renamed inode"))?;
-    raw.parent_id = new_parent.0.into();
     raw.change_time = now.into();
-    let mut fields = inode_fields(old_fields)?;
-    let mut c_name = new_name.to_vec();
-    c_name.push(0);
-    fields.retain(|(header, _)| header.x_type != INO_EXT_TYPE_NAME);
-    push_field(&mut fields, INO_EXT_TYPE_NAME, XF_DO_NOT_COPY, &c_name);
-    let mut value = raw.as_bytes().to_vec();
-    value.extend(encode_fields(fields)?);
+    let mut value = Vec::new();
+    if primary {
+        raw.parent_id = new_parent.0.into();
+        let mut fields = inode_fields(old_fields)?;
+        let mut c_name = new_name.to_vec();
+        c_name.push(0);
+        fields.retain(|(header, _)| header.x_type != INO_EXT_TYPE_NAME);
+        push_field(&mut fields, INO_EXT_TYPE_NAME, XF_DO_NOT_COPY, &c_name);
+        value.extend_from_slice(raw.as_bytes());
+        value.extend(encode_fields(fields)?);
+    } else {
+        value.extend_from_slice(raw.as_bytes());
+        value.extend_from_slice(old_fields);
+    }
     let new_inode = decode_inode(id, &value, 0)?;
-    let mut entry_value = source.entry.value.ok_or(Error::Corrupt("renamed entry"))?;
+    let mut entry_value = source
+        .entry
+        .value
+        .clone()
+        .ok_or(Error::Corrupt("renamed entry"))?;
     if old_parent != new_parent || replaced.is_some() {
         let (entry, _) = DrecVal::mut_from_prefix(&mut entry_value)
             .map_err(|_| Error::Corrupt("renamed entry"))?;
         entry.date_added = now.into();
     }
-    let (old_dir, new_dir, retained) = tx.edit(|tx| {
-        let old_delta = if old_parent != new_parent || replaced.is_some() {
-            -1
-        } else {
-            0
-        };
-        let old_dir = update_parent(tx, old_parent, old_delta, now)?;
-        let new_dir = if new_parent != old_parent {
-            Some(update_parent(
-                tx,
-                new_parent,
-                i32::from(replaced.is_none()),
-                now,
-            )?)
-        } else {
-            None
-        };
-        let catalog = tx.catalog_mut();
-        // Keep the target key in place when possible, as macOS does.
-        if target.as_ref().is_some_and(|t| t.entry.key == new_key) {
-            catalog.replace(&new_key, Some(entry_value))?;
-        } else {
-            catalog.insert(&new_key, Some(entry_value))?;
-            if let Some(target) = &target {
-                catalog.remove(&target.entry.key)?;
+    let mut edited = tx.clone();
+    let old_delta = if old_parent != new_parent || replaced.is_some() {
+        -1
+    } else {
+        0
+    };
+    let old_dir = update_parent(&mut edited, old_parent, old_delta, now)?;
+    let new_dir = if new_parent != old_parent {
+        Some(update_parent(
+            &mut edited,
+            new_parent,
+            i32::from(replaced.is_none()),
+            now,
+        )?)
+    } else {
+        None
+    };
+    // The target's links and inode go first, as by unlink, so that a linked target's
+    // sibling records are its own when the source takes over its key.
+    let retained = match &target {
+        Some(target) => {
+            let link = link_to_remove(&edited, target, new_parent)?;
+            if let Some(link) = &link {
+                edited.catalog_mut().remove(&link.link_key)?;
+                edited.catalog_mut().remove(&link.map_key)?;
+            }
+            edited.deleted.insert(target.inode.id.0);
+            if target_linked {
+                update_links(&mut edited, target, link.and_then(|l| l.primary), now)?;
+                edited.changes.relinked.insert(target.inode.id.0);
+                None
+            } else {
+                retire_entry(&mut edited, target, keep_target, now)?
             }
         }
-        catalog.remove(&source.entry.key)?;
-        catalog.replace(&key_header(id.0, TYPE_INODE), Some(value))?;
-        let retained = match &target {
-            Some(target) => retire_entry(tx, target, keep_target, now)?,
-            None => None,
-        };
-        Ok::<_, Error>((old_dir, new_dir, retained))
-    })?;
+        None => None,
+    };
+    let catalog = edited.catalog_mut();
+    // Keep the target key in place when possible, as macOS does.
+    if target.as_ref().is_some_and(|t| t.entry.key == new_key) {
+        catalog.replace(&new_key, Some(entry_value))?;
+    } else {
+        catalog.insert(&new_key, Some(entry_value))?;
+        if let Some(target) = &target {
+            catalog.remove(&target.entry.key)?;
+        }
+    }
+    catalog.remove(&source.entry.key)?;
+    catalog.replace(&key_header(id.0, TYPE_INODE), Some(value))?;
+    if let Some(sibling) = sibling {
+        let key = sibling_link_key(id, sibling);
+        edited
+            .catalog_mut()
+            .replace(&key, Some(sibling_link_value(new_parent, new_name)?))?;
+    }
+    edited.changes.relinked.insert(id.0);
+    if target.is_some() {
+        session.check_delete_fit(edited.clone(), now)?;
+    }
+    *tx = edited;
+    let kept = retained.is_some();
     if let Some(replaced) = replaced {
-        update_removed(staged, replaced, retained);
+        if target_linked {
+            update_staged(
+                staged,
+                decode_inode(replaced, &inode_value(tx, replaced)?, 0)?,
+            );
+        } else {
+            update_removed(staged, replaced, retained);
+        }
     }
     update_staged(staged, old_dir);
     if let Some(dir) = new_dir {
@@ -165,7 +241,181 @@ pub fn rename<D: WritableDevice + 'static>(
     Ok(Some(Rename {
         inode: id,
         replaced,
+        retained: kept,
     }))
+}
+
+/// Adds a name `new_name` in `new_parent` for regular file `id`, with the sibling
+/// records macOS writes (`docs/format/census/link.md`, `relink.md`): the first extra
+/// link gives the existing entry and the new one a sibling id each, the original's
+/// first; a later one gives only the new entry one. Each id has a sibling link to its
+/// parent and name and a sibling map to the inode.
+pub fn link<D: WritableDevice + 'static>(
+    session: &Session<D>,
+    tx: &mut Txn,
+    staged: &mut [Created],
+    id: InodeId,
+    new_parent: InodeId,
+    new_name: &[u8],
+    now: u64,
+) -> Result<Inode, Error> {
+    require_current(session, tx)?;
+    let rule = tx.name_rule();
+    check_name(rule, new_name)?;
+    check_delete_ancestry(tx, new_parent)?;
+    if id.0 <= PRIV_DIR_INO_NUM {
+        return Err(Error::NotPermitted);
+    }
+    let value = inode_value(tx, id)?;
+    let (raw, extras) =
+        InodeVal::read_from_prefix(&value).map_err(|_| Error::Corrupt("linked inode"))?;
+    let inode = decode_inode(id, &value, 0)?;
+    if inode.kind == FileKind::Dir {
+        return Err(Error::NotPermitted);
+    }
+    if inode.kind != FileKind::File || !may_modify(&raw) || inode.nlink == 0 {
+        return Err(Error::NotPermitted);
+    }
+    if find_entry(tx, new_parent, new_name)?.is_some() {
+        return Err(Error::Exists);
+    }
+    let new_key = drec_key(rule, new_parent.0, new_name)?;
+    let links = records_of_type(tx, id.0, TYPE_SIBLING_LINK)?;
+    let mut edited = tx.clone();
+    if links.is_empty() {
+        // The only entry is the primary one, which gains a sibling id first.
+        let parent = inode.parent;
+        let name = inode
+            .name
+            .clone()
+            .ok_or(Error::Corrupt("linked inode name"))?;
+        let record = find_entry(&edited, parent, &name)?
+            .ok_or(Error::Corrupt("linked inode's primary name has no entry"))?;
+        let original = decode_entry(&edited, parent, record)?;
+        if original.inode.id != id || inode.nlink != 1 || entry_sibling(&original)?.is_some() {
+            return Err(Error::Corrupt("unlinked inode's entry has a sibling id"));
+        }
+        let sibling = next_id(&mut edited)?;
+        let entry = original
+            .entry
+            .value
+            .as_deref()
+            .ok_or(Error::Corrupt("directory entry"))?;
+        let with_sibling = drec_with_sibling(entry, sibling)?;
+        let catalog = edited.catalog_mut();
+        catalog.replace(&original.entry.key, Some(with_sibling))?;
+        add_sibling(&mut edited, id, sibling, parent, &name)?;
+    } else if links.len() as u64 != u64::from(inode.nlink) {
+        return Err(Error::Corrupt("sibling records disagree with inode"));
+    }
+    let sibling = next_id(&mut edited)?;
+    let entry = DrecVal {
+        file_id: id.0.into(),
+        date_added: now.into(),
+        flags: DT_REG.into(),
+    };
+    let entry = drec_with_sibling(entry.as_bytes(), sibling)?;
+    edited.catalog_mut().insert(&new_key, Some(entry))?;
+    add_sibling(&mut edited, id, sibling, new_parent, new_name)?;
+    let dir = update_parent(&mut edited, new_parent, 1, now)?;
+    let mut raw = raw;
+    raw.nchildren_or_nlink = inode.nlink.checked_add(1).ok_or(Error::Overflow)?.into();
+    raw.change_time = now.into();
+    let mut value = raw.as_bytes().to_vec();
+    value.extend_from_slice(extras);
+    let linked = decode_inode(id, &value, 0)?;
+    edited
+        .catalog_mut()
+        .replace(&key_header(id.0, TYPE_INODE), Some(value))?;
+    edited.changes.relinked.insert(id.0);
+    *tx = edited;
+    update_staged(staged, dir);
+    update_staged(staged, linked.clone());
+    Ok(linked)
+}
+
+fn next_id(tx: &mut Txn) -> Result<u64, Error> {
+    let counters = tx.volume_counters_mut();
+    let id = counters.next_obj_id;
+    counters.next_obj_id = id.checked_add(1).ok_or(Error::Overflow)?;
+    Ok(id)
+}
+
+/// A directory entry's value with a sibling-id field, which macOS flags
+/// `XF_DO_NOT_COPY`, in place of any extended fields it had.
+fn drec_with_sibling(entry: &[u8], sibling: u64) -> Result<Vec<u8>, Error> {
+    let (head, _) =
+        DrecVal::read_from_prefix(entry).map_err(|_| Error::Corrupt("directory entry"))?;
+    let id = sibling.to_le_bytes();
+    let mut fields = Vec::new();
+    push_field(&mut fields, DREC_EXT_TYPE_SIBLING_ID, XF_DO_NOT_COPY, &id);
+    let mut value = head.as_bytes().to_vec();
+    value.extend(encode_fields(fields)?);
+    Ok(value)
+}
+
+fn sibling_link_key(id: InodeId, sibling: u64) -> Vec<u8> {
+    let mut key = key_header(id.0, TYPE_SIBLING_LINK).to_vec();
+    key.extend_from_slice(&sibling.to_le_bytes());
+    key
+}
+
+/// A sibling link's value: the parent, then the name's length with its NUL, the name
+/// and the NUL.
+fn sibling_link_value(parent: InodeId, name: &[u8]) -> Result<Vec<u8>, Error> {
+    let len = u16::try_from(name.len().checked_add(1).ok_or(Error::Overflow)?)
+        .map_err(|_| Error::TooLong)?;
+    let mut value = parent.0.to_le_bytes().to_vec();
+    value.extend_from_slice(&len.to_le_bytes());
+    value.extend_from_slice(name);
+    value.push(0);
+    Ok(value)
+}
+
+fn add_sibling(
+    tx: &mut Txn,
+    id: InodeId,
+    sibling: u64,
+    parent: InodeId,
+    name: &[u8],
+) -> Result<(), Error> {
+    let link = sibling_link_value(parent, name)?;
+    let catalog = tx.catalog_mut();
+    catalog.insert(&sibling_link_key(id, sibling), Some(link))?;
+    catalog.insert(
+        &key_header(sibling, TYPE_SIBLING_MAP),
+        Some(id.0.to_le_bytes().to_vec()),
+    )?;
+    Ok(())
+}
+
+/// The sibling id of a directory entry, if it has one.
+fn entry_sibling(entry: &Entry) -> Result<Option<u64>, Error> {
+    let raw = entry
+        .entry
+        .value
+        .as_deref()
+        .ok_or(Error::Corrupt("directory entry"))?;
+    let (_, fields) =
+        DrecVal::ref_from_prefix(raw).map_err(|_| Error::Corrupt("directory entry"))?;
+    inode_fields(fields)?
+        .into_iter()
+        .find(|(f, _)| f.x_type == DREC_EXT_TYPE_SIBLING_ID)
+        .map(|(_, bytes)| {
+            bytes
+                .try_into()
+                .map(u64::from_le_bytes)
+                .map_err(|_| Error::Corrupt("sibling id"))
+        })
+        .transpose()
+}
+
+fn has_document_id(entry: &Entry) -> Result<bool, Error> {
+    let (_, fields) =
+        InodeVal::ref_from_prefix(&entry.value).map_err(|_| Error::Corrupt("inode record"))?;
+    Ok(inode_fields(fields)?
+        .iter()
+        .any(|(f, _)| f.x_type == INO_EXT_TYPE_DOCUMENT_ID))
 }
 
 /// Removes one name of a regular file, symlink or special file.
@@ -336,38 +586,6 @@ struct Entry {
     value: Vec<u8>,
     inode: Inode,
     name: Vec<u8>,
-}
-
-fn entry_to_change<D: WritableDevice + 'static>(
-    session: &Session<D>,
-    tx: &Txn,
-    staged: &[Created],
-    parent: InodeId,
-    name: &[u8],
-) -> Result<Entry, Error> {
-    let record = find_entry(tx, parent, name)?.ok_or(Error::NotFound)?;
-    changeable_entry(session, tx, staged, parent, record)
-}
-
-fn changeable_entry<D: WritableDevice + 'static>(
-    session: &Session<D>,
-    tx: &Txn,
-    staged: &[Created],
-    parent: InodeId,
-    entry: Record,
-) -> Result<Entry, Error> {
-    let entry = decode_entry(tx, parent, entry)?;
-    let inode = &entry.inode;
-    require_created(session, tx, staged, inode.id)?;
-    // A session-created inode has just its primary entry.
-    if inode.parent != parent
-        || inode.private_id != inode.id.0
-        || inode.name.as_deref() != Some(entry.name.as_slice())
-        || (inode.kind != FileKind::Dir && inode.nlink != 1)
-    {
-        return Err(Error::NotPermitted);
-    }
-    Ok(entry)
 }
 
 fn decode_entry(tx: &Txn, parent: InodeId, entry: Record) -> Result<Entry, Error> {
@@ -710,5 +928,7 @@ fn delete_inode(tx: &mut Txn, entry: &Entry) -> Result<(), Error> {
     for attr in &attrs {
         tx.catalog_mut().remove(&attr.key)?;
     }
+    // Attributes set earlier in the transaction go with the inode.
+    tx.changes.attributes.retain(|a| a.inode != inode.id);
     remove_inode_data(tx, inode, has_stream, &attrs)
 }

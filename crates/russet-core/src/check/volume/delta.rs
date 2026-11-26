@@ -32,10 +32,13 @@ pub(in crate::check) fn check(
     let mut new = records(&catalog.new, rule, findings);
     let expected = session.operations;
     let previously_created = session.previously_created;
-    names(&old, &new, volume, expected, findings)?;
+    let relinked = &session.changes.relinked;
+    names(&old, &new, volume, expected, relinked, findings)?;
     attributes(&old, &new, volume, session, findings)?;
-    sibling_deletions(&old, &new, session.deleted, findings);
+    siblings(&old, &new, session.deleted, relinked, findings);
     let mut removed_streams = stream_changes(&old, &new, session, findings)?;
+    let attribute_streams = attribute_streams(&old, &new, committed, session, findings);
+    removed_streams.extend(&attribute_streams.removed);
     let overwritten_streams: BTreeSet<_> = session
         .file_updates
         .iter()
@@ -43,7 +46,10 @@ pub(in crate::check) fn check(
         .map(|file| file.stream)
         .collect();
     for id in old.drecs.iter().map(|d| d.file_id) {
-        if !previously_created.contains(&id) && !session.deleted.contains(&id) {
+        if !previously_created.contains(&id)
+            && !session.deleted.contains(&id)
+            && !relinked.contains(&id)
+        {
             findings.add(
                 Invariant::Streams,
                 None,
@@ -180,6 +186,7 @@ pub(in crate::check) fn check(
             && !old.inodes.contains_key(&stream)
             && !removed_streams.contains(&stream)
             && !overwritten_streams.contains(&stream)
+            && !attribute_streams.added.contains(&stream)
         {
             findings.add(
                 Invariant::Streams,
@@ -282,6 +289,13 @@ pub(in crate::check) fn check(
         }
     }
     let mut hashed = Vec::new();
+    for stream in &attribute_streams.added {
+        for e in new.extents.get(stream).into_iter().flatten() {
+            if e.phys != 0 {
+                hashed.push((e.phys, e.len.div_ceil(bs)));
+            }
+        }
+    }
     for range in expected.written_ranges {
         let inode = volume.inode(range.inode)?;
         for map in volume.map(inode.stream(), range.offset, range.len)? {
@@ -346,6 +360,7 @@ fn names(
     new: &Catalog,
     volume: &Volume,
     expected: &Expectation<'_>,
+    relinked: &BTreeSet<u64>,
     findings: &mut Findings,
 ) -> Result<()> {
     let bad = |f: &mut Findings, id, msg: &str| f.add(Invariant::Names, None, Some(id), msg.into());
@@ -370,7 +385,7 @@ fn names(
         let canonical = rule.canonical(&drec.name);
         if (target.mode & S_IFMT) >> 12 != drec.dt
             || (parent.mode & S_IFMT) >> 12 != DT_DIR
-            || drec.sibling.is_some()
+            || (drec.sibling.is_some() && !relinked.contains(&drec.file_id))
             || (drec.is_unlinked() && target.nlink != 0)
             || (rule.hashed() && canonical.is_none_or(|n| hash(&n) != drec.field >> 10))
             || !volume
@@ -384,15 +399,27 @@ fn names(
             );
         }
         if new.inodes.contains_key(&drec.file_id) && !old.inodes.contains_key(&drec.file_id) {
-            created.insert((drec.dir, drec.name.as_slice(), drec.file_id));
+            created.insert((
+                drec.dir,
+                drec.name.as_slice(),
+                drec.file_id,
+                drec.sibling.is_some() && relinked.contains(&drec.file_id),
+            ));
         }
     }
-    let staged = expected
+    let staged: BTreeSet<_> = expected
         .created
         .iter()
         .map(|e| (e.parent.0, e.name.as_slice(), e.inode.id.0))
         .collect();
-    if created != staged {
+    // A new inode's further links, made in the same transaction, are not creations.
+    if created
+        .iter()
+        .filter(|&&(dir, name, id, linked)| !linked || staged.contains(&(dir, name, id)))
+        .map(|&(dir, name, id, _)| (dir, name, id))
+        .collect::<BTreeSet<_>>()
+        != staged
+    {
         findings.add(
             Invariant::Names,
             None,
@@ -520,14 +547,16 @@ fn attributes(
             continue;
         }
         let allowed = if x.name == SYMLINK_EA_NAME {
-            volume
-                .catalog()
-                .get(&plain_key(x.oid, TYPE_INODE))?
-                .is_none()
+            previously_created.contains(&x.oid)
+                && volume
+                    .catalog()
+                    .get(&plain_key(x.oid, TYPE_INODE))?
+                    .is_none()
         } else {
-            user_attribute(x)
+            (previously_created.contains(&x.oid) || session.changes.attributed.contains(&x.oid))
+                && user_attribute(x)
         };
-        if !previously_created.contains(&x.oid) || !allowed {
+        if !allowed {
             bad(
                 findings,
                 x.oid,
@@ -545,13 +574,16 @@ fn attributes(
         let allowed = if x.name == SYMLINK_EA_NAME {
             created && targets.contains_key(&x.oid)
         } else {
-            (created || previously_created.contains(&x.oid)) && user_attribute(x)
+            (created
+                || previously_created.contains(&x.oid)
+                || session.changes.attributed.contains(&x.oid))
+                && user_attribute(x)
         };
         if !allowed {
             bad(
                 findings,
                 x.oid,
-                "attribute must be an embedded value on a session-created inode or a staged symlink target",
+                "attribute must be a user attribute of an inode the session changed, or a staged symlink target",
             );
         }
     }
@@ -610,8 +642,102 @@ fn decompression_removed(
     Ok(volume.catalog().get(&key)?.is_none() && !volume.inode(InodeId(x.oid))?.is_compressed())
 }
 
+/// An attribute the writer may change: embedded, or in a stream with the flags macOS
+/// gives a user attribute's stream, and not one the file system or compression owns.
 fn user_attribute(x: &XattrRec) -> bool {
-    x.flags == XATTR_DATA_EMBEDDED && x.name != DECMPFS_EA_NAME && x.name != RESOURCE_FORK_EA_NAME
+    let layout = match x.stream {
+        None => x.flags == XATTR_DATA_EMBEDDED,
+        Some(_) => x.flags == XATTR_DATA_STREAM | XATTR_STREAM_FLAG_0X10,
+    };
+    layout
+        && x.name != DECMPFS_EA_NAME
+        && x.name != RESOURCE_FORK_EA_NAME
+        && !x.name.starts_with(b"com.apple.fs.")
+}
+
+/// The bit macOS sets beside `XATTR_DATA_STREAM` on a user attribute's stream, which the
+/// reference does not define (docs/format/census/setxattr-large.md).
+const XATTR_STREAM_FLAG_0X10: u16 = 0x0010;
+
+/// The attribute streams a commit adds and those it stops using.
+struct AttributeStreams {
+    added: BTreeSet<u64>,
+    removed: BTreeSet<u64>,
+}
+
+/// Attribute streams keep no stream-id record. A new one has a fresh identifier, its
+/// extents cover its allocation from offset 0, its size fits in it and its byte counters
+/// are zero, and on an encrypted volume it has the volume's default crypto identifier. A
+/// stream an attribute no longer names must lose its extents, which the caller checks.
+fn attribute_streams(
+    old: &Catalog,
+    new: &Catalog,
+    committed: &ApfsSuperblock,
+    session: &SessionExpectation<'_>,
+    findings: &mut Findings,
+) -> AttributeStreams {
+    let encrypted = committed.fs_flags.get() & FS_UNENCRYPTED == 0;
+    let named = |catalog: &Catalog| -> BTreeMap<(u64, Vec<u8>), u64> {
+        catalog
+            .xattrs
+            .iter()
+            .filter_map(|x| Some(((x.oid, x.name.clone()), x.stream?.xattr_obj_id.get())))
+            .collect()
+    };
+    let (before, after) = (named(old), named(new));
+    let mut streams = AttributeStreams {
+        added: BTreeSet::new(),
+        removed: BTreeSet::new(),
+    };
+    for (key, &stream) in &before {
+        let changed = session.changes.attributed.contains(&key.0)
+            || session.previously_created.contains(&key.0);
+        if changed && after.get(key) != Some(&stream) {
+            streams.removed.insert(stream);
+        }
+    }
+    for x in &new.xattrs {
+        let Some(ds) = x.stream else { continue };
+        let stream = ds.xattr_obj_id.get();
+        if before.get(&(x.oid, x.name.clone())) == Some(&stream) {
+            continue;
+        }
+        let extents = new
+            .extents
+            .get(&stream)
+            .map(Vec::as_slice)
+            .unwrap_or_default();
+        let mut at = 0u64;
+        let contiguous = extents.iter().all(|e| {
+            let fine = e.logical == at && e.phys != 0;
+            at = at.saturating_add(e.len);
+            fine
+        });
+        let d = &ds.dstream;
+        let crypto = if encrypted { CRYPTO_SW_ID } else { 0 };
+        if stream < committed.next_obj_id.get()
+            || new.stream_ids.contains_key(&stream)
+            || !contiguous
+            || at != d.alloced_size.get()
+            || d.size.get() > at
+            || d.size.get() == 0
+            || d.total_bytes_written.get() != 0
+            || d.total_bytes_read.get() != 0
+            || d.default_crypto_id.get() != crypto
+        {
+            findings.add(
+                Invariant::Streams,
+                None,
+                Some(x.oid),
+                format!(
+                    "new attribute stream {stream} of {:?} has an invalid identity, extents or counters",
+                    String::from_utf8_lossy(&x.name)
+                ),
+            );
+        }
+        streams.added.insert(stream);
+    }
+    streams
 }
 
 /// `XATTR_FILE_SYSTEM_OWNED`: an attribute the file system maintains, such as a
@@ -747,32 +873,63 @@ fn physical_runs(records: &[&Raw], findings: &mut Findings) -> WeightedRuns {
     runs
 }
 
-fn sibling_deletions(
+/// The sibling links and maps a commit changes are exactly those its changed directory
+/// entries imply: each entry with a sibling id has a link from its inode and that id to
+/// its parent and name, and a map from the id to the inode. Entries may change only on
+/// inodes the session deleted names of or relinked.
+fn siblings(
     old: &Catalog,
     new: &Catalog,
     deleted: &BTreeSet<u64>,
+    relinked: &BTreeSet<u64>,
     findings: &mut Findings,
 ) {
-    let mut links = BTreeMap::new();
-    let mut maps = BTreeMap::new();
-    for entry in &old.drecs {
-        if let Some(id) = entry.sibling
-            && deleted.contains(&entry.file_id)
-        {
-            links.insert((entry.file_id, id), (entry.dir, entry.name.clone()));
-            maps.insert(id, entry.file_id);
+    type Links = BTreeMap<(u64, u64), (u64, Vec<u8>)>;
+    let implied = |catalog: &Catalog| -> Links {
+        catalog
+            .drecs
+            .iter()
+            .filter(|d| deleted.contains(&d.file_id) || relinked.contains(&d.file_id))
+            .filter_map(|d| Some(((d.file_id, d.sibling?), (d.dir, d.name.clone()))))
+            .collect()
+    };
+    let (before, after) = (implied(old), implied(new));
+    let mut links = (Links::new(), Links::new());
+    let mut maps = (BTreeMap::new(), BTreeMap::new());
+    for key in before.keys().chain(after.keys()) {
+        let (was, now) = (before.get(key), after.get(key));
+        if was == now {
+            continue;
+        }
+        if let Some(value) = was {
+            links.0.insert(*key, value.clone());
+        }
+        if let Some(value) = now {
+            links.1.insert(*key, value.clone());
+        }
+        let (had, has) = (
+            before.contains_key(key).then_some(key.0),
+            after.contains_key(key).then_some(key.0),
+        );
+        if had != has {
+            if let Some(file) = had {
+                maps.0.insert(key.1, file);
+            }
+            if let Some(file) = has {
+                maps.1.insert(key.1, file);
+            }
         }
     }
-    if !new.sibling_links.is_empty()
-        || !new.sibling_maps.is_empty()
-        || links != old.sibling_links
-        || maps != old.sibling_maps
+    if links.0 != old.sibling_links
+        || links.1 != new.sibling_links
+        || maps.0 != old.sibling_maps
+        || maps.1 != new.sibling_maps
     {
         findings.add(
             Invariant::Names,
             None,
             None,
-            "sibling records disagree with the removed names".into(),
+            "sibling records disagree with the changed names".into(),
         );
     }
 }

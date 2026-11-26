@@ -42,6 +42,10 @@ enum Command {
         /// Generate overwrites and truncates of existing files and both clone layouts.
         #[arg(long, conflicts_with_all = ["delete", "damaged"])]
         overwrite: bool,
+        /// Generate step D's renames, links, mode, time and attribute changes of existing
+        /// objects, beside data changes (#85).
+        #[arg(long, conflicts_with_all = ["delete", "damaged", "overwrite"])]
+        metadata: bool,
         #[arg(long)]
         plant: bool,
         #[arg(long, default_value_t = default_threads())]
@@ -222,6 +226,7 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
             damaged,
             delete,
             overwrite,
+            metadata,
             plant,
             threads,
             out,
@@ -245,7 +250,9 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
                 (0..sequences).into_par_iter().find_map_first(|index| {
                     let seed = seed.wrapping_add(index);
                     let fixture = fixture.unwrap_or(cycle[(seed % cycle.len() as u64) as usize]);
-                    let generated = if overwrite {
+                    let generated = if metadata {
+                        suite.generate_metadata(seed, fixture, length)
+                    } else if overwrite {
                         suite.generate_overwrite(seed, fixture, length)
                     } else {
                         suite.generate(seed, fixture, length, damaged, delete)
