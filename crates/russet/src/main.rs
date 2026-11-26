@@ -16,7 +16,7 @@ use std::sync::Arc;
 use clap::{Parser, Subcommand};
 use russet_core::{
     Container, EncryptionState, Error, FileDevice, RecordKind, SnapshotInfo, UnlockRecord, Volume,
-    VolumeInfo, container::uuid_string,
+    VolumeInfo, VolumeKey, container::uuid_string,
 };
 
 use open::{
@@ -305,19 +305,36 @@ fn verify(device: &Path, manifest: &Path, select: &VolumeArgs) -> ExitCode {
 /// Opens the volume or snapshot of `device` that `select` names, unlocking it with the
 /// secret it gives. It never prompts.
 fn open_volume(device: &Path, select: &VolumeArgs) -> Result<(Arc<Container>, Volume), Failure> {
+    open_volume_keyed(device, select, None).map(|(container, volume, _)| (container, volume))
+}
+
+/// `open_volume`, with the volume key `known` in place of the secret the options name,
+/// which is read at most once. Returns the key it opened with.
+fn open_volume_keyed(
+    device: &Path,
+    select: &VolumeArgs,
+    known: Option<&VolumeKey>,
+) -> Result<(Arc<Container>, Volume, Option<VolumeKey>), Failure> {
+    let copy = |key: &VolumeKey| VolumeKey::from_bytes(*key.bytes());
     let container = Arc::new(open_container(
         Arc::new(FileDevice::open(device)?),
         select.recover_block0,
     )?);
     let volume = choose_volume(&container, select.volume.as_deref())?;
     let snapshot = choose_snapshot(&container, &volume, select.snapshot.as_deref())?;
-    let secret = given_secret(&select.secret, &volume)?.unwrap_or(Unlock::None);
-    let key = volume_key(&container, &volume, secret, select.user)?;
+    let key = match known {
+        Some(key) => Some(copy(key)),
+        None => {
+            let secret = given_secret(&select.secret, &volume)?.unwrap_or(Unlock::None);
+            volume_key(&container, &volume, secret, select.user)?
+        }
+    };
+    let kept = key.as_ref().map(copy);
     let volume = Volume::open(Arc::clone(&container), &volume, key, snapshot.as_ref())?;
     if let Some(notice) = volume.notice() {
         eprintln!("russet: notice: {notice}");
     }
-    Ok((container, volume))
+    Ok((container, volume, kept))
 }
 
 /// Prints what differs between the same volume in `before` and `after`. With `compare`,
@@ -334,11 +351,13 @@ fn census(
         Ok(theirs) => theirs,
         Err(message) => return fail(Failure::usage(message)),
     };
-    let read = |device: &Path| -> Result<census::State, Failure> {
-        let (container, volume) = open_volume(device, select)?;
-        Ok(census::State::read(&container, &volume)?)
+    // Both states unlock with one key, so a passphrase from a descriptor is read once.
+    let read = |device: &Path, known: Option<&VolumeKey>| {
+        let (container, volume, key) = open_volume_keyed(device, select, known)?;
+        Ok::<_, Failure>((census::State::read(&container, &volume)?, key))
     };
-    let changes = match read(before).and_then(|b| Ok((b, read(after)?))) {
+    let states = read(before, None).and_then(|(b, key)| Ok((b, read(after, key.as_ref())?.0)));
+    let changes = match states {
         Ok((b, a)) => census::census(&b, &a),
         Err(failure) => return fail(failure),
     };

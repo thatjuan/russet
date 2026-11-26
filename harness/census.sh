@@ -50,8 +50,14 @@ for vm in "${vms[@]}"; do
 	for op in "$@"; do
 		out=$results/$vm/$op
 		[[ -f $out/after.img ]] || continue
-		"$russet" census "$out/before.img" "$out/after.img" >"$out/census.txt"
-		"$russet" census --json "$out/before.img" "$out/after.img" >"$out/census.json"
+		# An enc-* op's volume opens with census-op.sh's passphrase.
+		unlock=()
+		if [[ $op == enc-* ]]; then
+			printf census-passphrase >"$out/passphrase"
+			unlock=(--passphrase-file "$out/passphrase")
+		fi
+		"$russet" census "${unlock[@]}" "$out/before.img" "$out/after.img" >"$out/census.txt"
+		"$russet" census "${unlock[@]}" --json "$out/before.img" "$out/after.img" >"$out/census.json"
 	done
 done
 exit $status

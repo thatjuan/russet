@@ -402,16 +402,6 @@ impl Model {
                     NodeKind::Chardev => device(Kind::CharDev)?,
                     NodeKind::Blockdev => device(Kind::BlockDev)?,
                 };
-                // The writer makes these on plain volumes only, as captured, and refuses
-                // them on an encrypted one once the name is known to be free.
-                if self.header.volume.encrypted {
-                    let (dir, name) = self.split(path)?;
-                    return Err(if self.lookup(dir, name).is_some() {
-                        Errno::EEXIST
-                    } else {
-                        Errno::EPERM
-                    });
-                }
                 self.make(path, kind, *mode)
             }
             Op::Symlink { path, target } => {

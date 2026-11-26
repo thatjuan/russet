@@ -420,37 +420,25 @@ fn chown_follows_the_owner_mode_and_linuxs_set_id_rule() {
     assert_eq!(refused, [Err(Errno::EPERM)]);
 }
 
-/// mknod makes FIFOs, sockets and devices on a plain volume and is refused on an
-/// encrypted one, after the checks of its device number and name.
+/// mknod makes FIFOs, sockets and devices on an encrypted volume as on a plain one, after
+/// the checks of its name and device number.
 #[test]
-fn mknod_is_refused_on_an_encrypted_volume() {
+fn mknod_works_alike_on_plain_and_encrypted_volumes() {
     let ops = [
         r#"{"op":"mknod","path":"p","kind":"fifo","mode":420}"#,
         r#"{"op":"mknod","path":"p","kind":"socket","mode":420}"#,
         r#"{"op":"mknod","path":"c","kind":"chardev","mode":420,"major":256,"minor":0}"#,
+        r#"{"op":"mknod","path":"b","kind":"blockdev","mode":420,"major":1,"minor":5}"#,
     ];
-    let mut plain = Model::new(NameRule::CaseInsensitive, Step::D);
-    assert_eq!(
-        apply_all(&mut plain, &ops),
-        [Ok(()), Err(Errno::EEXIST), Err(Errno::EINVAL)]
-    );
-    let mut encrypted = Model::new(NameRule::CaseInsensitive, Step::D);
-    encrypted.header.volume.encrypted = true;
-    apply_all(
-        &mut encrypted,
-        &[r#"{"op":"create","path":"p","mode":420}"#],
-    );
-    assert_eq!(
-        apply_all(
-            &mut encrypted,
-            &[
-                ops[1],
-                r#"{"op":"mknod","path":"q","kind":"fifo","mode":420}"#,
-                ops[2]
-            ]
-        ),
-        [Err(Errno::EEXIST), Err(Errno::EPERM), Err(Errno::EINVAL)]
-    );
+    for encrypted in [false, true] {
+        let mut m = Model::new(NameRule::CaseInsensitive, Step::D);
+        m.header.volume.encrypted = encrypted;
+        assert_eq!(
+            apply_all(&mut m, &ops),
+            [Ok(()), Err(Errno::EEXIST), Err(Errno::EINVAL), Ok(())],
+            "encrypted: {encrypted}"
+        );
+    }
 }
 
 /// A file renamed over one with a document id takes `UF_TRACKED` from it; a source with
