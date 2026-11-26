@@ -29,6 +29,9 @@ pub enum Fixture {
     /// passphrases.
     EncNew,
     EncRolled,
+    /// `plain-ci` at 1 GiB, whose main free queue may hold enough nodes for a
+    /// checkpoint map of more than one block (#167).
+    PlainCi1g,
 }
 
 impl Fixture {
@@ -37,7 +40,7 @@ impl Fixture {
     /// The encrypted fixtures (step B).
     pub const ENCRYPTED: [Self; 2] = [Self::EncNew, Self::EncRolled];
     /// How many fixtures there are, plain and encrypted.
-    const COUNT: usize = 5;
+    const COUNT: usize = 6;
 
     pub fn name(self) -> &'static str {
         match self {
@@ -46,6 +49,7 @@ impl Fixture {
             Self::Gpt => "gpt",
             Self::EncNew => "enc-new",
             Self::EncRolled => "enc-rolled",
+            Self::PlainCi1g => "plain-ci-1g",
         }
     }
 }
@@ -153,6 +157,48 @@ impl Suite {
         ops: &[Op],
     ) -> Result<russet_write::device::Log, String> {
         crash::record_on(self.template(fixture)?, device, ops)
+    }
+
+    /// Grows `plain-ci-1g`'s main free queue to `nodes` nodes, records a create and its
+    /// fsync on it, and judges every crash state of that run. Returns the map blocks of
+    /// each of its commits' checkpoints and the reports; with `out`, also writes a sample
+    /// of `count` of its states for macOS there, as `crash_sample` does (#167).
+    pub fn crash_map(
+        &self,
+        nodes: u64,
+        count: usize,
+        seed: u64,
+        out: Option<&std::path::Path>,
+    ) -> Result<(Vec<u32>, Vec<russet_write::crash::RunReport>), String> {
+        let template = self.template(Fixture::PlainCi1g)?.with_queue(nodes)?;
+        let path = "map-commit".to_owned();
+        let ops = vec![
+            Op::Create {
+                path: path.clone(),
+                mode: 0o644,
+            },
+            Op::Fsync { path },
+        ];
+        let recorded = crash::record(&template, &ops, false)?;
+        let mut maps = Vec::new();
+        let device = russet_core::MemDevice::new(template.image.to_vec());
+        for (k, &(start, _)) in recorded.pieces.iter().enumerate() {
+            let end = recorded
+                .pieces
+                .get(k + 1)
+                .map_or(recorded.log.ops.len(), |p| p.0);
+            let piece = russet_write::device::Log {
+                ops: recorded.log.ops.get(start..end).ok_or("piece")?.to_vec(),
+            };
+            piece.replay(&device).map_err(show)?;
+            let container = open(Arc::new(russet_core::MemDevice::new(device.to_vec())))?;
+            maps.push(container.superblock().xp_desc_len.get().saturating_sub(1));
+        }
+        let reports = crash::judge(&template, &recorded)?;
+        if let Some(out) = out {
+            crash::sample_of(&template, &[ops], count, seed, false, out)?;
+        }
+        Ok((maps, reports))
     }
 
     /// Writes a sample of `count` crash states for macOS to `out`; see `crash::sample`.

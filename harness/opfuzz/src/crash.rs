@@ -423,11 +423,23 @@ pub(crate) fn sample(
     delete: bool,
     out: &std::path::Path,
 ) -> Result<String, String> {
+    sample_of(template, &workloads(delete), count, seed, delete, out)
+}
+
+/// `sample` of the crash states of `workloads`, recorded with step C's deletes when
+/// `delete` is set.
+pub(crate) fn sample_of(
+    template: &Template,
+    workloads: &[Vec<Op>],
+    count: usize,
+    seed: u64,
+    delete: bool,
+    out: &std::path::Path,
+) -> Result<String, String> {
     use rayon::prelude::*;
     use russet_model::content::splitmix64;
     use std::io::Write;
 
-    let workloads = workloads(delete);
     // Every state of every piece, by workload, piece and position, with its kind.
     let all: Vec<(usize, usize, usize, bool)> = workloads
         .par_iter()

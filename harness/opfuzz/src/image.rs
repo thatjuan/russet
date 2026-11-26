@@ -15,11 +15,12 @@ use russet_core::{
 };
 use russet_damage::{Fault, damage};
 use russet_model::content::splitmix64;
-use russet_model::{Header, Kind, ManifestEntry, Model, Step};
+use russet_model::{Header, Kind, ManifestEntry, Model, Op, Step};
 use russet_write::alloc::{Allocator, free_space_floor};
 use russet_write::device::{Bitmap, DryRunDevice};
 use serde::Deserialize;
 
+use crate::writer::Writer;
 use crate::{Damage, Fixture};
 
 fn read_fixture(volume: &Volume, id: InodeId, size: u64, path: &str) -> Result<Arc<[u8]>, String> {
@@ -115,7 +116,7 @@ impl Template {
         // The two 40 MiB fixtures predate the 64 MiB production reserve. The
         // harness gives them enough space for commits while exercising the same floor.
         let floor = match fixture {
-            Fixture::PlainCi => free_space_floor(&container),
+            Fixture::PlainCi | Fixture::PlainCi1g => free_space_floor(&container),
             Fixture::PlainCs | Fixture::Gpt | Fixture::EncNew | Fixture::EncRolled => {
                 container.block_count() / 8
             }
@@ -150,7 +151,7 @@ impl Template {
             model,
             overwrite: OnceLock::new(),
             floor,
-            waive_floor: !matches!(fixture, Fixture::PlainCi),
+            waive_floor: !matches!(fixture, Fixture::PlainCi | Fixture::PlainCi1g),
             key,
             offset,
             bitmap: allocator.committed_bitmap().clone(),
@@ -197,6 +198,84 @@ impl Template {
             })
             .as_ref()
             .map_err(Clone::clone)
+    }
+
+    /// This template after the writer has grown its main free queue to at least `nodes`
+    /// nodes: in rounds, it creates 4,000 files of one block, commits, deletes every other
+    /// one and commits again. The session releases nothing it freed, so each deleted
+    /// file's block stays on the queue as an entry of its own. For checkpoints whose map
+    /// needs more than one block (#167).
+    pub fn with_queue(&self, nodes: u64) -> Result<Self, String> {
+        let device = Arc::new(MemDevice::new(self.image.to_vec()));
+        let mut writer = Writer::mount(device.clone(), self.floor, self.waive_floor, self.key())?;
+        let mut model = self.model.clone();
+        let apply = |writer: &mut Writer<MemDevice>, model: &mut Model, op: Op| {
+            let result = writer.apply(&op, false).map_err(show)?;
+            let expected = model.apply(&op).map_err(|e| e.code());
+            if result != expected {
+                return Err(format!("{op}: expected {expected:?}, got {result:?}"));
+            }
+            Ok(())
+        };
+        let sync = Op::Fsync {
+            path: String::new(),
+        };
+        for round in 0.. {
+            let have = space_of(&*open(device.clone())?)?.queue_nodes;
+            if have >= nodes {
+                break;
+            }
+            if round == 50 {
+                return Err(format!("the queue reached only {have} nodes"));
+            }
+            let path = |i: u64| format!("q{round:02}-{i:04}");
+            for i in 0..4000 {
+                apply(
+                    &mut writer,
+                    &mut model,
+                    Op::Create {
+                        path: path(i),
+                        mode: 0o644,
+                    },
+                )?;
+                apply(
+                    &mut writer,
+                    &mut model,
+                    Op::Write {
+                        path: path(i),
+                        offset: 0,
+                        len: 4096,
+                        seed: splitmix64(round << 16 | i),
+                    },
+                )?;
+            }
+            apply(&mut writer, &mut model, sync.clone())?;
+            writer.commit().map_err(show)?;
+            for i in (1..4000).step_by(2) {
+                apply(&mut writer, &mut model, Op::Unlink { path: path(i) })?;
+            }
+            apply(&mut writer, &mut model, sync.clone())?;
+            writer.commit().map_err(show)?;
+        }
+        writer.close().map_err(show)?;
+        drop(writer);
+        let image: Arc<[u8]> = device.to_vec().into();
+        let device: Arc<dyn BlockDevice> = Arc::new(MemDevice::new(image.to_vec()));
+        let container = open(device.clone())?;
+        Ok(Self {
+            bitmap: Allocator::load(&container)
+                .map_err(show)?
+                .committed_bitmap()
+                .clone(),
+            image,
+            device: Base(device),
+            model,
+            key: self.key(),
+            checked_blocks: Vec::new(),
+            fixed: self.fixed.clone(),
+            overwrite: OnceLock::new(),
+            ..*self
+        })
     }
 
     pub fn corrupt(&self, kind: Damage, seed: u64) -> Result<Base, String> {
@@ -364,7 +443,11 @@ pub(crate) struct Space {
 
 /// The committed main free queue's node count and limit, and the free blocks.
 pub(crate) fn space(disk: &Arc<Disk>) -> Result<Space, String> {
-    let container = open(disk.clone())?;
+    space_of(&*open(disk.clone())?)
+}
+
+/// `space` of an open container.
+pub(crate) fn space_of(container: &Container) -> Result<Space, String> {
     let head = container.space_manager().map_err(show)?;
     let queue = head.free_queues.get(SFQ_MAIN).ok_or("no main free queue")?;
     let free_blocks = head
