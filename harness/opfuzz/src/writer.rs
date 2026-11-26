@@ -282,9 +282,8 @@ impl<D: WritableDevice + 'static> Writer<D> {
             Op::Truncate { path, size } => {
                 let id = regular(tx, path)?;
                 // Step C truncates a pre-existing compressed file to zero (#160).
-                let compressed_to_zero = delete
-                    && *size == 0
-                    && ops::compressed_size(tx, id).is_ok_and(|s| s.is_some());
+                let compressed_to_zero =
+                    delete && *size == 0 && ops::compressed_size(tx, id).is_ok_and(|s| s.is_some());
                 if !overwrite && !made(id, staged) && !compressed_to_zero {
                     return Err(libc::EPERM.into());
                 }

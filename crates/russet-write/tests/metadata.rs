@@ -90,8 +90,16 @@ impl Drop for Image {
 }
 
 fn commit(session: &mut Writable, tx: Txn) {
+    commit_created(session, tx, &[]);
+}
+
+fn commit_created(session: &mut Writable, tx: Txn, created: &[russet_core::check::Created]) {
     let prepared = session.prepare(tx, NOW).unwrap();
-    session.commit(prepared, &[], &[]).unwrap();
+    session.commit(prepared, created, &[]).unwrap();
+}
+
+fn rename(session: &Writable, tx: &mut Txn, from: (InodeId, &[u8]), to: (InodeId, &[u8])) {
+    ops::rename(session, tx, &mut Vec::new(), from, to, false, NOW).unwrap();
 }
 
 fn find(tx: &Txn, path: &str) -> InodeId {
@@ -161,4 +169,235 @@ fn large_attributes_go_to_streams_and_replace_and_remove_them() {
         assert_eq!(v.xattr(big, b"user.big").unwrap(), None);
         session.close_clean().unwrap();
     }
+}
+
+/// The sibling id of the entry `name` in `dir`, as the transaction's catalog holds it.
+fn sibling(tx: &Txn, dir: InodeId, name: &[u8]) -> Option<u64> {
+    use russet_core::catalog::{DrecKey, key_header, split_key};
+    use russet_core::ondisk::catalog::{
+        DREC_EXT_TYPE_SIBLING_ID, DrecVal, TYPE_DIR_REC, XField, XfBlob,
+    };
+    use zerocopy::FromBytes;
+
+    let mut value = None;
+    tx.catalog()
+        .scan(&key_header(dir.0, TYPE_DIR_REC), |r| {
+            if !matches!(split_key(&r.key), Some((d, TYPE_DIR_REC, _)) if d == dir.0) {
+                return false;
+            }
+            let key = DrecKey::parse(&r.key, tx.name_rule(), 0).unwrap().unwrap();
+            if key.name == name {
+                value = r.value.clone();
+            }
+            value.is_none()
+        })
+        .unwrap();
+    let value = value.unwrap();
+    let (_, fields) = DrecVal::ref_from_prefix(&value).unwrap();
+    let (blob, rest) = XfBlob::ref_from_prefix(fields).ok()?;
+    let (headers, data) =
+        <[XField]>::ref_from_prefix_with_elems(rest, usize::from(blob.num_exts.get())).unwrap();
+    let at = headers
+        .iter()
+        .position(|h| h.x_type == DREC_EXT_TYPE_SIBLING_ID)?;
+    let bytes = data.get(at * 8..at * 8 + 8).unwrap();
+    Some(u64::from_le_bytes(bytes.try_into().unwrap()))
+}
+
+/// The census sequence on a fixture file: the first link gives both entries an id, the
+/// original's first; renames keep them and move the inode's name only with the primary
+/// entry; a rename over one link leaves the other its records; a later link takes one id.
+#[test]
+fn links_and_renames_keep_the_sibling_records_macos_writes() {
+    for template in ["plain-ci", "enc-new"] {
+        let image = Image::new("links", template);
+        let mut session = image.session();
+        let mut tx = image.begin(&session);
+        let file = find(&tx, "files/size-1");
+        let (files, links) = (find(&tx, "files"), find(&tx, "links"));
+        let first = tx.volume_counters_mut().next_obj_id;
+        let inode = ops::link(
+            &session,
+            &mut tx,
+            &mut Vec::new(),
+            file,
+            links,
+            b"twin",
+            NOW,
+        )
+        .unwrap();
+        assert_eq!(inode.nlink, 2);
+        assert_eq!(sibling(&tx, files, b"size-1"), Some(first));
+        assert_eq!(sibling(&tx, links, b"twin"), Some(first + 1));
+        commit(&mut session, tx);
+        let v = image.volume();
+        assert_eq!(v.inode(file).unwrap().nlink, 2);
+        assert_eq!(v.lookup(links, b"twin").unwrap().unwrap().id, file);
+
+        // The primary entry moves the inode's name; the other does not.
+        let mut tx = image.begin(&session);
+
+        rename(&session, &mut tx, (files, b"size-1"), (links, b"moved"));
+        rename(&session, &mut tx, (links, b"twin"), (files, b"twin"));
+        assert_eq!(sibling(&tx, links, b"moved"), Some(first));
+        assert_eq!(sibling(&tx, files, b"twin"), Some(first + 1));
+        commit(&mut session, tx);
+        let v = image.volume();
+        let moved = v.inode(file).unwrap();
+        assert_eq!(
+            (moved.parent, moved.name.as_deref()),
+            (links, Some(&b"moved"[..]))
+        );
+
+        // A new file over one link leaves the inode its other name and records.
+        let mut tx = image.begin(&session);
+        let mut staged = Vec::new();
+        let new = ops::create(&mut tx, &mut staged, links, b"new", 0o644, NOW).unwrap();
+        ops::rename(
+            &session,
+            &mut tx,
+            &mut staged,
+            (links, b"new"),
+            (files, b"twin"),
+            false,
+            NOW,
+        )
+        .unwrap();
+        commit_created(&mut session, tx, &staged);
+        let v = image.volume();
+        assert_eq!(v.inode(file).unwrap().nlink, 1);
+        assert_eq!(v.lookup(files, b"twin").unwrap().unwrap().id, new);
+
+        // The surviving entry keeps its id; a new link takes one more.
+        let mut tx = image.begin(&session);
+        let next = tx.volume_counters_mut().next_obj_id;
+        ops::link(
+            &session,
+            &mut tx,
+            &mut Vec::new(),
+            file,
+            files,
+            b"again",
+            NOW,
+        )
+        .unwrap();
+        assert_eq!(sibling(&tx, links, b"moved"), Some(first));
+        assert_eq!(sibling(&tx, files, b"again"), Some(next));
+        assert_eq!(tx.volume_counters_mut().next_obj_id, next + 1);
+        commit(&mut session, tx);
+        let v = image.volume();
+        assert_eq!(v.inode(file).unwrap().nlink, 2);
+        session.close_clean().unwrap();
+    }
+}
+
+/// An editor's safe save renames a new file over one carrying a document id. Until a
+/// capture shows how macOS keeps the id, that replacement is refused; plain renames of
+/// such a file, and replacements of others, go ahead.
+#[test]
+fn a_replacement_involving_a_document_id_is_refused() {
+    use russet_core::catalog::key_header;
+    use russet_core::ondisk::catalog::{INO_EXT_TYPE_DOCUMENT_ID, TYPE_INODE, XField, XfBlob};
+    use zerocopy::{FromBytes, IntoBytes};
+
+    let image = Image::new("document-id", "plain-ci");
+    let session = image.session();
+    let mut tx = image.begin(&session);
+    let files = find(&tx, "files");
+    let file = find(&tx, "files/size-1");
+    // Give the file a document id, as a field before its name.
+    let key = key_header(file.0, TYPE_INODE);
+    let value = tx.catalog().get(&key).unwrap().unwrap().value.unwrap();
+    let (head, fields) = russet_core::ondisk::catalog::InodeVal::read_from_prefix(&value).unwrap();
+    let (blob, rest) = XfBlob::read_from_prefix(fields).unwrap();
+    let count = usize::from(blob.num_exts.get());
+    let (headers, data) = <[XField]>::ref_from_prefix_with_elems(rest, count).unwrap();
+    let mut out = head.as_bytes().to_vec();
+    let id = XField {
+        x_type: INO_EXT_TYPE_DOCUMENT_ID,
+        x_flags: 0,
+        x_size: 4.into(),
+    };
+    let blob = XfBlob {
+        num_exts: (blob.num_exts.get() + 1).into(),
+        used_data: (blob.used_data.get() + 8).into(),
+    };
+    out.extend_from_slice(blob.as_bytes());
+    out.extend_from_slice(id.as_bytes());
+    for h in headers {
+        out.extend_from_slice(h.as_bytes());
+    }
+    out.extend_from_slice(&[7, 0, 0, 0, 0, 0, 0, 0]);
+    out.extend_from_slice(data);
+    tx.catalog_mut().replace(&key, Some(out)).unwrap();
+
+    let mut staged = Vec::new();
+    ops::create(&mut tx, &mut staged, files, b"save", 0o644, NOW).unwrap();
+    let over = ops::rename(
+        &session,
+        &mut tx,
+        &mut staged,
+        (files, b"save"),
+        (files, b"size-1"),
+        false,
+        NOW,
+    );
+    assert_eq!(over.err().map(|e| e.errno()), Some(libc::EOPNOTSUPP));
+    let away = ops::rename(
+        &session,
+        &mut tx,
+        &mut staged,
+        (files, b"size-1"),
+        (files, b"save"),
+        false,
+        NOW,
+    );
+    assert_eq!(away.err().map(|e| e.errno()), Some(libc::EOPNOTSUPP));
+    ops::rename(
+        &session,
+        &mut tx,
+        &mut staged,
+        (files, b"size-1"),
+        (files, b"kept"),
+        false,
+        NOW,
+    )
+    .unwrap();
+    ops::rename(
+        &session,
+        &mut tx,
+        &mut staged,
+        (files, b"size-0"),
+        (files, b"save"),
+        false,
+        NOW,
+    )
+    .unwrap();
+}
+
+/// Mode, times and, when the mount stores them, owner and group change on an inode from
+/// before the mount, leaving its write generation alone.
+#[test]
+fn setattr_changes_ownership_mode_and_times_of_existing_inodes() {
+    let image = Image::new("setattr", "plain-ci");
+    let mut session = image.session();
+    let mut tx = image.begin(&session);
+    let file = find(&tx, "files/size-4097");
+    let change = ops::AttrChange {
+        mode: Some(0o640),
+        uid: Some(1234),
+        gid: Some(56),
+        atime: Some(NOW - 1),
+        mtime: Some(946_782_245_000_000_000),
+    };
+    ops::setattr(&mut tx, &mut Vec::new(), file, change, NOW).unwrap();
+    commit(&mut session, tx);
+    let inode = image.volume().inode(file).unwrap();
+    assert_eq!(
+        (inode.uid, inode.gid, inode.mode & 0o7777),
+        (1234, 56, 0o640)
+    );
+    assert_eq!(inode.mtime_ns, 946_782_245_000_000_000);
+    assert_eq!(inode.crtime_ns, 946_782_245_000_000_000);
+    session.close_clean().unwrap();
 }
