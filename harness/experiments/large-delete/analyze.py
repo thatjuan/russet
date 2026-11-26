@@ -59,15 +59,32 @@ def case_summary(path):
             "free": r.get("free"),
             "volume": volume_fields(census),
             "census_counts": census.get("counts", {}),
+            "census_ranges": census.get("ranges", {}),
             "catalog": records(census),
             "check": len(check["findings"]) if isinstance(check, dict) else check,
             "check_findings": check.get("findings", [])[:20] if isinstance(check, dict) else None,
             "fsck_exit": r.get("fsck_exit"),
             "fsck_tail": None if r.get("fsck_exit") == "0" else r.get("fsck", "")[-1500:],
         })
+    recoveries = []
+    for n in sorted(n for n in os.listdir(path) if n.startswith("rec-")):
+        r = json.load(open(os.path.join(path, n)))
+        census = r.get("census", {})
+        check = r.get("check")
+        recoveries.append({
+            "from": r.get("from"), "xid_after": r.get("xid"), "free": r.get("free"),
+            "versus_final": census.get("counts", {}), "volume": volume_fields(census),
+            "catalog": records(census),
+            "check": len(check["findings"]) if isinstance(check, dict) else check,
+            "fsck_exit": r.get("fsck_exit"),
+        })
     whole_path = os.path.join(path, "whole.json")
     whole = json.load(open(whole_path)) if os.path.exists(whole_path) else {}
-    return {"steps": steps, "checkpoints": rows, "whole": whole.get("counts", whole)}
+    final_free = rows[-1]["free"] if rows else None
+    for r in recoveries:
+        r["final_free"] = final_free
+    return {"steps": steps, "checkpoints": rows, "recoveries": recoveries,
+            "whole": whole.get("counts", whole)}
 
 
 def text(name, prep, cases):
@@ -94,9 +111,18 @@ def text(name, prep, cases):
                 out.append(f"    volume: {r['volume']}")
             if r["census_counts"]:
                 out.append(f"    census: {r['census_counts']}")
+            if r["census_ranges"]:
+                out.append(f"    ranges: {r['census_ranges']}")
             out.extend(f"    {line}" for line in r["catalog"])
             if r["fsck_tail"]:
                 out.append("    fsck: " + r["fsck_tail"].replace("\n", "\n      "))
+        for r in s["recoveries"]:
+            out.append(f"\n  recovery from {r['from']}: now xid {r['xid_after']}, free {r['free']} "
+                       f"(final {r['final_free']}); check {r['check']}; fsck exit {r['fsck_exit']}")
+            out.append(f"    versus final: {r['versus_final']}")
+            if r["volume"]:
+                out.append(f"    volume versus final: {r['volume']}")
+            out.extend(f"    {line}" for line in r["catalog"])
         out.append(f"\n  whole delete: {s['whole']}")
     return "\n".join(out) + "\n"
 

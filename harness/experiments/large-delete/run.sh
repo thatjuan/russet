@@ -29,7 +29,7 @@ layouts=(${RUSSET_LARGE_DELETE_LAYOUTS:-contiguous fragmented})
 
 for vm in "$@"; do
 	out=$root/target/experiments/large-delete/$vm
-	rm -rf "$out"
+	for layout in "${layouts[@]}"; do rm -rf "${out:?}/$layout"; done
 	mkdir -p "$out"
 	"$vmsh" revert "$vm"
 	ok=yes
