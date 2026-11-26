@@ -58,7 +58,17 @@ The test `plaintext_planted_on_an_encrypted_volume_is_caught` (`harness/opfuzz/t
 
 ## Write benchmark
 
-The encrypted figures will be measured with `bench/write.sh` on a blank encrypted 8 GiB image, `bench/make-write-image.sh <out> <passphrase>`, once spider is quiet. They will be added here in a follow-up beside plain figures from the same commit.
+`bench/write.sh` measured the read-write mount on 2026-11-26 with russet as on main at `900c810`, which writes as the gate commit does. It ran on an encrypted image and on a plain one, three runs each. The encrypted image is a blank 8 GiB volume, encrypted when created, that macOS 27.2.1 made with `bench/make-write-image.sh <out> <passphrase>`. The plain image is step A's. `RUSSET_BENCH_PASSPHRASE_FILE` gave the passphrase to the mount, the read-only remount and `russet check`. The runs used the same scratch directory on spider's WD_BLACK SN770 as step A, removed afterwards. Each run waited for the one-minute load average to fall under 1, and every start was between 0.94 and 0.99.
+
+| Workload | Encrypted runs | Median | Plain runs | Median |
+|---|---|---|---|---|
+| Write one 4 GiB file with `cp`, to the end of `russet unmount`, MiB/s | 267, 265, 266 | 266 | 303, 310, 310 | 310 |
+| Read it back with fio, 1 MiB requests, after a read-only remount and a dropped page cache, MiB/s | 2,578, 2,337, 2,514 | 2,514 | 3,084, 2,938, 3,039 | 3,039 |
+| `cp -r` 100,000 files of 1 to 8 KiB in 100 directories, files/s | 706, 711, 713 | 711 | 705, 686, 696 | 696 |
+| Read them back with 8 readers, files/s | 65,792, 65,424, 66,053 | 65,792 | 66,231, 65,669, 66,932 | 66,231 |
+| Write 1,000 files of 4 KiB, each `fsync`'d, files/s | 315, 312, 298 | 312 | 324, 324, 323 | 324 |
+
+`russet check` found nothing after every run. Encryption costs 14% of the sequential write and 17% of the sequential read. Small files and `fsync` are level with the plain image within the spread of the runs. The plain `fsync` figure is above step A's 210, which was measured at `e95fec9`; the other plain figures are within 4% of step A's.
 
 ## Failures met on the way
 
