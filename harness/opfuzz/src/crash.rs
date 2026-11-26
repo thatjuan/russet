@@ -407,14 +407,13 @@ pub(crate) fn record(template: &Template, ops: &[Op], mode: Mode) -> Result<Reco
     for (i, op) in ops.iter().enumerate() {
         let result = writer.apply(op, false)?;
         let mut committed = writer.committed_early();
-        if result.is_ok() && matches!(op, Op::Fsync { .. }) {
+        // A successful fsync ends its piece even when it has nothing to commit, such as
+        // after a chown to the same owner: its promise holds in every later state of its
+        // piece, so the piece must not take in later changes to the same path.
+        let synced = result.is_ok() && matches!(op, Op::Fsync { .. });
+        if synced {
             committed |= writer.commit().map_err(show)?;
-            // An fsync with nothing to commit promises nothing the piece's start does not
-            // already hold. Marked, its promise would wrongly bind the piece's later
-            // changes to the same path, such as a write after a chown to the same owner.
-            if committed {
-                device.mark_synced(i as u64);
-            }
+            device.mark_synced(i as u64);
         }
         let expected = model.apply(op).map_err(|e| e.code());
         if result != expected {
@@ -422,7 +421,7 @@ pub(crate) fn record(template: &Template, ops: &[Op], mode: Mode) -> Result<Reco
                 "operation {i}: expected {expected:?}, got {result:?}\n{op}"
             ));
         }
-        if committed {
+        if committed || synced {
             cut(&device, i + 1);
         }
     }
@@ -648,7 +647,8 @@ pub(crate) fn record_on<D: WritableDevice + 'static>(
     )?;
     for (i, op) in ops.iter().enumerate() {
         let result = writer.apply(op, false)?;
-        if result.is_ok() && matches!(op, Op::Fsync { .. }) && writer.commit().map_err(show)? {
+        if result.is_ok() && matches!(op, Op::Fsync { .. }) {
+            writer.commit().map_err(show)?;
             device.mark_synced(i as u64);
         }
     }
