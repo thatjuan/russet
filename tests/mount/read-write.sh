@@ -176,6 +176,45 @@ for op in "os.unlink(p)" "os.rmdir(p)" "os.stat(p)"; do
     got=$(errno_of "$op" "$mnt/$long")
     [[ $got == ENAMETOOLONG ]] || fail "$op of a 256-byte name gave $got"
 done
+echo "== what the writer does not offer answers as on Linux filesystems without it"
+python3 - "$mnt" <<'PY' || fail "fallocate, copy_file_range or renameat2 answered wrongly"
+import ctypes, errno, os, sys
+
+root = sys.argv[1]
+libc = ctypes.CDLL(None, use_errno=True)
+libc.fallocate.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_int64, ctypes.c_int64]
+data = os.urandom(70000)
+source, copy = (os.path.join(root, "new", n) for n in ("copy-source", "copy"))
+with open(source, "wb") as f:
+    f.write(data)
+fd = os.open(source, os.O_RDWR)
+# fallocate: EOPNOTSUPP, the second time too, when the kernel answers for russet.
+for _ in range(2):
+    assert libc.fallocate(fd, 0, 0, 1 << 20) == -1, "fallocate succeeded"
+    assert ctypes.get_errno() == errno.EOPNOTSUPP, errno.errorcode[ctypes.get_errno()]
+# copy_file_range: the kernel's ordinary copy.
+out = os.open(copy, os.O_WRONLY | os.O_CREAT, 0o644)
+done = 0
+while done < len(data):
+    n = os.copy_file_range(fd, out, len(data) - done)
+    assert n > 0, n
+    done += n
+os.close(out)
+os.close(fd)
+with open(copy, "rb") as f:
+    assert f.read() == data, "copy_file_range copied other bytes"
+# renameat2: exchange and whiteout EINVAL; no-replace keeps the name.
+AT_FDCWD = -100
+for flag in (2, 4):
+    got = libc.renameat2(AT_FDCWD, source.encode(), AT_FDCWD, copy.encode(), flag)
+    assert got == -1 and ctypes.get_errno() == errno.EINVAL, (flag, ctypes.get_errno())
+got = libc.renameat2(AT_FDCWD, source.encode(), AT_FDCWD, copy.encode(), 1)
+assert got == -1 and ctypes.get_errno() == errno.EEXIST, ctypes.get_errno()
+os.unlink(copy)
+PY
+cp "$mnt/new/copy-source" "$mnt/new/copy-by-cp" || fail "cp within the mount failed"
+cmp -s "$mnt/new/copy-source" "$mnt/new/copy-by-cp" || fail "cp within the mount copied other bytes"
+rm "$mnt/new/copy-source" "$mnt/new/copy-by-cp"
 echo "== data is written through and readable before the commit"
 head -c 300000 /dev/urandom >"$work/data"
 cp "$work/data" "$mnt/new/data"
