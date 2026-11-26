@@ -1,0 +1,17 @@
+{"when": "mounted", "dir": "empty", "nlink": 2, "stat_l": 2, "entries": 0, "subdirs": 0}
+{"when": "mounted", "dir": "files", "nlink": 5, "stat_l": 5, "entries": 3, "subdirs": 0}
+{"when": "mounted", "dir": "linked", "nlink": 4, "stat_l": 4, "entries": 2, "subdirs": 0}
+{"when": "mounted", "dir": "mixed", "nlink": 6, "stat_l": 6, "entries": 4, "subdirs": 2}
+{"when": "mounted", "dir": "moved-from", "nlink": 5, "stat_l": 5, "entries": 3, "subdirs": 1}
+{"when": "mounted", "dir": "moved-to", "nlink": 3, "stat_l": 3, "entries": 1, "subdirs": 1}
+{"when": "mounted", "dir": "subdirs", "nlink": 5, "stat_l": 5, "entries": 3, "subdirs": 3}
+{"when": "mounted", "dir": "(root)", "nlink": 9, "stat_l": 9, "entries": 7, "subdirs": 7}
+{"when": "mounted", "dir": "(volume root)", "nlink": 3, "stat_l": 3, "entries": 1, "subdirs": 1}
+{"when": "remounted", "dir": "empty", "nlink": 2, "stat_l": 2, "entries": 0, "subdirs": 0}
+{"when": "remounted", "dir": "files", "nlink": 5, "stat_l": 5, "entries": 3, "subdirs": 0}
+{"when": "remounted", "dir": "linked", "nlink": 4, "stat_l": 4, "entries": 2, "subdirs": 0}
+{"when": "remounted", "dir": "mixed", "nlink": 6, "stat_l": 6, "entries": 4, "subdirs": 2}
+{"when": "remounted", "dir": "moved-from", "nlink": 5, "stat_l": 5, "entries": 3, "subdirs": 1}
+{"when": "remounted", "dir": "moved-to", "nlink": 3, "stat_l": 3, "entries": 1, "subdirs": 1}
+{"when": "remounted", "dir": "subdirs", "nlink": 5, "stat_l": 5, "entries": 3, "subdirs": 3}
+{"when": "remounted", "dir": "(root)", "nlink": 9, "stat_l": 9, "entries": 7, "subdirs": 7}

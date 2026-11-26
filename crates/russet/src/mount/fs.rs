@@ -191,12 +191,10 @@ impl RussetFs {
             crtime: time(inode.crtime_ns),
             kind: file_type(inode.kind),
             perm: inode.mode & 0o7777,
-            // The kernel counts subdirectories itself; 1 tells tools like find not to.
-            nlink: if inode.kind == FileKind::Dir {
-                1
-            } else {
-                inode.nlink
-            },
+            // A directory's is its entry count plus two, as macOS reports it on APFS
+            // (docs/format/census/README.md). It is never below two plus its
+            // subdirectories, so find's leaf optimisation still visits every one.
+            nlink: inode.nlink,
             uid,
             gid,
             rdev: inode.rdev.unwrap_or(0),

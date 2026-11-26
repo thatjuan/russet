@@ -132,9 +132,11 @@ unmount_and_wait() {
     wait_gone "$1" 10 || fail "server $1 still running after unmount"
 }
 
-# Each image has one manifest, or one per volume (multi.ci, multi.cs, ...).
+# Each image has one manifest, or one per volume (multi.ci, multi.cs, ...). Images kept for
+# a single test, such as the mid-delete checkpoints large-delete-*, have none.
 for gz in "$root"/fixtures/out/*.img.gz; do
     name=$(basename "$gz" .img.gz)
+    compgen -G "$root/fixtures/out/$name.*manifest.json" >/dev/null || continue
     img="$work/$name.img"
     gunzip -c "$gz" | cp --sparse=always /dev/stdin "$img"
     for manifest in "$root/fixtures/out/$name".*manifest.json; do

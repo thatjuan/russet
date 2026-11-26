@@ -61,10 +61,9 @@ def compare(want, full):
         "mode": stat.S_IMODE(st.st_mode),
         "inode": st.st_ino,
         "mtime_ns": st.st_mtime_ns,
+        # A directory's is its entries plus two, as macOS reports and the manifest records.
+        "nlink": st.st_nlink,
     }
-    # Directories report one link, so tools do not count subdirectories from it.
-    if kind != "dir":
-        have["nlink"] = st.st_nlink
     if kind in ("file", "symlink"):
         have["size"] = st.st_size
     if kind == "file":
