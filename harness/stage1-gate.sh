@@ -18,16 +18,20 @@
 #    floor near round 240; at 1 GiB the floor is never near.
 # Each part's log and last lines go to target/stage1-gate/<commit>/. Exits 1 if any part
 # failed. RUSSET_STAGE1_ROUNDS, RUSSET_STAGE1_SOAK, RUSSET_STAGE1_FUZZ and
-# RUSSET_STAGE1_BATCH change the sizes for a trial. The rates measured on 2026-11-26 (32 threads alone: plain-ci 64 a second, the
-# other fixtures 500 to 550) put the default mix at about 3.7 days on spider; the round
-# trips take about 17.5 hours and the third part about 4 hours.
+# RUSSET_STAGE1_BATCH change the sizes for a trial.
+#
+# The default mix is the 10 million sequences Juan chose for #75 on 2026-11-26: a tenth
+# of plain-ci, a fifth each of plain-cs and gpt, a quarter each of enc-new and enc-rolled.
+# At the rates measured that day (32 threads alone: plain-ci 64 a second, the others 500
+# to 550) it takes about 9 hours, so the round trips, about 17.5 hours, set the gate's
+# length; the third part adds about 2 hours.
 set -uo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/.." && pwd)
 commit=${RUSSET_COMMIT:-$(git -C "$root" rev-parse --short HEAD 2>/dev/null || echo unknown)}
 export RUSSET_COMMIT=$commit
-mix=${RUSSET_STAGE1_FUZZ:-plain-ci:10000000 plain-cs:20000000 gpt:20000000 enc-new:25000000 enc-rolled:25000000}
+mix=${RUSSET_STAGE1_FUZZ:-plain-ci:1000000 plain-cs:2000000 gpt:2000000 enc-new:2500000 enc-rolled:2500000}
 batch=${RUSSET_STAGE1_BATCH:-1000000}
 soak=${RUSSET_STAGE1_SOAK:-500}
 out=$root/target/stage1-gate/$commit
