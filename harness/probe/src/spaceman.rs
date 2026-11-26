@@ -341,8 +341,16 @@ fn walk_queue(img: &Image, mappings: &[Mapping], root: u64) -> Result<Walk> {
     };
     let mut stack = vec![root_node];
     while let Some(node) = stack.pop() {
+        // In a leaf, how many entries carry a value (the rest are one-block ghosts),
+        // and the xids of its first and last keys.
+        let valued = (0..node.len())
+            .filter(|&i| node.is_leaf() && !node.value(i).unwrap_or_default().is_empty())
+            .count();
+        let xid_at = |i: usize| node.key(i).map(|k| u64_at(k, 0));
         walk.nodes.push(json!({
             "addr": node.addr(), "level": node.level(), "nkeys": node.len(),
+            "valued": valued, "first_xid": xid_at(0),
+            "last_xid": node.len().checked_sub(1).and_then(xid_at),
         }));
         if node.is_leaf() {
             for i in 0..node.len() {
