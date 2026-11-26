@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Summarize one VM's empty-parent capture: analyze.py <dir> <out prefix>.
 
-Reads <dir>/{base,index,root}.trees.json (from `probe trees`) and writes <out>.json and
+Reads <dir>/{base,index,root,pair,single}.trees.json (from `probe trees`) and writes <out>.json and
 <out>.txt. For each state and tree it gives the height, the root footer's key and node
 counts, the nodes found at each level, the root's children, every index node with a single
 child, and every separator that differs from its child's first key. Between states it
@@ -14,7 +14,9 @@ import json
 import pathlib
 import sys
 
-STATES = ["base", "index", "root"]
+STATES = ["base", "index", "root", "pair", "single"]
+# The sessions each image followed from.
+STEPS = [("base", "index"), ("index", "root"), ("pair", "single")]
 TREES = ["catalog", "extentref", "omap"]
 
 
@@ -96,7 +98,7 @@ def main():
             result[s][t]["separators_unlike_first_child"] = separators(states[s][t])
         result[s]["mappings_outside_catalog"] = stale_mappings(states[s])
         result[s]["omap_mappings"] = len(states[s]["omap_mappings"])
-    for a, b in zip(STATES, STATES[1:]):
+    for a, b in STEPS:
         result[f"{a}->{b}"] = {t: change(states[a][t], states[b][t]) for t in TREES}
     out.with_suffix(".json").write_text(json.dumps(result, indent=1) + "\n")
     lines = [f"macOS {result['version']}"]
@@ -105,7 +107,7 @@ def main():
                      f"outside the catalog {result[s]['mappings_outside_catalog']}")
         for t in TREES:
             lines.append(f"  {t}: {json.dumps(result[s][t])}")
-    for a, b in zip(STATES, STATES[1:]):
+    for a, b in STEPS:
         lines.append(f"\n{a} -> {b}")
         for t in TREES:
             lines.append(f"  {t}: {json.dumps(result[f'{a}->{b}'][t])}")

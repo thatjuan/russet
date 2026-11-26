@@ -4,7 +4,7 @@
 #
 #   harness/locked.sh harness/experiments/empty-parent/run.sh
 #
-# For each VM: revert it to "clean", run guest/empty-parent.sh, pull its three images and
+# For each VM: revert it to "clean", run guest/empty-parent.sh, pull its five images and
 # their fsck_apfs output into target/experiments/empty-parent/<vm>/, and shut the VM down.
 # Then `probe trees` describes each image's trees, and analyze.py summarizes them in
 # results/<vm>.json and results/<vm>.txt beside this script.
@@ -37,7 +37,7 @@ cargo build -q -p russet-probe
 mkdir -p "$here/results"
 for vm in "$@"; do
 	dir=target/experiments/empty-parent/$vm/empty-parent
-	for state in base index root; do
+	for state in base index root pair single; do
 		target/debug/probe trees "$dir/$state.img" >"$dir/$state.trees.json"
 	done
 	python3 "$here/analyze.py" "$dir" "$here/results/$vm"
