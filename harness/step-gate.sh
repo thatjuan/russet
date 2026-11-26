@@ -168,7 +168,7 @@ D)
 		part "fsx-$fixture" "$here/suites.sh" fsx "$fixture" "${RUSSET_GATE_FSX_SECONDS:-3600}" "$seed" || status=1
 	done
 	part pjdfstest env RUSSET_PJD_OWNER=disk "$here/suites.sh" pjdfstest plain-ci harness/pjdfstest-expected-d.txt all || status=1
-	part fstests "$here/suites.sh" fstests plain-ci -g generic -E "$here/fstests-exclude.txt" || status=1
+	part fstests "$here/suites.sh" fstests plain-ci-1g -g generic -E "$here/fstests-exclude.txt" || status=1
 	cp -r "$root/target/suites" "$out/suites" 2>/dev/null
 	;;
 esac

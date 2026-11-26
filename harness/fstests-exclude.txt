@@ -1,4 +1,6 @@
 # fstests the step D gate leaves out of the generic group (check -E), one name per line
 # with its reason in a comment above it. A test fstests itself does not run here (it needs
 # a scratch device, which an APFS image on Linux cannot be made into, or an operation the
-# mount does not offer) is not listed: check reports it as not run.
+# mount does not offer) is not listed: check reports it as not run. The gate runs them on
+# plain-ci-1g: on a 100 MiB image fsstress (generic/013) takes the volume to the 64 MiB
+# free-space floor, where the mount turns read-only.
