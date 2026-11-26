@@ -1169,6 +1169,7 @@ dependencies = [
  "russet-core",
  "russet-model",
  "russet-opfuzz",
+ "russet-write",
  "serde_json",
 ]
 
