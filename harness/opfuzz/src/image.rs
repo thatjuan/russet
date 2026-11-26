@@ -220,8 +220,13 @@ impl Template {
         let sync = Op::Fsync {
             path: String::new(),
         };
+        let start = std::time::Instant::now();
         for round in 0.. {
             let have = space_of(&*open(device.clone())?)?.queue_nodes;
+            eprintln!(
+                "queue: {have} nodes after {round} rounds, {:.0}s",
+                start.elapsed().as_secs_f64()
+            );
             if have >= nodes {
                 break;
             }
