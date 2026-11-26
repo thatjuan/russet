@@ -38,13 +38,17 @@ fail() {
     failures=$((failures + 1))
 }
 
-fresh() {
-    gunzip -c "$root/fixtures/out/plain-cs-100.img.gz" | cp --sparse=always /dev/stdin "$img"
-    rm -f "$img.russet-rollback"
+mount_rw() {
     mount_with_retry_log "$russet" "$img" "$mnt" "$work/mount.err" || {
         fail "the read-write mount failed"
         exit 1
     }
+}
+
+fresh() {
+    gunzip -c "$root/fixtures/out/plain-cs-100.img.gz" | cp --sparse=always /dev/stdin "$img"
+    rm -f "$img.russet-rollback"
+    mount_rw
 }
 
 # After the mount stopped: unmount, then everything in $work/done must be there.
@@ -65,6 +69,9 @@ finish() {
     grep -q 'not cleanly unmounted' "$work/info.txt" && fail "$what: block 0 is behind"
     why=$(grep -o 'writable: .*' "$work/info.txt")
     [[ $why == "writable: no"* ]] || fail "$what: still writable after the mount stopped ($why)"
+    if [[ $what == "the queue's bound" && $why != "writable: no (the main free queue"* ]]; then
+        fail "$what: stopped for a different reason ($why)"
+    fi
     echo "$what: $why"
     "$russet" mount "$img" "$mnt" 2>/dev/null
     local missing=0
@@ -74,6 +81,7 @@ finish() {
         f) [[ -f $mnt/$path ]] ;;
         l) [[ -L $mnt/$path ]] ;;
         s) [[ $(sha256sum <"$mnt/$path" | cut -d' ' -f1) == "$sum" ]] ;;
+            x) [[ ! -e $mnt/$path ]] ;;
         esac || missing=$((missing + 1))
     done <"$work/done"
     [[ $missing -eq 0 ]] || fail "$what: $missing of $(wc -l <"$work/done") operations that answered success are missing"
@@ -82,24 +90,55 @@ finish() {
     sleep 0.5
 }
 
-echo "== creations and fsyncs until the main free queue's bound"
+echo "== pinned retirements until the main free queue's bound"
 fresh
-: >"$work/done"
-n=0
-while :; do
-    mkdir "$mnt/d$n" 2>"$work/op.err" || break
-    echo "d d$n" >>"$work/done"
-    touch "$mnt/d$n/f" 2>"$work/op.err" || break
-    echo "f d$n/f" >>"$work/done"
-    ln -s f "$mnt/d$n/l" 2>"$work/op.err" || break
-    echo "l d$n/l" >>"$work/done"
-    if ((n % 40 == 0)); then
-        python3 -c "import os,sys; fd=os.open(sys.argv[1], os.O_RDONLY); os.fsync(fd)" "$mnt" || break
-    fi
-    n=$((n + 1))
-    ((n < 200000)) || { fail "no bound after $n rounds"; break; }
-done
-grep -q "Read-only file system" "$work/op.err" || { cat "$work/op.err"; fail "the mount stopped with something else than EROFS"; }
+# Large embedded attributes occupy separate catalog leaves. Interleave those leaves
+# with ones that stay live, so removals queue starting metadata in separate runs.
+pin_count=900
+python3 - "$mnt" "$pin_count" <<'PY'
+from pathlib import Path
+import os
+import sys
+
+root = Path(sys.argv[1])
+victims, kept = root / "victims", root / "kept"
+victims.mkdir()
+kept.mkdir()
+value = b"x" * 3000
+for i in range(int(sys.argv[2])):
+    for parent in (victims, kept):
+        path = parent / str(i)
+        path.touch()
+        os.setxattr(path, "user.bound", value)
+PY
+"$russet" unmount "$mnt"
+wait "$retry_mount_pid"
+mount_rw
+python3 - "$mnt" "$pin_count" >"$work/done" <<'PY'
+from pathlib import Path
+import errno
+import os
+import sys
+
+root = Path(sys.argv[1]) / "victims"
+fd = os.open(root, os.O_RDONLY)
+count = int(sys.argv[2])
+for i in range(count):
+    try:
+        (root / str(i)).unlink()
+    except OSError as err:
+        if err.errno != errno.EROFS:
+            raise
+        break
+    print(f"x victims/{i}")
+    if i % 12 == 11:
+        os.fsync(fd)
+else:
+    raise RuntimeError("the mount deleted every file without reaching the queue bound")
+os.close(fd)
+for i in range(count):
+    print(f"f kept/{i}")
+PY
 finish "the queue's bound"
 
 echo "== 1 MiB files until the floor"
@@ -118,8 +157,11 @@ grep -Eq "No space left on device|Read-only file system" "$work/op.err" || { cat
 for i in $(seq 100000); do mkdir "$mnt/after$i" 2>/dev/null || break; echo "d after$i" >>"$work/done"; done
 finish "the floor"
 
-echo "== two writers until the bound"
+echo "== two writers until the floor"
 fresh
+# Put the mount close to the floor before starting both writers. The one-writer
+# case above checks that it can get there from a fresh image.
+dd if=/dev/zero of="$mnt/ballast" bs=1M count=30 conv=fsync status=none
 : >"$work/done.1"
 : >"$work/done.2"
 writers=()
@@ -145,6 +187,7 @@ wait "${writers[@]}"
 touch "$work/stop"
 wait "${readers[@]}"
 cat "$work/done.1" "$work/done.2" >"$work/done"
+[[ -s $work/done.1 && -s $work/done.2 ]] || fail "both writers must make progress"
 finish "two writers"
 
 if [[ $failures -gt 0 ]]; then

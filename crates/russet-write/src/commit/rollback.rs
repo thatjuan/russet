@@ -257,9 +257,98 @@ pub fn rollback_image(image: &Path) -> Result<u64, Error> {
     if !fs::metadata(image)?.is_file() {
         return Err(Error::Rollback("rollback requires an image file"));
     }
-    let disk = Partition::open(Arc::new(FileDevice::open_rw(image)?))?;
+    let disk = Partition::open(Arc::new(FileDevice::open_image_rw(image)?))?;
     let path = rollback_path(image);
     restore(disk, &path)
+}
+
+/// The journal on the host disk. Serializes sessions on copies of a container
+/// that share its UUID, even if the copies are on different devices.
+#[cfg(target_os = "linux")]
+pub struct DeviceJournal {
+    path: PathBuf,
+    _lock: File,
+}
+
+#[cfg(target_os = "linux")]
+impl DeviceJournal {
+    pub fn open(uuid: &[u8; 16]) -> Result<Self, Error> {
+        use std::os::unix::fs::{DirBuilderExt, MetadataExt};
+
+        let base = Path::new("/var/lib/russet");
+        let dir = base.join("rollback");
+        for path in [base, &dir] {
+            match fs::DirBuilder::new().mode(0o700).create(path) {
+                Ok(()) => sync_parent(path)?,
+                Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {}
+                Err(err) => return Err(err.into()),
+            }
+            let meta = fs::symlink_metadata(path)?;
+            if !meta.is_dir() || meta.uid() != 0 || meta.mode() & 0o022 != 0 {
+                return Err(Error::Rollback(
+                    "the device rollback directory is not root-owned and protected",
+                ));
+            }
+        }
+        let uuid = russet_core::container::uuid_string(uuid);
+        let lock = OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .mode(0o600)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(dir.join(format!("{uuid}.lock")))?;
+        lock.try_lock().map_err(|err| match err {
+            fs::TryLockError::WouldBlock => {
+                Error::Rollback("another session holds this container's rollback file")
+            }
+            fs::TryLockError::Error(err) => err.into(),
+        })?;
+        Ok(Self {
+            path: dir.join(format!("{uuid}.bin")),
+            _lock: lock,
+        })
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+}
+
+/// Restores a Linux device under an exclusive claim. Read just block zero to
+/// find the journal when possible: a partially restored checkpoint may not open.
+#[cfg(target_os = "linux")]
+pub fn rollback_block(path: &Path, dev: u64) -> Result<u64, Error> {
+    let disk = Partition::open(Arc::new(FileDevice::open_block_rw(path, dev)?))?;
+    let uuid = match block_zero_uuid(disk.as_ref()) {
+        Some(uuid) => uuid,
+        None => {
+            Container::open_recovering_block_zero(Arc::clone(&disk) as Arc<dyn BlockDevice>)?.uuid()
+        }
+    };
+    let journal = DeviceJournal::open(&uuid)?;
+    restore(disk, journal.path())
+}
+
+#[cfg(target_os = "linux")]
+fn block_zero_uuid(disk: &dyn BlockDevice) -> Option<[u8; 16]> {
+    let mut head = AlignedBuf::zeroed(russet_core::device::ALIGN);
+    disk.read_at(0, &mut head).ok()?;
+    let (nx, _) = NxSuperblock::ref_from_prefix(&head).ok()?;
+    let size = nx.block_size.get() as usize;
+    if nx.magic.get() != NX_MAGIC
+        || nx.header.kind() != TYPE_NX_SUPERBLOCK
+        || !(4096..=65536).contains(&size)
+        || !size.is_power_of_two()
+    {
+        return None;
+    }
+    let uuid = nx.uuid;
+    if size != head.len() {
+        head = AlignedBuf::zeroed(size);
+        disk.read_at(0, &mut head).ok()?;
+    }
+    checksum::verify(&head).then_some(uuid)
 }
 
 pub(super) fn restore<D: WritableDevice + 'static>(
@@ -475,7 +564,8 @@ impl Saved {
         let anchor = self.anchors.get(&newest).ok_or(Error::Rollback(
             "newest checkpoint was not written by this russet session",
         ))?;
-        let current = Container::open(Arc::clone(disk) as Arc<dyn BlockDevice>)?;
+        let current =
+            Container::open_recovering_block_zero(Arc::clone(disk) as Arc<dyn BlockDevice>)?;
         let volumes = current.volume_superblocks()?;
         let [(_, volume)] = volumes.as_slice() else {
             return Err(Error::Rollback("expected one volume"));
