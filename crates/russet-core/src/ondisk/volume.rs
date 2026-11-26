@@ -109,6 +109,15 @@ pub struct ApfsSuperblock {
     pub fext_tree_type: U32,
     pub reserved_type: U32,
     pub reserved_oid: U64,
+    // Past the reference's end, as macOS 26 and 27 write it
+    // (research/notes/write/02-container-layer.md, docs/format/document-ids.md).
+    /// A copy of the superblock's xid, rewritten with every superblock.
+    pub xid_copy: U64,
+    /// 16 and 2 on every volume seen; their meaning is unknown.
+    pub unknown_1064: [U32; 2],
+    /// Virtual identifier of the root of the document-id index, 0 until a file is
+    /// first given a document id.
+    pub doc_id_tree_oid: U64,
 }
 
 #[cfg(test)]
@@ -121,6 +130,8 @@ mod tests {
         assert_eq!(std::mem::offset_of!(ApfsSuperblock, uuid), 240);
         assert_eq!(std::mem::offset_of!(ApfsSuperblock, volname), 704);
         assert_eq!(std::mem::offset_of!(ApfsSuperblock, role), 964);
-        assert_eq!(size_of::<ApfsSuperblock>(), 1056);
+        assert_eq!(std::mem::offset_of!(ApfsSuperblock, xid_copy), 1056);
+        assert_eq!(std::mem::offset_of!(ApfsSuperblock, doc_id_tree_oid), 1072);
+        assert_eq!(size_of::<ApfsSuperblock>(), 1080);
     }
 }

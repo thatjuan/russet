@@ -9,8 +9,8 @@ use zerocopy::FromBytes;
 use crate::btree::BTree;
 use crate::cache::{Cache, CacheSizes, NodeCache, VolumeCacheStats, Weight, node_cache};
 use crate::catalog::{
-    DirCursor, DirEntry, DrecKey, Inode, InodeId, compare_keys, decode_drec, decode_inode,
-    hashed_drec_key, key_header, named_key, plain_key, split_key,
+    DirCursor, DirEntry, DrecKey, Inode, InodeId, compare_document_ids, compare_keys, decode_drec,
+    decode_inode, hashed_drec_key, key_header, named_key, plain_key, split_key,
 };
 use crate::container::{feature_refusal, read_volume_superblock};
 use crate::crypto::Xts;
@@ -72,6 +72,8 @@ pub struct Volume {
     xts: Option<Xts>,
     /// The volume's object map, whose translations the catalog resolver caches.
     omap: Arc<Omap>,
+    /// The xid the object map is read at: the checkpoint's, or the snapshot's.
+    xid: u64,
     /// The nodes of the object map, catalog and file-extent trees.
     nodes: NodeCache,
     /// How to read each file, by inode, built on its first read.
@@ -307,6 +309,7 @@ impl Volume {
             fext,
             xts,
             omap,
+            xid,
             nodes,
             files,
             whole_extents,
@@ -855,6 +858,30 @@ impl Volume {
     /// The catalog tree, ordered by `catalog::compare_keys`.
     pub fn catalog(&self) -> &BTree {
         &self.catalog
+    }
+
+    /// The document-id index, document id to inode, ordered by
+    /// `catalog::compare_document_ids` (docs/format/document-ids.md). `None` on a volume
+    /// without one, and on an encrypted volume, whose index has not been captured.
+    pub fn document_ids(&self) -> Result<Option<BTree>> {
+        let root = self.sb.doc_id_tree_oid.get();
+        if root == 0 || self.sb.fs_flags.get() & FS_UNENCRYPTED == 0 {
+            return Ok(None);
+        }
+        let (omap, xid) = (Arc::clone(&self.omap), self.xid);
+        let resolve = move |oid| {
+            omap.lookup(oid, xid)?
+                .map(|e| e.paddr)
+                .ok_or(corrupt("document-id index mapping", oid))
+        };
+        let tree = BTree::open(
+            self.blocks.clone(),
+            self.nodes.clone(),
+            root,
+            compare_document_ids,
+            resolve,
+        )?;
+        Ok(Some(tree))
     }
 }
 

@@ -1,6 +1,6 @@
 //! Every record of one state of a volume, each named and split into fields: the
-//! superblocks, the space manager, both object maps, the catalog and the extent-reference
-//! tree.
+//! superblocks, the space manager, both object maps, the catalog, the document-id index
+//! and the extent-reference tree.
 
 use std::collections::BTreeMap;
 
@@ -31,17 +31,19 @@ pub enum Section {
     Volume,
     VolumeOmap,
     Catalog,
+    DocumentIds,
     ExtentRefs,
 }
 
 impl Section {
-    pub const ALL: [Section; 7] = [
+    pub const ALL: [Section; 8] = [
         Section::Container,
         Section::SpaceManager,
         Section::ContainerOmap,
         Section::Volume,
         Section::VolumeOmap,
         Section::Catalog,
+        Section::DocumentIds,
         Section::ExtentRefs,
     ];
 
@@ -53,6 +55,7 @@ impl Section {
             Section::Volume => "volume",
             Section::VolumeOmap => "volume omap",
             Section::Catalog => "catalog",
+            Section::DocumentIds => "document ids",
             Section::ExtentRefs => "extent refs",
         }
     }
@@ -107,6 +110,7 @@ pub fn collect(container: &Container, volume: &Volume) -> Result<BTreeMap<Sectio
     );
     out.insert(Section::VolumeOmap, omap(volume.omap())?);
     out.insert(Section::Catalog, catalog(volume)?);
+    out.insert(Section::DocumentIds, document_ids(volume)?);
     out.insert(Section::ExtentRefs, extent_refs(container, volume)?);
     Ok(out)
 }
@@ -274,6 +278,22 @@ fn xfields(bytes: &[u8], fields: &mut Fields) {
 }
 
 /// The extent-reference tree's physical extents, by first block.
+/// The document-id index: each document id and the inode it names.
+fn document_ids(volume: &Volume) -> Result<Records> {
+    let mut records = Records::new();
+    let Some(tree) = volume.document_ids()? else {
+        return Ok(records);
+    };
+    tree.scan(&0u32.to_le_bytes(), |key, val, _| {
+        let id = le_u32(key);
+        let fields = Fields::from([("inode".into(), format!("{:#x}", le_u64(val)))]);
+        let label = format!("document id {id}");
+        records.insert(id.to_be_bytes().to_vec(), Record { label, fields });
+        Ok(true)
+    })?;
+    Ok(records)
+}
+
 fn extent_refs(container: &Container, volume: &Volume) -> Result<Records> {
     let sb = volume.superblock();
     let mut records = Records::new();

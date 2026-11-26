@@ -34,6 +34,8 @@ pub const TYPE_BTREE: u32 = 0x02;
 /// A B-tree node other than the root.
 pub const TYPE_BTREE_NODE: u32 = 0x03;
 pub const TYPE_OMAP: u32 = 0x0b;
+/// The subtype of a document-id index node (docs/format/document-ids.md).
+pub const TYPE_DOC_ID_TREE: u32 = 0x22;
 pub const TYPE_CHECKPOINT_MAP: u32 = 0x0c;
 /// A volume superblock.
 pub const TYPE_FS: u32 = 0x0d;

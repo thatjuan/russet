@@ -8,6 +8,8 @@ use zerocopy::IntoBytes;
 use super::Error;
 
 const TOC_INCREMENT: usize = 8;
+/// A fixed-size tree's table holds a multiple of this many entries.
+const FIXED_TOC_STEP: usize = 4;
 const CHILD_LEN: usize = size_of::<u64>();
 const BTREE_ALLOW_GHOSTS: u32 = 0x04;
 const BTREE_KV_NONALIGNED: u32 = 0x40;
@@ -207,11 +209,13 @@ impl NodeBuilder {
     }
 
     /// The table of contents macOS gives a new node of a fixed-size tree at `level`:
-    /// room for as many entries as the node could hold, in steps of eight. An index
+    /// room for as many entries as the node could hold, rounded up to four. An index
     /// entry's value is its child's 8-byte identifier. In `plain-ci`'s object maps a
     /// root leaf has 448 bytes (16-byte keys and values), and an index root 576;
-    /// `fsck_apfs` rejects an index root that keeps its former leaf's 448. `None` for a
-    /// tree of variable-size records, whose table grows with its entries.
+    /// `fsck_apfs` rejects an index root that keeps its former leaf's 448. A
+    /// document-id index root leaf (4-byte keys, 8-byte values) has 1008, room for 250
+    /// rounded to 252 (docs/format/document-ids.md). `None` for a tree of variable-size
+    /// records, whose table grows with its entries.
     pub(super) fn fixed_toc(&self, level: u16, root: bool) -> Option<usize> {
         let fixed = self.fixed?;
         let footer = if root { size_of::<BtreeInfo>() } else { 0 };
@@ -230,7 +234,7 @@ impl NodeBuilder {
             .checked_add(size_of::<KvOff>())?;
         space
             .checked_div(entry)?
-            .checked_next_multiple_of(TOC_INCREMENT)?
+            .checked_next_multiple_of(FIXED_TOC_STEP)?
             .checked_mul(size_of::<KvOff>())
     }
 
@@ -349,6 +353,9 @@ mod tests {
         assert_eq!(omap.fixed_toc(0, false), Some(448));
         assert_eq!(omap.fixed_toc(1, true), Some(576));
         assert_eq!(omap.fixed_toc(1, false), Some(576));
+        // A document-id index: 4-byte keys, 8-byte values.
+        let doc_ids = NodeBuilder::new(&info(0, 4, 8), 4).unwrap();
+        assert_eq!(doc_ids.fixed_toc(0, true), Some(1008));
         let catalog = NodeBuilder::new(&info(0, 0, 0), 268).unwrap();
         assert_eq!(catalog.fixed_toc(1, true), None);
     }

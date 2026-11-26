@@ -2,7 +2,7 @@
 //! field by field, for comparing what macOS writes for an operation with what russet's
 //! writer does (`docs/WRITE-DESIGN.md`, "Verification"). It covers the container and
 //! volume superblocks, the head of the space manager, both object maps, every catalog
-//! record and the extent-reference tree.
+//! record, the document-id index and the extent-reference tree.
 //!
 //! The comparison mode reduces two censuses to what does not depend on where things
 //! were put or when: block addresses, xids, checksums and times are left out, and so are

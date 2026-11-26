@@ -429,6 +429,7 @@ fn stage(
             crtime_ns: time,
             bsd_flags: 0,
             rdev,
+            document_id: None,
             sparse_bytes: 0,
             private_id: id,
             name: Some(name.to_vec()),

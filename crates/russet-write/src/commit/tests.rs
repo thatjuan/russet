@@ -132,6 +132,7 @@ fn prepare<D: WritableDevice + 'static>(session: &Session<D>, name: &[u8]) -> (P
         crtime_ns: NOW as i64,
         bsd_flags: 0,
         rdev: None,
+        document_id: None,
         sparse_bytes: 0,
         private_id: id,
         name: Some(name.to_vec()),
