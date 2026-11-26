@@ -2,7 +2,7 @@
 
 What macOS 27.2.1 (26B131) and 26.6.2 (25G83) write for each operation, record by record and field by field. This is the reference russet's writer is compared with (`russet census --compare`). Made on 2026-11-24, for the unlinks of special files on 2026-11-25, for the linked renames, re-linking and streamed attribute changes on 2026-11-26, for document ids on 2026-11-26, and for the special files on an encrypted volume on 2026-11-26, with `harness/census.sh` and written by `harness/census-pages.py`.
 
-Each operation starts from the same baseline in a fresh 40 MiB container formatted by `newfs_apfs`: `a/file` ("hello\n", attribute `user.x`), `a/empty`, `a/link`, `a/dir/`, `b/`, and `.fseventsd/no_log`, which keeps macOS from logging events on the volume. The image is copied after the baseline is unmounted and again after the operation. `fsck_apfs -n` passed every copy, and `russet census` lists what differs between the two. [noop](noop.md) mounts and unmounts with no operation, and the other pages set apart what it also shows. Each page opens with how it compares with section 2 of the [write-path note](../../../research/notes/write/03-filesystem-layer.md#2-records-per-operation).
+Each operation starts from the same baseline in a fresh 40 MiB container formatted by `newfs_apfs`: `a/file` ("hello\n", attribute `user.x`), `a/empty`, `a/link`, `a/dir/`, `b/`, and `.fseventsd/no_log`, which keeps macOS from logging events on the volume. The image is copied after the baseline is unmounted and again after the operation. The open-unlink census also copies the checkpoint before the last close. The harness checks each copy with `fsck_apfs -n -W`, and `russet census` lists the changes. [noop](noop.md) mounts and unmounts with no operation, and the other pages set apart what it also shows. See section 2 of the [write-path note](../../../research/notes/write/03-filesystem-layer.md#2-records-per-operation).
 
 For every operation, macOS 26 wrote the same records and fields as macOS 27, with the same values apart from addresses, xids and times.
 
@@ -62,6 +62,13 @@ For every operation, macOS 26 wrote the same records and fields as macOS 27, wit
 | [docid-rename-over](docid-rename-over.md) | `mv a/new a/file, replacing a/file, which has a document id` | not in the note; the source takes the id |
 | [docid-rename-source](docid-rename-source.md) | `mv a/file a/empty, a/file having a document id` | not in the note; the source keeps its id |
 | [docid-rename-both](docid-rename-both.md) | `mv a/file a/empty, both having document ids` | not in the note; the target's id goes with it |
+| [docid-rename-both-linked](docid-rename-both-linked.md), [encrypted](enc-docid-rename-both-linked.md) | Replace a tracked file with another while `b/twin` still names the target | both inodes keep their ids |
+| [docid-rename-dir](docid-rename-dir.md), [encrypted](enc-docid-rename-dir.md) | Replace an untracked directory with a tracked directory | the source keeps its id |
+| [docid-rename-dir-over](docid-rename-dir-over.md), [encrypted](enc-docid-rename-dir-over.md) | Replace a tracked directory with an untracked directory | the source takes the target's id |
+| [docid-rename-dir-both](docid-rename-dir-both.md), [encrypted](enc-docid-rename-dir-both.md) | Replace a tracked directory with another tracked directory | the target's id goes with it |
+| [docid-rename-dir-within](docid-rename-dir-within.md), [encrypted](enc-docid-rename-dir-within.md) | Move a tracked directory to an unused name | the directory keeps its id |
+| [docid-unlink-linked](docid-unlink-linked.md), [encrypted](enc-docid-unlink-linked.md) | Unlink one name of a tracked file with two links | the inode keeps its id |
+| [docid-unlink-open](docid-unlink-open.md), [encrypted](enc-docid-unlink-open.md) | Unlink a tracked file while a descriptor holds it open | the id goes at unlink and the inode goes at close |
 | [docid-rename-linked](docid-rename-linked.md) | `mv a/new a/file, a/file having a document id and a second link, b/twin` | not in the note; the surviving target gives up its id |
 | [docid-rename-open](docid-rename-open.md) | `mv a/new a/file, a/file having a document id and held open` | not in the note; as docid-rename-over once closed |
 | [docid-swap](docid-swap.md) | `renamex_np(a/new, a/file, RENAME_SWAP), a/file having a document id` | not in the note; the id stays with the name |

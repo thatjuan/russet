@@ -1,6 +1,6 @@
 # Document ids
 
-macOS gives a file a document id so that apps can find a document again after an editor saves it by writing a new file and renaming it over the old one. The id is a field of the inode, and the volume keeps an index from each id back to its inode. The reference describes the field and the `UF_TRACKED` flag (pp. 58, 110) but not the index, nor what a rename does to either. This page describes both from the census captures of [#186](https://github.com/thatjuan/russet/issues/186), taken under macOS 27.2.1 and 26.6.2 on plain volumes and, for [#195](https://github.com/thatjuan/russet/issues/195), on one-key volumes encrypted when created. The two releases wrote the same records and fields in every capture.
+macOS gives files and directories document ids. An editor can use a file's id to find it again after saving through a replacing rename. The id is an inode field, and the volume keeps an index from each id back to its inode. The reference describes the field and the `UF_TRACKED` flag (pp. 58, 110). The index and its changes come from captures on macOS 27.2.1 and 26.6.2, using plain and one-key encrypted volumes. [Initial captures](https://github.com/thatjuan/russet/issues/186), [encrypted volumes](https://github.com/thatjuan/russet/issues/195), [directory, linked and open cases](https://github.com/thatjuan/russet/issues/196).
 
 ## On the inode
 
@@ -50,7 +50,7 @@ The fields between 1056 and 1080, all past the reference's structure, are:
 
 ## What each operation does
 
-A rename that replaces a file moves the id to whichever inode keeps the name. The cases, with source `S` renamed over target `T`:
+A replacing rename can move a document id to the inode that takes over the name. The same rules apply to files and directories. In the table, source `S` is renamed over target `T`.
 
 | Case | Census | Result |
 |---|---|---|
@@ -59,17 +59,18 @@ A rename that replaces a file moves the id to whichever inode keeps the name. Th
 | As above, `T` held open across the rename | [docid-rename-open](census/docid-rename-open.md) | The same transfer. Once closed, `T` is gone. |
 | `S` has an id, `T` has none | [docid-rename-source](census/docid-rename-source.md) | `S` keeps its id. The index does not change. |
 | Both have ids | [docid-rename-both](census/docid-rename-both.md) | `S` keeps its id. `T`'s record goes with `T`. |
+| Both have ids and `T` has another hard link | [docid-rename-both-linked](census/docid-rename-both-linked.md) | Both inodes keep their ids and `UF_TRACKED`. The index stays unchanged. |
+| Tracked directory moves to an unused name | [docid-rename-dir-within](census/docid-rename-dir-within.md) | The directory keeps its id and `UF_TRACKED`. The index stays unchanged. |
+| Tracked `S` replaces an untracked directory | [docid-rename-dir](census/docid-rename-dir.md) | `S` keeps its id and `UF_TRACKED`. The index stays unchanged. |
+| Untracked `S` replaces a tracked directory | [docid-rename-dir-over](census/docid-rename-dir-over.md) | `S` takes `T`'s id and `UF_TRACKED`. The index record repoints to `S`. |
+| Both directories are tracked | [docid-rename-dir-both](census/docid-rename-dir-both.md) | `S` keeps its id and `UF_TRACKED`. `T`'s record goes with `T`. |
 | `renamex_np` with `RENAME_SWAP`, `T` has an id | [docid-swap](census/docid-swap.md) | The id stays with the name: the inode now at `T`'s name takes it and `UF_TRACKED`, and the other loses both. |
 | `NSFileManager replaceItemAtURL` | [docid-replace](census/docid-replace.md) | As a plain rename over `T`. Foundation also copies `T`'s user attributes onto `S` first. |
 
-Unlinking a tracked file's last name removes its record with the inode ([docid-unlink](census/docid-unlink.md)). Every rename over a file in these captures also changed the private directory (inode 3): its times, and `write_generation_counter` up by 2, as in the plain [rename-over](census/rename-over.md) census.
+Unlinking one name of a tracked file leaves its id, `UF_TRACKED` and index record in place while another name exists. Unlinking its last name removes the index record. If the file is still open, it loses both its id and `UF_TRACKED` when it moves to inode 3, the private directory. The descriptor can still read its data until the last close removes the inode. [Linked unlink](census/docid-unlink-linked.md), [open unlink](census/docid-unlink-open.md), [closed unlink](census/docid-unlink.md).
 
-## Not captured
-
-- A directory with an id, renamed or replacing one.
-- Ids on both files when the target survives by another link.
-- Unlinking one name of a tracked file that has others, or unlinking a tracked file while it is held open.
+Replacing a directory or a last-link file also changes the private directory's modification and change times and advances its `write_generation_counter` by two. [Tracked directory replacement](census/docid-rename-dir-over.md), [rename-over](census/rename-over.md).
 
 ## How russet uses this
 
-The checker walks the index and checks it against the catalog as described above. The writer never assigns an id. It moves one across a replacing rename, and drops the record when the inode goes. A file unlinked or replaced while open gives up its id when it moves to the private directory, so that only the live file holds it. That order was a choice: the open-target capture saw only the end state. Renames of directories with ids, and a target with an id surviving by another link while the source has its own, are refused with `EOPNOTSUPP` ([#196](https://github.com/thatjuan/russet/issues/196)).
+The checker walks the index and checks it against the catalog as described above. The writer preserves, transfers and removes ids under the rules in the table, on plain and one-key encrypted volumes. Only macOS assigns ids. The writer clears a replaced open file's id when it moves to the private directory, just as in the open-unlink capture. The open-replacement capture recorded the state after the last close. [Remaining rename and unlink cases](https://github.com/thatjuan/russet/issues/196).
