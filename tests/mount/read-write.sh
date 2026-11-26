@@ -154,6 +154,11 @@ for op in "os.open(p, os.O_WRONLY)" "os.chmod(p, 0o600)" "os.utime(p)" \
 done
 got=$(errno_of "os.mknod(p)" "$mnt/new/fifo")
 [[ $got == EPERM ]] || fail "mknod gave $got"
+long=$(printf 'n%.0s' {1..256})
+for op in "os.unlink(p)" "os.rmdir(p)" "os.stat(p)"; do
+    got=$(errno_of "$op" "$mnt/$long")
+    [[ $got == ENAMETOOLONG ]] || fail "$op of a 256-byte name gave $got"
+done
 echo "== data is written through and readable before the commit"
 head -c 300000 /dev/urandom >"$work/data"
 cp "$work/data" "$mnt/new/data"
