@@ -101,8 +101,10 @@ for vm in "$@"; do
 		"$here/vm.sh" pull "$vm" "out/$f" "$work/$vm"
 	done
 	# apply-ops.py skips a remount, which changes nothing on disk.
-	! grep -vxE 'ok|skipped' "$work/$vm/diff-macos.ops-results.txt" ||
-		{ echo "$vm: macOS refused an operation russet applied" >&2; exit 1; }
+	if paste -d '\t' "$work/$vm/diff-macos.ops-results.txt" "$work/ops.jsonl" | grep -vE '^(ok|skipped)\s' >&2; then
+		echo "$vm: macOS refused an operation russet applied" >&2
+		exit 1
+	fi
 	python3 - "$work/$vm/diff-russet.manifest1.json" "$work/$vm/diff-macos.manifest2.json" <<'PY'
 import json, sys
 keys = ["type", "mode", "size", "sha256", "nlink", "flags", "symlink_target", "decmpfs_type", "xattrs", "rdev"]
