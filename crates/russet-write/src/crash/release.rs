@@ -9,7 +9,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use russet_core::check::{Allocation, allocation};
+use russet_core::check::{Allocation, allocation, metadata};
 use russet_core::{Container, MemDevice, VolumeKey, gpt};
 
 use crate::device::{Log, Op};
@@ -39,7 +39,7 @@ impl ReleaseReport {
 
 /// Replays `log` on `start_image` and checks every checkpoint it publishes, found by
 /// opening the container after each flush, against the one before it. `keys` unlock
-/// encrypted volumes, whose trees the metadata includes.
+/// encrypted volumes, whose trees the starting checkpoint's metadata includes.
 pub fn release_order(
     log: &Log,
     start_image: &[u8],
@@ -49,17 +49,14 @@ pub fn release_order(
     let base = gpt::apfs_partition_range(device.as_ref())
         .map_err(|e| e.to_string())?
         .map_or(0, |range| range.start);
-    let open = || -> Result<(u64, u64, Allocation), String> {
-        let container = Container::open(device.clone()).map_err(|e| e.to_string())?;
-        let allocation = allocation(&container, keys).ok_or("the space manager cannot be read")?;
-        Ok((
-            container.xid(),
-            u64::from(container.block_size()),
-            allocation,
-        ))
+    let open = || Container::open(device.clone()).map_err(|e| e.to_string());
+    let read = |container: &Container| {
+        allocation(container).ok_or_else(|| "the space manager cannot be read".to_owned())
     };
-    let (mut xid, block_size, mut before) = open()?;
-    let pinned = Runs::new(&before.metadata);
+    let start = open()?;
+    let (mut xid, block_size) = (start.xid(), u64::from(start.block_size()));
+    let mut before = read(&start)?;
+    let pinned = Runs::new(&metadata(&start, keys));
     let mut report = ReleaseReport::default();
     // Every block a checkpoint of the session has queued, with the xid that freed it.
     let mut freed: BTreeMap<u64, u64> = BTreeMap::new();
@@ -76,10 +73,12 @@ pub fn release_order(
                 written.extend(first..first.saturating_add(count));
             }
             Op::Flush => {
-                let (now, _, after) = open()?;
+                let container = open()?;
+                let now = container.xid();
                 if now == xid {
                     continue;
                 }
+                let after = read(&container)?;
                 report.commits = report.commits.saturating_add(1);
                 check_writes(&mut report, now, xid, &before, &pinned, &freed, &written);
                 check_releases(&mut report, now, &before, &after, &pinned);
@@ -203,20 +202,24 @@ impl Runs {
 mod tests {
     use super::*;
 
-    /// A checkpoint that allocates 100..110, queues 200..202 freed in transaction 10, has
-    /// its fixed areas at 0..4 and its metadata at 100..102.
+    /// A checkpoint that allocates 100..110 and queues 200..202, freed in transaction 10,
+    /// with its fixed areas at 0..4.
     fn checkpoint() -> Allocation {
         Allocation {
             allocated: vec![(0, 4), (100, 10), (200, 2)],
             queued: vec![(10, 200, 2)],
             fixed: vec![(0, 4)],
-            metadata: vec![(100, 2)],
         }
+    }
+
+    /// The starting checkpoint's metadata: 100..102.
+    fn pinned() -> Runs {
+        Runs::new(&[(100, 2)])
     }
 
     fn writes(blocks: &[u64]) -> Vec<String> {
         let before = checkpoint();
-        let pinned = Runs::new(&before.metadata);
+        let pinned = pinned();
         let mut report = ReleaseReport::default();
         let written = blocks.iter().copied().collect();
         check_writes(
@@ -271,13 +274,7 @@ mod tests {
         let mut before = checkpoint();
         before.queued.push((11, 100, 1));
         let mut report = ReleaseReport::default();
-        check_releases(
-            &mut report,
-            14,
-            &before,
-            &checkpoint(),
-            &Runs::new(&before.metadata),
-        );
+        check_releases(&mut report, 14, &before, &checkpoint(), &pinned());
         assert_eq!(
             report.breaches,
             ["transaction 14 released block 100 of the starting checkpoint's metadata"]

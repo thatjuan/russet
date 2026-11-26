@@ -224,8 +224,8 @@ pub fn full(container: &Container, keys: &[(usize, VolumeKey)]) -> Report {
     }
 }
 
-/// What a checkpoint allocates, queues and holds as its own metadata, for the crash
-/// harness's proofs of release order. Runs are (first block, block count).
+/// What a checkpoint's space manager allocates and queues, for the crash harness's proofs
+/// of release order. Runs are (first block, block count).
 #[cfg(feature = "crash")]
 #[derive(Clone, Debug, Default)]
 pub struct Allocation {
@@ -236,8 +236,6 @@ pub struct Allocation {
     /// The container's fixed areas: block 0, the checkpoint areas and the internal pool,
     /// which are rewritten in place or as a ring.
     pub fixed: Vec<(u64, u64)>,
-    /// What the checkpoint's objects reference, but file data and the fixed areas.
-    pub metadata: Vec<(u64, u64)>,
 }
 
 /// The owners of the container's fixed areas, as `space` names them.
@@ -250,18 +248,11 @@ const FIXED: [&str; 5] = [
     "internal-pool bitmap ring",
 ];
 
-/// Reads `container`'s checkpoint as `full` walks it; `None` when its space manager
-/// cannot be read.
+/// Reads `container`'s space manager; `None` when it cannot be read.
 #[cfg(feature = "crash")]
-pub fn allocation(container: &Container, keys: &[(usize, VolumeKey)]) -> Option<Allocation> {
-    let Walk { refs, space, .. } = walk(container, keys);
-    let space = space?;
-    let runs = |keep: fn(&str) -> bool| {
-        refs.iter()
-            .filter(|r| r.len != 0 && keep(r.owner.what))
-            .map(|r| (r.start, r.len))
-            .collect()
-    };
+pub fn allocation(container: &Container) -> Option<Allocation> {
+    let mut refs = Vec::new();
+    let space = space::read(container, &mut Findings::default(), &mut refs)?;
     Some(Allocation {
         allocated: space.allocated,
         queued: space
@@ -269,9 +260,26 @@ pub fn allocation(container: &Container, keys: &[(usize, VolumeKey)]) -> Option<
             .iter()
             .map(|e| (e.xid, e.start, e.len))
             .collect(),
-        fixed: runs(|what| FIXED.contains(&what)),
-        metadata: runs(|what| !FIXED.contains(&what) && what != "physical extent"),
+        fixed: runs(&refs, |what| FIXED.contains(&what)),
     })
+}
+
+/// The runs `container`'s objects reference as `full` walks them, but file data and the
+/// fixed areas: the checkpoint's metadata.
+#[cfg(feature = "crash")]
+pub fn metadata(container: &Container, keys: &[(usize, VolumeKey)]) -> Vec<(u64, u64)> {
+    let Walk { refs, .. } = walk(container, keys);
+    runs(&refs, |what| {
+        !FIXED.contains(&what) && what != "physical extent"
+    })
+}
+
+#[cfg(feature = "crash")]
+fn runs(refs: &[Ref], keep: fn(&str) -> bool) -> Vec<(u64, u64)> {
+    refs.iter()
+        .filter(|r| r.len != 0 && keep(r.owner.what))
+        .map(|r| (r.start, r.len))
+        .collect()
 }
 
 /// What `full` collects before it reconciles allocation.
