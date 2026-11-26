@@ -31,7 +31,7 @@ cleanup() {
     if [[ $status != 0 && -f $log ]]; then cat "$log" >&2; fi
     if [[ -n $server ]]; then kill "$server" 2>/dev/null || true; fi
     umount -l "$mnt" 2>/dev/null || true
-    umount "$work/dev" 2>/dev/null || true
+    umount -l "$work/dev" 2>/dev/null || true
     if [[ -n $forced_ro ]]; then
         blockdev --setrw "$forced_ro"
         exec 8<&-
@@ -96,7 +96,8 @@ mknod -m 644 "$work/dev/block" b "$((16#$major))" "$((16#$minor))"
 runuser -u "$test_user" -- "$russet" mount "$work/dev/block" "$mnt" --read-write --i-have-a-backup "--yes-i-typed-it=$name" 2>"$log"
 expect_ro "writing to block devices requires root"
 runuser -u "$test_user" -- fusermount3 -u "$mnt"
-umount "$work/dev"
+# Plain FUSE unmount can return while the reader still has the alias open.
+umount -l "$work/dev"
 
 echo "== a device-mapper holder and a mounted partition prevent writing"
 mapper="russet-${work##*.}"
