@@ -4,6 +4,10 @@
 
 The primary entry and its sibling link and map go away. The surviving entry retains its sibling id, link and map. The inode goes from 2 links to 1, with `b/hardlink` as its primary name. `num_other_fsobjects` is still 1.
 
+## Against russet’s writer
+
+The catalog and volume object counts match both releases. [Comparison details](README.md#russet-comparison-of-special-node-links).
+
 ## What macOS wrote
 
 macOS 26 changed the same records and fields, to the same values, as macOS 27.

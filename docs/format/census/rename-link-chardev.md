@@ -4,6 +4,10 @@
 
 The primary entry keeps the same sibling id and date when it moves. Its sibling link and the inode's primary name become `a/moved`. The sibling maps and the second entry still point to the same inode. The link count is 2 and `num_other_fsobjects` is 1 before and after. The device field (`xf.14`) holds `02 00 00 03` with flags 0x22.
 
+## Against russet’s writer
+
+The catalog and volume object counts match both releases. [Comparison details](README.md#russet-comparison-of-special-node-links).
+
 ## What macOS wrote
 
 macOS 26 changed the same records and fields, to the same values, as macOS 27.

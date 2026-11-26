@@ -4,6 +4,10 @@
 
 Both directory entries carry a sibling-id field with flag `XF_DO_NOT_COPY` (2). The original entry gets the lower of the two ids, and each id has a sibling link and a sibling map. The new entry is `DT_BLK` (6). The inode goes from 1 link to 2 and keeps `a/blockdev` as its primary name. `num_other_fsobjects` is 1 before and after. The device field (`xf.14`) holds `05 00 00 01` with flags 0x22.
 
+## Against russet’s writer
+
+The catalog and volume object counts match both releases. [Comparison details](README.md#russet-comparison-of-special-node-links).
+
 ## What macOS wrote
 
 macOS 26 changed the same records and fields, to the same values, as macOS 27.

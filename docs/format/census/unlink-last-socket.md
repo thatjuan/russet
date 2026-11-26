@@ -4,6 +4,10 @@
 
 The remaining entry, inode, sibling link and sibling map go away. `num_other_fsobjects` drops from 1 to 0.
 
+## Against russet’s writer
+
+The catalog and volume object counts match both releases. [Comparison details](README.md#russet-comparison-of-special-node-links).
+
 ## What macOS wrote
 
 macOS 26 changed the same records and fields, to the same values, as macOS 27.

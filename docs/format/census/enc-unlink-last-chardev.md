@@ -4,6 +4,10 @@
 
 The encrypted volume uses the same catalog records as the [plain capture](unlink-last-chardev.md). Its object map marks the catalog node encrypted.
 
+## Against russet’s writer
+
+The catalog and volume object counts match both releases. [Comparison details](README.md#russet-comparison-of-special-node-links).
+
 ## What macOS wrote
 
 The two releases differ:

@@ -1,10 +1,7 @@
-//! Applies russet's own create, mkdir and symlink, its special-node link, rename and
-//! unlink operations, its append to and truncate to zero of compressed files, and step D's
-//! other renames, links,
-//! attribute, mode and time changes to the baselines `harness/census.sh` leaves, so that
-//! `harness/census-russet.sh` can compare russet's census of each with macOS's. An `enc-*`
-//! op is its op on an encrypted baseline. Ignored unless `RUSSET_CENSUS` names the census results
-//! (`target/harness/census`).
+//! Applies russet's writer operations to the baselines `harness/census.sh` leaves,
+//! so `harness/census-russet.sh` can compare the changes with macOS's. An `enc-*` op
+//! uses an encrypted baseline. Ignored unless `RUSSET_CENSUS` names the census
+//! results (`target/harness/census`).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::path::Path;

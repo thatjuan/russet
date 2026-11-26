@@ -89,6 +89,12 @@ The plain and encrypted captures on 2026-11-26 agree on these catalog changes. S
 | Character device | [Plain](link-chardev.md), [encrypted](enc-link-chardev.md) | [Plain](unlink-linked-chardev.md), [encrypted](enc-unlink-linked-chardev.md) | [Plain](unlink-last-chardev.md), [encrypted](enc-unlink-last-chardev.md) | [Plain](rename-link-chardev.md), [encrypted](enc-rename-link-chardev.md) |
 | Block device | [Plain](link-blockdev.md), [encrypted](enc-link-blockdev.md) | [Plain](unlink-linked-blockdev.md), [encrypted](enc-unlink-linked-blockdev.md) | [Plain](unlink-last-blockdev.md), [encrypted](enc-unlink-last-blockdev.md) | [Plain](rename-link-blockdev.md), [encrypted](enc-rename-link-blockdev.md) |
 
+### Russet comparison of special-node links
+
+`harness/census-russet.sh` replayed each operation on a copy of the macOS baseline. The catalog, sibling records and volume object counts matched all 64 captures. Every russet image passed the full checker.
+
+`russet census --compare` reported the writer stamps in `modified_by`, the container's checksum count and the space manager's free-block and main-queue counts. russet releases eligible queue entries in its commit. macOS makes a second commit on unmount. [Commit order](../commit.md), [unlink comparison](unlink-chardev.md#against-russets-writer).
+
 ## A directory's link count
 
 macOS 27.2.1 and 26.6.2 report a directory's `st_nlink` on APFS as its number of entries plus two, files and symlinks counted with subdirectories: three files give 5, two files and two subdirectories 6, and an empty directory 2. Both releases gave the same answers before and after a remount, and after a subdirectory was renamed from one directory into another the source went down by one and the destination up by one. That is the inode's `nchildren` plus two, which the catalog stores, so the count needs no walk of the directory. [harness/experiments/dir-nlink/](../../../harness/experiments/dir-nlink/) made the directories and recorded `lstat` and `stat -f %l`, in its `results/`.
