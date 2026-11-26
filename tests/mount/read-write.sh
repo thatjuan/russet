@@ -14,7 +14,7 @@
 # open descriptors across unlink and replacement, including across group commits and
 # after remount; removal of a pre-existing file, symlink and directory; step D's mode,
 # time, link, rename and attribute changes of what existed before the mount, large
-# attributes included, across a remount; the refusal of mknod;
+# attributes included, across a remount; mknod of a FIFO;
 # a copy of a tree of empty files with cp -r; `russet unmount`
 # waiting for the server; a file whose fsync returned surviving SIGKILL of the server
 # and its keeper; SIGTERM committing and leaving block 0 current; and two writers with
@@ -169,8 +169,8 @@ os.removexattr(file, "user.small")
 os.rename(root / "files/size-0", root / "new/size-0")
 os.rename(root / "new/size-0", root / "files/size-0")
 PY
-got=$(errno_of "os.mknod(p)" "$mnt/new/fifo")
-[[ $got == EPERM ]] || fail "mknod gave $got"
+got=$(errno_of "os.mknod(p, 0o644 | __import__('stat').S_IFIFO)" "$mnt/new/fifo")
+[[ $got == ok && -p $mnt/new/fifo ]] || fail "mknod of a FIFO gave $got"
 long=$(printf 'n%.0s' {1..256})
 for op in "os.unlink(p)" "os.rmdir(p)" "os.stat(p)"; do
     got=$(errno_of "$op" "$mnt/$long")
