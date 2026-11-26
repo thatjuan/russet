@@ -57,9 +57,9 @@ Held open, the file followed [open-unlink.md](open-unlink.md) until it was close
 
 ## What macOS accepts
 
-`fsck_apfs -n -W` passed every checkpoint of every run, intermediate ones included: 99 images across the two releases hold an inode partway through its delete.
+`fsck_apfs -n -W` passed every checkpoint of every run, intermediate ones included. In 99 of them, across the two releases, an unlinked inode's stream is shorter than its size.
 
-Before the change that accepts it, `russet check` found invariant 7 ([checker.md](checker.md#the-invariants)) in each of those images and nothing in the others, apart from the queue on the small volume: "stream has size 2147483648, beyond its extents'" `alloced_size`. That is the orphan's state described above, which macOS writes and accepts. On the small volume it also found invariant 8 where the queue passed its node limit, in 6 checkpoints per case on macOS 27 and 3 on macOS 26. `fixtures/out/large-delete-26` and `large-delete-27` keep two of the small volume's checkpoints, with about 6,300 extents left and with none.
+Before the change that accepts that state, `russet check` reported each of those 99 under invariant 7 ([checker.md](checker.md#the-invariants)): "stream has size 2147483648, beyond its extents'" `alloced_size`. On the small volume it also reported invariant 8 where the queue passed its node limit, in 6 checkpoints per case on macOS 27 and 3 on macOS 26. It found nothing in any other checkpoint. `fixtures/out/large-delete-26` and `large-delete-27` keep two of the small volume's checkpoints, one with about 6,300 extents left and one with none.
 
 A writable mount finished every delete it was given. Each recovery mount started from a checkpoint with the private entry and some or none of the extents left; after it, the private entry, inode, stream-id record and the remaining extents and physical records were gone, and the volume's file count, allocation count and `total_blocks_freed` equalled those of the case's own final image. The recovered images from the open cases differ from the final ones in `.fseventsd` only: the recovery mount, starting from an unclean checkpoint, replaced the event logs. `fsck_apfs` and `russet check` found nothing in any recovered image.
 
