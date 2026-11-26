@@ -890,7 +890,15 @@ impl Catalog {
             }
         }
 
-        // Data streams and their extents.
+        // Data streams and their extents. An inode named only by its private entry may be
+        // partway through a large delete, which macOS spreads over several commits
+        // (docs/format/large-delete.md).
+        let dying: BTreeSet<u64> = self
+            .drecs
+            .iter()
+            .filter(|d| d.is_unlinked())
+            .map(|d| d.file_id)
+            .collect();
         let mut sharers: BTreeMap<u64, u32> = BTreeMap::new();
         let mut owners: BTreeSet<u64> = BTreeSet::new();
         let mut highest = 0u64;
@@ -905,7 +913,8 @@ impl Catalog {
                 .unwrap_or(0)
                 .saturating_add(1);
             owners.insert(ino.private_id);
-            self.check_stream(ino.private_id, ds, &vol, findings);
+            let trimmed = ino.count == 0 && dying.contains(&id);
+            self.check_stream(ino.private_id, ds, &vol, trimmed, findings);
         }
         // An inode without a resource fork says so (`INODE_NO_RSRC_FORK`), as `fsck_apfs`
         // requires.
@@ -932,7 +941,7 @@ impl Catalog {
                 let id = ds.xattr_obj_id.get();
                 highest = highest.max(id);
                 owners.insert(id);
-                self.check_stream(id, &ds.dstream, &vol, findings);
+                self.check_stream(id, &ds.dstream, &vol, false, findings);
             }
             if !self.inodes.contains_key(&x.oid) {
                 streams(
@@ -1063,8 +1072,17 @@ impl Catalog {
         }
     }
 
-    /// A stream's extents run from 0 without overlapping, and add up to its allocated size.
-    fn check_stream(&self, id: u64, ds: &Dstream, vol: &str, findings: &mut Findings) {
+    /// A stream's extents run from 0 without overlapping, and add up to its allocated size,
+    /// which covers its size unless the stream is `trimmed`: that of an unlinked inode whose
+    /// extents macOS is removing from the end, leaving the size as it was.
+    fn check_stream(
+        &self,
+        id: u64,
+        ds: &Dstream,
+        vol: &str,
+        trimmed: bool,
+        findings: &mut Findings,
+    ) {
         let empty = Vec::new();
         let extents = self.extents.get(&id).unwrap_or(&empty);
         let mut at = 0u64;
@@ -1090,7 +1108,7 @@ impl Catalog {
             );
             findings.add(Invariant::Streams, None, Some(id), msg);
         }
-        if ds.size.get() > total {
+        if ds.size.get() > total && !trimmed {
             let msg = format!(
                 "{vol}: stream {id:#x} has size {}, beyond its extents' {total}",
                 ds.size.get()

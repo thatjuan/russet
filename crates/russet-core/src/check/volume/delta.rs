@@ -216,7 +216,7 @@ pub(in crate::check) fn check(
             new.record(key, value, at, rule, "candidate stream", findings);
             Ok(true)
         })?;
-        new.check_stream(stream, ds, "candidate", findings);
+        new.check_stream(stream, ds, "candidate", false, findings);
     }
     let mut hashed = Vec::new();
     for range in expected.written_ranges {
