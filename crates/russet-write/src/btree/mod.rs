@@ -22,6 +22,4 @@ pub enum Error {
     DuplicateKey,
     #[error("B-tree key is absent")]
     MissingKey,
-    #[error("removing the leaf would empty its parent")]
-    EmptyParent,
 }

@@ -129,17 +129,7 @@ impl ObjectMap {
         if let Some((old, _)) = self.original(oid) {
             // These trees have no snapshots. The previous checkpoint still has its
             // original map; the candidate keeps exactly one mapping per identifier.
-            match self.tree.remove(old.as_bytes()) {
-                Ok(()) => {}
-                // Keep the sole child in place while changing its key. The extra
-                // fixed-size entry fits its one-record leaf.
-                Err(crate::btree::Error::EmptyParent) => {
-                    self.tree.insert(key.as_bytes(), Some(value))?;
-                    self.tree.remove(old.as_bytes())?;
-                    return Ok(());
-                }
-                Err(err) => return Err(err.into()),
-            }
+            self.tree.remove(old.as_bytes())?;
         }
         self.tree.insert(key.as_bytes(), Some(value))?;
         Ok(())

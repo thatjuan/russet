@@ -352,14 +352,9 @@ fn random_edits(kind: Kind) {
             expected.insert(key.clone(), value);
             covered[0] += 1;
         } else if rng.below(3) == 0 {
-            match tree.remove(&key) {
-                Ok(()) => {
-                    expected.remove(&key);
-                    covered[2] += 1;
-                }
-                Err(Error::EmptyParent) => {}
-                Err(err) => panic!("{err}"),
-            }
+            tree.remove(&key).unwrap();
+            expected.remove(&key);
+            covered[2] += 1;
         } else {
             tree.replace(&key, value.clone()).unwrap();
             expected.insert(key.clone(), value);
@@ -518,41 +513,102 @@ fn removing_the_last_record_detaches_the_leaf_and_fixes_the_separator() {
     disk.check(&tree, Kind::Catalog, &BTreeMap::from([(b.key, b.value)]));
 }
 
-#[test]
-fn removing_the_last_record_is_refused_if_it_would_empty_the_parent() {
-    let disk = Image::new();
-    let record = Record {
-        key: Kind::Catalog.key(0),
-        value: Some(vec![1; 130]),
+/// A tree of three levels over `groups`: the root, one index node for each group, and
+/// one leaf for each list of records in it. Identifiers count up from 200 in key order,
+/// each index node before its leaves, clear of the blocks `Image::check` places at.
+fn two_indexes(disk: &Image, kind: Kind, groups: &[Vec<Vec<Record>>]) -> MutTree {
+    let mut info = kind.info();
+    let builder = NodeBuilder::new(&info, kind.max_key()).unwrap();
+    let pointer = |key: &[u8], oid: u64| Record {
+        key: key.to_vec(),
+        value: Some(oid.to_le_bytes().to_vec()),
     };
-    let mut tree = indexed(&disk, Kind::Catalog, &[vec![record.clone()]]);
-    assert!(matches!(tree.remove(&record.key), Err(Error::EmptyParent)));
-    assert_eq!(tree.changed_nodes().count(), 0);
-    assert_eq!(tree.removed_nodes().count(), 0);
-    disk.check(
-        &tree,
-        Kind::Catalog,
-        &BTreeMap::from([(record.key, record.value)]),
-    );
+    let mut ids = 200u64..;
+    let mut top = Vec::new();
+    for leaves in groups {
+        let index_oid = ids.next().unwrap();
+        let mut index = Vec::new();
+        for records in leaves {
+            let oid = ids.next().unwrap();
+            index.push(pointer(&records[0].key, oid));
+            let leaf = builder.build(kind.object(oid), 0, None, records).unwrap();
+            disk.write(oid, leaf);
+        }
+        top.push(pointer(&index[0].key, index_oid));
+        let node = builder.build(kind.object(index_oid), 1, None, &index);
+        disk.write(index_oid, node.unwrap());
+    }
+    let records: Vec<&Record> = groups.iter().flatten().flatten().collect();
+    info.key_count = (records.len() as u64).into();
+    info.node_count = (ids.next().unwrap() - 199).into();
+    info.longest_key = (records.iter().map(|r| r.key.len()).max().unwrap() as u32).into();
+    let longest_val = records
+        .iter()
+        .filter_map(|r| r.value.as_ref())
+        .map(Vec::len);
+    info.longest_val = (longest_val.max().unwrap() as u32).into();
+    let root = builder.build(kind.object(ROOT_OID), 2, Some(&info), &top);
+    disk.write(ROOT_OID, root.unwrap());
+    disk.load(kind)
+}
+
+/// `count` records of `kind` in key order.
+fn records(kind: Kind, count: u64) -> Vec<Record> {
+    let mut rng = Rng(0x5eed);
+    let mut out: Vec<_> = (0..count)
+        .map(|i| Record {
+            key: kind.key(i),
+            value: kind.value(&mut rng).or(Some(vec![1; 8])),
+        })
+        .collect();
+    out.sort_by(|a, b| kind.cmp(&a.key, &b.key));
+    out
 }
 
 #[test]
-fn an_empty_ephemeral_index_becomes_a_leaf_root() {
-    let disk = Image::new();
-    let kind = Kind::Queue;
-    let key = kind.key(0);
-    let mut tree = indexed(
-        &disk,
-        kind,
-        &[vec![Record {
-            key: key.clone(),
-            value: Some(2u64.to_le_bytes().to_vec()),
-        }]],
-    );
-    tree.remove(&key).unwrap();
-    assert_eq!(tree.info().node_count.get(), 1);
-    assert_eq!(tree.removed_nodes().count(), 1);
-    disk.check(&tree, kind, &BTreeMap::new());
+fn emptying_an_index_node_detaches_it_and_repairs_the_separators_above() {
+    for kind in [Kind::Catalog, Kind::Omap, Kind::ExtentRef] {
+        let all = records(kind, 8);
+        let group = |i: usize| vec![vec![all[i].clone()], vec![all[i + 1].clone()]];
+        let disk = Image::new();
+        let mut tree = two_indexes(&disk, kind, &[group(0), group(2), group(4), group(6)]);
+        let mut expected: BTreeMap<_, _> = all
+            .iter()
+            .map(|r| (r.key.clone(), r.value.clone()))
+            .collect();
+        // The second index node (oid 203) goes with its two leaves, then the first, whose
+        // removal changes the root's first separator.
+        for i in [2, 3, 0, 1] {
+            tree.remove(&all[i].key).unwrap();
+            expected.remove(&all[i].key);
+            disk.check(&tree, kind, &expected);
+        }
+        let removed: Vec<_> = tree.removed_nodes().map(|n| n.oid).collect();
+        assert_eq!(removed, [200, 201, 202, 203, 204, 205], "{kind:?}");
+        assert_eq!(tree.info().node_count.get(), 7, "{kind:?}");
+        assert_eq!(tree.height(), 3, "{kind:?}");
+    }
+}
+
+#[test]
+fn removing_every_record_leaves_an_empty_leaf_root() {
+    for kind in [Kind::Catalog, Kind::Omap, Kind::ExtentRef, Kind::Queue] {
+        let all = records(kind, 4);
+        let leaf = |i: usize| vec![all[i].clone()];
+        let disk = Image::new();
+        let mut tree = two_indexes(
+            &disk,
+            kind,
+            &[vec![leaf(0), leaf(1)], vec![leaf(2), leaf(3)]],
+        );
+        for record in &all {
+            tree.remove(&record.key).unwrap();
+        }
+        assert_eq!(tree.info().node_count.get(), 1, "{kind:?}");
+        assert_eq!(tree.removed_nodes().count(), 6, "{kind:?}");
+        assert_eq!(tree.height(), 1, "{kind:?}");
+        disk.check(&tree, kind, &BTreeMap::new());
+    }
 }
 
 #[test]

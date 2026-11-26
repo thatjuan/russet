@@ -350,8 +350,8 @@ impl MutTree {
         self.edit(key, Edit::Replace(value))
     }
 
-    /// Removes an existing record. Empty leaves are detached. Ephemeral trees
-    /// also detach empty index nodes, since they have no independent mapping.
+    /// Removes an existing record. A node the removal empties is detached, and so is
+    /// each ancestor that detaching leaves empty; an emptied root becomes an empty leaf.
     pub fn remove(&mut self, key: &[u8]) -> Result<(), Error> {
         self.edit(key, Edit::Remove)
     }
@@ -574,9 +574,6 @@ impl MutTree {
                 changed |= first != branch.key;
                 branch.key = first;
             } else {
-                if node.entries.len() == 1 && self.storage != Storage::Ephemeral {
-                    return Err(Error::EmptyParent);
-                }
                 node.entries.remove(i);
                 if node.entries.is_empty() {
                     if !root {
