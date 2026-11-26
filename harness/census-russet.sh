@@ -1,7 +1,8 @@
 #!/bin/bash
 # census-russet.sh: compare russet's create, mkdir and symlink, its unlink of each special file,
-# its append to and truncate to zero of compressed files, and step D's renames, links,
-# attribute, mode and time changes with macOS's. Run after harness/census.sh with those ops,
+# its append to and truncate to zero of compressed files, step D's renames, links,
+# attribute, mode and time changes, and its renames and unlink of files with document ids
+# with macOS's. Run after harness/census.sh with those ops,
 # on the same host.
 #
 # For each VM's results in target/harness/census/<vm>/<op>/, tests/census.rs performs the
