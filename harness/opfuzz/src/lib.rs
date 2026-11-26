@@ -362,9 +362,8 @@ impl Suite {
     }
 
     /// A step D case: every operation, on pre-existing objects as on new ones, against
-    /// the model with the fixture's captured file contents.
-    /// Step D's sequences on `fixture`, or with `damaged` on a damaged `plain-cs`, as
-    /// `generate_overwrite` makes them.
+    /// the model with the fixture's captured file contents, on `fixture`, or with
+    /// `damaged` on a damaged `plain-cs` as `generate_overwrite` makes them.
     pub fn generate_metadata(
         &self,
         seed: u64,

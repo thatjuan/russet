@@ -306,7 +306,11 @@ fn open_files_outlive_unlink_and_rename_over() {
 fn step_d_cases_chown_in_both_owner_modes() {
     let suite = Suite::default();
     let cases: Vec<_> = (0..64)
-        .map(|seed| suite.generate_metadata(seed, Fixture::PlainCs, 24).unwrap())
+        .map(|seed| {
+            suite
+                .generate_metadata(seed, Fixture::PlainCs, 24, false)
+                .unwrap()
+        })
         .collect();
     let chowns = |case: &Case| {
         case.ops
