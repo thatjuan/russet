@@ -2,6 +2,23 @@
 
 `append 1 byte to a/inline and a/fork, zlib-compressed`, on the baseline of [harness/guest/census-op.sh](../../../harness/guest/census-op.sh), by `harness/census.sh`.
 
+## Against the rewrite in WRITE-DESIGN.md
+
+macOS rewrites each file as an ordinary one, as [WRITE-DESIGN.md](../../WRITE-DESIGN.md#convert-a-compressed-file) and the [refusal note](../../../research/notes/write/04-encryption-compression-refusals.md#what-a-rewrite-as-an-ordinary-file-must-change) describe. The baseline adds two files made with `aa extract -afsc zlib -afsc-all`, as the `compressed` fixture's are: `a/inline`, 3 KiB of text whose compressed form fits in `com.apple.decmpfs` (type 3), and `a/fork`, 200 KiB compressed into a resource fork (type 4). On both files:
+
+- The inode keeps its identifier and `private_id`. `UF_COMPRESSED` (0x20) leaves `bsd_flags`, `INODE_HAS_UNCOMPRESSED_SIZE` (0x40000) leaves `internal_flags` and `uncompressed_size` becomes 0. `a/fork` swaps `INODE_HAS_RSRC_FORK` (0x4000) for `INODE_NO_RSRC_FORK` (0x8000); `a/inline` had the latter already.
+- The inode gains a data stream whose size is the old size plus the byte, with `total_bytes_written` equal to it, a stream-id record with one reference and one file extent of the whole allocation.
+- `com.apple.decmpfs` goes. For `a/inline` it is an attribute stream, whose extent and physical record go with it; for `a/fork` it is a 16-byte embedded header. `a/fork`'s `com.apple.ResourceFork` goes with its stream, extent and physical record.
+- The write generation counter advances by several steps, more on the fork-form file.
+
+## Against russet's writer
+
+`harness/census-russet.sh` appended the byte with `russet_write::ops::write` on a copy of each release's baseline, and `russet census --compare` set its census against macOS's (2026-11-26). The records and fields matched, apart from addresses, xids, checksums and times, except these, the same on both releases:
+
+- The write generation counter advances once per file on russet's side, by one write, against several on macOS's. Nothing checks it ([checker.md](../checker.md)).
+- `modified_by[0]`, the container superblock's `counters[0]` and the space manager's free count and main queue differ as for every russet commit ([create](create.md), [unlink-fifo](unlink-fifo.md)).
+
+russet stages the decoded content with the appended byte as one write, so the stream has one physical extent of 51 blocks for `a/fork`, as macOS's does.
 ## What macOS wrote
 
 macOS 26 changed the same records and fields, to the same values, as macOS 27.

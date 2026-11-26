@@ -59,10 +59,8 @@ pub fn write<D: WritableDevice + 'static>(
         if bytes.is_empty() {
             return Ok(0);
         }
-        return converted(session, tx, created, inode, now, |session, tx, file| {
-            file.write(session, tx, inode, offset..end, bytes, now)
-        })
-        .map(|()| bytes.len());
+        let change = decompress::Change::Write { offset, bytes };
+        return converted(session, tx, created, inode, change, now).map(|()| bytes.len());
     }
     let mut file = take_file(tx, inode, bs)?;
     let result = if bytes.is_empty() {
@@ -99,9 +97,14 @@ pub fn truncate<D: WritableDevice + 'static>(
         if size == current {
             return Ok(());
         }
-        return converted(session, tx, created, inode, now, |session, tx, file| {
-            file.resize(session, tx, inode, size, now)
-        });
+        return converted(
+            session,
+            tx,
+            created,
+            inode,
+            decompress::Change::Resize(size),
+            now,
+        );
     }
     let mut file = take_file(tx, inode, bs)?;
     let changed = size != file.size;
@@ -114,20 +117,19 @@ pub fn truncate<D: WritableDevice + 'static>(
     result
 }
 
-/// Rewrites compressed file `inode` as an ordinary one and applies `change` to it, on a
-/// copy of `tx` that replaces it only if both succeed, so that a failure leaves the
-/// compressed original as it was.
+/// Rewrites compressed file `inode` as an ordinary one with `change` applied, on a copy
+/// of `tx` that replaces it only on success, so that a failure leaves the compressed
+/// original as it was.
 fn converted<D: WritableDevice + 'static>(
     session: &mut Session<D>,
     tx: &mut Txn,
     created: &mut [Created],
     inode: InodeId,
+    change: decompress::Change<'_>,
     now: u64,
-    change: impl FnOnce(&mut Session<D>, &mut Txn, &mut FileData) -> Result<(), Error>,
 ) -> Result<(), Error> {
     let mut edited = tx.clone();
-    let mut file = decompress::decompress(session, &mut edited, inode, now)?;
-    change(session, &mut edited, &mut file)?;
+    let file = decompress::decompress(session, &mut edited, inode, change, now)?;
     save_file(&mut edited, created, inode, file, true)?;
     *tx = edited;
     Ok(())
@@ -422,19 +424,6 @@ impl FileData {
         self.dirty = true;
     }
 
-    /// Stages decoded bytes of a file being rewritten from its compressed form.
-    pub(super) fn write_decoded<D: WritableDevice + 'static>(
-        &mut self,
-        session: &mut Session<D>,
-        tx: &mut Txn,
-        id: InodeId,
-        span: Range<u64>,
-        bytes: &[u8],
-        now: u64,
-    ) -> Result<(), Error> {
-        self.write(session, tx, id, span, bytes, now)
-    }
-
     fn metadata(&self, bs: u64) -> StagedData {
         let allocated = self.size.div_ceil(bs).saturating_mul(bs);
         let physical = self
@@ -450,7 +439,7 @@ impl FileData {
         }
     }
 
-    fn write<D: WritableDevice + 'static>(
+    pub(super) fn write<D: WritableDevice + 'static>(
         &mut self,
         session: &mut Session<D>,
         tx: &mut Txn,
@@ -511,7 +500,7 @@ impl FileData {
         self.replace_blocks(session, tx, id, &edits, size, bytes_written, now)
     }
 
-    fn resize<D: WritableDevice + 'static>(
+    pub(super) fn resize<D: WritableDevice + 'static>(
         &mut self,
         session: &mut Session<D>,
         tx: &mut Txn,

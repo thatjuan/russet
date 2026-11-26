@@ -32,15 +32,25 @@ pub fn compressed_size(tx: &Txn, id: InodeId) -> Result<Option<u64>, Error> {
     Ok(Some(ino.uncompressed_size.get()))
 }
 
-/// Replaces compressed file `id` in `tx` with an ordinary file of the same content and
-/// returns its staged data, ready for the change that asked for it. The content is
-/// decoded from the committed volume, which holds the compression records unchanged:
-/// they change only here. Fails, leaving `tx` to the caller to discard, on a type the
-/// reader does not decode, a clone, a shape the reader rejects, or a lack of space.
+/// The content change that rewrites a compressed file.
+#[derive(Clone, Copy)]
+pub(super) enum Change<'a> {
+    Write { offset: u64, bytes: &'a [u8] },
+    Resize(u64),
+}
+
+/// Replaces compressed file `id` in `tx` with an ordinary file holding its content with
+/// `change` applied, and returns its staged data. The content is decoded from the
+/// committed volume, which holds the compression records unchanged: they change only
+/// here. The change is applied to the decoded bytes as they are staged, so the result is
+/// written once; only a write or growth past the old end leaves a hole after them. Fails,
+/// leaving `tx` to the caller to discard, on a type the reader does not decode, a clone,
+/// a shape the reader rejects, or a lack of space.
 pub(super) fn decompress<D: WritableDevice + 'static>(
     session: &mut Session<D>,
     tx: &mut Txn,
     id: InodeId,
+    change: Change<'_>,
     now: u64,
 ) -> Result<FileData, Error> {
     let raw = names::inode_value(tx, id)?;
@@ -92,21 +102,75 @@ pub(super) fn decompress<D: WritableDevice + 'static>(
 
     let mut file = FileData::load(tx, id, tx.block_size())?;
     file.mark_decompressed();
+    let old = inode.size;
+    // What is staged from the decoded bytes, and the write that lies beyond them.
+    let (staged, beyond) = match change {
+        Change::Write { offset, bytes } => {
+            let end = offset
+                .checked_add(bytes.len() as u64)
+                .ok_or(Error::Overflow)?;
+            if offset <= old {
+                (old.max(end), None)
+            } else {
+                (old, Some((offset, end, bytes)))
+            }
+        }
+        Change::Resize(size) => (old.min(size), None),
+    };
     let mut buf = vec![0; CHUNK];
     let mut at = 0u64;
-    while at < inode.size {
-        let want = usize::try_from(inode.size.saturating_sub(at))
+    while at < staged {
+        let want = usize::try_from(staged.saturating_sub(at))
             .unwrap_or(CHUNK)
             .min(CHUNK);
         let chunk = buf.get_mut(..want).ok_or(Error::Overflow)?;
-        if volume.read(id, at, chunk)? != want {
+        let end = at.checked_add(want as u64).ok_or(Error::Overflow)?;
+        let decoded =
+            usize::try_from(old.min(end).saturating_sub(at)).map_err(|_| Error::Overflow)?;
+        let (from_file, past_end) = chunk.split_at_mut(decoded);
+        if volume.read(id, at, from_file)? != decoded {
             return Err(Error::Corrupt("compressed content ends before its size"));
         }
-        let end = at.checked_add(want as u64).ok_or(Error::Overflow)?;
-        file.write_decoded(session, tx, id, at..end, chunk, now)?;
+        past_end.fill(0);
+        if let Change::Write { offset, bytes } = change {
+            overlay(chunk, at, offset, bytes);
+        }
+        file.write(session, tx, id, at..end, chunk, now)?;
         at = end;
     }
+    if let Some((offset, end, bytes)) = beyond {
+        file.write(session, tx, id, offset..end, bytes, now)?;
+    }
+    if let Change::Resize(size) = change
+        && size > old
+    {
+        file.resize(session, tx, id, size, now)?;
+    }
     Ok(file)
+}
+
+/// Copies the part of `bytes`, written at file offset `offset`, that falls in `chunk`,
+/// which starts at file offset `at`.
+fn overlay(chunk: &mut [u8], at: u64, offset: u64, bytes: &[u8]) {
+    let end = at.saturating_add(chunk.len() as u64);
+    let from = offset.max(at);
+    let to = offset.saturating_add(bytes.len() as u64).min(end);
+    if from >= to {
+        return;
+    }
+    let (Ok(src), Ok(dst), Ok(len)) = (
+        usize::try_from(from.saturating_sub(offset)),
+        usize::try_from(from.saturating_sub(at)),
+        usize::try_from(to.saturating_sub(from)),
+    ) else {
+        return;
+    };
+    if let (Some(dst), Some(src)) = (
+        chunk.get_mut(dst..dst.saturating_add(len)),
+        bytes.get(src..src.saturating_add(len)),
+    ) {
+        dst.copy_from_slice(src);
+    }
 }
 
 fn committed_volume<D: WritableDevice + 'static>(session: &Session<D>) -> Result<Volume, Error> {

@@ -2,6 +2,10 @@
 
 `open a/inline and a/fork for writing and close them`, on the baseline of [harness/guest/census-op.sh](../../../harness/guest/census-op.sh), by `harness/census.sh`.
 
+## Against the rewrite in WRITE-DESIGN.md
+
+The baseline adds two files made with `aa extract -afsc lzvn -afsc-all`, as the `compressed` fixture's are: `a/inline`, 3 KiB of text whose compressed form fits in `com.apple.decmpfs` (type 7), and `a/fork`, 200 KiB compressed into a resource fork (type 8). The operation opens each for writing and closes it without writing, and macOS rewrites both as ordinary files, record for record as in [compressed-append-lzvn](compressed-append-lzvn.md) but for the appended byte, as the [refusal note](../../../research/notes/write/04-encryption-compression-refusals.md#what-macos-does-when-a-compressed-file-changes) found on macOS 27. russet keeps them compressed: Juan's step D decision 4 converts only on a nonempty write or a size-changing truncate ([WRITE-DESIGN.md](../../WRITE-DESIGN.md#step-d-decisions-taken-on-2026-11-25)), and russet's writable open changes nothing on disk. This page records the difference the decision chose.
+
 ## What macOS wrote
 
 macOS 26 changed the same records and fields, to the same values, as macOS 27.

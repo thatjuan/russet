@@ -1,6 +1,6 @@
 //! Rewriting the `compressed` fixture's files as ordinary ones on their first content
 //! change (#86), with every codec and both storage forms.
-#![allow(clippy::unwrap_used)]
+#![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
 #[path = "../../russet-core/tests/common/mod.rs"]
 mod common;

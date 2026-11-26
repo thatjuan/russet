@@ -32,4 +32,8 @@ For every operation, macOS 26 wrote the same records and fields as macOS 27, wit
 | [unlink-socket](unlink-socket.md) | `rm a/socket, a Unix-domain socket` | not in the note; `num_other_fsobjects` drops |
 | [unlink-chardev](unlink-chardev.md) | `rm a/chardev, a character device node 3, 2` | not in the note; the device field goes with the inode |
 | [unlink-blockdev](unlink-blockdev.md) | `rm a/blockdev, a block device node 1, 5` | not in the note; the device field goes with the inode |
+| [compressed-append-lzvn](compressed-append-lzvn.md) | `append 1 byte to a/inline and a/fork, LZVN-compressed` | not in the note; both rewritten as ordinary files |
+| [compressed-append-zlib](compressed-append-zlib.md) | `append 1 byte to a/inline and a/fork, zlib-compressed` | not in the note; both rewritten as ordinary files |
+| [compressed-open-lzvn](compressed-open-lzvn.md) | `open a/inline and a/fork for writing and close them` | macOS rewrites both; russet keeps them compressed |
+| [compressed-truncate-same-lzvn](compressed-truncate-same-lzvn.md) | `truncate a/inline and a/fork to their sizes` | macOS rewrites both; russet keeps them compressed |
 | [write-cloned](write-cloned.md) | `1 byte at offset 0 of a/clone, a clone of a/file` | no physical extent is re-counted; the new extent's owner is the inode |
