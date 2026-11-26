@@ -6,6 +6,7 @@ use russet_core::check::Created;
 use russet_core::ondisk::catalog::{ROOT_DIR_INO_NUM, TYPE_INODE};
 use russet_core::{InodeId, VolumeKey};
 use russet_model::content::data;
+use russet_model::ops::NodeKind;
 use russet_model::{Op, Step};
 use russet_write::commit::{self, Session};
 use russet_write::eligibility::{self, Refusal};
@@ -260,6 +261,35 @@ impl<D: WritableDevice + 'static> Writer<D> {
             Op::Mkdir { path, mode } => {
                 let (dir, name) = new_entry(tx, path)?;
                 ops::mkdir(tx, staged, dir, name, *mode, NOW)?;
+            }
+            Op::Mknod {
+                path,
+                kind,
+                mode,
+                major,
+                minor,
+            } => {
+                // The mount refuses a device number macOS's dev_t cannot hold.
+                if *major > 0xff || *minor > 0x00ff_ffff {
+                    return Err(libc::EINVAL.into());
+                }
+                let kind = match kind {
+                    NodeKind::Fifo => FileKind::Fifo,
+                    NodeKind::Socket => FileKind::Socket,
+                    NodeKind::Chardev => FileKind::CharDev,
+                    NodeKind::Blockdev => FileKind::BlockDev,
+                };
+                let (dir, name) = new_entry(tx, path)?;
+                ops::mknod(
+                    tx,
+                    staged,
+                    dir,
+                    name,
+                    kind,
+                    *mode,
+                    (major << 24) | minor,
+                    NOW,
+                )?;
             }
             Op::Symlink { path, target } => {
                 // The kernel copies the target in before it looks up the new path.

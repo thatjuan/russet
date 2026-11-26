@@ -61,6 +61,9 @@ pub struct ManifestEntry {
     pub other_case: Option<Lookup>,
     #[serde(default)]
     pub other_form: Option<Lookup>,
+    /// A device node's major and minor numbers; absent for anything else.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rdev: Option<[u32; 2]>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -207,6 +210,9 @@ impl Model {
             Kind::Dir(_) => ("dir", None, None, None),
             Kind::Symlink(t) => ("symlink", Some(t.len() as u64), None, Some(t.clone())),
             Kind::Fifo => ("fifo", None, None, None),
+            Kind::Socket => ("socket", None, None, None),
+            Kind::CharDev(..) => ("chardev", None, None, None),
+            Kind::BlockDev(..) => ("blockdev", None, None, None),
         };
         let (dir, name) = match path.rsplit_once('/') {
             Some((parent, name)) => (self.resolve(parent).unwrap_or(ROOT), name.to_owned()),
@@ -237,6 +243,10 @@ impl Model {
             sha256,
             symlink_target: target,
             decmpfs_type: node.decmpfs_type,
+            rdev: match node.kind {
+                Kind::CharDev(major, minor) | Kind::BlockDev(major, minor) => Some([major, minor]),
+                _ => None,
+            },
             xattrs: node
                 .xattrs
                 .iter()
@@ -265,6 +275,17 @@ fn node_from(entry: &ManifestEntry) -> Result<Node, ManifestError> {
         "dir" => Kind::Dir(BTreeMap::new()),
         "symlink" => Kind::Symlink(entry.symlink_target.clone().unwrap_or_default()),
         "fifo" => Kind::Fifo,
+        "socket" => Kind::Socket,
+        "chardev" | "blockdev" => {
+            let [major, minor] = entry
+                .rdev
+                .ok_or_else(|| ManifestError::UnknownType(entry.path.clone()))?;
+            if entry.kind == "chardev" {
+                Kind::CharDev(major, minor)
+            } else {
+                Kind::BlockDev(major, minor)
+            }
+        }
         _ => return Err(ManifestError::UnknownType(entry.path.clone())),
     };
     Ok(Node {

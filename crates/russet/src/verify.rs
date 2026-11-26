@@ -174,6 +174,15 @@ fn compare(
         }
     };
     check_present("flags", inode.bsd_flags.into());
+    // A device's major and minor numbers, which manifests record for device nodes.
+    check_present(
+        "rdev",
+        inode
+            .rdev
+            .map(russet_core::catalog::device_numbers)
+            .map(|(major, minor)| Value::from(vec![major, minor]))
+            .unwrap_or(Value::Null),
+    );
     for field in ["other_case", "other_form"] {
         check_present(field, lookup(volume, have.parent, &want[field]));
     }

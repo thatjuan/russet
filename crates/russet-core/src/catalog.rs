@@ -14,6 +14,12 @@ use crate::{Result, corrupt};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct InodeId(pub u64);
 
+/// The major and minor numbers of a device number as APFS stores it, macOS's `dev_t`:
+/// an 8-bit major above a 24-bit minor.
+pub fn device_numbers(rdev: u32) -> (u32, u32) {
+    (rdev >> 24, rdev & 0x00ff_ffff)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FileKind {
     File,
@@ -65,7 +71,8 @@ pub struct Inode {
     pub ctime_ns: i64,
     pub crtime_ns: i64,
     pub bsd_flags: u32,
-    /// The device number of a character or block device.
+    /// The device number of a character or block device, as APFS stores it: macOS's
+    /// `dev_t`, see [`device_numbers`].
     pub rdev: Option<u32>,
     /// The bytes of the data stream that are holes, on a sparse file.
     pub sparse_bytes: u64,

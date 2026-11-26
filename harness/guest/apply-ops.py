@@ -16,6 +16,7 @@ import ctypes
 import errno
 import json
 import os
+import socket
 import stat
 import sys
 
@@ -61,6 +62,23 @@ def apply(root, op):
         os.mkdir(p("path"), op["mode"])
     elif kind == "symlink":
         os.symlink(op["target"], p("path"))
+    elif kind == "mknod":
+        node, mode = op["kind"], op["mode"]
+        if node == "socket":
+            # A bound socket takes its mode from the umask; set it as asked. It binds by
+            # its name from its directory, since a socket's path is limited to 104 bytes.
+            sock, here = socket.socket(socket.AF_UNIX), os.getcwd()
+            try:
+                os.chdir(os.path.dirname(p("path")) or root)
+                sock.bind(os.path.basename(p("path")))
+            finally:
+                sock.close()
+                os.chdir(here)
+            os.chmod(p("path"), mode, follow_symlinks=False)
+        else:
+            types = {"fifo": stat.S_IFIFO, "chardev": stat.S_IFCHR, "blockdev": stat.S_IFBLK}
+            os.mknod(p("path"), types[node] | mode,
+                     os.makedev(op.get("major", 0), op.get("minor", 0)))
     elif kind in ("write", "truncate"):
         fd = os.open(p("path"), os.O_WRONLY | os.O_NOFOLLOW)
         try:
