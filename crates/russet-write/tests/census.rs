@@ -1,7 +1,8 @@
-//! Applies russet's own create, mkdir and symlink, its unlink of each special file and
-//! its append to and truncate to zero of compressed files,
-//! to the baselines `harness/census.sh` leaves, so that `harness/census-russet.sh` can compare russet's census of each with
-//! macOS's. Ignored unless `RUSSET_CENSUS` names the census results
+//! Applies russet's own create, mkdir and symlink, its unlink of each special file, its
+//! append to and truncate to zero of compressed files, and step D's renames, links,
+//! attribute, mode and time changes to the baselines
+//! `harness/census.sh` leaves, so that `harness/census-russet.sh` can compare russet's
+//! census of each with macOS's. Ignored unless `RUSSET_CENSUS` names the census results
 //! (`target/harness/census`).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
@@ -11,17 +12,23 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use russet_core::{Container, FileDevice, Volume};
 use russet_write::commit::{Session, rollback_path};
-use russet_write::ops;
+use russet_write::ops::{self, AttrChange, XattrChange};
 
-/// Writes `<vm>/<op>/russet.img`: `before.img` with the op as russet performs it, in
-/// directory `a` as `harness/guest/census-op.sh` does.
+/// Writes `<vm>/<op>/russet.img`: `before.img` with the op as russet performs it, as
+/// `harness/guest/census-op.sh` does.
 fn apply(dir: &Path, op: &str) {
     let image = dir.join("russet.img");
     std::fs::copy(dir.join("before.img"), &image).unwrap();
     let container = Arc::new(Container::open(Arc::new(FileDevice::open(&image).unwrap())).unwrap());
     let info = container.volumes().unwrap().remove(0);
     let volume = Volume::open(container, &info, None, None).unwrap();
-    let a = volume.lookup(volume.root(), b"a").unwrap().unwrap().id;
+    let find = |path: &str| {
+        path.split('/').fold(volume.root(), |dir, name| {
+            volume.lookup(dir, name.as_bytes()).unwrap().unwrap().id
+        })
+    };
+    let (a, b) = (find("a"), find("b"));
+    let file = find("a/file");
     // The compressed ops' files and their sizes.
     let compressed: Vec<_> = [&b"inline"[..], b"fork"]
         .into_iter()
@@ -38,26 +45,76 @@ fn apply(dir: &Path, op: &str) {
         .unwrap()
         .as_nanos() as u64;
     let mut staged = Vec::new();
-    match op {
-        "create" => ops::create(&mut tx, &mut staged, a, b"new", 0o644, now).map(drop),
-        "mkdir" => ops::mkdir(&mut tx, &mut staged, a, b"newdir", 0o755, now).map(drop),
-        "symlink" => ops::symlink(&mut tx, &mut staged, a, b"newlink", b"file", now).map(drop),
-        "compressed-append-lzvn" | "compressed-append-zlib" => {
-            compressed.iter().try_for_each(|&(id, size)| {
-                ops::write(&mut session, &mut tx, &mut staged, id, size, b"!", now).map(drop)
-            })
-        }
-        "compressed-truncate-zero-lzvn" | "compressed-truncate-zero-zlib" => compressed
-            .iter()
-            .try_for_each(|&(id, _)| ops::truncate(&mut session, &mut tx, &mut staged, id, 0, now)),
-        op => match op.strip_prefix("unlink-") {
-            Some(name) => {
-                ops::unlink(&session, &mut tx, &mut staged, a, name.as_bytes(), now).map(drop)
+    let rename = |session: &Session<_>, tx: &mut _, staged: &mut _, from, to| {
+        ops::rename(session, tx, staged, from, to, false, now).map(drop)
+    };
+    let set = |session: &mut Session<_>, tx: &mut _, name: &[u8], value: &[u8]| {
+        let change = XattrChange::Set(value);
+        ops::change_xattr(session, tx, &mut Vec::new(), file, name, change, now)
+    };
+    // Each value as random as macOS's, so that nothing about it compresses.
+    let large = |len| russet_model::content::data(now, len);
+    let times = |mtime| AttrChange {
+        atime: Some(mtime),
+        mtime: Some(mtime),
+        ..AttrChange::default()
+    };
+    let result = {
+        let tx = &mut tx;
+        match op {
+            "create" => ops::create(tx, &mut staged, a, b"new", 0o644, now).map(drop),
+            "mkdir" => ops::mkdir(tx, &mut staged, a, b"newdir", 0o755, now).map(drop),
+            "symlink" => ops::symlink(tx, &mut staged, a, b"newlink", b"file", now).map(drop),
+            "compressed-append-lzvn" | "compressed-append-zlib" => {
+                compressed.iter().try_for_each(|&(id, size)| {
+                    ops::write(&mut session, tx, &mut staged, id, size, b"!", now).map(drop)
+                })
             }
-            None => panic!("no such op {op}"),
-        },
-    }
-    .unwrap();
+            "compressed-truncate-zero-lzvn" | "compressed-truncate-zero-zlib" => compressed
+                .iter()
+                .try_for_each(|&(id, _)| ops::truncate(&mut session, tx, &mut staged, id, 0, now)),
+            "link" => ops::link(&session, tx, &mut staged, file, b, b"hardlink", now).map(drop),
+            "relink" => ops::link(&session, tx, &mut staged, file, b, b"again", now).map(drop),
+            "rename-within" => rename(&session, tx, &mut staged, (a, b"file"), (a, b"renamed")),
+            "rename-across" => rename(&session, tx, &mut staged, (a, b"file"), (b, b"file")),
+            "rename-over" => rename(&session, tx, &mut staged, (a, b"file"), (a, b"empty")),
+            "rename-link-primary" => rename(&session, tx, &mut staged, (a, b"file"), (a, b"moved")),
+            "rename-link-other" => rename(&session, tx, &mut staged, (b, b"twin"), (b, b"moved")),
+            "rename-over-linked" => rename(&session, tx, &mut staged, (a, b"empty"), (b, b"twin")),
+            "unlink-linked" => ops::unlink(&session, tx, &mut staged, a, b"file", now).map(drop),
+            "setxattr-small" => set(&mut session, tx, b"user.small", b"s"),
+            "setxattr-large" => set(&mut session, tx, b"user.large", &large(8192)),
+            "setxattr-replace-large" => set(&mut session, tx, b"user.large", &large(12288)),
+            "setxattr-embedded-large" => set(&mut session, tx, b"user.x", &large(8192)),
+            "removexattr" | "removexattr-large" => {
+                let name: &[u8] = if op == "removexattr" {
+                    b"user.x"
+                } else {
+                    b"user.large"
+                };
+                let change = XattrChange::Remove;
+                ops::change_xattr(&mut session, tx, &mut Vec::new(), file, name, change, now)
+            }
+            "chmod" => {
+                let change = AttrChange {
+                    mode: Some(0o600),
+                    ..AttrChange::default()
+                };
+                ops::setattr(tx, &mut staged, file, change, now).map(drop)
+            }
+            // touch -t 200001020304.05, in UTC.
+            "utimens" => {
+                ops::setattr(tx, &mut staged, file, times(946_782_245_000_000_000), now).map(drop)
+            }
+            op => match op.strip_prefix("unlink-") {
+                Some(name) => {
+                    ops::unlink(&session, tx, &mut staged, a, name.as_bytes(), now).map(drop)
+                }
+                None => panic!("no such op {op}"),
+            },
+        }
+    };
+    result.unwrap();
     let prepared = session.prepare(tx, now).unwrap();
     session.commit(prepared, &staged, &[]).unwrap();
     session.close_clean().unwrap();
@@ -66,7 +123,7 @@ fn apply(dir: &Path, op: &str) {
 }
 
 /// The census operations russet performs, as `harness/guest/census-op.sh` names them.
-const OPS: [&str; 11] = [
+const OPS: [&str; 28] = [
     "create",
     "mkdir",
     "symlink",
@@ -78,6 +135,23 @@ const OPS: [&str; 11] = [
     "compressed-append-zlib",
     "compressed-truncate-zero-lzvn",
     "compressed-truncate-zero-zlib",
+    "link",
+    "relink",
+    "rename-within",
+    "rename-across",
+    "rename-over",
+    "rename-link-primary",
+    "rename-link-other",
+    "rename-over-linked",
+    "unlink-linked",
+    "setxattr-small",
+    "setxattr-large",
+    "setxattr-replace-large",
+    "setxattr-embedded-large",
+    "removexattr",
+    "removexattr-large",
+    "chmod",
+    "utimens",
 ];
 
 #[test]

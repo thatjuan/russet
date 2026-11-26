@@ -12,8 +12,9 @@
 # negative entry, also under another case; data written through and read back before
 # and after the commit; rewrites, truncation, rename, removal and embedded attributes;
 # open descriptors across unlink and replacement, including across group commits and
-# after remount; removal of a pre-existing file, symlink and directory; refusals of
-# other changes to what existed before the mount;
+# after remount; removal of a pre-existing file, symlink and directory; step D's mode,
+# time, link, rename and attribute changes of what existed before the mount, large
+# attributes included, across a remount; the refusal of mknod;
 # a copy of a tree of empty files with cp -r; `russet unmount`
 # waiting for the server; a file whose fsync returned surviving SIGKILL of the server
 # and its keeper; SIGTERM committing and leaving block 0 current; and two writers with
@@ -145,13 +146,29 @@ mkdir -p "$mnt/new/a/b/c"
 chmod 600 "$mnt/new/file"
 touch -d 2001-02-03T04:05:06Z "$mnt/new/file"
 [[ $(stat -c '%a %Y' "$mnt/new/file") == "600 981173106" ]] || fail "chmod and touch -d gave $(stat -c '%a %Y' "$mnt/new/file")"
-echo "== unsupported metadata changes of pre-existing files are refused"
-for op in "os.chmod(p, 0o600)" "os.utime(p)" \
-    "os.rename(p, p + '.x')" "os.link(p, p + '.l')" \
-    "os.setxattr(p, 'user.x', b'1')" "os.removexattr(p, 'user.x')"; do
-    got=$(errno_of "$op" "$mnt/files/size-1")
-    [[ $got == EPERM ]] || fail "$op on a pre-existing file gave $got"
-done
+echo "== mode, times, links, renames and attributes of pre-existing files"
+python3 - "$mnt" <<'PY'
+import os, sys
+from pathlib import Path
+
+root = Path(sys.argv[1])
+file = root / "files/size-1"
+os.chmod(file, 0o600)
+os.utime(file, ns=(1_000_000_000, 981_173_106_000_000_000))
+st = file.stat()
+assert (st.st_mode & 0o7777, st.st_mtime_ns) == (0o600, 981_173_106_000_000_000), st
+os.link(file, root / "files/size-1.l")
+assert file.stat().st_nlink == 2 and (root / "files/size-1.l").stat().st_ino == st.st_ino
+os.rename(root / "files/size-1.l", root / "new/linked")
+assert (root / "new/linked").read_bytes() == file.read_bytes()
+large = os.urandom(10000)
+os.setxattr(file, "user.small", b"1")
+os.setxattr(file, "user.large", large)
+assert os.getxattr(file, "user.large") == large and os.getxattr(file, "user.small") == b"1"
+os.removexattr(file, "user.small")
+os.rename(root / "files/size-0", root / "new/size-0")
+os.rename(root / "new/size-0", root / "files/size-0")
+PY
 got=$(errno_of "os.mknod(p)" "$mnt/new/fifo")
 [[ $got == EPERM ]] || fail "mknod gave $got"
 long=$(printf 'n%.0s' {1..256})
@@ -194,12 +211,10 @@ os.rename(source, target)
 assert target.stat().st_ino == before and target.read_bytes() == b"hello\n"
 assert not source.exists() and os.listxattr(target) == ["user.keep"]
 assert os.getxattr(target, "user.keep") == b"new value"
-try:
-    os.rename(target, root / "files/size-1")
-except OSError as e:
-    assert e.errno == errno.EPERM, e
-else:
-    raise AssertionError("renamed over a pre-existing file")
+# A pre-existing name is replaced, and its file goes.
+os.rename(root / "files/size-0", root / "files/size-4097")
+assert not (root / "files/size-0").exists()
+assert (root / "files/size-4097").stat().st_size == 0
 assert target.exists()
 with target.open("rb") as f:
     os.fsync(f.fileno())
@@ -230,10 +245,24 @@ mount_rw
 [[ $(stat -c '%a %Y' "$mnt/new/file") == "600 981173106" ]] || fail "the attributes did not survive"
 cmp -s "$work/data" "$mnt/new/data" || fail "the data did not survive a remount"
 cmp -s "$work/hello" "$mnt/new/saved" || fail "the renamed file did not survive"
-for op in "os.rename(p, p + '.x')" "os.removexattr(p, 'user.keep')"; do
-    got=$(errno_of "$op" "$mnt/new/saved")
-    [[ $got == EPERM ]] || fail "$op on a file from a previous mount gave $got"
-done
+python3 - "$mnt" <<'PY' || fail "the step D changes did not survive a remount"
+import os, sys
+from pathlib import Path
+
+root = Path(sys.argv[1])
+file = root / "files/size-1"
+assert file.stat().st_nlink == 2 and (root / "new/linked").stat().st_ino == file.stat().st_ino
+names = os.listxattr(file)
+assert "user.large" in names and "user.small" not in names, names
+assert len(os.getxattr(file, "user.large")) == 10000
+os.removexattr(file, "user.large")
+os.unlink(root / "new/linked")
+assert file.stat().st_nlink == 1
+saved = root / "new/saved"
+os.rename(saved, root / "new/saved.x")
+os.rename(root / "new/saved.x", saved)
+os.removexattr(saved, "user.keep")
+PY
 echo "== overwrite, truncate and append to a file from a previous mount"
 python3 - "$mnt/new/data" <<'PY'
 import os, sys

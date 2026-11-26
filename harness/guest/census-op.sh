@@ -12,11 +12,13 @@
 #   a/dir/              empty
 #   b/                  empty
 #
-# Every <op> acts on that baseline; `ops` lists them. Some add to it first: unlink-linked
-# gives a/file a second link, b/twin; write-cloned makes a/clone, a clone of a/file; the
-# clone transitions make a/clone and, for the last-sharer cases, remove one name; each
-# unlink of a special file makes that file, a/fifo, a/socket, a/chardev or a/blockdev; each
-# compressed-* op makes a/inline and a/fork, compressed with the op's codec.
+# Every <op> acts on that baseline; `ops` lists them. Some add to it first: unlink-linked,
+# the rename-link cases and rename-over-linked give a/file a second link, b/twin, which
+# relink removes again; the large-attribute replacement and removal give a/file an 8 KiB
+# user.large; write-cloned makes a/clone, a clone of a/file; the clone transitions make
+# a/clone and, for the last-sharer cases, remove one name; each unlink of a special file
+# makes that file, a/fifo, a/socket, a/chardev or a/blockdev; each compressed-* op makes
+# a/inline and a/fork, compressed with the op's codec.
 # Commands run through sudo, since the volume's root belongs to root.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
@@ -60,6 +62,13 @@ ops() {
 		compressed-truncate-same-lzvn  truncate a/inline and a/fork to their sizes
 		compressed-truncate-zero-lzvn  truncate a/inline and a/fork to 0, LZVN
 		compressed-truncate-zero-zlib  truncate a/inline and a/fork to 0, zlib
+		rename-link-primary mv a/file a/moved, a/file having a second link, b/twin
+		rename-link-other   mv b/twin b/moved, the second link of a/file
+		rename-over-linked  mv a/empty b/twin, replacing the second link of a/file
+		relink         ln a/file b/again, after b/twin was linked and removed
+		setxattr-replace-large replace an 8 KiB user.large on a/file with 12 KiB
+		setxattr-embedded-large replace the embedded user.x on a/file with 8 KiB
+		removexattr-large remove an 8 KiB user.large from a/file
 	OPS
 }
 
@@ -119,6 +128,13 @@ perform() {
 			        os.truncate(path, 0)
 		PY
 		;;
+	rename-link-primary) sudo mv "$m/a/file" "$m/a/moved" ;;
+	rename-link-other) sudo mv "$m/b/twin" "$m/b/moved" ;;
+	rename-over-linked) sudo mv -f "$m/a/empty" "$m/b/twin" ;;
+	relink) sudo ln "$m/a/file" "$m/b/again" ;;
+	setxattr-replace-large) sudo xattr -wx user.large "$(bytes 12288 | xxd -p | tr -d '\n')" "$m/a/file" ;;
+	setxattr-embedded-large) sudo xattr -wx user.x "$(bytes 8192 | xxd -p | tr -d '\n')" "$m/a/file" ;;
+	removexattr-large) sudo xattr -d user.large "$m/a/file" ;;
 	esac
 }
 
@@ -155,7 +171,10 @@ baseline() {
 		ln -s file a/link
 		xattr -w user.x v a/file' _ "$m"
 	case $op in
-	unlink-linked) sudo ln "$m/a/file" "$m/b/twin" ;;
+	unlink-linked | rename-link-primary | rename-link-other | rename-over-linked) sudo ln "$m/a/file" "$m/b/twin" ;;
+	relink) sudo ln "$m/a/file" "$m/b/twin" && sudo rm "$m/b/twin" ;;
+	setxattr-replace-large | removexattr-large)
+		sudo xattr -wx user.large "$(bytes 8192 | xxd -p | tr -d '\n')" "$m/a/file" ;;
 	write-cloned) sudo cp -c "$m/a/file" "$m/a/clone" ;;
 	unlink-fifo) sudo mkfifo "$m/a/fifo" ;;
 	unlink-socket)

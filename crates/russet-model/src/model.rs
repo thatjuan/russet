@@ -26,7 +26,8 @@ pub enum Step {
     C,
     /// Adds data updates on existing files, including clones (#84).
     Overwrite,
-    /// Adds rename over any name and hard links.
+    /// Adds rename of anything over any name, hard links to regular files, and mode,
+    /// time and attribute changes on everything, large attributes in streams (#85).
     D,
 }
 
@@ -331,10 +332,16 @@ impl Model {
         self.nodes.get_mut(&id).ok_or(Errno::ENOENT)
     }
 
-    /// Whether the session may change the object: in step D anything, before it only
-    /// what the session created.
+    /// Whether the session may change the object: in step D anything but a dataless
+    /// one, before it only what the session created.
     fn may_modify(&self, id: NodeId) -> bool {
-        self.step >= Step::D || self.nodes.get(&id).is_some_and(|n| n.created)
+        self.nodes.get(&id).is_some_and(|node| {
+            if self.step >= Step::D {
+                node.flags & SF_DATALESS == 0
+            } else {
+                node.created
+            }
+        })
     }
 
     /// Whether the session may delete the object: from step C anything but a dataless
@@ -343,10 +350,7 @@ impl Model {
     /// writer and the on-disk fixture tests.
     fn may_remove(&self, id: NodeId) -> bool {
         self.nodes.get(&id).is_some_and(|node| {
-            if self.step >= Step::D {
-                return true;
-            }
-            node.flags & 0x4000_0000 == 0 && (self.step >= Step::C || node.created)
+            node.flags & SF_DATALESS == 0 && (self.step >= Step::C || node.created)
         })
     }
 
@@ -397,8 +401,13 @@ impl Model {
                 len,
                 seed,
             } => {
+                // Linux copies the value in, and refuses one over its limit, before the
+                // lookup; the embedded limit of steps A to C is the filesystem's own.
+                if *len > XATTR_SIZE_MAX {
+                    return Err(Errno::E2BIG);
+                }
                 let id = self.xattr_target(path)?;
-                if *len > XATTR_SIZE_MAX || (self.step < Step::D && *len > EMBEDDED_XATTR_MAX) {
+                if self.step < Step::D && *len > EMBEDDED_XATTR_MAX {
                     return Err(Errno::E2BIG);
                 }
                 let value = Xattr {
@@ -438,6 +447,11 @@ impl Model {
                 let node = self.node_mut(id)?;
                 node.times.atime_ns = Some(*atime_ns);
                 node.times.mtime_ns = Some(*mtime_ns);
+                // macOS moves the creation time back to a modification time set
+                // before it (docs/format/census/utimens.md); unknown stays unknown.
+                if node.times.btime_ns.is_some_and(|b| *mtime_ns < b) {
+                    node.times.btime_ns = Some(*mtime_ns);
+                }
                 node.changed();
                 Ok(())
             }
@@ -476,7 +490,11 @@ impl Model {
                 if self.lookup(dir, name).is_some() {
                     return Err(Errno::EEXIST);
                 }
-                if self.node_mut(id)?.is_dir() || self.step < Step::D {
+                // The writer links regular files only, as the link census shows them.
+                if self.step < Step::D
+                    || !matches!(self.node_mut(id)?.kind, Kind::File(_))
+                    || !self.may_modify(id)
+                {
                     return Err(Errno::EPERM);
                 }
                 let node = self.node_mut(id)?;
@@ -592,7 +610,7 @@ impl Model {
         if self.step < Step::Overwrite && !compressed_to_zero {
             self.modifiable(id)?;
         }
-        let check_flags = self.step == Step::Overwrite;
+        let check_flags = self.step >= Step::Overwrite;
         let node = self.node_mut(id)?;
         if check_flags && node.flags & SF_DATALESS != 0 {
             return Err(Errno::EPERM);
@@ -665,7 +683,12 @@ impl Model {
         }
         self.modifiable(src)?;
         if let Some(dst) = dst {
-            if !(self.step >= Step::D || self.nodes.get(&dst).is_some_and(|n| n.created)) {
+            let replaceable = if self.step >= Step::D {
+                self.may_remove(dst)
+            } else {
+                self.nodes.get(&dst).is_some_and(|n| n.created)
+            };
+            if !replaceable {
                 return Err(Errno::EPERM);
             }
             if let Kind::Dir(entries) = &self.node_mut(dst)?.kind

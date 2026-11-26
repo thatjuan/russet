@@ -307,10 +307,6 @@ impl<D: WritableDevice + 'static> Session<D> {
         self.disk.refused()
     }
 
-    pub(crate) fn was_created(&self, inode: russet_core::InodeId) -> bool {
-        self.created.contains(inode)
-    }
-
     /// Creates the rollback file now rather than at the first write, for a caller that
     /// cannot create files later, such as a mount that confines itself once mounted.
     /// It saves the fixed areas and writes nothing to the image.
@@ -543,7 +539,7 @@ impl<D: WritableDevice + 'static> Session<D> {
                 eligible: &eligible,
             });
         let keys = self.keys();
-        let report = check::delta_for_session_with_file_updates(
+        let report = check::delta_for_session_with_changes(
             &candidate,
             &self.current,
             &Expectation {
@@ -555,6 +551,7 @@ impl<D: WritableDevice + 'static> Session<D> {
             self.created.ids(),
             &prepared.deleted,
             &prepared.file_updates,
+            &prepared.changes,
             release,
         );
         if !report.is_clean() {

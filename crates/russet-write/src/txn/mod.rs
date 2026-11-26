@@ -125,6 +125,7 @@ pub struct Prepared {
     /// Data and metadata going onto the main free queue under `xid`.
     pub retired_extents: Vec<Extent>,
     pub(crate) deleted: BTreeSet<u64>,
+    pub(crate) changes: russet_core::check::MetadataChanges,
     /// The candidate's container superblock. Its checkpoint indices and object
     /// count still need placement, and its checksum is zero until then.
     pub container_superblock: AlignedBuf,
@@ -148,6 +149,8 @@ pub struct Txn {
     data_extents: Vec<Extent>,
     data_retired: Vec<Extent>,
     pub(crate) deleted: BTreeSet<u64>,
+    /// Renames, links and attribute changes of objects from before the mount.
+    pub(crate) changes: russet_core::check::MetadataChanges,
     pub(crate) files: BTreeMap<InodeId, crate::ops::file::FileData>,
     pub(crate) streamed: Vec<Range<u64>>,
     block_size: u64,
@@ -316,6 +319,7 @@ impl Txn {
             data_extents: Vec::new(),
             data_retired: Vec::new(),
             deleted: BTreeSet::new(),
+            changes: russet_core::check::MetadataChanges::default(),
             files: BTreeMap::new(),
             streamed: Vec::new(),
             block_size: u64::from(committed.block_size()),
@@ -555,6 +559,7 @@ impl Txn {
             file_updates,
             retired_extents: plan.retired,
             deleted: self.deleted,
+            changes: self.changes,
             container_superblock,
         })
     }

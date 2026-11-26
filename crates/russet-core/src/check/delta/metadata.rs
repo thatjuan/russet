@@ -16,7 +16,9 @@ use crate::ondisk::{ApfsSuperblock, ObjHeader, parse};
 use crate::{Container, Result, Volume, VolumeKey, corrupt, omap};
 
 use super::allocation::Allocation;
-use super::{Findings, Invariant, Runs, SessionExpectation, count, merge, operations};
+use super::{
+    Findings, Invariant, Runs, SessionExpectation, attributes_read_back, count, merge, operations,
+};
 use crate::check::trees::{DeltaWalk, Storage, Tree};
 use crate::check::{intersect, omap_object};
 
@@ -265,6 +267,7 @@ pub(super) fn check(
     }
     check.reconcile();
     operations(&volume, session.operations, check.findings);
+    attributes_read_back(&volume, session.changes, check.findings);
     Ok(())
 }
 

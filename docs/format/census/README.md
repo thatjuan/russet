@@ -1,6 +1,6 @@
 # Census of macOS's writes
 
-What macOS 27.2.1 (26B131) and 26.6.2 (25G83) write for each operation, record by record and field by field. This is the reference russet's writer is compared with (`russet census --compare`). Made on 2026-11-24, and for the unlinks of special files on 2026-11-25, with `harness/census.sh` and written by `harness/census-pages.py`.
+What macOS 27.2.1 (26B131) and 26.6.2 (25G83) write for each operation, record by record and field by field. This is the reference russet's writer is compared with (`russet census --compare`). Made on 2026-11-24, for the unlinks of special files on 2026-11-25, and for the linked renames, re-linking and streamed attribute changes on 2026-11-26, with `harness/census.sh` and written by `harness/census-pages.py`.
 
 Each operation starts from the same baseline in a fresh 40 MiB container formatted by `newfs_apfs`: `a/file` ("hello\n", attribute `user.x`), `a/empty`, `a/link`, `a/dir/`, `b/`, and `.fseventsd/no_log`, which keeps macOS from logging events on the volume. The image is copied after the baseline is unmounted and again after the operation. `fsck_apfs -n` passed every copy, and `russet census` lists what differs between the two. [noop](noop.md) mounts and unmounts with no operation, and the other pages set apart what it also shows. Each page opens with how it compares with section 2 of the [write-path note](../../../research/notes/write/03-filesystem-layer.md#2-records-per-operation).
 
@@ -38,4 +38,11 @@ For every operation, macOS 26 wrote the same records and fields as macOS 27, wit
 | [compressed-truncate-same-lzvn](compressed-truncate-same-lzvn.md) | `truncate a/inline and a/fork to their sizes` | macOS rewrites both; russet keeps them compressed |
 | [compressed-truncate-zero-lzvn](compressed-truncate-zero-lzvn.md) | `truncate a/inline and a/fork to 0, LZVN` | the inode keeps an empty data stream and a stream-id record |
 | [compressed-truncate-zero-zlib](compressed-truncate-zero-zlib.md) | `truncate a/inline and a/fork to 0, zlib` | the inode keeps an empty data stream and a stream-id record |
+| [rename-link-primary](rename-link-primary.md) | `mv a/file a/moved, a/file having a second link, b/twin` | not in the note; the sibling link follows the entry |
+| [rename-link-other](rename-link-other.md) | `mv b/twin b/moved, the second link of a/file` | not in the note; the inode's name stays with the primary entry |
+| [rename-over-linked](rename-over-linked.md) | `mv a/empty b/twin, replacing the second link of a/file` | not in the note; the target loses one link |
+| [relink](relink.md) | `ln a/file b/again, after b/twin was linked and removed` | not in the note; one fresh sibling id |
+| [setxattr-replace-large](setxattr-replace-large.md) | `replace an 8 KiB user.large on a/file with 12 KiB` | not in the note; a fresh stream replaces the old |
+| [setxattr-embedded-large](setxattr-embedded-large.md) | `replace the embedded user.x on a/file with 8 KiB` | not in the note; the record becomes a stream |
+| [removexattr-large](removexattr-large.md) | `remove an 8 KiB user.large from a/file` | not in the note; the stream's blocks are freed |
 | [write-cloned](write-cloned.md) | `1 byte at offset 0 of a/clone, a clone of a/file` | no physical extent is re-counted; the new extent's owner is the inode |

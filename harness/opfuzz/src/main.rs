@@ -42,6 +42,10 @@ enum Command {
         /// Generate overwrites and truncates of existing files and both clone layouts.
         #[arg(long, conflicts_with_all = ["delete", "damaged"])]
         overwrite: bool,
+        /// Generate step D's renames, links, mode, time and attribute changes of existing
+        /// objects, beside data changes (#85).
+        #[arg(long, conflicts_with_all = ["delete", "damaged", "overwrite"])]
+        metadata: bool,
         #[arg(long)]
         plant: bool,
         #[arg(long, default_value_t = default_threads())]
@@ -53,8 +57,16 @@ enum Command {
     Replay { case: PathBuf },
     /// Apply ops.jsonl, one `russet_model::Op` per line, to an image file as
     /// `russet mount --read-write` would, printing each operation's result; for
-    /// replaying a round trip's Linux side (`roundtrip ops`).
-    Apply { image: PathBuf, ops: PathBuf },
+    /// replaying a round trip's Linux side (`roundtrip ops`). `--step D` adds step D's
+    /// changes of pre-existing objects; `--passphrase-file` unlocks an encrypted volume.
+    Apply {
+        image: PathBuf,
+        ops: PathBuf,
+        #[arg(long, default_value = "C")]
+        step: String,
+        #[arg(long)]
+        passphrase_file: Option<PathBuf>,
+    },
     /// Judge every crash state of every one- and two-operation workload (#71).
     Crash {
         #[arg(long, default_value = "gpt")]
@@ -199,13 +211,34 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
                 return Err(first_failure(&reports).into());
             }
         }
-        Command::Apply { image, ops } => {
+        Command::Apply {
+            image,
+            ops,
+            step,
+            passphrase_file,
+        } => {
             let ops = std::fs::read_to_string(ops)?
                 .lines()
                 .filter(|l| !l.trim().is_empty())
                 .map(russet_model::Op::parse)
                 .collect::<Result<Vec<_>, _>>()?;
-            for (op, result) in russet_opfuzz::apply_to_image(&image, &ops)? {
+            let step = match step.as_str() {
+                "C" => russet_model::Step::C,
+                "D" => russet_model::Step::D,
+                other => return Err(format!("unknown step {other}").into()),
+            };
+            let passphrase = passphrase_file
+                .map(std::fs::read_to_string)
+                .transpose()?
+                .map(|p| p.trim_end_matches('\n').to_owned());
+            let applied = russet_opfuzz::apply_to_image_for_step(
+                &image,
+                &ops,
+                true,
+                step,
+                passphrase.as_deref(),
+            )?;
+            for (op, result) in applied {
                 println!("{result:?} {op}");
             }
         }
@@ -222,6 +255,7 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
             damaged,
             delete,
             overwrite,
+            metadata,
             plant,
             threads,
             out,
@@ -245,7 +279,9 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
                 (0..sequences).into_par_iter().find_map_first(|index| {
                     let seed = seed.wrapping_add(index);
                     let fixture = fixture.unwrap_or(cycle[(seed % cycle.len() as u64) as usize]);
-                    let generated = if overwrite {
+                    let generated = if metadata {
+                        suite.generate_metadata(seed, fixture, length)
+                    } else if overwrite {
                         suite.generate_overwrite(seed, fixture, length)
                     } else {
                         suite.generate(seed, fixture, length, damaged, delete)

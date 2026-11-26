@@ -1046,7 +1046,7 @@ fn inode_record(tx: &Txn, id: InodeId) -> Result<Vec<u8>, txn::Error> {
 /// volume an extent with data takes its first block as `crypto_id`, the tweak its
 /// blocks were encrypted with, and flag 0x01; a hole (`phys` 0) and every extent of a
 /// plain volume take neither (docs/format/encrypted-extents.md).
-fn extent_crypto(encrypted: bool, phys: u64) -> (u64, u64) {
+pub(super) fn extent_crypto(encrypted: bool, phys: u64) -> (u64, u64) {
     if encrypted && phys != 0 {
         (phys, FILE_EXTENT_CRYPTO_FLAG)
     } else {
@@ -1054,7 +1054,7 @@ fn extent_crypto(encrypted: bool, phys: u64) -> (u64, u64) {
     }
 }
 
-fn file_key(id: InodeId, block: u64, bs: u64) -> Vec<u8> {
+pub(super) fn file_key(id: InodeId, block: u64, bs: u64) -> Vec<u8> {
     let mut key = key_header(id.0, TYPE_FILE_EXTENT).to_vec();
     key.extend_from_slice(&block.saturating_mul(bs).to_le_bytes());
     key

@@ -53,6 +53,14 @@ pub(super) fn remove_inode_data(
         }
     }
 
+    remove_streams(tx, streams)?;
+    tx.files.remove(&inode.id);
+    Ok(())
+}
+
+/// Removes the file extents of `streams`, their last references, and retires or
+/// releases the blocks that reach zero.
+pub(super) fn remove_streams(tx: &mut Txn, streams: BTreeSet<u64>) -> Result<(), Error> {
     let mut cuts = BTreeMap::new();
     for stream in streams {
         for record in records_of_type(tx, stream, TYPE_FILE_EXTENT)? {
@@ -75,9 +83,8 @@ pub(super) fn remove_inode_data(
     for (start, cut) in cuts {
         cut.apply(tx, start, &mut release, &mut retire)?;
     }
-    tx.update_file_extents(&release, &retire)?;
-    tx.files.remove(&inode.id);
-    Ok(())
+    tx.update_file_extents(&release, &retire)
+        .map_err(Error::from)
 }
 
 pub(super) fn records_of_type(tx: &Txn, oid: u64, kind: u8) -> Result<Vec<Record>, Error> {

@@ -116,6 +116,28 @@ pub struct FileUpdate {
     pub decompressed: bool,
 }
 
+/// The value an attribute must read back with from the candidate: the SHA-256 of its
+/// value, or `None` once it is removed.
+#[derive(Clone, Debug)]
+pub struct WrittenAttribute {
+    pub inode: InodeId,
+    pub name: Vec<u8>,
+    pub sha256: Option<[u8; 32]>,
+}
+
+/// The changes to objects from before the mount, beside deletions and data, that a
+/// session's commit may make: the delta check refuses them on any other inode.
+#[derive(Clone, Debug, Default)]
+pub struct MetadataChanges {
+    /// Inodes whose names the session moved or added: their directory entries,
+    /// sibling records, primary name and link count may change.
+    pub relinked: BTreeSet<u64>,
+    /// Inodes whose user attributes the session changed.
+    pub attributed: BTreeSet<u64>,
+    /// Every attribute the session set or removed, as it must read back.
+    pub attributes: Vec<WrittenAttribute>,
+}
+
 /// What the writer staged. Block runs are pairs of (physical start, block count).
 pub struct Expectation<'a> {
     /// All actual pre-publication writes, including data, the pool, the map and
@@ -133,6 +155,7 @@ pub(in crate::check) struct SessionExpectation<'a> {
     pub previously_created: &'a BTreeSet<u64>,
     pub deleted: &'a BTreeSet<u64>,
     pub file_updates: &'a [FileUpdate],
+    pub changes: &'a MetadataChanges,
 }
 
 /// The mounted writer's main-queue policy. A release-enabled session supplies
@@ -210,10 +233,13 @@ pub fn delta_for_session_with_deletes(
     delta_with_updates(
         candidate,
         committed,
-        expectation,
-        previously_created,
-        deleted,
-        &[],
+        SessionExpectation {
+            operations: expectation,
+            previously_created,
+            deleted,
+            file_updates: &[],
+            changes: &MetadataChanges::default(),
+        },
         release,
     )
 }
@@ -228,13 +254,41 @@ pub fn delta_for_session_with_file_updates(
     file_updates: &[FileUpdate],
     release: MainQueueRelease<'_>,
 ) -> Report {
-    let mut report = delta_with_updates(
+    delta_for_session_with_changes(
         candidate,
         committed,
         expectation,
         previously_created,
         deleted,
         file_updates,
+        &MetadataChanges::default(),
+        release,
+    )
+}
+
+/// Also admits renames, links and attribute changes of objects from before the mount,
+/// checking each against `changes`.
+#[allow(clippy::too_many_arguments)]
+pub fn delta_for_session_with_changes(
+    candidate: &Candidate,
+    committed: &Arc<Container>,
+    expectation: &Expectation<'_>,
+    previously_created: &BTreeSet<u64>,
+    deleted: &BTreeSet<u64>,
+    file_updates: &[FileUpdate],
+    changes: &MetadataChanges,
+    release: MainQueueRelease<'_>,
+) -> Report {
+    let mut report = delta_with_updates(
+        candidate,
+        committed,
+        SessionExpectation {
+            operations: expectation,
+            previously_created,
+            deleted,
+            file_updates,
+            changes,
+        },
         release,
     );
     if report.is_clean()
@@ -306,25 +360,11 @@ fn retained_data(
 fn delta_with_updates(
     candidate: &Candidate,
     committed: &Container,
-    expectation: &Expectation<'_>,
-    previously_created: &BTreeSet<u64>,
-    deleted: &BTreeSet<u64>,
-    file_updates: &[FileUpdate],
+    session: SessionExpectation<'_>,
     release: MainQueueRelease<'_>,
 ) -> Report {
     let mut findings = Findings::default();
-    check(
-        candidate,
-        committed,
-        SessionExpectation {
-            operations: expectation,
-            previously_created,
-            deleted,
-            file_updates,
-        },
-        release,
-        &mut findings,
-    );
+    check(candidate, committed, session, release, &mut findings);
     Report {
         findings: findings.0,
         notes: Vec::new(),
@@ -427,6 +467,28 @@ fn operations(volume: &Volume, expected: &Expectation<'_>, findings: &mut Findin
                 format!(
                     "staged data at offset {} length {} differs on readback",
                     range.offset, range.len
+                ),
+            );
+        }
+    }
+}
+
+/// Every attribute the session set reads back through the candidate with its staged
+/// value, and every one it removed is gone.
+fn attributes_read_back(volume: &Volume, changes: &MetadataChanges, findings: &mut Findings) {
+    for attr in &changes.attributes {
+        let read = volume.xattr(attr.inode, &attr.name);
+        let digest = read
+            .as_ref()
+            .map(|value| value.as_ref().map(|v| <[u8; 32]>::from(Sha256::digest(v))));
+        if !matches!(digest, Ok(d) if d == attr.sha256) {
+            findings.add(
+                Invariant::Streams,
+                None,
+                Some(attr.inode.0),
+                format!(
+                    "staged attribute {:?} differs on readback",
+                    String::from_utf8_lossy(&attr.name)
                 ),
             );
         }
