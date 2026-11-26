@@ -81,6 +81,8 @@ ops() {
 		docid-replace  NSFileManager replaceItemAtURL a/file with a/new, a/file having a document id
 		docid-rename-linked  mv a/new a/file, a/file having a document id and a second link, b/twin
 		docid-rename-open    mv a/new a/file, a/file having a document id and held open
+		docid-unlink   rm a/file, which has a document id
+		docid-two      chflags UF_TRACKED a/empty, a/file having a document id already
 	OPS
 }
 
@@ -149,6 +151,8 @@ perform() {
 	removexattr-large) sudo xattr -d user.large "$m/a/file" ;;
 	mkfifo) sudo mkfifo "$m/a/newfifo" ;;
 	docid-set) tracked "$m/a/file" ;;
+	docid-two) tracked "$m/a/empty" ;;
+	docid-unlink) sudo rm "$m/a/file" ;;
 	docid-rename-over | docid-rename-linked) sudo mv -f "$m/a/new" "$m/a/file" ;;
 	docid-rename-source | docid-rename-both) sudo mv -f "$m/a/file" "$m/a/empty" ;;
 	docid-rename-open)
@@ -232,7 +236,7 @@ baseline() {
 		sudo sh -c 'printf "new\n" > "$1/a/new"' _ "$m"
 		if [[ $op == docid-rename-linked ]]; then sudo ln "$m/a/file" "$m/b/twin"; fi
 		;;
-	docid-rename-source) tracked "$m/a/file" ;;
+	docid-rename-source | docid-unlink | docid-two) tracked "$m/a/file" ;;
 	docid-rename-both) tracked "$m/a/file" && tracked "$m/a/empty" ;;
 	write-clone-source | write-last-sharer | write-last-clone | truncate-clone | truncate-clone-zero | truncate-clone-grow)
 		bytes 12401 | sudo dd of="$m/a/file" bs=4096 status=none
