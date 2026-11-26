@@ -531,9 +531,9 @@ fn a_catalog_root_takes_the_place_of_its_lone_child_and_an_object_map_root_keeps
             .map(|r| (r.key.clone(), r.value.clone()))
             .collect();
         // Emptying the last two index nodes leaves the root one child, the first.
-        for i in 2..6 {
-            tree.remove(&all[i].key).unwrap();
-            expected.remove(&all[i].key);
+        for record in &all[2..6] {
+            tree.remove(&record.key).unwrap();
+            expected.remove(&record.key);
             disk.check(&tree, kind, &expected);
         }
         let removed: Vec<_> = tree.removed_nodes().map(|n| n.oid).collect();
