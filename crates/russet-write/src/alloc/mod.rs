@@ -133,7 +133,6 @@ pub(crate) struct SessionAllocation {
     start_xid: u64,
     reusable: Runs,
     initially_queued: Runs,
-    released_data: Runs,
 }
 
 impl SessionAllocation {
@@ -141,23 +140,26 @@ impl SessionAllocation {
         if xid <= self.start_xid {
             self.initially_queued.covers(range)
         } else {
-            self.reusable.covers(range) || self.released_data.covers(range)
+            self.reusable.covers(range)
         }
     }
 
-    /// The same, after a committed transaction that retired the data blocks `data`.
+    /// The release policy to install after the transaction commits.
     pub fn with_retired_data(&self, data: &[Extent]) -> Result<Self, Error> {
         let mut next = self.clone();
-        for range in data.iter().filter_map(|e| e.range()) {
-            // A block may be retired again after its release and reuse.
-            let known: Vec<_> = next.released_data.intersections(range.clone()).collect();
+        for extent in data {
+            let range = extent
+                .range()
+                .ok_or(Error::Corrupt("invalid retired data run"))?;
+            // A block may already be eligible from mount or an earlier retirement.
+            let known: Vec<_> = next.reusable.intersections(range.clone()).collect();
             let mut start = range.start;
             for seen in known
                 .into_iter()
                 .chain(std::iter::once(range.end..range.end))
             {
                 if start < seen.start {
-                    next.released_data.insert(start..seen.start)?;
+                    next.reusable.insert(start..seen.start)?;
                 }
                 start = start.max(seen.end);
             }
@@ -171,18 +173,31 @@ impl SessionAllocation {
     fn split_retirements(&self, runs: &Runs, data: &Runs) -> Vec<Range<u64>> {
         let mut pieces = Vec::new();
         for range in runs.iter() {
-            let mut cuts: Vec<u64> = [&self.reusable, &self.released_data, data]
+            let mut eligible: Vec<_> = [&self.reusable, data]
                 .into_iter()
                 .flat_map(|set| set.intersections(range.clone()))
-                .flat_map(|r| [r.start, r.end])
-                .filter(|&at| range.start < at && at < range.end)
                 .collect();
-            cuts.sort_unstable();
-            cuts.dedup();
-            let mut start = range.start;
-            for at in cuts.into_iter().chain([range.end]) {
-                pieces.push(start..at);
-                start = at;
+            eligible.sort_unstable_by_key(|r| r.start);
+            let mut cursor = range.start;
+            let mut pending = cursor..cursor;
+            for run in eligible {
+                if run.start > pending.end {
+                    if !pending.is_empty() {
+                        pieces.push(pending.clone());
+                        cursor = pending.end;
+                    }
+                    pieces.push(cursor..run.start);
+                    pending = run;
+                } else {
+                    pending.end = pending.end.max(run.end);
+                }
+            }
+            if !pending.is_empty() {
+                cursor = pending.end;
+                pieces.push(pending);
+            }
+            if cursor < range.end {
+                pieces.push(cursor..range.end);
             }
         }
         pieces
@@ -340,7 +355,6 @@ impl Allocator {
             start_xid,
             reusable,
             initially_queued: self.queued_main.clone(),
-            released_data: Runs::default(),
         })
     }
 

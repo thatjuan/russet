@@ -201,7 +201,17 @@ impl<'a> Chain<'a> {
         // 1. On Linux: the writer's operations, the checker, the expected manifest.
         let first = newest_xid(&self.image)?;
         let start = allocated(&self.image);
-        let start_data = data_bitmap(&self.image, self.passphrase.as_deref());
+        let start_reusable = if self.cfg.release_session_blocks || self.cfg.step >= Step::C {
+            let (_, queued) = queue_entries(&self.image).ok_or("cannot read the starting queue")?;
+            let mut reusable = data_bitmap(&self.image, self.passphrase.as_deref())
+                .ok_or("cannot map starting file data")?;
+            for (_, block, len) in queued {
+                reusable.set_range(block..block.saturating_add(len));
+            }
+            Some(reusable)
+        } else {
+            None
+        };
         let mut ops = generate_from(&self.model, linux_seed, self.cfg.linux_ops);
         ops.retain(|op| !into_fseventsd(op));
         if vm.is_host() {
@@ -248,7 +258,7 @@ impl<'a> Chain<'a> {
             &self.written,
             start
                 .as_ref()
-                .zip(start_data.as_ref())
+                .zip(start_reusable.as_ref())
                 .map(|(s, d)| (first, s, d)),
         );
         self.cleared[0] = cleared(start.as_ref(), after_linux.as_ref());
@@ -489,13 +499,11 @@ struct Queue {
     /// Blocks queued by the writer's transactions in this chain (`Chain::written`).
     written: u64,
     /// Blocks the session that began after xid `start.0` queued that its starting
-    /// checkpoint's metadata held, allocated in the bitmap `start.1` and mapped by no
-    /// file extent then: these stay queued until the session ends (WRITE-DESIGN.md
-    /// "Main-queue release in step C", #168). Zero when no start is given.
+    /// checkpoint's metadata held: allocated at mount, outside both the starting
+    /// queue and all file extents. These stay queued until the session ends (#168).
     pinned: u64,
-    /// The rest of what that session queued: its own allocations and the data its
-    /// starting checkpoint's files held, which it releases two transactions on (#109,
-    /// #168), unless the pool's budget holds them a little longer.
+    /// The rest of what that session queued: blocks free or queued at mount and file
+    /// data, eligible for release two transactions on (#109, #168).
     releasing: u64,
 }
 
@@ -512,12 +520,14 @@ impl Queue {
             .map(|(_, _, len)| len)
             .sum();
         let (mut pinned, mut releasing) = (0, 0);
-        if let Some((xid, bitmap, data)) = start {
+        if let Some((xid, allocated, reusable)) = start {
             for &(_, paddr, len) in entries.iter().filter(|&&(x, _, _)| x > xid) {
-                if bitmap.get(paddr) && !data.get(paddr) {
-                    pinned += len;
-                } else {
-                    releasing += len;
+                for block in paddr..paddr.saturating_add(len) {
+                    if allocated.get(block) && !reusable.get(block) {
+                        pinned += 1;
+                    } else {
+                        releasing += 1;
+                    }
                 }
             }
         }
