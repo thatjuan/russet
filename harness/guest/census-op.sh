@@ -20,6 +20,8 @@
 # a/clone and, for the last-sharer cases, remove one name; each unlink of a special file
 # makes that file, a/fifo, a/socket, a/chardev or a/blockdev; each compressed-* op makes
 # a/inline and a/fork, compressed with the op's codec.
+# The special-node link cases make the same nodes. Unlink and rename start with
+# b/hardlink linked to the node; the last unlink starts after its original name went.
 # enc-<op> performs <op> on a volume encrypted when created, with passphrase
 # census-passphrase for the "disk" user, in place of the plain one newfs_apfs makes.
 # Commands run through sudo, since the volume's root belongs to root.
@@ -111,6 +113,16 @@ ops() {
 		enc-docid-unlink-linked  as docid-unlink-linked, on an encrypted volume
 		enc-docid-unlink-open  as docid-unlink-open, on an encrypted volume
 	OPS
+	local prefix kind
+	for prefix in "" enc-; do
+		for kind in fifo socket chardev blockdev; do
+			printf '%s\n' \
+				"${prefix}link-$kind ln a/$kind b/hardlink" \
+				"${prefix}unlink-linked-$kind rm a/$kind, leaving b/hardlink" \
+				"${prefix}unlink-last-$kind rm b/hardlink, the last name of a/$kind" \
+				"${prefix}rename-link-$kind mv a/$kind a/moved, leaving b/hardlink"
+		done
+	done
 }
 
 [[ $# -eq 1 ]] || { echo "usage: census-op.sh <op>, one of:" >&2; ops >&2; exit 2; }
@@ -156,6 +168,9 @@ perform() {
 		sudo /usr/bin/python3 -c 'import os, sys; os.truncate(sys.argv[1], int(sys.argv[2]))' "$m/a/clone" "$size" ;;
 	rmdir) sudo rmdir "$m/a/dir" ;;
 	link) sudo ln "$m/a/file" "$m/b/hardlink" ;;
+	link-*) sudo ln "$m/a/${op#link-}" "$m/b/hardlink" ;;
+	unlink-linked-*) sudo rm "$m/a/${op#unlink-linked-}" ;;
+	unlink-last-*) sudo rm "$m/b/hardlink" ;;
 	unlink-*) sudo rm "$m/a/${op#unlink-}" ;;
 	compressed-*)
 		sudo /usr/bin/python3 - "$op" "$m/a/inline" "$m/a/fork" <<-'PY'
@@ -175,6 +190,7 @@ perform() {
 		;;
 	rename-link-primary) sudo mv "$m/a/file" "$m/a/moved" ;;
 	rename-link-other) sudo mv "$m/b/twin" "$m/b/moved" ;;
+	rename-link-*) sudo mv "$m/a/${op#rename-link-}" "$m/a/moved" ;;
 	rename-over-linked) sudo mv -f "$m/a/empty" "$m/b/twin" ;;
 	relink) sudo ln "$m/a/file" "$m/b/again" ;;
 	setxattr-replace-large) sudo xattr -wx user.large "$(bytes 12288 | xxd -p | tr -d '\n')" "$m/a/file" ;;
@@ -277,12 +293,6 @@ baseline() {
 	setxattr-replace-large | removexattr-large)
 		sudo xattr -wx user.large "$(bytes 8192 | xxd -p | tr -d '\n')" "$m/a/file" ;;
 	write-cloned) sudo cp -c "$m/a/file" "$m/a/clone" ;;
-	unlink-fifo) sudo mkfifo "$m/a/fifo" ;;
-	unlink-socket)
-		sudo /usr/bin/python3 -c 'import socket, sys; socket.socket(socket.AF_UNIX).bind(sys.argv[1])' "$m/a/socket"
-		;;
-	unlink-chardev) sudo mknod "$m/a/chardev" c 3 2 ;;
-	unlink-blockdev) sudo mknod "$m/a/blockdev" b 1 5 ;;
 	compressed-*) compressed "$m" "${op##*-}" ;;
 	docid-rename-over | docid-swap | docid-replace | docid-rename-linked | docid-rename-open)
 		tracked "$m/a/file"
@@ -309,6 +319,24 @@ baseline() {
 		write-last-clone) sudo rm "$m/a/file" ;;
 		esac ;;
 	esac
+	case $op in
+	unlink-* | link-* | rename-link-*) ;;
+	*) return 0 ;;
+	esac
+	local kind=${op##*-}
+	case $kind in
+	fifo) sudo mkfifo "$m/a/fifo" ;;
+	socket)
+		sudo /usr/bin/python3 -c 'import socket, sys; socket.socket(socket.AF_UNIX).bind(sys.argv[1])' "$m/a/socket"
+		;;
+	chardev) sudo mknod "$m/a/chardev" c 3 2 ;;
+	blockdev) sudo mknod "$m/a/blockdev" b 1 5 ;;
+	*) return 0 ;;
+	esac
+	case $op in
+	unlink-linked-* | unlink-last-* | rename-link-*) sudo ln "$m/a/$kind" "$m/b/hardlink" ;;
+	esac
+	if [[ $op == unlink-last-* ]]; then sudo rm "$m/a/$kind"; fi
 }
 
 out=$HOME/census/$name
