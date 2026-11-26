@@ -57,7 +57,7 @@ enum Cmd {
         #[arg(long = "target", value_name = "RELEASE=TARGET")]
         targets: Vec<String>,
         /// The write-design step whose rules the Linux side follows.
-        #[arg(long, default_value = "A", value_parser = ["A", "B", "C", "D"])]
+        #[arg(long, default_value = "A", value_parser = ["A", "B", "C", "Overwrite", "D"])]
         step: String,
         /// Templates, taken in turn for each chain.
         /// Templates of 100 MiB or more, above the writer's free-space floor.
@@ -95,7 +95,7 @@ enum Cmd {
     Expect {
         template: PathBuf,
         ops: PathBuf,
-        #[arg(long, default_value = "A", value_parser = ["A", "B", "C", "D"])]
+        #[arg(long, default_value = "A", value_parser = ["A", "B", "C", "Overwrite", "D"])]
         step: String,
     },
     /// Print the operations a round's Linux side applies: `seed` (a result line's
@@ -106,6 +106,13 @@ enum Cmd {
         seed: u64,
         #[arg(long, default_value_t = 20)]
         count: usize,
+        /// The step whose rules the operations follow.
+        #[arg(long, default_value = "A", value_parser = ["A", "B", "C", "Overwrite", "D"])]
+        step: String,
+        /// Print only the operations the model accepts, for a sequence two systems
+        /// should apply alike (harness/differential.sh).
+        #[arg(long)]
+        accepted: bool,
     },
     /// Print the main free queue of an image's newest checkpoint: its block count, then
     /// the blocks each xid freed, oldest first, or with --entries each entry as its xid,
@@ -184,6 +191,8 @@ fn step_of(name: &str) -> Step {
     match name {
         "B" => Step::B,
         "C" => Step::C,
+        // Step D's writes to existing files, before #85's renames and links.
+        "Overwrite" => Step::Overwrite,
         "D" => Step::D,
         _ => Step::A,
     }
@@ -340,12 +349,16 @@ fn main() -> ExitCode {
             manifest,
             seed,
             count,
+            step,
+            accepted,
         } => std::fs::read_to_string(&manifest)
             .map_err(|e| format!("{}: {e}", manifest.display()))
-            .and_then(|text| Model::from_manifest(&text, Step::A).map_err(|e| e.to_string()))
-            .map(|model| {
-                for op in russet_model::ops::generate_from(&model, seed, count) {
-                    println!("{}", op.to_line());
+            .and_then(|text| Model::from_manifest(&text, step_of(&step)).map_err(|e| e.to_string()))
+            .map(|mut model| {
+                for op in russet_model::ops::generate_from(&model.clone(), seed, count) {
+                    if model.apply(&op).is_ok() || !accepted {
+                        println!("{}", op.to_line());
+                    }
                 }
                 true
             }),

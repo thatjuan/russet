@@ -6,7 +6,7 @@ use std::time::Instant;
 use clap::{Parser, Subcommand};
 use rayon::prelude::*;
 use russet_model::Op;
-use russet_opfuzz::crash::Recorded;
+use russet_opfuzz::crash::{Mode, Recorded};
 use russet_opfuzz::{Case, Fixture, Outcome, Suite};
 use russet_write::crash::{ReleaseReport, RunReport};
 use russet_write::device::{Log, Op as DeviceOp};
@@ -40,7 +40,7 @@ enum Command {
         #[arg(long)]
         delete: bool,
         /// Generate overwrites and truncates of existing files and both clone layouts.
-        #[arg(long, conflicts_with_all = ["delete", "damaged"])]
+        #[arg(long, conflicts_with = "delete")]
         overwrite: bool,
         /// Generate step D's renames, links, mode, time and attribute changes of existing
         /// objects, beside data changes (#85).
@@ -74,6 +74,16 @@ enum Command {
         /// Add step C's deletes to the vocabulary, with its queue release (#82).
         #[arg(long)]
         delete: bool,
+        /// Add step C's deletes and step D's overwrites, or on the compressed fixture its
+        /// rewrites of compressed files (#87).
+        #[arg(long, conflicts_with = "delete")]
+        overwrite: bool,
+        /// Also judge this many three-operation workloads, drawn from the vocabulary.
+        #[arg(long, default_value_t = 0)]
+        triples: usize,
+        /// The seed of the three-operation workloads.
+        #[arg(long, default_value_t = 0)]
+        seed: u64,
         #[arg(long, default_value_t = default_threads())]
         threads: usize,
         /// Where each failing workload's operations and log are saved.
@@ -87,6 +97,9 @@ enum Command {
         /// Sample step C's workloads, deletes included.
         #[arg(long)]
         delete: bool,
+        /// Sample step D's workloads, overwrites included.
+        #[arg(long, conflicts_with = "delete")]
+        overwrite: bool,
         #[arg(long, default_value_t = 1000)]
         count: usize,
         #[arg(long, default_value_t = 0)]
@@ -134,15 +147,25 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
         Command::Crash {
             fixture,
             delete,
+            overwrite,
+            triples,
+            seed,
             threads,
             out,
-        } => crash_gate(&suite, fixture, delete, threads, &out)?,
+        } => {
+            let workloads = Workloads {
+                mode: mode_of(delete, overwrite),
+                triples,
+                seed,
+            };
+            crash_gate(&suite, fixture, workloads, threads, &out)?;
+        }
         Command::DeviceLog {
             device,
             fixture,
             workload,
         } => {
-            let ops = russet_opfuzz::crash::workloads(false)
+            let ops = russet_opfuzz::crash::workloads(Mode::Create, false)
                 .into_iter()
                 .nth(workload)
                 .ok_or("no such workload")?;
@@ -165,12 +188,13 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
         Command::CrashSample {
             fixture,
             delete,
+            overwrite,
             count,
             seed,
             out,
         } => println!(
             "{}",
-            suite.crash_sample(fixture, count, seed, delete, &out)?
+            suite.crash_sample(fixture, count, seed, mode_of(delete, overwrite), &out)?
         ),
         Command::CrashMap {
             nodes,
@@ -282,7 +306,7 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
                     let generated = if metadata {
                         suite.generate_metadata(seed, fixture, length)
                     } else if overwrite {
-                        suite.generate_overwrite(seed, fixture, length)
+                        suite.generate_overwrite(seed, fixture, length, damaged)
                     } else {
                         suite.generate(seed, fixture, length, damaged, delete)
                     };
@@ -408,17 +432,40 @@ fn first_failure(reports: &[RunReport]) -> String {
         .unwrap_or_default()
 }
 
+fn mode_of(delete: bool, overwrite: bool) -> Mode {
+    match (delete, overwrite) {
+        (_, true) => Mode::Overwrite,
+        (true, false) => Mode::Delete,
+        (false, false) => Mode::Create,
+    }
+}
+
+/// Which workloads a crash campaign judges.
+struct Workloads {
+    mode: Mode,
+    triples: usize,
+    seed: u64,
+}
+
 fn crash_gate(
     suite: &Suite,
     fixture: Fixture,
-    delete: bool,
+    chosen: Workloads,
     threads: usize,
     out: &std::path::Path,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let pool = rayon::ThreadPoolBuilder::new()
         .num_threads(threads.max(1))
         .build()?;
-    let workloads = russet_opfuzz::crash::workloads(delete);
+    let compressed = matches!(fixture, Fixture::Compressed);
+    let mode = chosen.mode;
+    let mut workloads = russet_opfuzz::crash::workloads(mode, compressed);
+    workloads.extend(russet_opfuzz::crash::triples(
+        mode,
+        compressed,
+        chosen.triples,
+        chosen.seed,
+    ));
     let start = Instant::now();
     let results: Vec<_> = pool.install(|| {
         workloads
@@ -426,7 +473,7 @@ fn crash_gate(
             .enumerate()
             .map(|(i, ops)| {
                 let run = suite
-                    .crash(fixture, ops, delete)
+                    .crash_with(fixture, ops, mode)
                     .and_then(|(recorded, reports)| {
                         let release = suite.crash_release(fixture, &recorded)?;
                         Ok((recorded, reports, release))

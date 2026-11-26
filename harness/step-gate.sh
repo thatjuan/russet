@@ -1,12 +1,14 @@
 #!/bin/bash
 # step-gate.sh: the step A gate (#72), with RUSSET_GATE_STEP=B the step B gate on
-# encrypted volumes (#74), or with RUSSET_GATE_STEP=C the step C gate on deletes (#82),
+# encrypted volumes (#74), with RUSSET_GATE_STEP=C the step C gate on deletes (#82), or with
+# RUSSET_GATE_STEP=D the step D gate on overwrites (#87),
 # at one commit (WRITE-DESIGN.md "Stages and gates"). Run on spider from a clean copy of
 # the commit, with RUSSET_COMMIT naming it when the copy has no .git:
 #
 #   RUSSET_COMMIT=<commit> harness/step-gate.sh
 #   RUSSET_COMMIT=<commit> RUSSET_GATE_STEP=B harness/step-gate.sh
 #   RUSSET_COMMIT=<commit> RUSSET_GATE_STEP=C setsid nohup harness/step-gate.sh >gate.out 2>&1 &
+#   RUSSET_COMMIT=<commit> RUSSET_GATE_STEP=D setsid nohup harness/step-gate.sh >gate.out 2>&1 &
 #
 # Step B runs the same parts on the encrypted templates: round trips on enc-new-100
 # and enc-rolled-100, unlocked by passphrase, with macOS's append and rewrite of a file
@@ -28,6 +30,20 @@
 # the soak, one chain of RUSSET_GATE_SOAK rounds (500) on one image per release,
 # plain-ci-1g on macOS 27 and enc-new-1g on 26. Every round's line records the blocks
 # queued, pinned and cleared on each side (roundtrip's results.jsonl).
+#
+# Step D overwrites existing files, clones and compressed files included. The round trips
+# follow RUSSET_GATE_D_RULES (Overwrite; D once #85 adds renames, links, attributes and
+# ownership) on all four templates, and every round compares whole files with the model,
+# which knows the templates' bytes. The fuzzer runs half its sequences with --overwrite on
+# the plain fixtures and half on the encrypted ones, then 20,000 on the compressed fixture
+# and 100,000 on damaged images, where no block the original allocates may change. The
+# crash states cover step D's vocabulary on gpt, plain-cs, enc-new, enc-rolled and
+# compressed, plus RUSSET_GATE_TRIPLES (2,000) sampled three-operation workloads on each.
+# After the round trips: the macOS sample of overwrite crash states, compressed-batch.sh,
+# clone-batch.sh, the same-seed differential run against macOS (differential.sh), fsx for
+# RUSSET_GATE_FSX_SECONDS (an hour) on plain-ci and enc-new-100, all of pjdfstest against
+# pjdfstest-expected-d.txt, the generic group of fstests less fstests-exclude.txt, all in
+# the suites image (suites.sh), and the soak.
 #
 # 1. 1,000 macOS round trips on each release in parallel (roundtrip run, russet's
 #    writer): macOS 27 in russet-macos27 and macOS 26 in russet-macos26. Both VMs walk
@@ -67,8 +83,23 @@ C)
 	fuzz=("opfuzz-plain:--sequences $half --seed 0 --delete"
 		"opfuzz-encrypted:--sequences $((sequences - half)) --seed $half --delete --encrypted")
 	;;
-*) echo "step-gate.sh: RUSSET_GATE_STEP is A, B or C" >&2; exit 2 ;;
+D)
+	# Overwrite until #85's renames, links, attributes and ownership land; then
+	# RUSSET_GATE_D_RULES=D, and RUSSET_GATE_D_FUZZ for the generator's options for them.
+	rules=${RUSSET_GATE_D_RULES:-Overwrite}
+	extra=${RUSSET_GATE_D_FUZZ:-}
+	templates=plain-ci,plain-cs-100,enc-new-100,enc-rolled-100
+	crash=(gpt plain-cs enc-new enc-rolled compressed)
+	crash_args=(--overwrite --triples "${RUSSET_GATE_TRIPLES:-2000}" --seed 87)
+	half=$((sequences / 2))
+	fuzz=("opfuzz-plain:--sequences $half --seed 0 --overwrite $extra"
+		"opfuzz-encrypted:--sequences $((sequences - half)) --seed $half --overwrite --encrypted $extra"
+		"opfuzz-compressed:--sequences ${RUSSET_GATE_COMPRESSED_SEQUENCES:-20000} --seed 0 --overwrite --fixture compressed $extra"
+		"opfuzz-damaged:--sequences ${RUSSET_GATE_DAMAGED_SEQUENCES:-100000} --seed 0 --overwrite --damaged $extra")
+	;;
+*) echo "step-gate.sh: RUSSET_GATE_STEP is A, B, C or D" >&2; exit 2 ;;
 esac
+rules=${rules:-$step}
 [[ -z ${RUSSET_GATE_CRASH:-} ]] || read -r -a crash <<<"$RUSSET_GATE_CRASH"
 out=$root/target/step-gate/$commit
 [[ $step == A ]] || out=$out-$step
@@ -95,7 +126,7 @@ echo "$(stamp) step $step gate at $commit, round-trip seed $seed, macOS 27 on $t
 cd "$root" || exit 1
 part roundtrip "$bin/roundtrip" run --rounds "${RUSSET_GATE_ROUNDS:-1000}" \
 	--release 27 --release 26 --target "27=$target27" --seed "$seed" \
-	--step "$step" --templates "$templates" &
+	--step "$rules" --templates "$templates" &
 roundtrip=$!
 status=0
 for spec in "${fuzz[@]}"; do
@@ -119,17 +150,34 @@ C)
 	part delete-batch env RUSSET_BIN_DIR="$bin" "$here/delete-batch.sh" "$target27" russet-macos26 || status=1
 	part delete-all env RUSSET_BIN_DIR="$bin" "$here/delete-all.sh" "$target27" russet-macos26 || status=1
 	part delete-session env RUSSET_BIN_DIR="$bin" "$here/delete-session.sh" plain-ci enc-new-100 || status=1
+	;;
+D)
+	part crash-macos env RUSSET_CRASH_OVERWRITE=1 "$here/crash-macos.sh" "$target27" russet-macos26 || status=1
+	cp -r "$root/target/crash-macos" "$out/crash-macos" 2>/dev/null
+	part compressed-batch env RUSSET_BIN_DIR="$bin" "$here/compressed-batch.sh" "$target27" russet-macos26 || status=1
+	part clone-batch env RUSSET_BIN_DIR="$bin" "$here/clone-batch.sh" "$target27" russet-macos26 || status=1
+	part differential env RUSSET_BIN_DIR="$bin" RUSSET_DIFF_STEP="$rules" RUSSET_DIFF_SEED="$seed" \
+		"$here/differential.sh" "$target27" russet-macos26 || status=1
+	# The external suites, in the suites image (harness/suites.sh).
+	for fixture in plain-ci enc-new-100; do
+		part "fsx-$fixture" "$here/suites.sh" fsx "$fixture" "${RUSSET_GATE_FSX_SECONDS:-3600}" "$seed" || status=1
+	done
+	part pjdfstest "$here/suites.sh" pjdfstest plain-ci harness/pjdfstest-expected-d.txt all || status=1
+	part fstests "$here/suites.sh" fstests plain-ci -g generic -E "$here/fstests-exclude.txt" || status=1
+	cp -r "$root/target/suites" "$out/suites" 2>/dev/null
+	;;
+esac
+if [[ $step == C || $step == D ]]; then
 	soak=${RUSSET_GATE_SOAK:-500}
 	part soak-27 "$bin/roundtrip" run --rounds "$soak" --chain "$soak" --release 27 \
-		--target "27=$target27" --seed $((seed + 27)) --step C --templates plain-ci-1g &
+		--target "27=$target27" --seed $((seed + 27)) --step "$rules" --templates plain-ci-1g &
 	soak27=$!
 	part soak-26 "$bin/roundtrip" run --rounds "$soak" --chain "$soak" --release 26 \
-		--seed $((seed + 26)) --step C --templates enc-new-1g || status=1
+		--seed $((seed + 26)) --step "$rules" --templates enc-new-1g || status=1
 	wait $soak27 || status=1
 	for r in 27 26; do
 		cp "$root/target/roundtrip/$((seed + r))/results.jsonl" "$out/soak-$r-results.jsonl" 2>/dev/null
 	done
-	;;
-esac
+fi
 echo "$(stamp) gate done: exit $status" | tee -a "$out/gate.log"
 exit $status

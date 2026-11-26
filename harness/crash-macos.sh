@@ -7,7 +7,8 @@
 #   RUSSET_CRASH_FIXTURE=enc-new harness/crash-macos.sh russet-macos27 russet-macos26
 #
 # Builds the sample with `opfuzz crash-sample` on RUSSET_CRASH_FIXTURE (default gpt; half
-# of it around each commit's superblock; step C's workloads with RUSSET_CRASH_DELETE=1),
+# of it around each commit's superblock; step C's workloads with RUSSET_CRASH_DELETE=1,
+# step D's with RUSSET_CRASH_OVERWRITE=1),
 # or, with RUSSET_CRASH_MAP=1, with `opfuzz crash-map` on plain-ci-1g grown to a checkpoint
 # map of several blocks (#167), then on each target, under its harness lock:
 # reverts it, pushes the template and states.bin, runs guest/crash-states.py (fsck_apfs
@@ -32,6 +33,7 @@ else
 	fixture=${RUSSET_CRASH_FIXTURE:-gpt}
 	delete=()
 	[[ ${RUSSET_CRASH_DELETE:-0} == 1 ]] && delete=(--delete)
+	[[ ${RUSSET_CRASH_OVERWRITE:-0} == 1 ]] && delete=(--overwrite)
 	"$root/target/release/opfuzz" crash-sample --fixture "$fixture" "${delete[@]+"${delete[@]}"}" \
 		--count "${RUSSET_CRASH_SAMPLE:-1000}" --out "$out/sample"
 fi

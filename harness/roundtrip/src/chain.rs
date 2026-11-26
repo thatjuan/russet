@@ -99,9 +99,10 @@ impl<'a> Chain<'a> {
         unpack(&out.join(format!("{}.img.gz", plan.template)), &image)?;
         let text = std::fs::read_to_string(out.join(format!("{}.manifest.json", plan.template)))
             .map_err(|e| e.to_string())?;
-        let model = Model::from_manifest(&text, cfg.step).map_err(|e| e.to_string())?;
+        let mut model = Model::from_manifest(&text, cfg.step).map_err(|e| e.to_string())?;
         let offset = model.header.container_offset;
         let passphrase = model.header.volume.passphrase.clone();
+        capture_contents(&mut model, &image, passphrase.as_deref())?;
         let secret = dir.join("passphrase.txt");
         if let Some(p) = &passphrase {
             std::fs::write(&secret, format!("{p}\n")).map_err(|e| e.to_string())?;
@@ -433,6 +434,7 @@ impl<'a> Chain<'a> {
         self.cleared[1] = cleared(after_linux.as_ref(), allocated(&self.image).as_ref());
         self.model = Model::from_manifest(&read("manifest2.json")?, self.cfg.step)
             .map_err(|e| e.to_string())?;
+        capture_contents(&mut self.model, &self.image, self.passphrase.as_deref())?;
         Ok(())
     }
 
@@ -588,6 +590,66 @@ fn cleared(before: Option<&Bitmap>, after: Option<&Bitmap>) -> Option<u64> {
             .filter(|&b| before.get(b) && !after.get(b))
             .count() as u64,
     )
+}
+
+/// From the overwrite step on, gives `model` the bytes of every regular file as `image`
+/// holds them, read through the key when `passphrase` is given, so that it predicts the
+/// whole content of a file the Linux side changes, as #87 compares it.
+fn capture_contents(
+    model: &mut Model,
+    image: &Path,
+    passphrase: Option<&str>,
+) -> Result<(), String> {
+    if model.step() < Step::Overwrite {
+        return Ok(());
+    }
+    fn show(e: impl ToString) -> String {
+        e.to_string()
+    }
+    let container =
+        Arc::new(Container::open(Arc::new(FileDevice::open(image).map_err(show)?)).map_err(show)?);
+    let (_, sb) = container
+        .volume_superblocks()
+        .map_err(show)?
+        .into_iter()
+        .next()
+        .ok_or("no volume")?;
+    let key = passphrase
+        .map(|p| russet_core::unlock(&container, &sb, p.as_bytes(), None))
+        .transpose()
+        .map_err(show)?;
+    let info = container
+        .volumes()
+        .map_err(show)?
+        .into_iter()
+        .next()
+        .ok_or("no volume")?;
+    let volume = Volume::open(Arc::clone(&container), &info, key, None).map_err(show)?;
+    let mut seen = std::collections::BTreeSet::new();
+    for (path, id) in model.paths() {
+        let Some(node) = model.node(id) else {
+            continue;
+        };
+        let (russet_model::Kind::File(content), Some(inode)) = (&node.kind, node.inode) else {
+            continue;
+        };
+        // A file macOS's walk could not hash keeps a recorded base.
+        if !seen.insert(id) || content.sha256().is_none() {
+            continue;
+        }
+        let mut bytes = vec![0; usize::try_from(content.size()).map_err(|e| e.to_string())?];
+        if volume
+            .read(russet_core::InodeId(inode), 0, &mut bytes)
+            .map_err(show)?
+            != bytes.len()
+        {
+            return Err(format!("{path}: short read"));
+        }
+        model
+            .capture_file_data(id, bytes.into())
+            .map_err(|_| format!("{path}: the image's content differs from its manifest"))?;
+    }
+    Ok(())
 }
 
 /// The space counters of `image`'s newest checkpoint, for the soak (#75) to follow from

@@ -1,5 +1,6 @@
-//! Every crash state of every one- and two-operation step-A workload (#71), and with
-//! `delete` of step C's, whose vocabulary adds deletes of pre-existing entries (#82).
+//! Every crash state of every one- and two-operation step-A workload (#71), of step C's,
+//! whose vocabulary adds deletes of pre-existing entries (#82), and of step D's, which adds
+//! overwrites and the rewrite of compressed files (#87); and seeded samples of three.
 //!
 //! A workload runs once through the writer on a `RecordingDevice` over a copy of the
 //! template, as the operation harness drives it, with `fsync` marks where each returns.
@@ -81,12 +82,102 @@ const PREEXISTING: [&str; 10] = [
     "special/fifo",
 ];
 
-/// Every operation of the vocabulary: step A's, and with `delete` step C's deletes too,
-/// of pre-existing entries and of the names step A's operations make.
-pub fn vocabulary(delete: bool) -> Vec<Op> {
+/// What a campaign's workloads may do, and how the writer runs them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize, clap::ValueEnum)]
+pub enum Mode {
+    /// Step A: creation and writes to what the workload made.
+    Create,
+    /// Step C: also deletes of what existed before the mount, with queue release.
+    Delete,
+    /// Step D: also writes and truncates of what existed before the mount (#87).
+    Overwrite,
+}
+
+impl Mode {
+    pub fn delete(self) -> bool {
+        self != Mode::Create
+    }
+
+    pub fn overwrite(self) -> bool {
+        self == Mode::Overwrite
+    }
+}
+
+/// Step D's changes to pre-existing files every full fixture holds: a write across a block
+/// boundary, writes inside a clone and its original, a write into a sparse file's hole,
+/// a shrink and a growth.
+fn overwrites() -> Vec<Op> {
+    let write = |path: &str, offset, len, seed| Op::Write {
+        path: path.into(),
+        offset,
+        len,
+        seed,
+    };
+    let truncate = |path: &str, size| Op::Truncate {
+        path: path.into(),
+        size,
+    };
+    vec![
+        write("files/size-4097", 4095, 2, 11),
+        write("clones/clone", 65_535, 20, 12),
+        write("clones/original", 0, 1, 13),
+        write("sparse/8m-hole", 4 << 20, 4096, 14),
+        truncate("files/size-4097", 1),
+        truncate("files/size-1", 9000),
+    ]
+}
+
+/// Step D's changes to the `compressed` fixture's files: appends and writes that rewrite
+/// fork- and inline-form files as ordinary ones, a cut, a truncate to zero and a
+/// same-size truncate, which keeps the file compressed, and one unlink.
+fn conversions() -> Vec<Op> {
+    vec![
+        Op::Write {
+            path: "aa-zlib/text-200k".into(),
+            offset: 204_800,
+            len: 1,
+            seed: 21,
+        },
+        Op::Write {
+            path: "aa-lzvn/text-3k".into(),
+            offset: 1000,
+            len: 10,
+            seed: 22,
+        },
+        Op::Truncate {
+            path: "aa-lzfse/text-200k".into(),
+            size: 100,
+        },
+        Op::Truncate {
+            path: "aa-lzbitmap/text-3k".into(),
+            size: 0,
+        },
+        Op::Truncate {
+            path: "aa-copy/text-3k".into(),
+            size: 3072,
+        },
+        Op::Unlink {
+            path: "aa-zlib/text-3k".into(),
+        },
+    ]
+}
+
+/// Every operation of `mode`'s vocabulary: step A's; at step C its deletes too, of
+/// pre-existing entries and of the names step A's operations make; at step D its
+/// overwrites too, or on the `compressed` fixture (`compressed`) its conversions.
+pub fn vocabulary(mode: Mode, compressed: bool) -> Vec<Op> {
     let mut ops = Vec::new();
-    if delete {
-        ops.extend(PREEXISTING.map(|path| Op::Unlink { path: path.into() }));
+    if mode.overwrite() {
+        ops.extend(if compressed {
+            conversions()
+        } else {
+            overwrites()
+        });
+    }
+    if mode.delete() {
+        if !compressed {
+            ops.extend(PREEXISTING.map(|path| Op::Unlink { path: path.into() }));
+        }
         ops.push(Op::Rmdir {
             path: "empty".into(),
         });
@@ -127,13 +218,16 @@ pub fn vocabulary(delete: bool) -> Vec<Op> {
     ops
 }
 
+fn fsync(op: &Op) -> Op {
+    Op::Fsync {
+        path: op.path().unwrap_or_default().to_owned(),
+    }
+}
+
 /// Every workload of one operation, alone and followed by an `fsync` of its path, and
 /// of two, with and without an `fsync` of the first one's path between them.
-pub fn workloads(delete: bool) -> Vec<Vec<Op>> {
-    let vocabulary = vocabulary(delete);
-    let fsync = |op: &Op| Op::Fsync {
-        path: op.path().unwrap_or_default().to_owned(),
-    };
+pub fn workloads(mode: Mode, compressed: bool) -> Vec<Vec<Op>> {
+    let vocabulary = vocabulary(mode, compressed);
     let mut out = Vec::new();
     for a in &vocabulary {
         out.push(vec![a.clone()]);
@@ -146,6 +240,33 @@ pub fn workloads(delete: bool) -> Vec<Vec<Op>> {
         }
     }
     out
+}
+
+/// `count` workloads of three operations drawn from the vocabulary by `seed`, each
+/// followed by an `fsync` of its path one time in three.
+pub fn triples(mode: Mode, compressed: bool, count: usize, seed: u64) -> Vec<Vec<Op>> {
+    let vocabulary = vocabulary(mode, compressed);
+    let mut state = seed;
+    let mut next = || {
+        state = russet_model::content::splitmix64(state);
+        state
+    };
+    (0..count)
+        .map(|_| {
+            let mut ops = Vec::new();
+            for _ in 0..3 {
+                let pick = usize::try_from(next() % vocabulary.len() as u64).unwrap_or(0);
+                let op = vocabulary[pick].clone();
+                let synced = next().is_multiple_of(3);
+                if synced {
+                    ops.extend([op.clone(), fsync(&op)]);
+                } else {
+                    ops.push(op);
+                }
+            }
+            ops
+        })
+        .collect()
 }
 
 /// One workload's run: its whole log and where each commit's piece begins.
@@ -465,20 +586,19 @@ pub(crate) fn sample(
     template: &Template,
     count: usize,
     seed: u64,
-    delete: bool,
+    mode: Mode,
     out: &std::path::Path,
 ) -> Result<String, String> {
-    sample_of(template, &workloads(delete), count, seed, delete, out)
+    sample_of(template, &workloads(mode, false), count, seed, mode, out)
 }
 
-/// `sample` of the crash states of `workloads`, recorded with step C's deletes when
-/// `delete` is set.
+/// `sample` of the crash states of `workloads`, recorded under `mode`'s rules.
 pub(crate) fn sample_of(
     template: &Template,
     workloads: &[Vec<Op>],
     count: usize,
     seed: u64,
-    delete: bool,
+    mode: Mode,
     out: &std::path::Path,
 ) -> Result<String, String> {
     use rayon::prelude::*;
@@ -490,7 +610,7 @@ pub(crate) fn sample_of(
         .par_iter()
         .enumerate()
         .map(|(w, ops)| -> Result<Vec<_>, String> {
-            let recorded = record(template, ops, delete, false)?;
+            let recorded = record(template, ops, mode.delete(), mode.overwrite())?;
             let mut found = Vec::new();
             for (k, piece) in pieces(template, &recorded)?.iter().enumerate() {
                 for (i, state) in russet_write::crash::states(&piece.log, &piece.image).enumerate()
@@ -533,7 +653,7 @@ pub(crate) fn sample_of(
     bin.write_all(b"RCS1").map_err(show)?;
     let mut id = 0usize;
     for (w, group) in chosen.chunk_by(|a, b| a.0 == b.0).map(|g| (g[0].0, g)) {
-        let recorded = record(template, &workloads[w], delete, false)?;
+        let recorded = record(template, &workloads[w], mode.delete(), mode.overwrite())?;
         let pieces = pieces(template, &recorded)?;
         for (k, piece) in pieces.iter().enumerate() {
             let wanted: Vec<usize> = group.iter().filter(|s| s.1 == k).map(|s| s.2).collect();
