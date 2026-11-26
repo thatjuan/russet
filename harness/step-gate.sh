@@ -21,9 +21,11 @@
 # cover step C's vocabulary, deletes of pre-existing entries included, on gpt, plain-cs,
 # enc-new and enc-rolled. After the round trips: the macOS crash-state sample of step C's
 # workloads on gpt, pjdfstest's unlink and rmdir tests through the mount (pjdfstest.sh),
-# the delete cases (delete-batch.sh, delete-all.sh), and the soak, one chain of
-# RUSSET_GATE_SOAK rounds (500) on one image per release, plain-ci-1g on macOS 27 and
-# enc-new-1g on 26.
+# the delete cases (delete-batch.sh, delete-all.sh), the byte checks of delete sessions
+# (delete-session.sh: a no-change mount, .fseventsd and the writer's stamp, rollback), and
+# the soak, one chain of RUSSET_GATE_SOAK rounds (500) on one image per release,
+# plain-ci-1g on macOS 27 and enc-new-1g on 26. Every round's line records the blocks
+# queued, pinned and cleared on each side (roundtrip's results.jsonl).
 #
 # 1. 1,000 macOS round trips on each release in parallel (roundtrip run, russet's
 #    writer): macOS 27 in russet-macos27 and macOS 26 in russet-macos26. Both VMs walk
@@ -114,6 +116,7 @@ C)
 	cp -r "$root/target/pjdfstest/plain-ci" "$out/pjdfstest" 2>/dev/null
 	part delete-batch env RUSSET_BIN_DIR="$bin" "$here/delete-batch.sh" "$target27" russet-macos26 || status=1
 	part delete-all env RUSSET_BIN_DIR="$bin" "$here/delete-all.sh" "$target27" russet-macos26 || status=1
+	part delete-session env RUSSET_BIN_DIR="$bin" "$here/delete-session.sh" plain-ci enc-new-100 || status=1
 	soak=${RUSSET_GATE_SOAK:-500}
 	part soak-27 "$bin/roundtrip" run --rounds "$soak" --chain "$soak" --release 27 \
 		--target "27=$target27" --seed $((seed + 27)) --step C --templates plain-ci-1g &
