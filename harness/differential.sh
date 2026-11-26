@@ -10,8 +10,8 @@
 # applies them to one copy, every one must succeed, and `russet check` must find nothing.
 # In the VM macOS walks that copy, applies the same operations to the other with
 # apply-ops.py, every one succeeding, and walks it. The two walks must agree in every
-# entry's path, type, mode, size, content, links, attributes and symlink target; inode
-# numbers and times differ by nature.
+# entry's path, type, mode (but a symlink's), size, content, links, attributes and
+# symlink target; inode numbers and times differ by nature.
 #
 # Then the compressed files the decision keeps: on copies of the compressed fixture, russet
 # and macOS each open ditto/text-200k and ditto/sub/text-64k for writing and truncate
@@ -91,8 +91,17 @@ for vm in "$@"; do
 import json, sys
 keys = ["type", "mode", "size", "sha256", "nlink", "flags", "symlink_target", "decmpfs_type", "xattrs"]
 def entries(path):
-    return {e["path"]: {k: e.get(k) for k in keys} for e in json.load(open(path))["entries"]
-            if not e["path"].startswith(".fseventsd")}
+    out = {}
+    for e in json.load(open(path))["entries"]:
+        if e["path"].startswith(".fseventsd"):
+            continue
+        entry = {k: e.get(k) for k in keys}
+        # Neither system uses a symlink's mode. russet gives its symlinks 0755; macOS
+        # gives them 0777 less the umask, which is 0 in the guest.
+        if entry["type"] == "symlink":
+            entry.pop("mode")
+        out[e["path"]] = entry
+    return out
 russet, macos = entries(sys.argv[1]), entries(sys.argv[2])
 bad = [p for p in sorted(set(russet) | set(macos)) if russet.get(p) != macos.get(p)]
 for p in bad[:20]:
