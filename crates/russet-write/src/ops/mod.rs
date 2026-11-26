@@ -202,8 +202,8 @@ pub enum SpecialNode {
 /// macOS 27 and 26 give each no data stream, `default_protection_class` 4 and, for a
 /// device, an `INO_EXT_TYPE_RDEV` field after the name, and count it in
 /// `num_other_fsobjects` (docs/format/census/mkfifo.md, mknod-chardev.md,
-/// mknod-blockdev.md, socket.md). Those captures are of plain volumes, so an encrypted
-/// one is refused.
+/// mknod-blockdev.md, socket.md), on an encrypted volume too, whose catalog nodes the
+/// transaction encrypts (enc-mkfifo.md and the other enc-* censuses).
 pub fn mknod(
     tx: &mut Txn,
     staged: &mut Vec<Created>,
@@ -219,9 +219,6 @@ pub fn mknod(
         SpecialNode::CharDev(rdev) => (DT_CHR, Special::Device(rdev)),
         SpecialNode::BlockDev(rdev) => (DT_BLK, Special::Device(rdev)),
     };
-    if tx.encrypted() {
-        return Err(Error::NotPermitted);
-    }
     let mode = (mode & PERMISSIONS) | (dt << 12);
     stage(tx, staged, parent, name, mode, special, now)
 }

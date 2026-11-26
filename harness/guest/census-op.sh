@@ -279,19 +279,26 @@ if [[ -n $passphrase ]]; then
 	"$here/detach.sh" "$image"
 fi
 
+# unlock <volume>: unlock an encrypted volume without mounting it. macOS keeps the
+# passphrase addVolume was given and unlocks the volume itself on attach, which is no error.
+unlock() {
+	local err
+	err=$(diskutil apfs unlockVolume "$1" -user disk -passphrase "$passphrase" -nomount 2>&1 >/dev/null) ||
+		grep -q "is not locked" <<<"$err" || { echo "$err" >&2; return 1; }
+}
+
 # step <name> <function>: mount, run the function on the mount point, unmount, keep a copy.
 step() {
 	local container mnt
 	container=$("$here/attach.sh" "$image")
-	mnt=$("$here/mount.sh" -w ${passphrase:+-p "$passphrase"} "${container}s1")
+	[[ -z $passphrase ]] || unlock "${container}s1"
+	mnt=$("$here/mount.sh" -w "${container}s1")
 	"$2" "$mnt"
 	sync
 	"$here/detach.sh" "$image"
 	cp -c "$image" "$out/$1.img"
 	container=$("$here/attach.sh" "$image")
-	if [[ -n $passphrase ]]; then
-		diskutil apfs unlockVolume "${container}s1" -user disk -passphrase "$passphrase" -nomount >/dev/null
-	fi
+	[[ -z $passphrase ]] || unlock "${container}s1"
 	"$here/fsck.sh" "$container" >"$out/$1.fsck.txt" 2>&1 || { cat "$out/$1.fsck.txt" >&2; exit 1; }
 	"$here/detach.sh" "$image"
 }
