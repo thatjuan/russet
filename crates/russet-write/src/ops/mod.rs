@@ -1,6 +1,8 @@
-//! Step A's catalog operations: `create`, `mkdir`, `symlink` and write-through data
-//! (WRITE-DESIGN.md "Catalog operations in step A"). Each writes what macOS writes for
-//! the same call, as `docs/format/census/` records it, with owner and group 99.
+//! The catalog operations: `create`, `mkdir` and `symlink` (step A), write-through data
+//! and its overwrite (step D), `unlink` and `rmdir` (step C), and `rename`, `link`,
+//! `setattr` and attributes on any eligible object (step D). Each writes what macOS
+//! writes for the same call, as `docs/format/census/` records it; new objects get owner
+//! and group 99.
 //!
 //! A caller begins a transaction with `commit::Session::begin` and keeps a `Vec<Created>`
 //! beside it. Each operation stages its records on the transaction and pushes what the

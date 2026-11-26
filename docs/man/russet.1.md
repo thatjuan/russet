@@ -49,7 +49,7 @@ With no secret option, an encrypted volume's password or personal recovery key i
 | `--passphrase-file <PATH>` | Read the password or recovery key from this file, up to the first newline. |
 | `--key-file <PATH>` | Read the raw 32-byte volume key from this file. Meant for tests. |
 | `--user <UUID>` | Try only the unlock record with this UUID, as `info` lists it. |
-| `--owner <mounter\|disk>` | `mounter` (the default) shows every file as owned by the user who mounted; `disk` shows the user and group ids stored on disk. |
+| `--owner <mounter\|disk>` | `mounter` (the default) shows every file as owned by the user who mounted; `disk` shows the user and group ids stored on disk, and a read-write mount stores the creator's ids on new files and the ids `chown` gives. |
 | `--allow-other` | Let other users see the mount. Unprivileged users need `user_allow_other` in `/etc/fuse.conf`. |
 | `--threads <N>` | FUSE worker threads. Default: one per CPU, at most 16. |
 | `--cache-mb <N>` | MiB of cache for decoded metadata and per-file state, at least 16. Default: 320. |
@@ -76,11 +76,12 @@ A server confined that way cannot unmount, so its parent, the keeper, stays unco
 
 With `--read-write` on an eligible image file, a mount supports these operations.
 
-- New files, directories and symlinks, anywhere a directory does not keep statistics, with names whose case folding russet can reproduce. They are stored with owner and group 99, macOS's unknown owner, which macOS shows as whoever looks; `chown` of them is accepted and changes nothing.
-- On entries the mount created, it can write and truncate files, use `chmod` and `touch`, rename over other entries it created, and set or remove embedded extended attributes up to 3,804 bytes.
+- New files, directories and symlinks, anywhere a directory does not keep statistics, with names whose case folding russet can reproduce. They are stored with owner and group 99, macOS's unknown owner, which macOS shows as whoever looks; `chown` is accepted and leaves the stored ids alone. Under `--owner=disk` a new file stores its creator's ids and `chown` stores the ids it is given.
+- Hard links to regular files, with the sibling records macOS writes.
+- On eligible entries, including those from before the mount: rename, within a directory, across directories and over another entry, `chmod`, `touch`, and setting and removing user attributes. A value above 3,804 bytes is stored in a data stream, as macOS stores it. A rename that would replace an entry, where either file has a document identifier, returns `EOPNOTSUPP` until russet has verified how macOS keeps the identifier.
 - It can write, append to and truncate regular files from before the mount. Every changed block is written to a new allocation, and a write to a clone gives it its own data stream, leaving the files it shared data with unchanged. The first nonempty write or size-changing truncate of a compressed file rewrites it as an ordinary file with the change applied, in one commit, and a truncate to zero drops the compressed storage without decoding it; a writable open, an empty write or a truncate to its own size leaves it compressed, and one whose ordinary form does not fit returns `ENOSPC` and stays compressed. A file with space allocated past its rounded end, a compressed clone, or a clone in a layout russet has not verified, returns `EOPNOTSUPP`.
 - It can unlink regular files, symlinks, FIFOs, sockets and device nodes and remove empty directories, including entries from before the mount. Deletion under directory statistics and deletion of dataless or purgeable objects return `EPERM`. When cleanup would exceed one checkpoint, deletion returns `ENOSPC` and leaves the name in place.
-- Other changes to pre-existing entries return `EPERM`, as do creating hard links, device nodes or FIFOs, `fallocate` and `copy_file_range`.
+- Creating device nodes, FIFOs and sockets returns `EPERM`, as do `fallocate` and `copy_file_range`.
 
 A volume encrypted in software with one key ("APFS (Encrypted)") is written once it is unlocked, with the same secret options as a read-only mount: new data and catalog nodes are encrypted as macOS encrypts them, and the keybags and crypto fields are never changed. A block device is refused in this stage, as are other kinds of encryption, containers of more than one volume, volumes with snapshots, a role or a seal, and volumes last written by a macOS release russet has not been tested against (`russet info` says why for each).
 
