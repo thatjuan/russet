@@ -78,6 +78,7 @@ With `--read-write` on an eligible image file, a mount supports these operations
 
 - New files, directories and symlinks, anywhere a directory does not keep statistics, with names whose case folding russet can reproduce. They are stored with owner and group 99, macOS's unknown owner, which macOS shows as whoever looks; `chown` of them is accepted and changes nothing.
 - On entries the mount created, it can write and truncate files, use `chmod` and `touch`, rename over other entries it created, and set or remove embedded extended attributes up to 3,804 bytes.
+- It can write, append to and truncate regular files from before the mount. Every changed block is written to a new allocation, and a write to a clone gives it its own data stream, leaving the files it shared data with unchanged. Compressed files return `EPERM`. A file with space allocated past its rounded end, or a clone in a layout russet has not verified, returns `EOPNOTSUPP`.
 - It can unlink regular files, symlinks, FIFOs, sockets and device nodes and remove empty directories, including entries from before the mount. Deletion under directory statistics and deletion of dataless or purgeable objects return `EPERM`. When cleanup would exceed one checkpoint, deletion returns `ENOSPC` and leaves the name in place.
 - Other changes to pre-existing entries return `EPERM`, as do creating hard links, device nodes or FIFOs, `fallocate` and `copy_file_range`.
 
