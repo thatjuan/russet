@@ -19,7 +19,7 @@ REFUSED = {
     "mkfifo": "creating a FIFO is refused",
     "mknod": "creating a device node is refused",
     "bind": "creating a socket is refused",
-    "link": "a hard link to anything but a regular file is refused",
+    "link": "this hard link is refused",
     "rename": "this rename is refused",
     "chflags": "chflags is refused",
     "lchflags": "chflags is refused",
