@@ -317,6 +317,106 @@ fn overwrite_existing_clones_on_plain_and_encrypted_images() {
     }
 }
 
+/// A write across three committed blocks of a file with no clone peer, and a byte
+/// into its hole, compared block by block: every touched block maps to a fresh
+/// allocation, the old blocks keep their bytes, and untouched blocks keep their
+/// addresses.
+#[test]
+fn overwrite_copies_each_touched_committed_block() {
+    use russet_core::data::Mapping;
+
+    const BS: u64 = 4096;
+    // The physical block behind each 4 KiB block of the file, `None` for a hole.
+    let blocks = |volume: &Volume, id| -> Vec<Option<u64>> {
+        let inode = volume.inode(id).unwrap();
+        let mut out = Vec::new();
+        for mapping in volume.map(inode.stream(), 0, inode.size).unwrap() {
+            let count = mapping.len().div_ceil(BS);
+            match mapping {
+                Mapping::Hole { .. } => out.extend((0..count).map(|_| None)),
+                Mapping::Data { device_offset, .. } => {
+                    out.extend((0..count).map(|i| Some(device_offset / BS + i)));
+                }
+            }
+        }
+        out
+    };
+    for (template, path) in [
+        ("plain-ci", "files/size-1048577"),
+        ("enc-new", "sparse/8m-hole"),
+    ] {
+        let (image, _) = start(&format!("overwrite-blocks-{template}"), template);
+        let (before, v) = reopen(&image);
+        let id = path.split('/').fold(ROOT, |dir, name| {
+            v.lookup(dir, name.as_bytes()).unwrap().unwrap().id
+        });
+        let mut expected = vec![0; v.inode(id).unwrap().size as usize];
+        v.read(id, 0, &mut expected).unwrap();
+        let old = blocks(&v, id);
+        let first = old.iter().position(Option::is_some).unwrap() as u64;
+        let hole = old.iter().position(Option::is_none);
+        let (patch_at, patch) = (first * BS + 100, data(86, 2 * BS));
+        let touched = [first, first + 1, first + 2];
+        let saved: Vec<_> = touched
+            .iter()
+            .map(|&b| {
+                let phys = old[b as usize].unwrap();
+                (
+                    b,
+                    phys,
+                    before.blocks().read(phys, 4096, "old data").unwrap(),
+                )
+            })
+            .collect();
+
+        let mut session = session(&image);
+        let time = now();
+        let mut tx = begin(&session, &image);
+        ops::write(&mut session, &mut tx, &mut [], id, patch_at, &patch, time).unwrap();
+        expected[patch_at as usize..patch_at as usize + patch.len()].copy_from_slice(&patch);
+        if let Some(hole) = hole {
+            let at = hole as u64 * BS + 2048;
+            ops::write(&mut session, &mut tx, &mut [], id, at, b"h", time).unwrap();
+            expected[at as usize] = b'h';
+        }
+        let prepared = session.prepare(tx, time).unwrap();
+        session.commit(prepared, &[], &[]).unwrap();
+        session.close_clean().unwrap();
+        drop(session);
+
+        let (after, v) = reopen(&image);
+        let new = blocks(&v, id);
+        assert_eq!(new.len(), old.len());
+        let previous: std::collections::BTreeSet<_> = old.iter().flatten().collect();
+        for (b, phys, bytes) in saved {
+            let moved = new[b as usize].unwrap();
+            assert!(!previous.contains(&moved), "block {b} reused {moved}");
+            assert_eq!(
+                &*after.blocks().read(phys, 4096, "old data").unwrap(),
+                &*bytes
+            );
+        }
+        for (b, (was, now)) in old.iter().zip(&new).enumerate() {
+            let b = b as u64;
+            if touched.contains(&b) || hole == Some(b as usize) {
+                continue;
+            }
+            assert_eq!(was, now, "untouched block {b} moved");
+        }
+        if let Some(hole) = hole {
+            assert!(new[hole].is_some_and(|phys| !previous.contains(&phys)));
+        }
+        let mut contents = vec![0; expected.len()];
+        v.read(id, 0, &mut contents).unwrap();
+        assert!(contents == expected, "{path} differs after the overwrite");
+        drop((v, after, before));
+        std::fs::remove_file(&image).unwrap();
+        for temporary in [rollback_path(&image), image.with_extension("passphrase")] {
+            let _ = std::fs::remove_file(temporary);
+        }
+    }
+}
+
 /// 1,000 creations: 100 directories two levels deep, 700 files and 200 symlinks spread
 /// over them, with names in both cases, in NFC and NFD, and of every length class.
 fn batch() -> Vec<Op> {
