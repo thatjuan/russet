@@ -279,6 +279,25 @@ fn overwrite_existing_clones_on_plain_and_encrypted_images() {
         expected.resize(20483, 0);
         ops::write(&mut session, &mut tx, &mut [], edited, 20483, b"tail", time).unwrap();
         expected.extend_from_slice(b"tail");
+        let sparse_size = 225279;
+        ops::truncate(&mut session, &mut tx, &mut [], edited, sparse_size, time).unwrap();
+        expected.resize(sparse_size as usize, 0);
+        let prepared = session.prepare(tx, time).unwrap();
+        session.commit(prepared, &[], &[]).unwrap();
+
+        // Growing then shrinking a trailing hole can leave the entire extent map
+        // unchanged while the two truncates still advance the inode's generation.
+        let mut tx = begin(&session, &image);
+        ops::truncate(
+            &mut session,
+            &mut tx,
+            &mut [],
+            edited,
+            sparse_size + 4097,
+            time,
+        )
+        .unwrap();
+        ops::truncate(&mut session, &mut tx, &mut [], edited, sparse_size, time).unwrap();
         let prepared = session.prepare(tx, time).unwrap();
         session.commit(prepared, &[], &[]).unwrap();
         session.close_clean().unwrap();

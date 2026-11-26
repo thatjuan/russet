@@ -168,7 +168,9 @@ pub(in crate::check) fn check(
                 || before.stream.as_ref().map(zerocopy::IntoBytes::as_bytes)
                     != inode.stream.as_ref().map(zerocopy::IntoBytes::as_bytes)
         });
-        if (changed || new.extents.contains_key(&inode.private_id))
+        if (changed
+            || new.extents.contains_key(&inode.private_id)
+            || overwritten_streams.contains(&inode.private_id))
             && let Some(ds) = inode.stream
         {
             streams.insert(inode.private_id, ds);
@@ -188,7 +190,8 @@ pub(in crate::check) fn check(
             );
         }
     }
-    // Read only the streams whose records changed. Unchanged streams may be large.
+    // A staged resize can restore the previous stream records before commit.
+    // Read back staged streams even when their records cancel out in the delta.
     for (&stream, ds) in &streams {
         let refs = volume.catalog().get(&plain_key(stream, TYPE_DSTREAM_ID))?;
         if refs
