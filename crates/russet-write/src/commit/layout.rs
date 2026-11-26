@@ -32,8 +32,8 @@ impl Layout {
             sb.xp_desc_next.get(),
             container.block_count(),
         )?;
-        if descriptor.live != 2 {
-            return Err(Error::Invalid("expected a one-block checkpoint map"));
+        if descriptor.live < 2 {
+            return Err(Error::Invalid("a checkpoint needs a map and a superblock"));
         }
         let data = Ring::new(
             sb.xp_data_base.get(),
@@ -156,8 +156,16 @@ impl Ring {
 
 pub(super) struct Checkpoint {
     pub ephemeral: Vec<(u64, AlignedBuf)>,
-    pub map: (u64, AlignedBuf),
+    /// The map blocks, in descriptor order, each with its address.
+    pub maps: Vec<(u64, AlignedBuf)>,
     pub superblock: u64,
+}
+
+/// Mappings in one checkpoint-map block: what fits after the map's header.
+fn mappings_per_block(bs: usize) -> usize {
+    bs.saturating_sub(size_of::<CheckpointMap>())
+        .checked_div(size_of::<CheckpointMapping>())
+        .unwrap_or(0)
 }
 
 impl Checkpoint {
@@ -176,30 +184,18 @@ impl Checkpoint {
             .ephemeral
             .len()
             .saturating_add(copied.len());
-        let map_size = size_of::<CheckpointMap>()
-            .saturating_add(count.saturating_mul(size_of::<CheckpointMapping>()));
-        if map_size > bs {
-            return Err(Error::CheckpointMapFull);
-        }
+        // As macOS writes them (docs/format/commit.md): full map blocks of 101 mappings in
+        // consecutive descriptor slots, the last with the remainder and MAP_LAST, then the
+        // superblock.
+        let per_block = mappings_per_block(bs);
+        let map_count = count.div_ceil(per_block.max(1)).max(1);
         let slots = layout.data.place(count)?;
-        let [map, superblock] = layout
-            .descriptor
-            .place(2)?
-            .try_into()
-            .map_err(|_| Error::Invalid("checkpoint descriptor count"))?;
-        let map_header = CheckpointMap {
-            header: ObjHeader {
-                checksum: 0.into(),
-                oid: map.into(),
-                xid: batch.xid.into(),
-                type_and_flags: (OBJ_PHYSICAL | TYPE_CHECKPOINT_MAP).into(),
-                subtype: 0.into(),
-            },
-            flags: MAP_LAST.into(),
-            count: (count as u32).into(),
-        };
-        let mut records = map_header.as_bytes().to_vec();
+        let mut descriptors = layout.descriptor.place(map_count.saturating_add(1))?;
+        let superblock = descriptors
+            .pop()
+            .ok_or(Error::Invalid("checkpoint descriptor count"))?;
         let mut used = BTreeSet::new();
+        let mut records = Vec::with_capacity(count);
         let mut ephemeral = Vec::with_capacity(count);
         let mut objects = std::mem::take(&mut batch.allocation.ephemeral)
             .into_iter()
@@ -245,21 +241,51 @@ impl Checkpoint {
                 return Err(Error::Invalid("invalid size or duplicate ephemeral object"));
             }
             m.paddr = at.into();
-            records.extend_from_slice(m.as_bytes());
+            records.push(m);
             ephemeral.push((at, bytes));
         }
 
-        let mut map_bytes = AlignedBuf::zeroed(bs);
-        map_bytes
-            .get_mut(..records.len())
-            .ok_or(Error::Invalid("checkpoint map size"))?
-            .copy_from_slice(&records);
-        stamp(&mut map_bytes)?;
+        let mut maps = Vec::with_capacity(map_count);
+        for (i, (&at, chunk)) in descriptors
+            .iter()
+            .zip(records.chunks(per_block.max(1)))
+            .enumerate()
+        {
+            let header = CheckpointMap {
+                header: ObjHeader {
+                    checksum: 0.into(),
+                    oid: at.into(),
+                    xid: batch.xid.into(),
+                    type_and_flags: (OBJ_PHYSICAL | TYPE_CHECKPOINT_MAP).into(),
+                    subtype: 0.into(),
+                },
+                flags: if i.saturating_add(1) == map_count {
+                    MAP_LAST
+                } else {
+                    0
+                }
+                .into(),
+                count: (chunk.len() as u32).into(),
+            };
+            let mut bytes = AlignedBuf::zeroed(bs);
+            let mut cursor = header.as_bytes().to_vec();
+            cursor.extend(chunk.iter().flat_map(|m| m.as_bytes().iter().copied()));
+            bytes
+                .get_mut(..cursor.len())
+                .ok_or(Error::Invalid("checkpoint map size"))?
+                .copy_from_slice(&cursor);
+            stamp(&mut bytes)?;
+            maps.push((at, bytes));
+        }
+        if maps.len() != map_count {
+            return Err(Error::Invalid("checkpoint map blocks"));
+        }
         let (nx, _) = NxSuperblock::mut_from_prefix(&mut batch.container_superblock)
             .map_err(|_| Error::Invalid("candidate superblock"))?;
         nx.xp_desc_index = (layout.descriptor.next as u32).into();
-        nx.xp_desc_len = 2.into();
-        nx.xp_desc_next = layout.descriptor.next_after(2).into();
+        let desc_len = map_count.saturating_add(1);
+        nx.xp_desc_len = (desc_len as u32).into();
+        nx.xp_desc_next = layout.descriptor.next_after(desc_len).into();
         nx.xp_data_index = (layout.data.next as u32).into();
         nx.xp_data_len = (count as u32).into();
         nx.xp_data_next = layout.data.next_after(count).into();
@@ -275,7 +301,7 @@ impl Checkpoint {
         }
         Ok(Self {
             ephemeral,
-            map: (map, map_bytes),
+            maps,
             superblock,
         })
     }
