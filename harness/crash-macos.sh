@@ -34,14 +34,14 @@ rm -rf "$out"
 manifest=
 if [[ -n ${RUSSET_CRASH_PREPARED:-} ]]; then
 	fixture=prepared
-	manifest=${RUSSET_CRASH_MANIFEST:?pass the prepared sample's image manifest}
+	manifest=${RUSSET_CRASH_MANIFEST:?pass the manifest of the sample image}
 	mkdir -p "$out"
 	cp -a --sparse=always "$RUSSET_CRASH_PREPARED" "$out/sample"
 elif [[ ${RUSSET_CRASH_MAP:-0} == 1 ]]; then
 	fixture=plain-ci-1g
 	raw=()
 	if [[ -n ${RUSSET_CRASH_IMAGE:-} ]]; then
-		manifest=${RUSSET_CRASH_MANIFEST:?pass the raw image's manifest}
+		manifest=${RUSSET_CRASH_MANIFEST:?pass the manifest of the raw image}
 		raw=(--image "$RUSSET_CRASH_IMAGE" --manifest "$manifest")
 	fi
 	"$root/target/release/opfuzz" crash-map "${raw[@]+"${raw[@]}"}" \
