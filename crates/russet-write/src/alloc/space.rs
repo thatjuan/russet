@@ -255,7 +255,7 @@ pub(super) struct Main {
 
 pub(super) struct SealedMain {
     pub moved_cibs: Vec<(usize, u64)>,
-    pub bitmap: Bitmap,
+    pub bitmap: SealedBitmap,
     pub writes: Vec<PoolWrite>,
     pub retired: Runs,
 }
@@ -365,7 +365,6 @@ impl Main {
             committed,
             cibs,
         } = self;
-        let mut committed = Arc::unwrap_or_clone(committed);
         for range in released.iter() {
             free.insert(range)?;
         }
@@ -405,7 +404,6 @@ impl Main {
                             return Err(Error::Corrupt("allocation overwrites a committed block"));
                         }
                         set_bit(&mut bitmap, bit, true)?;
-                        committed.set(block);
                     }
                 }
                 let mut removed = 0;
@@ -417,7 +415,6 @@ impl Main {
                             return Err(Error::Corrupt("main queue releases a clear block"));
                         }
                         set_bit(&mut bitmap, bit, false)?;
-                        committed.clear(block);
                     }
                 }
                 let used = count_set(&bitmap, chunk.blocks)?;
@@ -472,10 +469,43 @@ impl Main {
         }
         Ok(SealedMain {
             moved_cibs,
-            bitmap: committed,
+            bitmap: SealedBitmap {
+                committed,
+                taken: taken.clone(),
+                released: released.clone(),
+            },
             writes,
             retired,
         })
+    }
+}
+
+/// The main bitmap a sealed transaction leaves: the committed one with the taken blocks
+/// set and the released ones cleared. Seal checks every changed bit against its chunk;
+/// the bitmap itself is built only for the guard, once the checkpoint is durable, so a
+/// commit rehearsed and dropped, such as an unlink's, copies none of it.
+#[derive(Clone, Debug)]
+pub struct SealedBitmap {
+    committed: Arc<Bitmap>,
+    taken: Runs,
+    released: Runs,
+}
+
+impl SealedBitmap {
+    /// Whether `block` is allocated after the transaction.
+    pub fn get(&self, block: u64) -> bool {
+        self.taken.contains(block) || (!self.released.contains(block) && self.committed.get(block))
+    }
+
+    pub fn build(self) -> Bitmap {
+        let mut bitmap = Arc::unwrap_or_clone(self.committed);
+        for range in self.taken.iter() {
+            bitmap.set_range(range);
+        }
+        for block in self.released.iter().flatten() {
+            bitmap.clear(block);
+        }
+        bitmap
     }
 }
 

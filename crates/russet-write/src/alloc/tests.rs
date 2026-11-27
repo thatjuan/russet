@@ -405,7 +405,7 @@ fn verified_move(
     );
     let candidate = place_candidate(device, container, xid, taken.start, &sealed, &writes);
     let reloaded = Allocator::load_with_floor(&candidate, 0).unwrap();
-    assert_eq!(*reloaded.committed_bitmap(), sealed.bitmap);
+    assert_eq!(*reloaded.committed_bitmap(), sealed.bitmap.clone().build());
     assert_eq!(reloaded.free_blocks(), sealed.free_blocks);
     assert_eq!(candidate.free_blocks().unwrap(), old_statfs);
     let (_, new_current, _, new_tail) = pool_ring(&candidate);

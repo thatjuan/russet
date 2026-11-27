@@ -237,7 +237,7 @@ fn releases_a_deleted_files_data_reuses_it_and_rolls_back_exactly() {
 
     let commit = |session: &mut Session<FileDevice<ReadWrite>>, tx, created: &[Created]| {
         let prepared = session.prepare(tx, NOW).unwrap();
-        let bitmap = prepared.allocation.bitmap.clone();
+        let bitmap = prepared.allocation.bitmap.clone().build();
         session.commit(prepared, created, &[]).unwrap();
         bitmap
     };

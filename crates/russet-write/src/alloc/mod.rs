@@ -24,6 +24,7 @@ use crate::device::Bitmap;
 use pool::Pool;
 use queue::{Queue, QueueSource};
 use ranges::Runs;
+pub use space::SealedBitmap;
 use space::{Main, SpaceLayout, fixed_areas};
 pub(crate) use space::{supported_pool_bitmap, valid_cib_count};
 use zones::Zones;
@@ -103,7 +104,7 @@ pub struct Sealed {
     /// Queue nodes detached from the new checkpoint. Their old ring slots stay intact.
     pub retired_queue_nodes: Vec<u64>,
     /// The guard takes this bitmap after the new checkpoint is durable.
-    pub bitmap: Bitmap,
+    pub bitmap: SealedBitmap,
     /// Clear blocks, excluding all queued blocks.
     pub free_blocks: u64,
     pub next_oid: u64,
