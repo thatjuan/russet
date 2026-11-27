@@ -85,9 +85,15 @@ At format, both bitmap blocks had xid 1 and occupied slots 0 and 1, with free he
 
 russet writes both bitmap blocks on each commit. Each takes a slot from the free head in bitmap order, and its old slot goes to the free tail. The writer records the new slots and xids in the checkpoint's space manager and flushes both bitmap blocks before publishing the checkpoint superblock. A slot comes back to the free head 15 commits after it was left, as with a one-block bitmap in its ring of 16, so the previous checkpoint's bitmap is never overwritten. The guard opens exactly the slots the commit reserved, and the rollback journal saves the whole ring before the session's first write.
 
+### Round trips at 1.82 TiB
+
+`harness/large-2tb.sh` ran a round trip of each kind on each release: macOS formatted a blank sparse image of 488,370,192 blocks with one plain or one encrypted volume, russet made 20 commits on it, each a new file of 65,537 bytes and its `fsync`, then macOS checked it with `fsck_apfs -n -W`, mounted it, compared its walk with the expected tree, wrote a file of its own and checked it again. All four passed: `fsck_apfs` found both checkpoints OK, the walks matched, and `russet verify` and `russet check` passed on the image macOS returned.
+
+The 20 commits took 40 slots, so the ring wrapped. On the plain images both bitmap blocks went from slots 2 and 1, at xids 2 and 1, to slots 9 and 10 at xid 22; on the encrypted ones from slots 5 and 1 to 12 and 13 at xid 25. macOS's own commit after them moved block 0 alone, three slots on, and left block 1 where russet had put it, as it does on the images it formats.
+
 ### Crash states at 1.82 TiB
 
-`opfuzz crash-map --image` grew the main free queue of macOS 27's blank plain image to 113 nodes, so that each checkpoint's map took two blocks, then judged every crash state of a create and its fsync: 1,452 states over two commits, each writing both pool bitmap blocks. 1,430 read as the state before their commit, 9 as the one after and 13 as either; none failed. A second run with the writer's later copy fixes (below) wrote the same 200-state macOS sample byte for byte.
+`opfuzz crash-map --image` grew the main free queue of macOS 27's blank plain image to 113 nodes, so that each checkpoint's map took two blocks, then judged every crash state of a create and its fsync: 1,452 states over two commits, each writing both pool bitmap blocks. 1,430 read as the state before their commit, 9 as the one after and 13 as either; none failed. A second run with the writer's later copy fixes (below) wrote the same 200-state macOS sample byte for byte. Both releases checked that sample with `fsck_apfs -n -W`, a read-only mount and a walk: each accepted 194 states as the earlier or the later state of their commit and rejected none. The other six are the hazards the writer shares with macOS: three torn checkpoint superblocks and three commits cut before their flush that leave an older map broken, all of which mount as before.
 
 The writer never copies the image: a crash state is an overlay of pages over the sparse file (`crash::Image`).
 
