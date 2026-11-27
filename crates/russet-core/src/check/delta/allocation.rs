@@ -50,12 +50,12 @@ impl Allocation {
         for msg in &candidate.over_limit {
             findings.add(Invariant::Queues, None, None, format!("candidate's {msg}"));
         }
-        if previous.zones_set || candidate.zones_set {
+        if previous.zones != candidate.zones {
             findings.add(
                 Invariant::Allocation,
                 None,
                 None,
-                "allocation zones are set".into(),
+                "candidate changed the allocation-zone table".into(),
             );
         }
         let ring_writes = merge(

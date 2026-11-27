@@ -492,8 +492,11 @@ fn unsupported_space_manager_shapes_are_refused() {
         assert_eq!(refused, [Refusal::SpaceManager(shape.clone())], "{shape}");
     }
     let mut zoned = original;
-    block(&mut zoned, sm)[ZONES_OFFSET + 8] = 1;
-    restamp(&mut zoned, sm);
+    patch_u64(&mut zoned, sm, ZONES_OFFSET, |_| 8192);
+    patch_u64(&mut zoned, sm, ZONES_OFFSET + 8, |_| 8224);
+    patch_u32(&mut zoned, sm, ZONES_OFFSET + 128, |_| 1);
+    assert!(judge(&zoned).is_ok());
+    patch_u32(&mut zoned, sm, ZONES_OFFSET + 128, |_| 0);
     assert_refused(
         &zoned,
         &[Refusal::SpaceManager(SpaceShape::AllocationZones)],

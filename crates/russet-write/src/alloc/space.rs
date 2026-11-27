@@ -50,15 +50,11 @@ impl SpaceLayout {
         let nx = container.superblock();
         let [main, tier2] = &head.devices;
         let zones_end = ZONES_OFFSET.saturating_add(ZONES_LEN);
-        let zones = bytes
-            .get(ZONES_OFFSET..zones_end)
-            .ok_or(Error::Corrupt("allocation zones"))?;
         if bytes.len() != container.block_size() as usize
             || head.flags.get() != 1
             || tail.version.get() != 1
             || main.cab_count.get() != 0
             || head.ip_bm_size_in_blocks.get() != 1
-            || zones.iter().any(|&b| b != 0)
             || tier2.block_count.get() != 0
             || tier2.chunk_count.get() != 0
             || tier2.cib_count.get() != 0
@@ -73,7 +69,7 @@ impl SpaceLayout {
             || nx.efi_jumpstart.get() != 0
         {
             return Err(Error::Unsupported(
-                "expected directly listed chunk-info blocks, a one-block pool bitmap, and no zones or secondary device",
+                "expected directly listed chunk-info blocks, a one-block pool bitmap, and no secondary device",
             ));
         }
         if !valid_cib_count(head) {
