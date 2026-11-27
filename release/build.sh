@@ -10,8 +10,9 @@
 # reads; see bench/results/2026-11-24-release.md), its symbols split into
 # dist/russet-<version>-<target>.debug, and dist/russet-<version>-<target>.tar.gz
 # with the stripped binary, LICENSE, THIRD-PARTY-NOTICES.md and README.md, plus its
-# .sha256. Paths are fixed inside the container and remapped, and the archive's
-# times come from SOURCE_DATE_EPOCH, so the same commit gives the same bytes.
+# .sha256; then dist/install.sh, scripts/install.sh with the version filled in.
+# Paths are fixed inside the container and remapped, and the archive's times come
+# from SOURCE_DATE_EPOCH, so the same commit gives the same bytes.
 set -eu
 version=$1
 : "${SOURCE_DATE_EPOCH:?set it to the commit time}"
@@ -39,4 +40,7 @@ for target in x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu; do
     chown "${HOST_UID:-0}:${HOST_GID:-0}" "$name.debug" "$name.tar.gz" "$name.tar.gz.sha256"
     cd /src
 done
+sed "s/@VERSION@/$version/" /src/scripts/install.sh >/dist/install.sh
+chmod 0755 /dist/install.sh
+chown "${HOST_UID:-0}:${HOST_GID:-0}" /dist/install.sh
 cat /dist/*.sha256
