@@ -466,7 +466,7 @@ fn mode_of(delete: bool, overwrite: bool) -> Mode {
 
 /// Which workloads a crash campaign judges.
 struct Workloads {
-    /// Every workload of one and two operations.
+    /// Every workload of one and two operations, and `crash::open_writer`.
     pairs: bool,
     mode: Mode,
     triples: usize,
@@ -486,7 +486,9 @@ fn crash_gate(
     let compressed = matches!(fixture, Fixture::Compressed);
     let mode = chosen.mode;
     let mut workloads = if chosen.pairs {
-        russet_opfuzz::crash::workloads(mode, compressed)
+        let mut pairs = russet_opfuzz::crash::workloads(mode, compressed);
+        pairs.push(russet_opfuzz::crash::open_writer());
+        pairs
     } else {
         Vec::new()
     };

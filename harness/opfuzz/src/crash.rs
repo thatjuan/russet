@@ -1,10 +1,11 @@
 //! Every crash state of every one- and two-operation step-A workload (#71), of step C's,
 //! whose vocabulary adds deletes of pre-existing entries (#82), and of step D's, which adds
-//! overwrites and the rewrite of compressed files (#87); and seeded samples of three.
+//! overwrites and the rewrite of compressed files (#87); seeded samples of three; and
+//! `open_writer`, timed commits while a file stays open (#224).
 //!
 //! A workload runs once through the writer on a `RecordingDevice` over a copy of the
 //! template, as the operation harness drives it, with `fsync` marks where each returns.
-//! Its log is cut at every commit: a crash can only land between the state before a
+//! A `commit` operation commits as the mount's timer does. Its log is cut at every commit: a crash can only land between the state before a
 //! commit and the state after it. Each piece is judged on its own with
 //! `russet_write::crash::judge_log`, from the image the commits before it left and the
 //! model as of its first operation.
@@ -333,6 +334,48 @@ pub fn workloads(mode: Mode, compressed: bool) -> Vec<Vec<Op>> {
     out
 }
 
+/// A copy that keeps one file open across two timed commits and a group `fsync` (#224):
+/// the held file gets data, three other files are written and closed, and the timer
+/// commits. A patch of the held file's first, now committed, block and a fourth closed
+/// file follow, published by the fourth's `fsync`; then the held file grows and closes.
+/// Each commit publishes the held file as written so far.
+pub fn open_writer() -> Vec<Op> {
+    let held = "held-open";
+    let create = |path: &str| Op::Create {
+        path: path.into(),
+        mode: 0o644,
+    };
+    let open = |path: &str| Op::Open { path: path.into() };
+    let write = |path: &str, offset, len, seed| Op::Write {
+        path: path.into(),
+        offset,
+        len,
+        seed,
+    };
+    // Descriptors are numbered in the order they open: the held file's is 0.
+    let closed = |handle: u32| {
+        let path = format!("closed-{handle}");
+        [
+            create(&path),
+            open(&path),
+            write(&path, 0, 100, u64::from(handle) + 1),
+            Op::Close { handle },
+        ]
+    };
+    let mut ops = vec![create(held), open(held), write(held, 0, 4097, 1)];
+    ops.extend((1..=3).flat_map(closed));
+    ops.extend([Op::Commit, write(held, 0, 2, 5)]);
+    ops.extend(closed(4));
+    ops.extend([
+        Op::Fsync {
+            path: "closed-4".into(),
+        },
+        write(held, 4097, 20_000, 7),
+        Op::Close { handle: 0 },
+    ]);
+    ops
+}
+
 /// `count` workloads of three operations drawn from the vocabulary by `seed`, each
 /// followed by an `fsync` of its path one time in three.
 pub fn triples(mode: Mode, compressed: bool, count: usize, seed: u64) -> Vec<Vec<Op>> {
@@ -416,8 +459,10 @@ pub(crate) fn record(template: &Template, ops: &[Op], mode: Mode) -> Result<Reco
         // after a chown to the same owner: its promise holds in every later state of its
         // piece, so the piece must not take in later changes to the same path.
         let synced = result.is_ok() && matches!(op, Op::Fsync { .. });
-        if synced {
+        if synced || matches!(op, Op::Commit) {
             committed |= writer.commit().map_err(show)?;
+        }
+        if synced {
             device.mark_synced(i as u64);
         }
         let expected = model.apply(op).map_err(|e| e.code());
@@ -652,8 +697,11 @@ pub(crate) fn record_on<D: WritableDevice + 'static>(
     )?;
     for (i, op) in ops.iter().enumerate() {
         let result = writer.apply(op, false)?;
-        if result.is_ok() && matches!(op, Op::Fsync { .. }) {
+        let synced = result.is_ok() && matches!(op, Op::Fsync { .. });
+        if synced || matches!(op, Op::Commit) {
             writer.commit().map_err(show)?;
+        }
+        if synced {
             device.mark_synced(i as u64);
         }
     }
