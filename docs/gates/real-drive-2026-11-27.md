@@ -1,0 +1,37 @@
+# Real-drive test of russet at main 023e4a9
+
+Run on spider on 2026-11-27 (UTC). The drive was a 1 TB USB SSD (Realtek bridge 0bda:9210), formatted by macOS 27 as encrypted APFS: container on `/dev/sda2`, volume `russet-test`, last written by `apfs_kext (3288.41.1)`, 440 of Juan's files. russet was a static `dist` build of main 023e4a9 (`russet 0.2.0-rc.1`), installed as `/usr/local/bin/russet`. Kernel 7.3.0-10-generic. The stage 1 gate was running, with the load average near 27, so the builds ran with `nice -n 19` and four jobs. The logs are in `spider:~/rc-test/logs/`.
+
+The steps follow the release notes, with two differences. The password came from `--passphrase-file` and the volume name from `--yes-i-typed-it`, because the commands ran over ssh without a terminal. The 931 GiB backup image of step 0 was skipped, because Juan said the drive is for testing.
+
+## Results
+
+| Step | Result |
+|---|---|
+| `russet info` as a user without read access | `Permission denied`, as expected. With the device set to `root:user 0640` to stand in for Juan's udev rule, it works and reports `writable: no (the device cannot be opened for writing: writing to block devices requires root; the volume is locked; ...)`. |
+| `sudo russet info` | `writable: no (the volume is locked; unlock it to write to it)` and one warning: USB bridge 0bda:9210. No write-cache warning: the device reports write back. |
+| Read-only mount as the user | `fuse.russet`, read-only. All 440 files readable and checksummed. |
+| `russet check` with the password, before writing | 0 findings. |
+| Read-write mount (`--read-write=require --i-have-a-backup --allow-other --foreground`) | `fuseblk.russet`, `rw`. It printed the warnings, the rollback file's path and `mounted read-write`. |
+| Copy of 3,012 files, 5.2 GiB: 3,000 files of 1 to 65 KiB, 100 MiB, 1 GiB, 1 GiB and 3 GiB | 95 s including `sync`, about 56 MiB/s. Every file matched its source. |
+| Rename, overwrite, append, truncate, hard link, symlink, xattrs (small, and 8,000 bytes into a stream), `chmod`, `touch`, `chown`, `mkfifo`, editor-style save, deletes including a 3 GiB file and `rm -r` | All succeeded. The `mv`/`rm` errors in `11-session1.txt` come from paths in my script that didn't exist, not from russet. |
+| `umount` | Returned in 0.55 s, with exit 0. The log shows "closed the container cleanly" and a final commit of 0.025 s. The server process was still visible for a moment after `umount` returned. |
+| Remount read-only | Contents, tree (types, modes, sizes, link counts) and xattr values identical to the live mount. Juan's 440 files unchanged. Writer stamp `russet (0.2.0-rc.1)`. |
+| `russet check` with the password, after writing | 0 findings. |
+| Rollback file | 5.5 GiB after the session: about as much as was written. |
+| `russet rollback` | 115 s. Restored checkpoint 58, with the file count, writer stamp and every file as before. Check: 0 findings. The rollback file was removed. |
+| `kill -9` of the server 40 s into the copy | The keeper unmounted, and no process was left. The foreground mount exited 0. The drive held checkpoint 61: 2,653 files, all identical to the source, with `check` clean and Juan's files unchanged. Of 978 MB copied, 90 MB was committed. |
+| After the crash | `writable: no (the container was not cleanly unmounted (block 0 is at xid 58, the newest checkpoint at xid 61); mount it once on a Mac)`. |
+| `russet rollback` after the crash | 37 s. Restored checkpoint 58 and made the drive writable again. |
+| `kill -9` of the keeper and the server together | The mount was left behind, answering `ENOTCONN`. `umount` cleared it. The drive held checkpoint 60: 1,987 files, all identical, with `check` clean. `--read-write=require` refused with exit 6, giving the same reason as above. Rollback restored checkpoint 58. |
+| rc.1, the published binary, on the same drive | `writable: no (the space manager has allocation zones in use; ...)`. Only main with #222 can write this drive. |
+
+The drive was left at checkpoint 58, exactly as Juan formatted it. The device's owner and mode were restored, and the test data and the binary were removed from spider.
+
+## Findings
+
+1. [#224](https://github.com/thatjuan/russet/issues/224): timed commits stop while any file is open for writing. `Writer::tick` skips the whole commit rather than leaving out just that file's records, as the design says. During a `cp -r`, nothing was committed for 43 s while 1.9 GB was written, including about 750 small files that `cp` had already closed. No corruption followed: every crash state checked clean. But a crash or unplug loses much more than the design promises.
+2. A second `russet rollback`, with no rollback file left, prints only `russet: No such file or directory (os error 2)`. It should name the missing file and say there is nothing to roll back.
+3. A foreground mount whose server was killed with `kill -9` exits 0. It should report the server's death with a nonzero status.
+4. Each read-write session logs two `fuser` warnings, `[Not Implemented] poll(...)` and `[Not Implemented] ioctl(... cmd: 2150388778 ...)`, at WARN level. They're harmless but look alarming in a log Juan sends back.
+5. Release notes fixed: `russet check` never prompts, so the notes now pass the password on a descriptor. The notes now say that a Mac-formatted drive's APFS partition is usually `sda2`. They also cover what a crash or unplug leaves, rollback after a crash, the `ENOTCONN` mount after a kill, how long a rollback takes, the #224 caveat, and rc.1's refusal of allocation zones.
