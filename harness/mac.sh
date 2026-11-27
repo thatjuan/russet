@@ -45,13 +45,17 @@ check_licence() {
 	others=$(cli list --json | /usr/bin/python3 -c '
 import json, sys
 print(sum(1 for v in json.load(sys.stdin)["vms"]
-          if v.get("guest") == "macOS" and v.get("state") == "running" and v.get("name") != sys.argv[1]))' "$vm")
-	[[ $others -lt 2 ]] || fail "$others other macOS VMs are running; Apple's licence allows two at once"
+          if v.get("guest") == "macOS" and v.get("kind") != "computer"
+          and v.get("state") not in ("stopped", "suspended") and v.get("name") != sys.argv[1]))' "$vm")
+	[[ $others -lt 2 ]] || fail "$others other macOS VMs are active; Apple's licence allows two at once"
 }
 
 case $verb in
 state) field state ;;
 start)
+	# Serialize the check and start across target locks until VMPal reports the VM running.
+	exec 9>>"$HOME/.russet-harness-macos-start.lock"
+	/usr/bin/lockf 9
 	[[ $(field state) == running ]] && exit 0
 	check_licence
 	# Not --wait, which waits for VMPal Tools in the guest: the harness reaches guests by

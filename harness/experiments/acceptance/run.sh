@@ -2,7 +2,7 @@
 # run.sh [<vm>...]: run the acceptance experiment in each VM (default russet-macos27, then
 # russet-macos26), one at a time, from spider, under the harness lock:
 #
-#   harness/locked.sh harness/experiments/acceptance/run.sh
+#   harness/locked.sh --target russet-macos15 harness/experiments/acceptance/run.sh russet-macos15
 #
 # Makes each variant of `accept` from fixtures/out/plain-ci.img.gz into
 # target/experiments/acceptance/variants/ and runs `russet check` on it. Then for each VM:
@@ -34,8 +34,8 @@ done
 
 # shellcheck source=../../lock.sh
 source "$root/harness/lock.sh"
-harness_lock "$@"
 [[ $# -gt 0 ]] || set -- russet-macos27 russet-macos26
+harness_lock_for "$*" "$@"
 
 for vm in "$@"; do
 	out=$work/$vm

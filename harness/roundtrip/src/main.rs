@@ -1,6 +1,6 @@
 //! `roundtrip`: the macOS round trip of the verification note, section 2, in a loop.
 //!
-//!   roundtrip run [--rounds N] [--release 27|26]... [--step A] [--plant]
+//!   roundtrip run [--rounds N] [--release 27|26|15]... [--step A] [--plant]
 //!   roundtrip replay <results.jsonl> <line>
 //!   roundtrip expect <template manifest> <ops.jsonl>
 //!
@@ -50,8 +50,8 @@ enum Cmd {
         /// Round trips per release.
         #[arg(long, default_value_t = 200)]
         rounds: u64,
-        /// macOS releases to run on, in parallel: 27, 26 or both (the default).
-        #[arg(long = "release", value_parser = ["27", "26"])]
+        /// macOS releases to run on, in parallel. Defaults to 27 and 26.
+        #[arg(long = "release", value_parser = ["27", "26", "15"])]
         releases: Vec<String>,
         /// Where a release runs, as <release>=<target>, such as 27=host:main-mac; by
         /// default the VM russet-macos<release>.
@@ -294,6 +294,15 @@ fn main() -> ExitCode {
     let root = root();
     // Commands that use no target (expect, ops) need no lock.
     let targets = targets_of(&cli.command);
+    if targets
+        .iter()
+        .filter(|t| t.starts_with("russet-macos"))
+        .count()
+        > 2
+    {
+        eprintln!("roundtrip: macOS allows at most two guest VMs per run");
+        return ExitCode::from(2);
+    }
     if !targets.is_empty() {
         hold_lock(&root, &targets);
     }

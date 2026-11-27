@@ -60,16 +60,19 @@ check() {
 	echo "$target: $((SECONDS - start)) s for the states"
 	"$here/vm.sh" pull "$target" out/crash "$dir"
 	"$here/vm.sh" stop "$target"
-	python3 "$here/crash-verdicts.py" "$out/sample" "$dir/crash" >"$dir/verdicts.txt" 2>&1 || true
+	local status=0
+	python3 "$here/crash-verdicts.py" "$out/sample" "$dir/crash" >"$dir/verdicts.txt" 2>&1 || status=$?
 	sed "s/^/$target: /" "$dir/verdicts.txt"
+	return "$status"
 }
 
+pids=()
 for target in "$@"; do
 	check "$target" &
+	pids+=("$!")
 done
-wait
 status=0
-for target in "$@"; do
-	grep -q '^REJECTED\|: missing' "$out/${target//:/-}/verdicts.txt" && status=1
+for pid in "${pids[@]}"; do
+	wait "$pid" || status=1
 done
 exit $status

@@ -7,7 +7,8 @@
 # Each target has its own flock(2), on ~/.russet-harness-<target>.lock on spider
 # (RUSSET_LOCK_HOST, default user@spider), whichever host the run starts on. A run takes
 # the locks of the targets it uses, in a fixed order, so two runs never wait on each other
-# in a cycle; runs on different targets go on side by side. Every run also holds
+# in a cycle. A run on macOS 15 reserves one older VM lock as a guest slot, even
+# for harness copies that predate it. Every run also holds
 # ~/.russet-harness.lock shared, so a script that still takes that file exclusively (the
 # single lock before this one) waits for all of them, and they for it.
 #
@@ -23,12 +24,13 @@
 lock_host=${RUSSET_LOCK_HOST:-user@spider}
 
 # Every target, in the order their locks are taken, and the descriptor each is held on.
-harness_targets="russet-macos26 russet-macos27 host:main-mac"
+harness_targets="russet-macos26 russet-macos27 russet-macos15 host:main-mac"
 lock_fd() {
 	case $1 in
 	russet-macos26) echo 20 ;;
 	russet-macos27) echo 21 ;;
 	host:main-mac) echo 22 ;;
+	russet-macos15) echo 23 ;;
 	*) return 1 ;;
 	esac
 }
@@ -77,11 +79,19 @@ harness_lock_for() {
 	[[ $wait =~ ^[0-9]+$ ]] || { echo "harness: RUSSET_HARNESS_WAIT must be seconds" >&2; exit 2; }
 	local who
 	who="$(hostname -s) pid $$ since $(date -u +%Y-%m-%dT%H:%M:%SZ): $(basename "$0") $*"
+	local reservations=("${needed[@]}")
+	if [[ " ${needed[*]} " == *" russet-macos15 "* ]]; then
+		if [[ " ${needed[*]} " == *" russet-macos26 "* ]]; then
+			reservations+=(russet-macos27)
+		else
+			reservations+=(russet-macos26)
+		fi
+	fi
 	if [[ $(uname) == Linux && $(hostname -s) == "${lock_host#*@}" ]]; then
 		# The descriptors stay open in this shell and its children until the run ends.
-		eval "$(lock_script "$wait" "$who" "${needed[@]}")" || exit 3
+		eval "$(lock_script "$wait" "$who" "${reservations[@]}")" || exit 3
 	else
-		harness_lock_remote "$wait" "$who" "${needed[@]}"
+		harness_lock_remote "$wait" "$who" "${reservations[@]}"
 	fi
 	export RUSSET_HARNESS_LOCKED="${needed[*]}"
 }

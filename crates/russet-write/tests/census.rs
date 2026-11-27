@@ -10,7 +10,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use russet_core::{Container, FileDevice, Volume, VolumeKey, check, unlock};
 use russet_write::commit::{Session, rollback_path};
-use russet_write::ops::{self, AttrChange, SpecialNode, XattrChange};
+use russet_write::ops::{self, AttrChange, RenameOptions, SpecialNode, XattrChange};
 
 /// The passphrase of an `enc-*` op's volume, as `harness/guest/census-op.sh` makes it.
 const PASSPHRASE: &[u8] = b"census-passphrase";
@@ -33,14 +33,12 @@ fn apply(dir: &Path, name: &str) {
         let report = check::full(container, &keys);
         assert!(report.is_clean(), "{name}: {report:?}");
     };
-    if op.starts_with("docid-") {
-        check_full(&container, key.as_ref().map(copy));
-        for checkpoint in ["after.img", "open.img"] {
-            let path = dir.join(checkpoint);
-            if path.exists() {
-                let reference = Container::open(Arc::new(FileDevice::open(path).unwrap())).unwrap();
-                check_full(&reference, key.as_ref().map(copy));
-            }
+    check_full(&container, key.as_ref().map(copy));
+    for checkpoint in ["after.img", "open.img"] {
+        let path = dir.join(checkpoint);
+        if path.exists() {
+            let reference = Container::open(Arc::new(FileDevice::open(path).unwrap())).unwrap();
+            check_full(&reference, key.as_ref().map(copy));
         }
     }
     let volume = Volume::open(container, &info, key.as_ref().map(copy), None).unwrap();
@@ -50,7 +48,14 @@ fn apply(dir: &Path, name: &str) {
         })
     };
     let (a, b) = (find("a"), find("b"));
-    let file = find("a/file");
+    let file = if op == "write-last-clone" {
+        find("a/clone")
+    } else {
+        find("a/file")
+    };
+    let empty = find("a/empty");
+    let dir_inode = find("a/dir");
+    let clone = volume.lookup(a, b"clone").unwrap().map(|entry| entry.id);
     let special = op
         .strip_prefix("link-")
         .map(|kind| volume.lookup(a, kind.as_bytes()).unwrap().unwrap().id);
@@ -90,6 +95,33 @@ fn apply(dir: &Path, name: &str) {
             "create" => ops::create(tx, &mut staged, a, b"new", 0o644, now).map(drop),
             "mkdir" => ops::mkdir(tx, &mut staged, a, b"newdir", 0o755, now).map(drop),
             "symlink" => ops::symlink(tx, &mut staged, a, b"newlink", b"file", now).map(drop),
+            "write-1" | "write-4k" | "write-1m" => {
+                let len = match op {
+                    "write-1" => 1,
+                    "write-4k" => 4096,
+                    _ => 1024 * 1024,
+                };
+                ops::write(&mut session, tx, &mut staged, empty, 0, &large(len), now).map(drop)
+            }
+            "truncate" => ops::truncate(&mut session, tx, &mut staged, file, 2, now),
+            "write-cloned" => {
+                ops::write(&mut session, tx, &mut staged, clone.unwrap(), 0, b"Q", now).map(drop)
+            }
+            "write-clone-source" | "write-last-sharer" | "write-last-clone" => {
+                ops::write(&mut session, tx, &mut staged, file, 4097, b"Q", now).map(drop)
+            }
+            "truncate-clone" | "truncate-clone-zero" | "truncate-clone-grow" => {
+                let len = match op {
+                    "truncate-clone" => 8193,
+                    "truncate-clone-zero" => 0,
+                    _ => 16401,
+                };
+                ops::truncate(&mut session, tx, &mut staged, clone.unwrap(), len, now)
+            }
+            "unlink" => ops::unlink(&session, tx, &mut staged, a, b"file", now).map(drop),
+            "rmdir" => ops::rmdir(&session, tx, &mut staged, a, b"dir", now).map(|removed| {
+                assert_eq!(removed, dir_inode);
+            }),
             // As census-op.sh makes them: modes from macOS's umask of 022, devices 3, 2
             // and 1, 5 in macOS's encoding, major << 24 | minor.
             "mkfifo" => ops::mknod(
@@ -161,6 +193,25 @@ fn apply(dir: &Path, name: &str) {
                 assert!(unlinked.retained);
                 Ok(())
             }
+            "docid-rename-open" => {
+                let renamed = ops::rename(
+                    &session,
+                    tx,
+                    &mut staged,
+                    (a, b"new"),
+                    (a, b"file"),
+                    RenameOptions {
+                        keep_target: true,
+                        ..RenameOptions::default()
+                    },
+                    now,
+                )
+                .unwrap()
+                .unwrap();
+                assert_eq!(renamed.replaced, Some(file));
+                assert!(renamed.retained);
+                Ok(())
+            }
             "rename-link-primary" => rename(&session, tx, &mut staged, (a, b"file"), (a, b"moved")),
             "rename-link-other" => rename(&session, tx, &mut staged, (b, b"twin"), (b, b"moved")),
             "rename-over-linked" => rename(&session, tx, &mut staged, (a, b"empty"), (b, b"twin")),
@@ -223,7 +274,7 @@ fn apply(dir: &Path, name: &str) {
     result.unwrap();
     let prepared = session.prepare(tx, now).unwrap();
     session.commit(prepared, &staged, &[]).unwrap();
-    if op == "docid-unlink-open" {
+    if matches!(op, "docid-unlink-open" | "docid-rename-open") {
         check_full(session.committed(), session.reader_key());
         let volume = Volume::open(
             session.committed().clone(),
@@ -235,16 +286,16 @@ fn apply(dir: &Path, name: &str) {
         let mut bytes = [0; 6];
         assert_eq!(volume.read(file, 0, &mut bytes).unwrap(), bytes.len());
         assert_eq!(&bytes, b"hello\n");
-        std::fs::copy(&image, dir.join("russet-open.img")).unwrap();
+        if op == "docid-unlink-open" {
+            std::fs::copy(&image, dir.join("russet-open.img")).unwrap();
+        }
 
         let mut tx = session.begin_with_floor(0).unwrap();
         ops::reap_unlinked(&session, &mut tx, &mut staged, file, now).unwrap();
         let prepared = session.prepare(tx, now).unwrap();
         session.commit(prepared, &staged, &[]).unwrap();
     }
-    if op.starts_with("docid-") {
-        check_full(session.committed(), session.reader_key());
-    }
+    check_full(session.committed(), session.reader_key());
     session.close_clean().unwrap();
     drop(session);
     std::fs::remove_file(rollback_path(&image)).unwrap();
@@ -255,6 +306,19 @@ const OPS: &[&str] = &[
     "create",
     "mkdir",
     "symlink",
+    "write-1",
+    "write-4k",
+    "write-1m",
+    "truncate",
+    "write-cloned",
+    "write-clone-source",
+    "write-last-sharer",
+    "write-last-clone",
+    "truncate-clone",
+    "truncate-clone-zero",
+    "truncate-clone-grow",
+    "unlink",
+    "rmdir",
     "mkfifo",
     "mknod-chardev",
     "mknod-blockdev",
@@ -284,6 +348,7 @@ const OPS: &[&str] = &[
     "docid-unlink",
     "docid-unlink-linked",
     "docid-unlink-open",
+    "docid-rename-open",
     "rename-link-primary",
     "rename-link-other",
     "rename-over-linked",
