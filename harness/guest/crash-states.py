@@ -28,7 +28,10 @@ passphrase = sys.argv[4] if len(sys.argv) > 4 else None
 out = os.path.join(os.environ["HOME"], "out", "crash")
 os.makedirs(out, exist_ok=True)
 work = os.path.join(os.path.dirname(template), "crash-work.img")
-shutil.copyfile(template, work)
+# A clone shares the template's blocks, holes included, so a sparse 2 TB template costs
+# nothing to copy; copyfile would fill its holes.
+if subprocess.run(["cp", "-c", template, work]).returncode != 0:
+    shutil.copyfile(template, work)
 
 
 def states():

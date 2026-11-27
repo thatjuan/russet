@@ -2,7 +2,8 @@
 # Run one 2 TB round trip on spider (encrypted by default):
 #   harness/locked.sh --target russet-macos27 harness/large-2tb.sh russet-macos27
 #   harness/locked.sh --target russet-macos26 harness/large-2tb.sh russet-macos26
-# Pass plain as the second argument for an unencrypted volume.
+# Pass plain as the second argument for an unencrypted volume. RUSSET_BIN names a folder
+# of release binaries built elsewhere (russet, opfuzz, roundtrip, probe), to skip the build.
 # Results stay in target/large-2tb/roundtrip-<vm>/. The sparse images are removed.
 set -euo pipefail
 
@@ -16,10 +17,11 @@ case $kind in
 	plain) out+=-plain ;;
 	*) echo "expected plain or encrypted, got $kind" >&2; exit 2 ;;
 esac
-bin=$root/target/release
+bin=${RUSSET_BIN:-$root/target/release}
 PATH=$PATH:$HOME/.cargo/bin
 mkdir -p "$out"
-(cd "$root" && cargo build -q --release -p russet -p russet-opfuzz -p russet-roundtrip -p russet-probe)
+[[ -n ${RUSSET_BIN:-} ]] ||
+	(cd "$root" && cargo build -q --release -p russet -p russet-opfuzz -p russet-roundtrip -p russet-probe)
 
 # This credential belongs only to the temporary fixture.
 passphrase=
