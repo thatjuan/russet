@@ -125,8 +125,10 @@ def names_by_inode(directory):
 
 def lookup(root, rel, variant):
     """What the name `variant` finds in the directory of `rel`: the stored name of the
-    entry, or None. Two names of one inode in one directory are told apart by
-    comparing them with `variant` after NFD and case folding."""
+    entry, or None. Two names of one inode in one directory are told apart by the one
+    spelled exactly as `variant`, then by comparing them with `variant` after NFD and
+    case folding. On a case-sensitive volume two links such as `fifo` and `FIFO` fold
+    alike, and only the exact name says which one the lookup found."""
     if variant is None:
         return None
     directory = os.path.join(root, os.path.dirname(rel))
@@ -136,6 +138,8 @@ def lookup(root, rel, variant):
         return {"name": variant, "found": None}
     names = names_by_inode(directory)[ino]
     fold = lambda n: unicodedata.normalize("NFD", n).casefold()
+    if variant in names:
+        return {"name": variant, "found": variant}
     found = next((n for n in names if fold(n) == fold(variant)), names[0])
     return {"name": variant, "found": found}
 
