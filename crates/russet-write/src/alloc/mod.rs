@@ -379,6 +379,11 @@ impl Allocator {
         &self.main.committed
     }
 
+    /// The committed bitmap, shared rather than copied.
+    pub(crate) fn shared_committed_bitmap(&self) -> Arc<Bitmap> {
+        Arc::clone(&self.main.committed)
+    }
+
     #[cfg(test)]
     pub(crate) fn queued_at_mount(&self, block: u64) -> bool {
         self.queued_main.contains(block)
