@@ -6,6 +6,7 @@ use std::sync::Arc;
 mod common;
 use common::{fixture, manifest};
 use russet_core::check::{self, Report};
+use russet_core::ondisk::spaceman::ZONES_OFFSET;
 use russet_core::{Container, FileDevice, unlock};
 
 /// A full check of fixture `name`, with every encrypted volume unlocked by the
@@ -53,6 +54,54 @@ fn every_fixture_checks_clean() {
         }
     }
     assert!(dirty.is_empty(), "findings on {dirty:?}");
+}
+
+#[test]
+fn the_checker_validates_allocation_zone_history() {
+    use russet_core::check::Invariant;
+    use russet_core::checksum::fletcher64;
+    use russet_core::device::MemDevice;
+
+    let bytes = std::fs::read(fixture("plain-ci")).unwrap();
+    let device = Arc::new(MemDevice::new(bytes.clone()));
+    let container = Container::open(device).unwrap();
+    let (sm_addr, sm) = container.space_manager_object().unwrap();
+    let offset = usize::try_from(sm_addr)
+        .unwrap()
+        .checked_mul(container.block_size() as usize)
+        .unwrap();
+
+    for (bounds, index, problem) in [
+        ((8192u64, 8193u64), 6u16, None),
+        ((8192, 8193), 7, Some("previous index 7")),
+        ((0, container.block_count()), 0, Some("current bounds")),
+    ] {
+        let mut bytes = bytes.clone();
+        let sm = &mut bytes[offset..][..sm.len()];
+        let zone = &mut sm[ZONES_OFFSET..][..136];
+        zone[..8].copy_from_slice(&bounds.0.to_le_bytes());
+        zone[8..16].copy_from_slice(&bounds.1.to_le_bytes());
+        zone[16..24].copy_from_slice(&8193u64.to_le_bytes());
+        zone[24..32].copy_from_slice(&8194u64.to_le_bytes());
+        zone[128..130].copy_from_slice(&1u16.to_le_bytes());
+        zone[130..132].copy_from_slice(&index.to_le_bytes());
+        let checksum = fletcher64(&sm[8..]);
+        sm[..8].copy_from_slice(&checksum.to_le_bytes());
+        let container = Container::open(Arc::new(MemDevice::new(bytes))).unwrap();
+        let report = check::full(&container, &[]);
+        match problem {
+            None => assert!(report.is_clean(), "{:?}", report.findings),
+            Some(problem) => assert!(
+                report
+                    .findings
+                    .iter()
+                    .any(|finding| finding.invariant == Invariant::Allocation
+                        && finding.to_string().contains(problem)),
+                "{:?}",
+                report.findings
+            ),
+        }
+    }
 }
 
 /// Checkpoints macOS wrote partway through deleting a fragmented file of about 6,300 extents

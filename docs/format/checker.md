@@ -7,7 +7,7 @@
 | # | Name | What is checked |
 |---|---|---|
 | 1 | objects | Every object reached (B-tree nodes, object maps, superblocks, space manager, chunk-info and address blocks) has a valid checksum, an xid from 1 to the checkpoint's, the right type and storage, the right subtype, and its own identifier. |
-| 2 | allocation | The blocks referenced (fixed areas, object maps and their nodes, volume superblocks, keybags, every mapped object, every tree node, every physical extent) are allocated in the chunk bitmaps, each referenced once. Every allocated block is referenced or on the main free queue. Every file extent lies in physical extents, and each block of a physical extent is used by as many streams as its reference count says. |
+| 2 | allocation | The blocks referenced (fixed areas, object maps and their nodes, volume superblocks, keybags, every mapped object, every tree node, every physical extent) are allocated in the chunk bitmaps, each referenced once. Every allocated block is referenced or on the main free queue. Every file extent lies in physical extents, and each block of a physical extent is used by as many streams as its reference count says. [Allocation zones](allocation-zones.md) have valid bounds, IDs and history indices. |
 | 3 | counts | The space manager's block, chunk and chunk-info block counts match the container. Each chunk's free count matches its bitmap, and the space manager's free count is their sum. The internal pool's bitmap marks exactly the chunk-info, address and bitmap blocks in use and the pool queue's entries. Each volume's `apfs_fs_alloc_count` equals the blocks charged to it: its object map and nodes, its mapped objects, its tree nodes and its physical extents. |
 | 4 | mappings | Every virtual identifier reached has one live mapping, to a block carrying that identifier. Encrypted volumes map encrypted objects and plain ones none. Every mapping is reached. |
 | 5 | trees | Keys increase within each node. Each node's first key equals its parent's key for it, and its last is below the parent's next key. No node below the root is empty. Levels decrease by one, and the tree info's record and node counts match the walk. |
@@ -16,9 +16,7 @@
 | 8 | queues | Free-queue entries add up to the queue's count, start at its oldest xid, are not newer than the checkpoint, and do not overlap. A queue whose tree has more nodes than its node limit is a note, not a finding, since macOS writes such queues ([large-delete.md](large-delete.md#the-small-volume)); the delta check still holds the writer's candidate to the limit. Main-queue blocks are allocated and referenced by nothing; pool-queue blocks lie in the pool and are set in its bitmap. |
 | 9 | crypto | On an encrypted volume, every extent with data has flag 0x01 and a non-zero `crypto_id`, and no hole has the flag ([encrypted-extents.md](encrypted-extents.md)). On a plain volume, no extent has either. |
 
-A volume without its key is checked as far as its plaintext structures go: superblock, object map, extent-reference tree and allocation. The report notes that its catalog was not checked. The checker also notes, and does not check:
-- allocation-zone records that are not zero, which macOS left zero everywhere ([space-manager-scale.md](space-manager-scale.md));
-- a volume's encryption-rolling state, integrity metadata, file-extent tree or extended snapshot metadata.
+A volume without its key is checked as far as its plaintext structures go: superblock, object map, extent-reference tree and allocation. The report notes that its catalog was not checked. The checker also notes a volume's encryption-rolling state, integrity metadata, file-extent tree or extended snapshot metadata without checking them.
 
 A volume with snapshots is walked, but allocation is not reconciled, since the checker does not yet read what snapshots keep.
 

@@ -37,12 +37,12 @@ russet needs Linux 6.12 or later and `fusermount3`, which Debian and Ubuntu ship
 sudo apt install fuse3
 ```
 
-A release is one binary, linked statically, that depends on nothing but the kernel and `fusermount3`. Download the archive for your machine, `russet-0.2.0-rc.1-x86_64-unknown-linux-gnu.tar.gz` or `russet-0.2.0-rc.1-aarch64-unknown-linux-gnu.tar.gz`, with its `.sha256` file, then check and install it:
+A release is one binary, linked statically, that depends on nothing but the kernel and `fusermount3`. Download the archive for your machine, `russet-0.2.0-rc.2-x86_64-unknown-linux-gnu.tar.gz` or `russet-0.2.0-rc.2-aarch64-unknown-linux-gnu.tar.gz`, with its `.sha256` file, then check and install it:
 
 ```sh
-sha256sum -c russet-0.2.0-rc.1-x86_64-unknown-linux-gnu.tar.gz.sha256
-tar -xzf russet-0.2.0-rc.1-x86_64-unknown-linux-gnu.tar.gz
-sudo install -m 0755 russet-0.2.0-rc.1-x86_64-unknown-linux-gnu/russet /usr/local/bin/
+sha256sum -c russet-0.2.0-rc.2-x86_64-unknown-linux-gnu.tar.gz.sha256
+tar -xzf russet-0.2.0-rc.2-x86_64-unknown-linux-gnu.tar.gz
+sudo install -m 0755 russet-0.2.0-rc.2-x86_64-unknown-linux-gnu/russet /usr/local/bin/
 russet --version
 ```
 

@@ -148,6 +148,24 @@ impl Runs {
             Some(start.max(base)..end.min(start.saturating_add(blocks)))
         })
     }
+
+    /// Find the free run clipped to an allowed range. The ranges are in address order.
+    pub fn find_in(
+        &self,
+        blocks: u64,
+        hint: Option<u64>,
+        allowed: &[Range<u64>],
+    ) -> Option<Range<u64>> {
+        let seek = |from| {
+            allowed
+                .iter()
+                .map(|range| range.start.max(from)..range.end)
+                .filter(|range| !range.is_empty())
+                .flat_map(|range| self.intersections(range))
+                .find(|run| run.end.saturating_sub(run.start) >= blocks)
+        };
+        hint.and_then(seek).or_else(|| seek(0))
+    }
 }
 
 fn bit(index: u64) -> u8 {

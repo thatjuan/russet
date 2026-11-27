@@ -14,7 +14,7 @@ use std::fmt;
 use russet_core::ondisk::object::TYPE_MASK;
 use russet_core::ondisk::omap::{OMAP_DECRYPTING, OMAP_ENCRYPTING, OMAP_KEYROLLING};
 use russet_core::ondisk::snapshot::{SFQ_MAIN, SpacemanHead};
-use russet_core::ondisk::spaceman::{TYPE_REAPER, ZONES_LEN, ZONES_OFFSET};
+use russet_core::ondisk::spaceman::TYPE_REAPER;
 use russet_core::ondisk::superblock::{INCOMPAT_FUSION, INCOMPAT_VERSION2, XP_NONCONTIGUOUS};
 use russet_core::ondisk::volume::{
     FS_ONEKEY, FS_UNENCRYPTED, INCOMPAT_CASE_INSENSITIVE, INCOMPAT_ENC_ROLLED,
@@ -79,8 +79,8 @@ impl Eligible {
 }
 
 /// A part of the space manager outside the shape the writer accepts: directly listed
-/// chunk-info blocks, a one-block internal-pool bitmap, every
-/// allocation-zone record zero and no tier-2 device (`docs/format/space-manager-scale.md`).
+/// chunk-info blocks, a one-block internal-pool bitmap, valid main-device allocation
+/// zones and no tier-2 device.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SpaceShape {
     ChunkInfoBlocks(u32),
@@ -105,7 +105,12 @@ impl fmt::Display for SpaceShape {
                 f,
                 "an internal-pool bitmap of {n} blocks, where the writer accepts one"
             ),
-            SpaceShape::AllocationZones => write!(f, "allocation zones in use"),
+            SpaceShape::AllocationZones => {
+                write!(
+                    f,
+                    "an invalid allocation-zone table or zones on a secondary device"
+                )
+            }
             SpaceShape::Tier2Device => write!(f, "a second (tier-2) device"),
         }
     }
@@ -460,9 +465,8 @@ fn space_manager(
     );
     let pool_bitmap = head.ip_bm_size_in_blocks.get();
     shape(pool_bitmap != 1, SpaceShape::PoolBitmapBlocks(pool_bitmap));
-    let zones = sm.get(ZONES_OFFSET..ZONES_OFFSET.saturating_add(ZONES_LEN));
     shape(
-        zones.is_none_or(|z| z.iter().any(|&b| b != 0)),
+        crate::alloc::main_zones(&sm, container.block_count()).is_none(),
         SpaceShape::AllocationZones,
     );
     // A tier-2 device has blocks and chunks; its address offset is set on every container.
