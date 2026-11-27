@@ -83,4 +83,14 @@ For each logical bitmap block, the space manager stores its xid as a `u64` at `s
 
 At format, both bitmap blocks had xid 1 and occupied slots 0 and 1, with free head 2 and tail 31. As macOS created and replaced the volume, the first bitmap block advanced through the free list and its old slot went to the free tail. The second bitmap block stayed in slot 1 with xid 1. The old one-block writer guard refused this two-block bitmap geometry. The directly listed chunk-info blocks already fit its existing layout.
 
-russet writes both bitmap blocks on each commit. Each takes a slot from the free head in bitmap order, and its old slot goes to the free tail. The writer records the new slots and xids in the checkpoint's space manager and flushes both bitmap blocks before publishing the checkpoint superblock.
+russet writes both bitmap blocks on each commit. Each takes a slot from the free head in bitmap order, and its old slot goes to the free tail. The writer records the new slots and xids in the checkpoint's space manager and flushes both bitmap blocks before publishing the checkpoint superblock. A slot comes back to the free head 15 commits after it was left, as with a one-block bitmap in its ring of 16, so the previous checkpoint's bitmap is never overwritten. The guard opens exactly the slots the commit reserved, and the rollback journal saves the whole ring before the session's first write.
+
+### Crash states at 1.82 TiB
+
+`opfuzz crash-map --image` grew the main free queue of macOS 27's blank plain image to 113 nodes, so that each checkpoint's map took two blocks, then judged every crash state of a create and its fsync: 1,452 states over two commits, each writing both pool bitmap blocks. 1,430 read as the state before their commit, 9 as the one after and 13 as either; none failed. A second run with the writer's later copy fixes (below) wrote the same 200-state macOS sample byte for byte.
+
+The writer never copies the image: a crash state is an overlay of pages over the sparse file (`crash::Image`).
+
+### What a 2 TB container costs each operation
+
+The committed main bitmap has one bit per block, 61 MB on this container. Every operation copies the open transaction, a prepared transaction kept its own copy, and sealing built the next bitmap from a further copy. An unlink seals its transaction to check that its commit fits, so it paid all three: 300 unlinks of files from before the mount took 7.5 s on spider. The transaction now shares the committed bitmap and builds the next one only when its checkpoint is published, and the same 300 unlinks take 0.28 s. Creates and writes were already fast: 300 of each in 0.13 s.
