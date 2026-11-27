@@ -761,19 +761,13 @@ impl Writer {
         self.commit(&mut state)
     }
 
-    /// The timer: commits when the open transaction is old enough or writing went idle,
-    /// unless a file still open for writing has data in it. That file's records wait
-    /// for its `release` or `fsync`, so that a program which goes back to patch what it
-    /// wrote never meets a committed block of its own.
+    /// The timer: commits the whole transaction when it is old enough or writing went
+    /// idle, files still open for writing included, as a group `fsync` does (#224). A
+    /// later write through an open handle copies any block the commit made durable.
     pub fn tick(&self) {
         let mut state = self.lock();
         let due = |at: Option<Instant>, after| at.is_some_and(|t| t.elapsed() >= after);
-        let Some(tx) = &state.tx else { return };
-        let open = state
-            .handles
-            .iter()
-            .any(|(&id, handles)| handles.writers != 0 && ops::staged_data(tx, id).is_some());
-        if !open
+        if state.tx.is_some()
             && (due(state.first_change, AFTER_FIRST_CHANGE) || due(state.last_change, AFTER_IDLE))
         {
             let _ = self.commit(&mut state);
