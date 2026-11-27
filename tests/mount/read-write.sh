@@ -595,8 +595,11 @@ fusermount3 -u -z "$mnt" 2>/dev/null || true
 "$russet" mount "${secret[@]}" "$img" "$mnt" 2>"$work/ro.err" || { cat "$work/ro.err"; fail "the read-only remount failed"; }
 diff -r "$work/tree" "$mnt/tree" >/dev/null || fail "the timer did not commit the closed files"
 kept=$(stat -c %s "$mnt/held-open" 2>/dev/null || echo 0)
-[[ $kept -gt 0 ]] || fail "the timer did not commit the open file's data"
-cmp -s -n "$kept" "$work/held" "$mnt/held-open" || fail "the open file holds data it was not given"
+if [[ $kept -gt 0 ]]; then
+    cmp -s -n "$kept" "$work/held" "$mnt/held-open" || fail "the open file holds data it was not given"
+else
+    fail "the timer did not commit the open file's data"
+fi
 echo "the held file kept $kept of $(stat -c %s "$work/held") bytes"
 fusermount3 -u "$mnt"
 sleep 0.5
