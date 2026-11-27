@@ -13,6 +13,7 @@ only; macOS only.
 """
 
 import argparse
+import errno
 import ctypes
 import functools
 import hashlib
@@ -116,14 +117,15 @@ def other_form(name):
 
 @functools.cache
 def names_by_inode(directory):
-    """Each inode in a directory and the names that link to it there."""
+    """Each inode in the current directory, `directory` under the root, and the names
+    that link to it there. `directory` is the cache's key."""
     names = {}
-    for name in sorted(os.listdir(directory)):
-        names.setdefault(os.lstat(os.path.join(directory, name)).st_ino, []).append(name)
+    for name in sorted(os.listdir(".")):
+        names.setdefault(os.lstat(name).st_ino, []).append(name)
     return names
 
 
-def lookup(root, rel, variant):
+def lookup(rel, variant):
     """What the name `variant` finds in the directory of `rel`: the stored name of the
     entry, or None. Two names of one inode in one directory are told apart by the one
     spelled exactly as `variant`, then by comparing them with `variant` after NFD and
@@ -131,12 +133,16 @@ def lookup(root, rel, variant):
     alike, and only the exact name says which one the lookup found."""
     if variant is None:
         return None
-    directory = os.path.join(root, os.path.dirname(rel))
     try:
-        ino = os.lstat(os.path.join(directory, variant)).st_ino
+        ino = os.lstat(variant).st_ino
     except FileNotFoundError:
         return {"name": variant, "found": None}
-    names = names_by_inode(directory)[ino]
+    except OSError as e:
+        # A name whose other spelling is longer than a name may be finds nothing.
+        if e.errno != errno.ENAMETOOLONG:
+            raise
+        return {"name": variant, "found": None}
+    names = names_by_inode(os.path.dirname(rel))[ino]
     fold = lambda n: unicodedata.normalize("NFD", n).casefold()
     if variant in names:
         return {"name": variant, "found": variant}
@@ -159,8 +165,10 @@ def readlink(path, size):
     return os.fsdecode(buf.raw[:length])
 
 
-def entry(root, rel):
-    path = os.path.join(root, rel)
+def entry(rel):
+    """The entry `rel` under the root, read through its name in the current directory,
+    which is the directory of `rel`."""
+    path = os.path.basename(rel)
     st = os.lstat(path)
     kind = {
         stat.S_IFREG: "file", stat.S_IFDIR: "dir", stat.S_IFLNK: "symlink", stat.S_IFIFO: "fifo",
@@ -180,7 +188,7 @@ def entry(root, rel):
         if value is not None:
             xattrs[name] = {"size": len(value), "sha256": hashlib.sha256(value).hexdigest()}
     atime, mtime, ctime, btime = times_ns(path, st)
-    name = os.path.basename(rel)
+    name = path
     return {
         "path": rel,
         "type": kind,
@@ -200,8 +208,8 @@ def entry(root, rel):
         "symlink_target": target,
         "decmpfs_type": decmpfs_type(path) if kind == "file" else None,
         "xattrs": xattrs,
-        "other_case": lookup(root, rel, other_case(name)),
-        "other_form": lookup(root, rel, other_form(name)),
+        "other_case": lookup(rel, other_case(name)),
+        "other_form": lookup(rel, other_form(name)),
         # A device node's major and minor numbers; no other entry has the key.
         **({"rdev": [os.major(st.st_rdev), os.minor(st.st_rdev)]}
            if kind in ("chardev", "blockdev") else {}),
@@ -209,21 +217,35 @@ def entry(root, rel):
 
 
 def walk(root):
-    """Every path under root except root itself, names as os.listdir returns them."""
-    stack = [""]
-    while stack:
-        rel = stack.pop()
+    """The entry of every path under root except root itself, names as os.listdir
+    returns them. It works in each directory in turn, entering it by its own name, so
+    that no path it hands the system is longer than one name: a volume's paths can
+    outgrow macOS's PATH_MAX of 1,024 bytes, as the stage 1 soak's do (#75)."""
+    os.chdir(root)
+
+    def visit(rel):
         try:
-            names = os.listdir(os.path.join(root, rel))
+            names = os.listdir(".")
         except PermissionError:
             # Recorded, not descended into: the .fseventsd a read-write mount leaves to
             # root, when the walk runs as a user.
-            continue
+            return
+        dirs = []
         for name in names:
             child = os.path.join(rel, name)
-            yield child
-            if stat.S_ISDIR(os.lstat(os.path.join(root, child)).st_mode):
-                stack.append(child)
+            found = entry(child)
+            yield found
+            if found["type"] == "dir":
+                dirs.append(name)
+        for name in dirs:
+            try:
+                os.chdir(name)
+            except PermissionError:
+                continue
+            yield from visit(os.path.join(rel, name))
+            os.chdir("..")
+
+    yield from visit("")
 
 
 def volume_info(device, passphrase):
@@ -255,6 +277,8 @@ def main():
     parser.add_argument("--snapshot", help="the snapshot mounted at --root, if not the live volume")
     parser.add_argument("-o", "--output", required=True)
     args = parser.parse_args()
+    # The walk changes directory, so relative paths are taken from where it started.
+    args.root, args.output = os.path.abspath(args.root), os.path.abspath(args.output)
 
     header = {
         "image": args.image,
@@ -264,7 +288,7 @@ def main():
     }
     if args.snapshot:
         header["snapshot"] = args.snapshot
-    entries = [entry(args.root, rel) for rel in sorted(walk(args.root))]
+    entries = sorted(walk(args.root), key=lambda e: e["path"])
     # One entry per line keeps the file small and its diffs readable.
     with open(args.output, "w") as f:
         f.write("{\n")
