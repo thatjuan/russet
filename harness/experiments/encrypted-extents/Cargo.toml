@@ -13,7 +13,7 @@ path = "src/main.rs"
 
 [dependencies]
 aes = "0.9.4"
-russet-core = { version = "0.2.0-rc.2", path = "../../../crates/russet-core" }
+russet-core = { version = "0.2.0-rc.3", path = "../../../crates/russet-core" }
 serde_json = "1"
 zerocopy = "0.8"
 
