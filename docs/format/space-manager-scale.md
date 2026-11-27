@@ -19,7 +19,7 @@ The scripts are in [harness/experiments/scale/](../../harness/experiments/scale/
 
 Block size 4096 throughout. `sm_blocks_per_chunk` is 32,768 (128 MiB), `sm_chunks_per_cib` 126 and `sm_cibs_per_cab` 507 at every size, `sm_flags` is `SM_FLAG_VERSIONED`, and the space manager is one block. Each checkpoint has one map block and four ephemeral objects at every size, including 8 TiB.
 
-| Size | Chunks | Chunk-info blocks | Address blocks | Internal pool | Pool bitmap ring (slots × blocks) | Descriptor ring | Data ring | Free-queue node limits (pool, main) |
+| Size | Chunks | Chunk-info blocks | Address blocks | Internal pool | Pool bitmap ring (16 × bitmap width) | Descriptor ring | Data ring | Free-queue node limits (pool, main) |
 |---|---|---|---|---|---|---|---|---|
 | 40 MiB (fixtures) | 1 | 1 | 0 | 6 | 16 × 1 | 8 | 124 | 1, 3 |
 | 1 GiB | 8 | 1 | 0 | 27 | 16 × 1 | 16 | 992 | 1, 116 |
@@ -33,7 +33,7 @@ These fit every size above:
 
 - Chunk-info blocks = ⌈chunks / 126⌉, and address blocks = ⌈chunk-info blocks / 507⌉ when there are any.
 - Internal pool = 3 × (chunks + chunk-info blocks + address blocks): three pool blocks for each bitmap, chunk-info block and address block.
-- `sm_ip_bm_size_in_blocks` = ⌈internal pool / 32,768⌉, one bit per pool block, and the ring has 16 slots of that many blocks (`sm_ip_bm_block_count` = 16 × that).
+- `sm_ip_bm_size_in_blocks` = ⌈internal pool / 32,768⌉, one bit per pool block. The bitmap ring has 16 times that many physical blocks (`sm_ip_bm_block_count`). See the [2 TB capture](#two-block-pool-bitmap-at-2-tb) for the mapping from bitmap blocks to physical slots.
 - Address blocks appear when the chunk-info addresses no longer fit in the space-manager block, not at 507 chunk-info blocks. The addresses start at `sm_dev[SD_MAIN].sm_addr_offset` (2,568 on small containers, 2,608 at 2 TiB, 2,816 at 8 TiB, growing with the pool-bitmap arrays before it), so a 4 KiB block has room for about 186 of them. At 8 TiB, 521 do not fit and the block lists the two address blocks instead. The threshold therefore lies between 131 chunk-info blocks (2 TiB, observed without) and about 186, roughly 2 to 2.9 TiB. The container-layer note's "above about 7.8 TiB" was taken from `sm_cibs_per_cab` and is wrong.
 - The main queue's node limit grows with the container and stops at 512; the pool queue's stays 1 up to 20 GiB and then grows. No simple formula fitted the two checkpoint rings, which grow quickly to 20 GiB and then barely. A writer never formats, so it reads these sizes from the superblock.
 
@@ -74,3 +74,31 @@ WRITE-DESIGN.md "What a read-write mount accepts" names these shapes in this pul
 ## Fixtures
 
 A compressed specimen of the 20 GiB container is about 93 MB with gzip, because gzip reads the image's holes as zeros, which is more than the few megabytes the fixtures allow. The script regenerates the specimens instead: `harness/locked.sh harness/experiments/scale/run.sh` makes all of them in under half an hour, and the `format 20g` and `cibs` jobs of `guest.py` make the 20 GiB ones.
+
+## Two-block pool bitmap at 2 TB
+
+macOS 27.2.1 (26B131) and 26.6.2 (25G83) formatted the same space-manager layout on sparse images of 488,370,192 blocks of 4,096 bytes, about 1.82 TiB. The images had one plain or one encrypted volume. There were 14,904 chunks, 119 directly listed chunk-info blocks, no address blocks and zero allocation zones. The descriptor and data rings held 280 and 27,820 blocks, and the pool and main free-queue node limits were 40 and 512. The internal pool held 45,069 blocks, so its bitmap needed two blocks. The pool bitmap ring held 32 individual block slots.
+
+For each logical bitmap block, the space manager stores its xid as a `u64` at `sm_ip_bm_xid_offset` and its current physical slot as a `u16` at `sm_ip_bitmap_offset`. These arrays follow bitmap order, with each block covering the next 32,768 pool blocks. The slot number is a block offset from `sm_ip_bm_base`. A bitmap's blocks can occupy nonadjacent slots. The `sm_ip_bm_free_next_offset` array has one `u16` per physical slot. `0xffff` ends the free list and is also stored in the link for each current slot. On these images the xid, slot, free-link and chunk-info address arrays began at bytes 2,520, 2,536, 2,544 and 2,608.
+
+At format, both bitmap blocks had xid 1 and occupied slots 0 and 1, with free head 2 and tail 31. As macOS created and replaced the volume, the first bitmap block advanced through the free list and its old slot went to the free tail. The second bitmap block stayed in slot 1 with xid 1. The old one-block writer guard refused this two-block bitmap geometry. The directly listed chunk-info blocks already fit its existing layout.
+
+russet writes both bitmap blocks on each commit. Each takes a slot from the free head in bitmap order, and its old slot goes to the free tail. The writer records the new slots and xids in the checkpoint's space manager and flushes both bitmap blocks before publishing the checkpoint superblock. A slot comes back to the free head 15 commits after it was left, as with a one-block bitmap in its ring of 16, so the previous checkpoint's bitmap is never overwritten. The guard opens exactly the slots the commit reserved, and the rollback journal saves the whole ring before the session's first write.
+
+The writer refuses containers of more than these 488,370,192 blocks. Up to the first address block a larger container has the same layout, but russet writes only layouts it has checked, so each larger size waits for its own tests.
+
+### Round trips at 1.82 TiB
+
+`harness/large-2tb.sh` ran a round trip of each kind on each release: macOS formatted a blank sparse image of 488,370,192 blocks with one plain or one encrypted volume, russet made 20 commits on it, each a new file of 65,537 bytes and its `fsync`, then macOS checked it with `fsck_apfs -n -W`, mounted it, compared its walk with the expected tree, wrote a file of its own and checked it again. All four passed: `fsck_apfs` found both checkpoints OK, the walks matched, and `russet verify` and `russet check` passed on the image macOS returned.
+
+The 20 commits took 40 slots, so the ring wrapped. On the plain images both bitmap blocks went from slots 2 and 1, at xids 2 and 1, to slots 9 and 10 at xid 22; on the encrypted ones from slots 5 and 1 to 12 and 13 at xid 25. macOS's own commit after them moved block 0 alone, three slots on, and left block 1 where russet had put it, as it does on the images it formats.
+
+### Crash states at 1.82 TiB
+
+`opfuzz crash-map --image` grew the main free queue of macOS 27's blank plain image to 113 nodes, so that each checkpoint's map took two blocks, then judged every crash state of a create and its fsync: 1,452 states over two commits, each writing both pool bitmap blocks. 1,430 read as the state before their commit, 9 as the one after and 13 as either; none failed. A second run with the writer's later copy fixes (below) wrote the same 200-state macOS sample byte for byte. Both releases checked that sample with `fsck_apfs -n -W`, a read-only mount and a walk: each accepted 194 states as the earlier or the later state of their commit and rejected none. The other six are the hazards the writer shares with macOS: three torn checkpoint superblocks and three commits cut before their flush that leave an older map broken, all of which mount as before.
+
+The writer never copies the image: a crash state is an overlay of pages over the sparse file (`crash::Image`).
+
+### What a 2 TB container costs each operation
+
+The committed main bitmap has one bit per block, 61 MB on this container. Every operation copies the open transaction, a prepared transaction kept its own copy, and sealing built the next bitmap from a further copy. An unlink seals its transaction to check that its commit fits, so it paid all three: 300 unlinks of files from before the mount took 7.5 s on spider. The transaction now shares the committed bitmap and builds the next one only when its checkpoint is published, and the same 300 unlinks take 0.28 s. Creates and writes were already fast: 300 of each in 0.13 s.

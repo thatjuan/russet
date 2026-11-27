@@ -135,13 +135,23 @@ pub fn report(img: &Image, ranges: bool) -> Result<Value> {
             .collect::<Result<_>>()?
     };
 
-    // The internal pool's bitmap: the slot in use, from the u16 array at bitmap_offset.
-    let ip_slot = u16_at(&sm, bitmap_offset);
-    let ip_bitmap = img.block(ip_bm_base + ip_slot)?;
-    let ip_used: Vec<u64> = (0..ip_block_count)
-        .filter(|&i| bit(&ip_bitmap, i))
-        .map(|i| ip_base + i)
+    let ip_slots: Vec<_> = (0..ip_bm_size as usize)
+        .map(|i| u16_at(&sm, bitmap_offset + 2 * i))
         .collect();
+    let ip_xids: Vec<_> = (0..ip_bm_size as usize)
+        .map(|i| u64_at(&sm, xid_offset + 8 * i))
+        .collect();
+    let mut ip_used = Vec::new();
+    for (i, &slot) in ip_slots.iter().enumerate() {
+        let bitmap = img.block(ip_bm_base + slot)?;
+        let bits = bitmap.len() as u64 * 8;
+        let start = i as u64 * bits;
+        ip_used.extend(
+            (0..ip_block_count.saturating_sub(start).min(bits))
+                .filter(|&i| bit(&bitmap, i))
+                .map(|i| ip_base + start + i),
+        );
+    }
     let free_next: Vec<u64> = (0..ip_bm_block_count as usize)
         .map(|i| u16_at(&sm, free_next_offset + 2 * i))
         .collect();
@@ -218,8 +228,10 @@ pub fn report(img: &Image, ranges: bool) -> Result<Value> {
         "fs_reserve_alloc_count": u64_at(&sm, 192),
         "ip_bm_free_head": u16_at(&sm, 320),
         "ip_bm_free_tail": u16_at(&sm, 322),
-        "ip_bm_xid": u64_at(&sm, xid_offset),
-        "ip_bitmap_slot": ip_slot,
+        "ip_bm_xid": ip_xids.first(),
+        "ip_bitmap_slot": ip_slots.first(),
+        "ip_bm_xids": ip_xids,
+        "ip_bitmap_slots": ip_slots,
         "ip_bm_free_next": free_next,
         "ip_used": ip_used,
         "version": u32_at(&sm, 336),

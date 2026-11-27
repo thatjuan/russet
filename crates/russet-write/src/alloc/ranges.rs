@@ -4,7 +4,7 @@ use std::ops::Range;
 use super::{Error, add};
 
 /// A set of disjoint block runs. Ends are exclusive, and touching runs coalesce.
-#[derive(Clone, Default)]
+#[derive(Clone, Debug, Default)]
 pub(super) struct Runs {
     ends: BTreeMap<u64, u64>,
     count: u64,

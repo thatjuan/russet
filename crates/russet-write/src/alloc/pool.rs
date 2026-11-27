@@ -1,19 +1,19 @@
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::BTreeSet;
 
 use russet_core::Container;
 use russet_core::device::AlignedBuf;
 use russet_core::ondisk::snapshot::SpacemanHead;
-use russet_core::ondisk::spaceman::{SPACEMAN_TAIL_OFFSET, SpacemanTail};
+use russet_core::ondisk::spaceman::{
+    NO_BITMAP_SLOT, PoolBitmapRing, SPACEMAN_TAIL_OFFSET, SpacemanTail,
+};
 use zerocopy::FromBytes;
 
 use super::queue::{Queue, QueueSource};
 use super::ranges::{Runs, count_set, get_bit, set_bit};
-use super::space::{SpaceLayout, field, put};
+use super::space::{SpaceLayout, put};
 use super::{Error, PoolWrite, add};
 
-const NO_SLOT: u16 = u16::MAX;
-
-/// Pool allocation uses the pool bitmap in the active ring slot. The main bitmap
+/// Pool allocation uses the pool bitmap in the active ring slots. The main bitmap
 /// marks the entire pool and ring as fixed allocations.
 #[derive(Clone)]
 pub(super) struct Pool {
@@ -23,7 +23,9 @@ pub(super) struct Pool {
     live: BTreeSet<u64>,
     next_clear: u64,
     pub queue: Queue,
-    ring: Ring,
+    ring: PoolBitmapRing,
+    ring_base: u64,
+    block_size: usize,
 }
 
 impl Pool {
@@ -32,22 +34,31 @@ impl Pool {
         sm: &[u8],
         head: &SpacemanHead,
         tail: &SpacemanTail,
-        layout: &SpaceLayout,
         queue: Queue,
         live: BTreeSet<u64>,
     ) -> Result<Self, Error> {
         let blocks = head.ip_block_count.get();
-        let size = container.block_size();
-        if blocks == 0 || blocks > u64::from(size).saturating_mul(8) {
+        let block_size = container.block_size() as usize;
+        let ring = PoolBitmapRing::parse(sm, head, tail, container.xid())
+            .filter(|ring| ring.free.len() >= ring.active.len())
+            .ok_or(Error::Corrupt("invalid internal-pool bitmap ring"))?;
+        let ring_base = head.ip_bm_base.get();
+        let bytes = block_size
+            .checked_mul(ring.active.len())
+            .ok_or(Error::Corrupt("internal-pool bitmap length"))?;
+        if blocks == 0 || blocks > (bytes as u64).saturating_mul(8) {
             return Err(Error::Corrupt(
                 "internal pool bitmap does not cover its blocks",
             ));
         }
-        let ring = Ring::load(sm, head, tail, layout, container.xid())?;
-        let slot = add(ring.base, u64::from(ring.current))?;
-        let bitmap = container
-            .blocks()
-            .read(slot, size as usize, "internal-pool bitmap")?;
+        let mut bitmap = AlignedBuf::zeroed(bytes);
+        for (&slot, page) in ring.active.iter().zip(bitmap.chunks_exact_mut(block_size)) {
+            let addr = add(ring_base, u64::from(slot))?;
+            let stored = container
+                .blocks()
+                .read(addr, block_size, "internal-pool bitmap")?;
+            page.copy_from_slice(&stored);
+        }
         let pool = Self {
             base: head.ip_base.get(),
             blocks,
@@ -56,6 +67,8 @@ impl Pool {
             next_clear: 0,
             queue,
             ring,
+            ring_base,
+            block_size,
         };
         pool.check()?;
         Ok(pool)
@@ -151,99 +164,60 @@ impl Pool {
     pub fn rotate(
         &mut self,
         xid: u64,
-        space_manager: &mut [u8],
+        sm: &mut [u8],
         layout: &SpaceLayout,
-    ) -> Result<PoolWrite, Error> {
-        let block = self.ring.rotate(xid, space_manager, layout)?;
-        let bytes = std::mem::replace(&mut self.bitmap, AlignedBuf::zeroed(0));
-        Ok(PoolWrite { block, bytes })
-    }
-}
-
-#[derive(Clone)]
-struct Ring {
-    base: u64,
-    slots: u16,
-    current: u16,
-    free: VecDeque<u16>,
-}
-
-impl Ring {
-    fn load(
-        sm: &[u8],
-        head: &SpacemanHead,
-        tail: &SpacemanTail,
-        layout: &SpaceLayout,
-        xid: u64,
-    ) -> Result<Self, Error> {
-        let slots = u16::try_from(head.ip_bm_block_count.get())
-            .map_err(|_| Error::Corrupt("bitmap ring size"))?;
-        let current = u16::from_le_bytes(field(sm, layout.slot)?);
-        let bitmap_xid = u64::from_le_bytes(field(sm, layout.bitmap_xid)?);
-        if slots < 2 || current >= slots || bitmap_xid == 0 || bitmap_xid > xid {
-            return Err(Error::Corrupt("bitmap ring current slot or xid"));
-        }
-        let read_link = |slot| -> Result<u16, Error> {
-            Ok(u16::from_le_bytes(field(sm, link(layout, slot)?)?))
-        };
-        if read_link(current)? != NO_SLOT {
-            return Err(Error::Corrupt("active bitmap ring slot is linked"));
-        }
-        let mut free = VecDeque::new();
-        let mut seen = BTreeSet::from([current]);
-        let mut slot = tail.ip_bm_free_head.get();
-        while slot != NO_SLOT {
-            if slot >= slots || !seen.insert(slot) {
-                return Err(Error::Corrupt("invalid or repeated bitmap ring slot"));
-            }
-            free.push_back(slot);
-            slot = read_link(slot)?;
-        }
-        if seen.len() != usize::from(slots)
-            || free.back().copied() != Some(tail.ip_bm_free_tail.get())
+        writes: &mut Vec<PoolWrite>,
+    ) -> Result<(), Error> {
+        let free = &mut self.ring.free;
+        for (index, (current, page)) in self
+            .ring
+            .active
+            .iter_mut()
+            .zip(self.bitmap.chunks_exact(self.block_size))
+            .enumerate()
         {
-            return Err(Error::Corrupt(
-                "bitmap ring links do not describe all free slots",
-            ));
+            let new = free
+                .pop_front()
+                .ok_or(Error::Corrupt("empty bitmap ring"))?;
+            free.push_back(*current);
+            *current = new;
+            put(
+                sm,
+                layout
+                    .slot
+                    .saturating_add(index.saturating_mul(size_of::<u16>())),
+                &new.to_le_bytes(),
+            )?;
+            put(
+                sm,
+                layout
+                    .bitmap_xid
+                    .saturating_add(index.saturating_mul(size_of::<u64>())),
+                &xid.to_le_bytes(),
+            )?;
+            put(sm, link(layout, new)?, &NO_BITMAP_SLOT.to_le_bytes())?;
+            let mut bytes = AlignedBuf::zeroed(self.block_size);
+            bytes.copy_from_slice(page);
+            writes.push(PoolWrite {
+                block: add(self.ring_base, u64::from(new))?,
+                bytes,
+            });
         }
-        Ok(Self {
-            base: head.ip_bm_base.get(),
-            slots,
-            current,
-            free,
-        })
-    }
-
-    fn rotate(&mut self, xid: u64, sm: &mut [u8], layout: &SpaceLayout) -> Result<u64, Error> {
-        let new = self
-            .free
-            .pop_front()
-            .ok_or(Error::Corrupt("empty bitmap ring"))?;
-        self.free.push_back(self.current);
-        self.current = new;
-        let head = *self
-            .free
-            .front()
-            .ok_or(Error::Corrupt("empty bitmap ring"))?;
-        let tail = *self
-            .free
-            .back()
-            .ok_or(Error::Corrupt("empty bitmap ring"))?;
+        let head = *free.front().ok_or(Error::Corrupt("empty bitmap ring"))?;
+        let tail = *free.back().ok_or(Error::Corrupt("empty bitmap ring"))?;
         let (fields, _) = sm
             .get_mut(SPACEMAN_TAIL_OFFSET..)
             .and_then(|b| SpacemanTail::mut_from_prefix(b).ok())
             .ok_or(Error::Corrupt("space manager ring fields"))?;
         fields.ip_bm_free_head = head.into();
         fields.ip_bm_free_tail = tail.into();
-        for i in 0..self.slots {
-            put(sm, link(layout, i)?, &NO_SLOT.to_le_bytes())?;
-        }
-        for (&slot, &next) in self.free.iter().zip(self.free.iter().skip(1)) {
+        for (&slot, next) in free
+            .iter()
+            .zip(free.iter().skip(1).copied().chain([NO_BITMAP_SLOT]))
+        {
             put(sm, link(layout, slot)?, &next.to_le_bytes())?;
         }
-        put(sm, layout.slot, &new.to_le_bytes())?;
-        put(sm, layout.bitmap_xid, &xid.to_le_bytes())?;
-        add(self.base, u64::from(new))
+        Ok(())
     }
 }
 

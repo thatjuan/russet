@@ -591,7 +591,8 @@ impl<D: WritableDevice + 'static> Session<D> {
         )?;
         debug!("flush published checkpoint {}", prepared.xid);
         self.disk.flush()?;
-        self.disk.advance(prepared.allocation.bitmap, Vec::new());
+        self.disk
+            .advance(prepared.allocation.bitmap.build(), Vec::new());
         self.current = candidate.into_container();
         self.mount.mark_durable();
         self.created.extend(created);

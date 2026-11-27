@@ -13,9 +13,9 @@ use crate::ondisk::object::{OBJ_PHYSICAL, OBJ_STORAGE_MASK, TYPE_MASK};
 use crate::ondisk::parse;
 use crate::ondisk::snapshot::{SFQ_MAIN, SpacemanFreeQueue, SpacemanHead};
 use crate::ondisk::spaceman::{
-    AllocationZones, CI_COUNT_MASK, ChunkInfo, ChunkInfoBlock, CibAddrBlock, FreeQueueKey, SFQ_IP,
-    SPACEMAN_TAIL_OFFSET, SpacemanTail, TYPE_CHUNK_INFO_BLOCK, TYPE_CIB_ADDR_BLOCK,
-    TYPE_SPACEMAN_FREE_QUEUE,
+    AllocationZones, CI_COUNT_MASK, ChunkInfo, ChunkInfoBlock, CibAddrBlock, FreeQueueKey,
+    PoolBitmapRing, SFQ_IP, SPACEMAN_TAIL_OFFSET, SpacemanTail, TYPE_CHUNK_INFO_BLOCK,
+    TYPE_CIB_ADDR_BLOCK, TYPE_SPACEMAN_FREE_QUEUE,
 };
 use crate::ondisk::superblock::XP_NONCONTIGUOUS;
 
@@ -49,8 +49,8 @@ pub(crate) struct Space {
 pub(super) struct Pool {
     pub live: BTreeSet<u64>,
     pub queue: Vec<QueueEntry>,
-    pub bitmap: u64,
-    pub next_bitmap: u64,
+    pub bitmap: Vec<u64>,
+    pub next_bitmap: Vec<u64>,
     pub free: u64,
 }
 
@@ -165,20 +165,11 @@ pub(super) fn read_space(
         read_bitmaps,
     );
 
-    // The internal pool's bitmap: the slot in use, named by a u16 in the space manager.
-    let slot = buf
-        .get(tail.ip_bitmap_offset.get() as usize..)
-        .and_then(|b| b.first_chunk::<2>())
-        .map(|b| u64::from(u16::from_le_bytes(*b)));
-    // The bitmap is `ip_bm_size_in_blocks` blocks from that slot, one bit per pool
-    // block; on containers above about 1.3 TiB it is more than one block
-    // (docs/format/space-manager-scale.md).
+    // Each logical bitmap block has its own slot in the ring.
     let bm_size = u64::from(head.ip_bm_size_in_blocks.get());
-    if (!read_bitmaps && bm_size != 1)
-        || ip_blocks
-            > bm_size
-                .saturating_mul(u64::from(container.block_size()))
-                .saturating_mul(8)
+    let bits_per_page = u64::from(container.block_size()).saturating_mul(8);
+    if ip_blocks == 0
+        || ip_blocks > bm_size.saturating_mul(bits_per_page)
         || ip_base
             .checked_add(ip_blocks)
             .is_none_or(|end| end > container.block_count())
@@ -194,35 +185,39 @@ pub(super) fn read_space(
         );
         return None;
     }
-    let mut pool_bits = BTreeSet::new();
-    match slot.filter(|&s| s.saturating_add(bm_size) <= ip_bm_blocks && bm_size != 0) {
-        Some(slot) => {
-            let len = usize::try_from(bm_size.saturating_mul(u64::from(container.block_size())))
-                .unwrap_or(0);
-            match container.blocks().read(
-                ip_bm_base.saturating_add(slot),
-                len,
-                "internal-pool bitmap",
-            ) {
-                Ok(bm) => pool_bits.extend(
-                    (0..ip_blocks.min((bm.len() as u64).saturating_mul(8)))
-                        .filter(|&i| bit(&bm, i))
-                        .map(|i| ip_base.saturating_add(i)),
-                ),
-                Err(err) => findings.add(
-                    Invariant::Objects,
-                    None,
-                    None,
-                    format!("internal-pool bitmap: {err}"),
-                ),
-            }
-        }
-        None => findings.add(
+    let Some(ring) = PoolBitmapRing::parse(&buf, head, &tail, container.xid()) else {
+        findings.add(
             Invariant::Counts,
             Some(sm_addr),
             None,
-            "internal-pool bitmap slot out of range".into(),
-        ),
+            "invalid internal-pool bitmap slots or free links".into(),
+        );
+        return None;
+    };
+    let address = |slot: &u16| ip_bm_base.saturating_add(u64::from(*slot));
+    let bitmap: Vec<_> = ring.active.iter().map(address).collect();
+    let next_bitmap = ring.free.iter().take(bitmap.len()).map(address).collect();
+    let mut pool_bits = BTreeSet::new();
+    for (page, &addr) in bitmap.iter().enumerate() {
+        let start = (page as u64).saturating_mul(bits_per_page);
+        let page_bits = ip_blocks.saturating_sub(start).min(bits_per_page);
+        match container.blocks().read(
+            addr,
+            container.block_size() as usize,
+            "internal-pool bitmap",
+        ) {
+            Ok(bm) => pool_bits.extend(
+                (0..page_bits)
+                    .filter(|&i| bit(&bm, i))
+                    .map(|i| ip_base.saturating_add(start).saturating_add(i)),
+            ),
+            Err(err) => findings.add(
+                Invariant::Objects,
+                Some(addr),
+                None,
+                format!("internal-pool bitmap: {err}"),
+            ),
+        }
     }
 
     let mut over_limit = Vec::new();
@@ -342,8 +337,8 @@ pub(super) fn read_space(
         pool: Pool {
             live: pool_used,
             queue: pool_queue,
-            bitmap: ip_bm_base.saturating_add(slot.unwrap_or_default()),
-            next_bitmap: ip_bm_base.saturating_add(u64::from(tail.ip_bm_free_head.get())),
+            bitmap,
+            next_bitmap,
             free: ip_blocks.saturating_sub(pool_bits.len() as u64),
         },
     })

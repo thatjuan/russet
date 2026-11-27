@@ -2,12 +2,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use rayon::prelude::*;
-use russet_core::{BlockDevice, MemDevice, VolumeKey};
+use russet_core::{BlockDevice, VolumeKey};
 use russet_model::{Errno, Model, Op};
 
 use super::judge::Promise;
-use super::states::Scratch;
-use super::{CrashPoint, Judge, Verdict, states};
+use super::{CrashPoint, Image, Judge, Overlay, Verdict, states};
 use crate::device::{Log, Op as DeviceOp, RecordingDevice};
 
 #[derive(Debug)]
@@ -86,17 +85,14 @@ impl RunReport {
 /// successful fsync return using its zero-based workload position. The caller supplies
 /// one log and model pair per commit when a larger workload spans transactions.
 pub fn run(
-    start_image: &[u8],
+    start_image: &Image,
     before: &Model,
     workload: &[Op],
     keys: &[(usize, VolumeKey)],
-    execute: impl FnOnce(
-        Arc<RecordingDevice<MemDevice>>,
-        &[Op],
-    ) -> Result<Vec<Result<(), Errno>>, String>,
+    execute: impl FnOnce(Arc<RecordingDevice<Overlay>>, &[Op]) -> Result<Vec<Result<(), Errno>>, String>,
 ) -> Result<(Log, RunReport), String> {
     let model = Workload::new(before, workload)?;
-    let recording = Arc::new(RecordingDevice::new(MemDevice::new(start_image)));
+    let recording = Arc::new(RecordingDevice::new(start_image.overlay()));
     let results = execute(Arc::clone(&recording), workload)?;
     if results.len() != model.results.len() {
         return Err(format!(
@@ -122,7 +118,7 @@ pub fn run(
 /// in its log. A marker must name a successful fsync in the supplied workload.
 pub fn judge_log(
     log: &Log,
-    start_image: &[u8],
+    start_image: &Image,
     before: &Model,
     workload: &[Op],
     keys: &[(usize, VolumeKey)],
@@ -137,7 +133,7 @@ pub fn judge_log(
 /// before, which was searched.
 pub fn judge_log_forbidding(
     log: &Log,
-    start_image: &[u8],
+    start_image: &Image,
     before: &Model,
     workload: &[Op],
     keys: &[(usize, VolumeKey)],
@@ -149,7 +145,7 @@ pub fn judge_log_forbidding(
 /// The offset of the first of `markers` in `device` within `ranges`, each widened by the
 /// longest marker less one byte on either side.
 fn find_marker(
-    device: &MemDevice,
+    device: &Overlay,
     ranges: &[(u64, usize)],
     markers: &[memchr::memmem::Finder<'_>],
 ) -> Option<u64> {
@@ -228,7 +224,7 @@ impl Workload {
     fn judge(
         &self,
         log: &Log,
-        start_image: &[u8],
+        start_image: &Image,
         before: &Model,
         keys: &[(usize, VolumeKey)],
         forbidden: &[Vec<u8>],
@@ -243,26 +239,23 @@ impl Workload {
         let report = states(log, start_image)
             .enumerate()
             .par_bridge()
-            .map_init(
-                || Scratch::new(start_image),
-                |scratch, (index, state)| {
-                    // A later return for the same path replaces its earlier promise.
-                    let promises: BTreeMap<_, _> = state
-                        .synced()
-                        .filter_map(|op| self.promises.get(&op).map(|p| (p.path.as_str(), p)))
-                        .collect();
-                    let device = scratch.materialize(&state);
-                    let leaked = match (&device, finders.is_empty()) {
-                        (Ok(device), false) => find_marker(device, &state.written(), &finders),
-                        _ => None,
-                    };
-                    let verdict = match leaked {
-                        Some(offset) => Verdict::Plaintext { offset },
-                        None => judge.judge_device(device, promises.into_values()),
-                    };
-                    (index, state, verdict)
-                },
-            )
+            .map(|(index, state)| {
+                // A later return for the same path replaces its earlier promise.
+                let promises: BTreeMap<_, _> = state
+                    .synced()
+                    .filter_map(|op| self.promises.get(&op).map(|p| (p.path.as_str(), p)))
+                    .collect();
+                let device = state.materialize();
+                let leaked = match (&device, finders.is_empty()) {
+                    (Ok(device), false) => find_marker(device, &state.written(), &finders),
+                    _ => None,
+                };
+                let verdict = match leaked {
+                    Some(offset) => Verdict::Plaintext { offset },
+                    None => judge.judge_device(device, promises.into_values()),
+                };
+                (index, state, verdict)
+            })
             .fold(RunReport::default, |mut report, (index, state, verdict)| {
                 report.record(index, state.point(), verdict);
                 report
@@ -289,16 +282,22 @@ mod tests {
             },
             Op::Fsync { path },
         ];
-        let missing = run(&[], &before, &workload, &[], |_, _| {
+        let missing = run(&Image::from(Vec::new()), &before, &workload, &[], |_, _| {
             Ok(vec![Ok(()), Ok(())])
         });
         assert!(missing.unwrap_err().contains("operation 1"));
-        let unexpected = run(&[], &before, &workload, &[], |dev, _| {
-            dev.mark_synced(0);
-            Ok(vec![Ok(()), Ok(())])
-        });
+        let unexpected = run(
+            &Image::from(Vec::new()),
+            &before,
+            &workload,
+            &[],
+            |dev, _| {
+                dev.mark_synced(0);
+                Ok(vec![Ok(()), Ok(())])
+            },
+        );
         assert!(unexpected.unwrap_err().contains("operation 0"));
-        let wrong_result = run(&[], &before, &workload, &[], |_, _| {
+        let wrong_result = run(&Image::from(Vec::new()), &before, &workload, &[], |_, _| {
             Ok(vec![Err(Errno::EEXIST), Ok(())])
         });
         assert!(wrong_result.unwrap_err().contains("EEXIST"));

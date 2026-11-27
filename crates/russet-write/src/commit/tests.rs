@@ -566,7 +566,8 @@ fn every_crash_state_of_a_real_commit_passes() {
         WorkOp::Fsync { path },
     ];
     let temp = Temp::new();
-    let (_log, report) = crate::crash::run(&initial, &model, &ops, &[], |disk, _| {
+    let start = crate::crash::Image::from(initial.clone());
+    let (_log, report) = crate::crash::run(&start, &model, &ops, &[], |disk, _| {
         let mut session = Session::with_rollback(disk.clone(), temp.0.join("before")).unwrap();
         let (batch, created) = prepare(&session, NAME);
         session.commit(batch, &[created], &[]).unwrap();

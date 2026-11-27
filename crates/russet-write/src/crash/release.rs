@@ -10,7 +10,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use russet_core::check::{Allocation, allocation, metadata};
-use russet_core::{Container, MemDevice, VolumeKey, gpt};
+use russet_core::{Container, VolumeKey, gpt};
+
+use super::Image;
 
 use crate::device::{Log, Op};
 
@@ -42,10 +44,10 @@ impl ReleaseReport {
 /// encrypted volumes, whose trees the starting checkpoint's metadata includes.
 pub fn release_order(
     log: &Log,
-    start_image: &[u8],
+    start_image: &Image,
     keys: &[(usize, VolumeKey)],
 ) -> Result<ReleaseReport, String> {
-    let device = Arc::new(MemDevice::new(start_image));
+    let device = Arc::new(start_image.overlay());
     let base = gpt::apfs_partition_range(device.as_ref())
         .map_err(|e| e.to_string())?
         .map_or(0, |range| range.start);

@@ -78,11 +78,14 @@ impl Eligible {
     }
 }
 
-/// A part of the space manager outside the shape the writer accepts: directly listed
-/// chunk-info blocks, a one-block internal-pool bitmap, valid main-device allocation
-/// zones and no tier-2 device.
+/// A part of the space manager outside the shape the writer accepts: a container no
+/// larger than the largest tested, directly listed chunk-info blocks, a one- or
+/// two-block internal-pool bitmap, valid main-device allocation zones and no tier-2
+/// device.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SpaceShape {
+    /// The container's block count, above the largest the writer was tested on.
+    ContainerBlocks(u64),
     ChunkInfoBlocks(u32),
     AddressBlocks(u32),
     PoolBitmapBlocks(u32),
@@ -93,6 +96,12 @@ pub enum SpaceShape {
 impl fmt::Display for SpaceShape {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            SpaceShape::ContainerBlocks(n) => write!(
+                f,
+                "{n} blocks, more than the {} of the largest container the writer has been \
+                 tested on; russet writes only layouts it has checked",
+                crate::alloc::MAX_TESTED_BLOCKS
+            ),
             SpaceShape::ChunkInfoBlocks(n) => write!(
                 f,
                 "a chunk-info block count of {n} that disagrees with the chunk geometry"
@@ -103,7 +112,7 @@ impl fmt::Display for SpaceShape {
             ),
             SpaceShape::PoolBitmapBlocks(n) => write!(
                 f,
-                "an internal-pool bitmap of {n} blocks, where the writer accepts one"
+                "an internal-pool bitmap of {n} blocks, where the writer accepts one or two"
             ),
             SpaceShape::AllocationZones => {
                 write!(
@@ -456,6 +465,10 @@ fn space_manager(
         }
     };
     shape(
+        container.block_count() > crate::alloc::MAX_TESTED_BLOCKS,
+        SpaceShape::ContainerBlocks(container.block_count()),
+    );
+    shape(
         !crate::alloc::valid_cib_count(head),
         SpaceShape::ChunkInfoBlocks(main.cib_count.get()),
     );
@@ -464,7 +477,10 @@ fn space_manager(
         SpaceShape::AddressBlocks(main.cab_count.get()),
     );
     let pool_bitmap = head.ip_bm_size_in_blocks.get();
-    shape(pool_bitmap != 1, SpaceShape::PoolBitmapBlocks(pool_bitmap));
+    shape(
+        !crate::alloc::supported_pool_bitmap(head),
+        SpaceShape::PoolBitmapBlocks(pool_bitmap),
+    );
     shape(
         crate::alloc::main_zones(&sm, container.block_count()).is_none(),
         SpaceShape::AllocationZones,

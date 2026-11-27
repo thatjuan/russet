@@ -116,7 +116,7 @@ pub struct Prepared {
     /// Checksummed objects in dependency order, with physical destinations.
     pub objects: Vec<PlacedObject>,
     pub allocation: Sealed,
-    pub committed_bitmap: crate::device::Bitmap,
+    pub committed_bitmap: std::sync::Arc<crate::device::Bitmap>,
     /// Data reserved for write-through, which this layer does not write.
     pub data_extents: Vec<Extent>,
     pub(crate) streamed: Vec<Range<u64>>,
@@ -611,7 +611,7 @@ impl Txn {
             .set_address(self.volume_oid, xid, volume_block)?;
         let map = placement.omap(self.container_omap)?;
         let objects = placement.finish()?;
-        let committed_bitmap = self.allocator.committed_bitmap().clone();
+        let committed_bitmap = self.allocator.shared_committed_bitmap();
         let allocation = self.allocator.seal(counts, self.next_oid)?;
         let mut container_superblock = self.container_superblock;
         let (nx, _) = NxSuperblock::mut_from_prefix(&mut container_superblock)

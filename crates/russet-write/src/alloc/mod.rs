@@ -24,7 +24,8 @@ use crate::device::Bitmap;
 use pool::Pool;
 use queue::{Queue, QueueSource};
 use ranges::Runs;
-pub(crate) use space::valid_cib_count;
+pub use space::SealedBitmap;
+pub(crate) use space::{MAX_TESTED_BLOCKS, supported_pool_bitmap, valid_cib_count};
 use space::{Main, SpaceLayout, fixed_areas};
 use zones::Zones;
 pub(crate) use zones::main_zones;
@@ -103,7 +104,7 @@ pub struct Sealed {
     /// Queue nodes detached from the new checkpoint. Their old ring slots stay intact.
     pub retired_queue_nodes: Vec<u64>,
     /// The guard takes this bitmap after the new checkpoint is durable.
-    pub bitmap: Bitmap,
+    pub bitmap: SealedBitmap,
     /// Clear blocks, excluding all queued blocks.
     pub free_blocks: u64,
     pub next_oid: u64,
@@ -304,7 +305,7 @@ impl Allocator {
             }
         }
         let ip_queue = queue_source.load(pool_ref)?;
-        let pool = Pool::load(container, &sm, &head, &tail, &layout, ip_queue, live_pool)?;
+        let pool = Pool::load(container, &sm, &head, &tail, ip_queue, live_pool)?;
         check_accounting(
             container.block_count(),
             free_count,
@@ -376,6 +377,11 @@ impl Allocator {
 
     pub fn committed_bitmap(&self) -> &Bitmap {
         &self.main.committed
+    }
+
+    /// The committed bitmap, shared rather than copied.
+    pub(crate) fn shared_committed_bitmap(&self) -> Arc<Bitmap> {
+        Arc::clone(&self.main.committed)
     }
 
     #[cfg(test)]
@@ -784,7 +790,8 @@ impl Allocator {
         )?;
         self.pool.retire(self.xid, &retired, &self.queue_source)?;
         self.pool.queue.check_pool_limit()?;
-        writes.push(self.pool.rotate(self.xid, &mut self.sm, &self.layout)?);
+        self.pool
+            .rotate(self.xid, &mut self.sm, &self.layout, &mut writes)?;
         let mut objects = Vec::new();
         let mut ids = BTreeSet::new();
         let mut retired_queue_nodes = Vec::new();

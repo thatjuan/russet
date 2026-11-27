@@ -1,5 +1,6 @@
 use std::collections::BTreeSet;
 use std::ops::Range;
+use std::sync::Arc;
 
 use russet_core::Container;
 use russet_core::btree::Node;
@@ -32,6 +33,16 @@ pub(crate) fn valid_cib_count(head: &SpacemanHead) -> bool {
         && u64::from(main.cib_count.get()) == main.chunk_count.get().div_ceil(per_cib)
 }
 
+/// The largest container the writer has been tested on: the 2 TB one of #205, whose
+/// space manager macOS 27 and 26 lay out with a two-block pool bitmap. Larger
+/// containers share that layout up to the first address block, between 2 and 2.9 TiB,
+/// but stay refused until a container of their size has been through the same tests.
+pub(crate) const MAX_TESTED_BLOCKS: u64 = 488_370_192;
+
+pub(crate) fn supported_pool_bitmap(head: &SpacemanHead) -> bool {
+    matches!(head.ip_bm_size_in_blocks.get(), 1 | 2)
+}
+
 #[derive(Clone)]
 pub(super) struct SpaceLayout {
     pub bitmap_xid: usize,
@@ -54,7 +65,8 @@ impl SpaceLayout {
             || head.flags.get() != 1
             || tail.version.get() != 1
             || main.cab_count.get() != 0
-            || head.ip_bm_size_in_blocks.get() != 1
+            || container.block_count() > MAX_TESTED_BLOCKS
+            || !supported_pool_bitmap(head)
             || tier2.block_count.get() != 0
             || tier2.chunk_count.get() != 0
             || tier2.cib_count.get() != 0
@@ -69,7 +81,7 @@ impl SpaceLayout {
             || nx.efi_jumpstart.get() != 0
         {
             return Err(Error::Unsupported(
-                "expected directly listed chunk-info blocks, a one-block pool bitmap, and no secondary device",
+                "expected a tested container size, directly listed chunk-info blocks, a one- or two-block pool bitmap, and no secondary device",
             ));
         }
         if !valid_cib_count(head) {
@@ -101,9 +113,13 @@ impl SpaceLayout {
         if prefix < zones_end {
             return Err(Error::Corrupt("space manager structure size"));
         }
+        let bitmap_blocks = head.ip_bm_size_in_blocks.get() as usize;
         let mut arrays = [
-            (layout.bitmap_xid, 8),
-            (layout.slot, 2),
+            (
+                layout.bitmap_xid,
+                bitmap_blocks.saturating_mul(size_of::<u64>()),
+            ),
+            (layout.slot, bitmap_blocks.saturating_mul(size_of::<u16>())),
             (layout.links, links_bytes),
             (layout.cib, cib_bytes),
         ];
@@ -238,13 +254,15 @@ struct Cib {
 #[derive(Clone)]
 pub(super) struct Main {
     pub free: Runs,
-    pub committed: Bitmap,
+    /// Shared by the copies of an open transaction, which change it only when sealed:
+    /// at 2 TB it is 61 MB, and every operation copies the transaction.
+    pub committed: Arc<Bitmap>,
     cibs: Vec<Cib>,
 }
 
 pub(super) struct SealedMain {
     pub moved_cibs: Vec<(usize, u64)>,
-    pub bitmap: Bitmap,
+    pub bitmap: SealedBitmap,
     pub writes: Vec<PoolWrite>,
     pub retired: Runs,
 }
@@ -334,7 +352,7 @@ impl Main {
         Ok((
             Self {
                 free,
-                committed,
+                committed: Arc::new(committed),
                 cibs,
             },
             live_pool,
@@ -351,7 +369,7 @@ impl Main {
     ) -> Result<SealedMain, Error> {
         let Self {
             mut free,
-            mut committed,
+            committed,
             cibs,
         } = self;
         for range in released.iter() {
@@ -393,7 +411,6 @@ impl Main {
                             return Err(Error::Corrupt("allocation overwrites a committed block"));
                         }
                         set_bit(&mut bitmap, bit, true)?;
-                        committed.set(block);
                     }
                 }
                 let mut removed = 0;
@@ -405,7 +422,6 @@ impl Main {
                             return Err(Error::Corrupt("main queue releases a clear block"));
                         }
                         set_bit(&mut bitmap, bit, false)?;
-                        committed.clear(block);
                     }
                 }
                 let used = count_set(&bitmap, chunk.blocks)?;
@@ -460,10 +476,43 @@ impl Main {
         }
         Ok(SealedMain {
             moved_cibs,
-            bitmap: committed,
+            bitmap: SealedBitmap {
+                committed,
+                taken: taken.clone(),
+                released: released.clone(),
+            },
             writes,
             retired,
         })
+    }
+}
+
+/// The main bitmap a sealed transaction leaves: the committed one with the taken blocks
+/// set and the released ones cleared. Seal checks every changed bit against its chunk;
+/// the bitmap itself is built only for the guard, once the checkpoint is durable, so a
+/// commit rehearsed and dropped, such as an unlink's, copies none of it.
+#[derive(Clone, Debug)]
+pub struct SealedBitmap {
+    committed: Arc<Bitmap>,
+    taken: Runs,
+    released: Runs,
+}
+
+impl SealedBitmap {
+    /// Whether `block` is allocated after the transaction.
+    pub fn get(&self, block: u64) -> bool {
+        self.taken.contains(block) || (!self.released.contains(block) && self.committed.get(block))
+    }
+
+    pub fn build(self) -> Bitmap {
+        let mut bitmap = Arc::unwrap_or_clone(self.committed);
+        for range in self.taken.iter() {
+            bitmap.set_range(range);
+        }
+        for block in self.released.iter().flatten() {
+            bitmap.clear(block);
+        }
+        bitmap
     }
 }
 

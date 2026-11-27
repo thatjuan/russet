@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use flate2::read::GzDecoder;
 use russet_core::{Container, FileDevice, InodeId, Volume};
 use russet_model::{Model, Op, Step};
-use russet_write::crash::{RunReport, Verdict, judge_log};
+use russet_write::crash::{Image, RunReport, Verdict, judge_log};
 use russet_write::device::{Log, Op as DeviceOp};
 use serde_json::Value;
 
@@ -34,7 +34,7 @@ impl Drop for Temp {
     }
 }
 
-fn record(test: &str) -> (Vec<u8>, Model, Log) {
+fn record(test: &str) -> (Image, Model, Log) {
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../fixtures/out");
     let mut image = Vec::new();
     let compressed = File::open(fixtures.join("plain-ci.img.gz")).unwrap();
@@ -47,7 +47,7 @@ fn record(test: &str) -> (Vec<u8>, Model, Log) {
     let before = raw_owners(&copy, &manifest);
     save_log(&copy, &saved).unwrap();
     let log = Log::load(File::open(saved).unwrap()).unwrap();
-    (image, before, log)
+    (Image::from(image), before, log)
 }
 
 /// macOS exposes owner/group 99 as the caller's ID in these manifests. Keep their
@@ -72,7 +72,7 @@ fn raw_owners(path: &Path, manifest: &str) -> Model {
     Model::from_manifest(&manifest.to_string(), Step::A).unwrap()
 }
 
-fn inspect(image: &[u8], before: &Model, log: &Log) -> RunReport {
+fn inspect(image: &Image, before: &Model, log: &Log) -> RunReport {
     let path = BASE_NAME.to_owned();
     let workload = [
         Op::Create {
