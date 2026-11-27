@@ -85,6 +85,8 @@ At format, both bitmap blocks had xid 1 and occupied slots 0 and 1, with free he
 
 russet writes both bitmap blocks on each commit. Each takes a slot from the free head in bitmap order, and its old slot goes to the free tail. The writer records the new slots and xids in the checkpoint's space manager and flushes both bitmap blocks before publishing the checkpoint superblock. A slot comes back to the free head 15 commits after it was left, as with a one-block bitmap in its ring of 16, so the previous checkpoint's bitmap is never overwritten. The guard opens exactly the slots the commit reserved, and the rollback journal saves the whole ring before the session's first write.
 
+The writer refuses containers of more than these 488,370,192 blocks. Up to the first address block a larger container has the same layout, but russet writes only layouts it has checked, so each larger size waits for its own tests.
+
 ### Round trips at 1.82 TiB
 
 `harness/large-2tb.sh` ran a round trip of each kind on each release: macOS formatted a blank sparse image of 488,370,192 blocks with one plain or one encrypted volume, russet made 20 commits on it, each a new file of 65,537 bytes and its `fsync`, then macOS checked it with `fsck_apfs -n -W`, mounted it, compared its walk with the expected tree, wrote a file of its own and checked it again. All four passed: `fsck_apfs` found both checkpoints OK, the walks matched, and `russet verify` and `russet check` passed on the image macOS returned.

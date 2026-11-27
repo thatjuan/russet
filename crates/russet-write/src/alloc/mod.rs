@@ -25,8 +25,8 @@ use pool::Pool;
 use queue::{Queue, QueueSource};
 use ranges::Runs;
 pub use space::SealedBitmap;
+pub(crate) use space::{MAX_TESTED_BLOCKS, supported_pool_bitmap, valid_cib_count};
 use space::{Main, SpaceLayout, fixed_areas};
-pub(crate) use space::{supported_pool_bitmap, valid_cib_count};
 use zones::Zones;
 pub(crate) use zones::main_zones;
 

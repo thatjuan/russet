@@ -507,6 +507,48 @@ fn unsupported_space_manager_shapes_are_refused() {
     );
 }
 
+/// `bytes`, then zeros to `len`: a container larger than its fixture's image.
+struct Padded(Vec<u8>, u64);
+
+impl russet_core::BlockDevice for Padded {
+    fn read_at(&self, offset: u64, buf: &mut [u8]) -> std::io::Result<()> {
+        buf.fill(0);
+        let start = usize::try_from(offset).unwrap_or(usize::MAX);
+        if let Some(have) = self.0.get(start..) {
+            let n = have.len().min(buf.len());
+            buf[..n].copy_from_slice(&have[..n]);
+        }
+        Ok(())
+    }
+
+    fn len(&self) -> u64 {
+        self.1
+    }
+}
+
+#[test]
+fn a_container_larger_than_the_largest_tested_is_refused() {
+    // One block more than the 2 TB container of #205, the largest the writer was tested on.
+    let blocks = 488_370_193;
+    let mut image = image("plain-ci");
+    patch_containers(&mut image, offset_of!(NxSuperblock, block_count), |_| {
+        blocks
+    });
+    let c = Container::open(Arc::new(Padded(image, blocks * BLOCK as u64))).unwrap();
+    assert_eq!(c.block_count(), blocks);
+    let refused = eligible(&c, &common::first_volume(&c), None, &IMAGE).unwrap_err();
+    let shape = SpaceShape::ContainerBlocks(blocks);
+    assert!(
+        refused.contains(&Refusal::SpaceManager(shape.clone())),
+        "{refused:?}"
+    );
+    assert_eq!(
+        Refusal::SpaceManager(shape).to_string(),
+        "the space manager has 488370193 blocks, more than the 488370192 of the largest \
+         container the writer has been tested on; russet writes only layouts it has checked"
+    );
+}
+
 #[test]
 fn a_main_queue_near_its_node_limit_is_refused() {
     // sfq_tree_node_limit of the main queue: free queues at 200, 40 bytes each, the

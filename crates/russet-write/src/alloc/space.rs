@@ -33,6 +33,12 @@ pub(crate) fn valid_cib_count(head: &SpacemanHead) -> bool {
         && u64::from(main.cib_count.get()) == main.chunk_count.get().div_ceil(per_cib)
 }
 
+/// The largest container the writer has been tested on: the 2 TB one of #205, whose
+/// space manager macOS 27 and 26 lay out with a two-block pool bitmap. Larger
+/// containers share that layout up to the first address block, between 2 and 2.9 TiB,
+/// but stay refused until a container of their size has been through the same tests.
+pub(crate) const MAX_TESTED_BLOCKS: u64 = 488_370_192;
+
 pub(crate) fn supported_pool_bitmap(head: &SpacemanHead) -> bool {
     matches!(head.ip_bm_size_in_blocks.get(), 1 | 2)
 }
@@ -59,6 +65,7 @@ impl SpaceLayout {
             || head.flags.get() != 1
             || tail.version.get() != 1
             || main.cab_count.get() != 0
+            || container.block_count() > MAX_TESTED_BLOCKS
             || !supported_pool_bitmap(head)
             || tier2.block_count.get() != 0
             || tier2.chunk_count.get() != 0
@@ -74,7 +81,7 @@ impl SpaceLayout {
             || nx.efi_jumpstart.get() != 0
         {
             return Err(Error::Unsupported(
-                "expected directly listed chunk-info blocks, a one- or two-block pool bitmap, and no secondary device",
+                "expected a tested container size, directly listed chunk-info blocks, a one- or two-block pool bitmap, and no secondary device",
             ));
         }
         if !valid_cib_count(head) {
