@@ -482,7 +482,7 @@ fn unsupported_space_manager_shapes_are_refused() {
     let cases: [(usize, u32, SpaceShape); 4] = [
         (64, 2, SpaceShape::ChunkInfoBlocks(2)),
         (68, 1, SpaceShape::AddressBlocks(1)),
-        (160, 2, SpaceShape::PoolBitmapBlocks(2)),
+        (160, 3, SpaceShape::PoolBitmapBlocks(3)),
         (96, 8, SpaceShape::Tier2Device),
     ];
     for (offset, value, shape) in cases {
