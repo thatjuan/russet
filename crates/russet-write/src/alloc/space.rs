@@ -1,5 +1,6 @@
 use std::collections::BTreeSet;
 use std::ops::Range;
+use std::sync::Arc;
 
 use russet_core::Container;
 use russet_core::btree::Node;
@@ -246,7 +247,9 @@ struct Cib {
 #[derive(Clone)]
 pub(super) struct Main {
     pub free: Runs,
-    pub committed: Bitmap,
+    /// Shared by the copies of an open transaction, which change it only when sealed:
+    /// at 2 TB it is 61 MB, and every operation copies the transaction.
+    pub committed: Arc<Bitmap>,
     cibs: Vec<Cib>,
 }
 
@@ -342,7 +345,7 @@ impl Main {
         Ok((
             Self {
                 free,
-                committed,
+                committed: Arc::new(committed),
                 cibs,
             },
             live_pool,
@@ -359,9 +362,10 @@ impl Main {
     ) -> Result<SealedMain, Error> {
         let Self {
             mut free,
-            mut committed,
+            committed,
             cibs,
         } = self;
+        let mut committed = Arc::unwrap_or_clone(committed);
         for range in released.iter() {
             free.insert(range)?;
         }
