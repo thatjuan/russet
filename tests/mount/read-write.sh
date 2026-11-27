@@ -17,7 +17,8 @@
 # attributes included, across a remount; FIFO creation;
 # a copy of a tree of empty files with cp -r; `russet unmount`
 # waiting for the server; a file whose fsync returned surviving SIGKILL of the server
-# and its keeper; SIGTERM committing and leaving block 0 current; and two writers with
+# and its keeper; a copy's closed files surviving SIGKILL after the timer, while another
+# file stays open for writing (#224); SIGTERM committing and leaving block 0 current; and two writers with
 # eight readers in parallel (READ_WRITE_STRESS seconds, default 60). After each mount,
 # `russet check` must find nothing and `russet info` show the volume writable, which
 # needs a clean unmount. RUSSET=<binary> tests that binary instead of a debug build.
@@ -562,6 +563,48 @@ fusermount3 -u "$mnt"
 sleep 0.5
 "$russet" check "${secret[@]}" "$img" | tail -1 | grep -q '^0 findings' || fail "russet check after SIGKILL"
 "$russet" info "$img" | grep -q 'not cleanly unmounted' || fail "block 0 was current after SIGKILL"
+
+echo "== closed files survive SIGKILL past the timer while another file stays open"
+# #224: the timer commits files that are still open, so a long writer no longer holds
+# back the files a copy has closed. The held file may lose its latest writes, but what
+# it keeps is a prefix of what was written.
+mkdir -p "$work/tree/a/b/c"
+for dir in "" a a/b a/b/c; do
+    for i in {1..100}; do
+        head -c $((i * 650)) /dev/urandom >"$work/tree/$dir/$i"
+    done
+done
+fresh
+mount_rw
+pid=$(server_pid)
+keeper=$(ps -o ppid= -p "$pid" | tr -d ' ')
+: >"$work/held"
+exec {held}>"$mnt/held-open"
+head -c 100000 /dev/urandom | tee -a "$work/held" >&"$held"
+cp -r "$work/tree" "$mnt/tree"
+# Keep the held file busy, so writing never goes idle, for longer than the five
+# seconds the timer allows the first change.
+for _ in {1..35}; do
+    head -c 3000 /dev/urandom | tee -a "$work/held" >&"$held"
+    sleep 0.2
+done
+kill -KILL "$pid" "$keeper"
+wait_gone "$pid" 10 || fail "the server survived SIGKILL with a file open"
+exec {held}>&- 2>/dev/null || true
+fusermount3 -u -z "$mnt" 2>/dev/null || true
+"$russet" mount "${secret[@]}" "$img" "$mnt" 2>"$work/ro.err" || { cat "$work/ro.err"; fail "the read-only remount failed"; }
+diff -r "$work/tree" "$mnt/tree" >/dev/null || fail "the timer did not commit the closed files"
+kept=$(stat -c %s "$mnt/held-open" 2>/dev/null || echo 0)
+if [[ $kept -gt 0 ]]; then
+    cmp -s -n "$kept" "$work/held" "$mnt/held-open" || fail "the open file holds data it was not given"
+else
+    fail "the timer did not commit the open file's data"
+fi
+echo "the held file kept $kept of $(stat -c %s "$work/held") bytes"
+fusermount3 -u "$mnt"
+sleep 0.5
+"$russet" check "${secret[@]}" "$img" | tail -1 | grep -q '^0 findings' || fail "russet check after SIGKILL with a file open"
+"$russet" info "$img" | grep -q 'not cleanly unmounted' || fail "block 0 was current after SIGKILL with a file open"
 
 echo "== SIGTERM commits, unmounts and leaves block 0 current"
 fresh

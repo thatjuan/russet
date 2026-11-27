@@ -1,4 +1,5 @@
 use russet_model::Op;
+use russet_opfuzz::crash::{Mode, open_writer};
 use russet_opfuzz::{Fixture, Suite};
 use russet_write::device::Op as DeviceOp;
 
@@ -33,6 +34,33 @@ fn every_state_of_a_synced_workload_is_before_or_after_a_commit() {
     for report in &reports {
         assert_eq!(report.failed, 0, "{:?}", report.first_failure);
         assert!(report.before > 0 && report.after > 0);
+    }
+}
+
+/// #224: each commit while a file is held open publishes it as written so far, and
+/// every crash state of each piece opens as the commit before or after it, the held
+/// file's partial contents included.
+#[test]
+fn a_file_held_open_is_judged_as_each_commit_left_it() {
+    let ops = open_writer();
+    let after = |wanted: fn(&Op) -> bool| ops.iter().position(wanted).unwrap() + 1;
+    let timer = after(|op| matches!(op, Op::Commit));
+    let fsync = after(|op| matches!(op, Op::Fsync { .. }));
+    let suite = Suite::default();
+    for fixture in [Fixture::Gpt, Fixture::EncNew] {
+        let (recorded, reports) = suite.crash_with(fixture, &ops, Mode::Delete).unwrap();
+        let starts: Vec<_> = recorded.pieces.iter().map(|&(_, op)| op).collect();
+        assert_eq!(starts, [0, timer, fsync], "{fixture:?}");
+        for report in &reports {
+            assert_eq!(report.failed, 0, "{fixture:?}: {:?}", report.first_failure);
+            assert!(report.before > 0 && report.after > 0, "{fixture:?}");
+        }
+        let order = suite.crash_release(fixture, &recorded).unwrap();
+        assert!(
+            order.breaches.is_empty(),
+            "{fixture:?}: {:?}",
+            order.breaches
+        );
     }
 }
 
