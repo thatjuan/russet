@@ -35,3 +35,15 @@ The drive was left at checkpoint 58, exactly as Juan formatted it. The device's 
 3. Withdrawn: the test script read the foreground mount's exit status with a bare `wait`, which always returns 0. Run again with `wait <pid>`, a foreground mount whose server got `kill -9` exits 1: as read-only and read-write image mounts, and as a `fuseblk` mount of a loop device.
 4. [#227](https://github.com/thatjuan/russet/issues/227): each read-write session logs two `fuser` warnings, `[Not Implemented] poll(...)` and `[Not Implemented] ioctl(... cmd: 2150388778 ...)`, at WARN level. They're harmless but look alarming in a log Juan sends back.
 5. Release notes fixed: `russet check` never prompts, so the notes now pass the password on a descriptor. The notes now say that a Mac-formatted drive's APFS partition is usually `sda2`. They also cover what a crash or unplug leaves, rollback after a crash, the `ENOTCONN` mount after a kill, how long a rollback takes, the #224 caveat, and rc.1's refusal of allocation zones.
+
+## The copy-and-kill rerun on images, for #224
+
+Run on hare on 2026-11-27, in a privileged `russet-suites` container, with release builds of main a6e46b4 and of the #224 branch. macOS 27.2.1 made the two blank 16 GiB images on main-mac, as `fixtures/make.sh` makes `plain-ci-1g` and `enc-new-1g`. One holds a case-insensitive volume, the other a volume encrypted when it was created. The source tree has the drive test's layout: 3,000 files of 1 to 65 KiB (2,250 in `small/`, 750 in `nested/a/b/c/`), eight notes, and files of 100 MiB, 1 GiB, 1 GiB and 3 GiB, 5.2 GiB in all. `cp -r` copied `small/` and `nested/`, then the large files. As in session 3, the server and its keeper got `kill -9` together. The kill came once 1.9 GB had been written. The script listed the files `cp` had closed just before the kill, remounted the image read-only and compared every file with its source.
+
+| Run | Commits during the copy | Closed files lost | What remained of the open file | `russet check` |
+|---|---|---|---|---|
+| main, encrypted | 10, the last 5.6 minutes before the kill | 320 of 3,003: 317 of `nested/` and three large files, the oldest closed 338 s before the kill | not on the volume | 0 findings |
+| #224, encrypted | 56, every 5 to 7 s, the last 4 s before the kill | 0 of 3,002 | 84 MB of the 3 GiB file, identical to the start of its source | 0 findings |
+| #224, plain | 63, every 5 to 7 s | 0 of 3,002 | 194 MB of the 3 GiB file, identical to the start of its source | 0 findings |
+
+Every surviving file was identical to its source, or for the open file, to the start of it. After each kill, `russet info` reported that the container was not cleanly unmounted. Both builds copied at about 5 MB/s in this setup, so the copy took several minutes before the kill. The drive's 56 MiB/s is no basis for a comparison.
