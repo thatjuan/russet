@@ -37,16 +37,22 @@ russet needs Linux 6.12 or later and `fusermount3`, which Debian and Ubuntu ship
 sudo apt install fuse3
 ```
 
-A release is one binary, linked statically, that depends on nothing but the kernel and `fusermount3`. Download the archive for your machine, `russet-0.2.0-rc.2-x86_64-unknown-linux-gnu.tar.gz` or `russet-0.2.0-rc.2-aarch64-unknown-linux-gnu.tar.gz`, with its `.sha256` file, then check and install it:
+A release is one binary, linked statically, that depends on nothing but the kernel and `fusermount3`. With `gh` signed in to an account that can read the repository, one line installs the latest release's binary to `/usr/local/bin` after checking its checksum:
 
 ```sh
-sha256sum -c russet-0.2.0-rc.2-x86_64-unknown-linux-gnu.tar.gz.sha256
-tar -xzf russet-0.2.0-rc.2-x86_64-unknown-linux-gnu.tar.gz
-sudo install -m 0755 russet-0.2.0-rc.2-x86_64-unknown-linux-gnu/russet /usr/local/bin/
+gh release download -R thatjuan/russet -p install.sh -O - | bash
+```
+
+Or download the archive for your machine, `russet-0.2.0-rc.3-x86_64-unknown-linux-gnu.tar.gz` or `russet-0.2.0-rc.3-aarch64-unknown-linux-gnu.tar.gz`, with its `.sha256` file, then check and install it:
+
+```sh
+sha256sum -c russet-0.2.0-rc.3-x86_64-unknown-linux-gnu.tar.gz.sha256
+tar -xzf russet-0.2.0-rc.3-x86_64-unknown-linux-gnu.tar.gz
+sudo install -m 0755 russet-0.2.0-rc.3-x86_64-unknown-linux-gnu/russet /usr/local/bin/
 russet --version
 ```
 
-The x86_64 binary is tested on Ubuntu 26.10 with Linux 7.3 and on Debian 13 with Linux 6.12. The aarch64 binary is built and has not been tested. No release has been published yet; [Building from source](#building-from-source) makes the same archives.
+The x86_64 binary is tested on Ubuntu 26.10 with Linux 7.3 and on Debian 13 with Linux 6.12. The aarch64 binary is built and has not been tested. Releases are published only in the private repository so far; [Building from source](#building-from-source) makes the same archives.
 
 ## Using it
 
