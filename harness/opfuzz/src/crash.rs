@@ -416,8 +416,11 @@ pub(crate) fn record(template: &Template, ops: &[Op], mode: Mode) -> Result<Reco
         // after a chown to the same owner: its promise holds in every later state of its
         // piece, so the piece must not take in later changes to the same path.
         let synced = result.is_ok() && matches!(op, Op::Fsync { .. });
-        if synced {
+        // An explicit Commit models a timer firing between operations.
+        if synced || matches!(op, Op::Commit) {
             committed |= writer.commit().map_err(show)?;
+        }
+        if synced {
             device.mark_synced(i as u64);
         }
         let expected = model.apply(op).map_err(|e| e.code());
@@ -652,8 +655,11 @@ pub(crate) fn record_on<D: WritableDevice + 'static>(
     )?;
     for (i, op) in ops.iter().enumerate() {
         let result = writer.apply(op, false)?;
-        if result.is_ok() && matches!(op, Op::Fsync { .. }) {
+        let synced = result.is_ok() && matches!(op, Op::Fsync { .. });
+        if synced || matches!(op, Op::Commit) {
             writer.commit().map_err(show)?;
+        }
+        if synced {
             device.mark_synced(i as u64);
         }
     }

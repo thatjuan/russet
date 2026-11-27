@@ -1,4 +1,5 @@
 use russet_model::Op;
+use russet_opfuzz::crash::Mode;
 use russet_opfuzz::{Fixture, Suite};
 use russet_write::device::Op as DeviceOp;
 
@@ -33,6 +34,57 @@ fn every_state_of_a_synced_workload_is_before_or_after_a_commit() {
     for report in &reports {
         assert_eq!(report.failed, 0, "{:?}", report.first_failure);
         assert!(report.before > 0 && report.after > 0);
+    }
+}
+
+#[test]
+fn open_writer_crash_workload_checks_each_checkpoint() {
+    let create = |path: &str| Op::Create {
+        path: path.into(),
+        mode: 0o644,
+    };
+    let open = |path: &str| Op::Open { path: path.into() };
+    let write = |path: &str, offset, len, seed| Op::Write {
+        path: path.into(),
+        offset,
+        len,
+        seed,
+    };
+    let ops = [
+        create("held"),
+        open("held"),
+        write("held", 0, 4097, 1),
+        create("closed"),
+        open("closed"),
+        write("closed", 0, 100, 2),
+        Op::Close { handle: 1 },
+        Op::Commit,
+        // Rewrite part of a now-committed block through the same open handle,
+        // then let an fsync on another file publish that patch.
+        write("held", 0, 2, 3),
+        write("closed", 0, 100, 4),
+        Op::Fsync {
+            path: "closed".into(),
+        },
+        // A crash before the last commit can leave the shorter file intact.
+        write("held", 4097, 32, 5),
+        Op::Close { handle: 0 },
+    ];
+    let suite = Suite::default();
+    for fixture in [Fixture::Gpt, Fixture::EncNew] {
+        let (recorded, reports) = suite.crash_with(fixture, &ops, Mode::Delete).unwrap();
+        let starts: Vec<_> = recorded.pieces.iter().map(|&(_, op)| op).collect();
+        assert_eq!(starts, [0, 8, 11]);
+        for report in &reports {
+            assert_eq!(report.failed, 0, "{fixture:?}: {:?}", report.first_failure);
+            assert!(report.before > 0 && report.after > 0);
+        }
+        let order = suite.crash_release(fixture, &recorded).unwrap();
+        assert!(
+            order.breaches.is_empty(),
+            "{fixture:?}: {:?}",
+            order.breaches
+        );
     }
 }
 
