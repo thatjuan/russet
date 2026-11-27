@@ -177,7 +177,7 @@ Before the first write of a mount, block 0, both checkpoint rings, the internal 
 - When the next operation and its commit may reach the main free queue's bound or the free-space floor. The trigger and the write allocator both project the metadata from the changed trees and allow for the next operation. The trigger budgets data for an unaligned 1 MiB write with up to four allocation pieces. A write refused for room can still commit staged changes and retry once.
 - At unmount, at `FUSE_DESTROY`, and on `SIGTERM`, before the server exits.
 
-A file that is still open for writing and has not been synced is left out of a timed commit, so that a program which writes a file and patches its header before closing never meets a committed block of its own. Its data is already on the device; its records wait.
+Timed commits publish the whole transaction, as group commits already do, including the data written so far to files that are still open. This makes closed files durable on schedule even during a long copy. A crash mid-copy can leave a partially written file at its last committed state. A successful `fsync` makes the writes it covered durable. Subsequent writes copy any committed block they touch and can reuse blocks private to their transaction. [#224](https://github.com/thatjuan/russet/issues/224)
 
 ## Catalog operations in step A
 
@@ -352,7 +352,7 @@ Keep the frozen gate counts and Step A's manifest and crash verdicts. Add 100,00
 *Step A uses a plain mount of an image; `fuseblk` arrives with stage 2.*
 
 - Write-through, 1 MiB requests, no writeback cache. Direct device writes.
-- On a read-write mount: negative directory entries get a zero lifetime; `FUSE_ATOMIC_O_TRUNC` is not negotiated; `open` and `release` are handled for files open for writing, so the server knows which files are still being written.
+- Read-write mounts set a zero lifetime for negative directory entries and leave `FUSE_ATOMIC_O_TRUNC` disabled. The server counts open handles to retain unlinked files until their last release.
 - `fsync`, `fsyncdir` and `flush` are implemented and never answer `ENOSYS`.
 - `statfs` reports free space after the current transaction's allocations, with queued blocks counted as free.
 - Device mounts (stage 2) are made by russet's parent process as `fuseblk`, as root, so the kernel holds the device and sends `FUSE_DESTROY` synchronously; the server replies only after its last commit. This needs a `fuser` release newer than 0.19.0, which replies before running the handler.
@@ -375,7 +375,7 @@ Built before the writer, and run against macOS's own images first: every check m
 | Operation fuzzer | Seeded sequences against the model, on clean and on damaged images | Whatever the hand-written tests did not think of |
 | Census | The record kinds and fields macOS writes for an operation, against ours ([format/census/](format/census/README.md)) | Undocumented conventions |
 
-A crash state must open as exactly the state before or after a commit, pass the full checker, and hold everything whose `fsync` had returned. On a damaged image no block allocated in the original may change.
+A crash state must open as exactly the state before or after a commit, pass the full checker, and hold everything whose `fsync` had returned. A file open across commits is compared with the contents at the checkpoint it reached, which can include only part of the workload's writes to it. On a damaged image no block allocated in the original may change.
 
 `russet-write` has a `crash` feature for the test runner. It generates ordered prefixes, subsets immediately before flushes and after `fsync` returns, and torn writes at 512-byte boundaries. Each small interval gets every subset up to ten writes. Larger intervals get 200 deterministic subsets, including the empty and full sets. Each subset has one seeded persistence order. Each worker replays onto its own memory device, opens the result with the reader, runs `check::full`, and compares the visible tree and file and attribute content hashes with the models. Each verdict also checks the contents promised by the return markers at that point. The acceptance experiment records the test log and runs both fault controls. See [the results](format/acceptance.md#crash-states-on-spider).
 

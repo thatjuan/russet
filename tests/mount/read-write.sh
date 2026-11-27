@@ -14,13 +14,13 @@
 # open descriptors across unlink and replacement, including across group commits and
 # after remount; removal of a pre-existing file, symlink and directory; step D's mode,
 # time, link, rename and attribute changes of what existed before the mount, large
-# attributes included, across a remount; FIFO creation;
-# a copy of a tree of empty files with cp -r; `russet unmount`
-# waiting for the server; a file whose fsync returned surviving SIGKILL of the server
-# and its keeper; SIGTERM committing and leaving block 0 current; and two writers with
-# eight readers in parallel (READ_WRITE_STRESS seconds, default 60). After each mount,
-# `russet check` must find nothing and `russet info` show the volume writable, which
-# needs a clean unmount. RUSSET=<binary> tests that binary instead of a debug build.
+# attributes included, across a remount; FIFO creation; a copy of a tree of empty files
+# with cp -r; and `russet unmount` waiting for the server. The crash tests kill the
+# server and keeper after an fsync and during an active copy. The script also checks a
+# clean SIGTERM and runs two writers with eight readers in parallel (READ_WRITE_STRESS
+# seconds, default 60). The tests use `russet check` and `russet info` to check the
+# resulting images and their write eligibility. RUSSET=<binary> selects the binary
+# under test.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -562,6 +562,40 @@ fusermount3 -u "$mnt"
 sleep 0.5
 "$russet" check "${secret[@]}" "$img" | tail -1 | grep -q '^0 findings' || fail "russet check after SIGKILL"
 "$russet" info "$img" | grep -q 'not cleanly unmounted' || fail "block 0 was current after SIGKILL"
+
+echo "== closed files survive SIGKILL during a copy with an active writer"
+mkdir "$work/closed"
+for i in {1..64}; do printf 'closed file %s\n' "$i" >"$work/closed/$i"; done
+fresh
+mount_rw
+pid=$(server_pid)
+keeper=$(ps -o ppid= -p "$pid" | tr -d ' ')
+exec {held}>"$mnt/held-open"
+printf 'held open\n' >&"$held"
+cp -r "$work/closed" "$mnt/closed"
+# Keep writing more often than the one-second idle trigger for longer than the
+# five-second transaction timer, with the same descriptor open until the crash.
+for _ in {1..65}; do
+    printf '.' >&"$held"
+    sleep 0.1
+done
+kill -KILL "$pid" "$keeper"
+wait_gone "$pid" 10 || fail "the server survived SIGKILL during the copy"
+exec {held}>&-
+fusermount3 -u -z "$mnt" 2>/dev/null || true
+"$russet" mount "${secret[@]}" "$img" "$mnt" 2>"$work/ro.err" || { cat "$work/ro.err"; fail "the read-only remount failed"; }
+diff -r "$work/closed" "$mnt/closed" || fail "the timed commit lost closed files"
+python3 - "$mnt/held-open" <<'PY' || fail "the open file does not contain a committed prefix"
+import re, sys
+from pathlib import Path
+
+data = Path(sys.argv[1]).read_bytes()
+assert re.fullmatch(rb"held open\n[.]{1,65}", data), data
+PY
+fusermount3 -u "$mnt"
+sleep 0.5
+"$russet" check "${secret[@]}" "$img" | tail -1 | grep -q '^0 findings' || fail "russet check after SIGKILL during the copy"
+"$russet" info "$img" | grep -q 'not cleanly unmounted' || fail "block 0 was current after SIGKILL during the copy"
 
 echo "== SIGTERM commits, unmounts and leaves block 0 current"
 fresh
