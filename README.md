@@ -43,12 +43,12 @@ A release is one binary, linked statically, that depends on nothing but the kern
 gh release download -R thatjuan/russet -p install.sh -O - | bash
 ```
 
-Or download the archive for your machine, `russet-0.2.0-rc.3-x86_64-unknown-linux-gnu.tar.gz` or `russet-0.2.0-rc.3-aarch64-unknown-linux-gnu.tar.gz`, with its `.sha256` file, then check and install it:
+Or download the archive for your machine, `russet-0.2.0-rc.4-x86_64-unknown-linux-gnu.tar.gz` or `russet-0.2.0-rc.4-aarch64-unknown-linux-gnu.tar.gz`, with its `.sha256` file, then check and install it:
 
 ```sh
-sha256sum -c russet-0.2.0-rc.3-x86_64-unknown-linux-gnu.tar.gz.sha256
-tar -xzf russet-0.2.0-rc.3-x86_64-unknown-linux-gnu.tar.gz
-sudo install -m 0755 russet-0.2.0-rc.3-x86_64-unknown-linux-gnu/russet /usr/local/bin/
+sha256sum -c russet-0.2.0-rc.4-x86_64-unknown-linux-gnu.tar.gz.sha256
+tar -xzf russet-0.2.0-rc.4-x86_64-unknown-linux-gnu.tar.gz
+sudo install -m 0755 russet-0.2.0-rc.4-x86_64-unknown-linux-gnu/russet /usr/local/bin/
 russet --version
 ```
 
