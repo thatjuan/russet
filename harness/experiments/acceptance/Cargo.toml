@@ -12,8 +12,8 @@ name = "accept"
 path = "src/main.rs"
 
 [dependencies]
-russet-core = { version = "0.2.0-rc.3", path = "../../../crates/russet-core" }
-russet-write = { version = "0.2.0-rc.3", path = "../../../crates/russet-write" }
+russet-core = { version = "0.2.0-rc.4", path = "../../../crates/russet-core" }
+russet-write = { version = "0.2.0-rc.4", path = "../../../crates/russet-write" }
 zerocopy = "0.8"
 
 [dev-dependencies]
