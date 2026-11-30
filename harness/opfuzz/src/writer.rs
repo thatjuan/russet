@@ -106,6 +106,7 @@ impl<D: WritableDevice + 'static> Writer<D> {
         let eligibility_options = eligibility::Options {
             target: eligibility::Target::ImageFile,
             access: eligibility::Access::Exclusive,
+            allow_untested_writer: false,
         };
         let refusals =
             match eligibility::eligible(&container, info, key.as_ref(), &eligibility_options) {

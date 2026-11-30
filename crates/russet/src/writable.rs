@@ -11,14 +11,21 @@ use russet_core::{Container, FileDevice, VolumeInfo, VolumeKey};
 use russet_write::eligibility::{Access, Eligible, Options, Refusal, Target, eligible};
 
 /// Judges the volume using the access that the caller could obtain.
+/// `allow_untested_writer` is `mount --allow-untested-macos`.
 pub fn judge(
     container: &Container,
     volume: &VolumeInfo,
     key: Option<&VolumeKey>,
     target: Target,
     access: Access,
+    allow_untested_writer: bool,
 ) -> Result<Eligible, Vec<Refusal>> {
-    eligible(container, volume, key, &Options { target, access })
+    let options = Options {
+        target,
+        access,
+        allow_untested_writer,
+    };
+    eligible(container, volume, key, &options)
 }
 
 /// Opens a regular image for writing, held exclusively, or says why it cannot be.
