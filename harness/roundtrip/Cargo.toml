@@ -14,10 +14,10 @@ path = "src/main.rs"
 [dependencies]
 clap.workspace = true
 flate2 = "1"
-russet-core = { version = "0.2.0-rc.6", path = "../../crates/russet-core" }
-russet-model = { version = "0.2.0-rc.6", path = "../../crates/russet-model" }
+russet-core = { version = "0.2.0-rc.7", path = "../../crates/russet-core" }
+russet-model = { version = "0.2.0-rc.7", path = "../../crates/russet-model" }
 russet-opfuzz = { path = "../opfuzz" }
-russet-write = { version = "0.2.0-rc.6", path = "../../crates/russet-write" }
+russet-write = { version = "0.2.0-rc.7", path = "../../crates/russet-write" }
 serde_json = "1"
 
 # A test tool, not a parser the mount relies on: the binaries' lint set.
