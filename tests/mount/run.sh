@@ -211,9 +211,9 @@ PY
 dev=$(awk -v m="$mnt" '$5 == m { d = $3 } END { print d }' /proc/self/mountinfo)
 ra=$(cat "/sys/class/bdi/$dev-fuseblk/read_ahead_kb")
 [[ $ra -eq 4096 ]] || fail "loop: the read-ahead window is $ra KiB, not 4096"
-# Root owns every file, so read them as root; listing works for anyone.
-ls "$mnt/files" >/dev/null || fail "loop: other users cannot list the mount"
-sudo python3 "$here/check_mounted.py" "$mnt" "$manifest" | tail -1 || fail "loop: check"
+# The files belong to the user who ran sudo, who can read them all without it.
+[[ $(stat -c %u:%g "$mnt") == "$(id -u):$(id -g)" ]] || fail "loop: the files are not owned by the user who ran sudo"
+python3 "$here/check_mounted.py" "$mnt" "$manifest" | tail -1 || fail "loop: check"
 sudo umount "$mnt"
 wait_gone "$pid" 10 || fail "loop: server still running after umount"
 # A qualifying block device still needs explicit acknowledgement at mount time.

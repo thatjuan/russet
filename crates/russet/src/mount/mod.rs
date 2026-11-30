@@ -484,6 +484,24 @@ fn read_stats(device: &FileDevice) -> String {
     )
 }
 
+/// The uid and gid of the user who mounted. Under `sudo` that is the user who ran it,
+/// from `SUDO_UID` and `SUDO_GID`: files owned by root with a Mac's permission bits
+/// would shut that user out of every directory the Mac kept private to its owner.
+fn mounter() -> (u32, u32) {
+    let sudo = |name: &str| std::env::var(name).ok()?.parse::<u32>().ok();
+    match (
+        nix::unistd::geteuid().is_root(),
+        sudo("SUDO_UID"),
+        sudo("SUDO_GID"),
+    ) {
+        (true, Some(uid), Some(gid)) => (uid, gid),
+        _ => (
+            nix::unistd::getuid().as_raw(),
+            nix::unistd::getgid().as_raw(),
+        ),
+    }
+}
+
 /// A block mount's source is absolute because the keeper changes directory.
 fn source(args: &MountArgs, block: Option<&BlockSource>) -> String {
     block
@@ -624,10 +642,7 @@ fn open_and_mount(
         eprintln!("russet: notice: {notice}");
     }
     let owner = match args.owner {
-        Owner::Mounter => Some((
-            nix::unistd::getuid().as_raw(),
-            nix::unistd::getgid().as_raw(),
-        )),
+        Owner::Mounter => Some(mounter()),
         Owner::Disk => None,
     };
     let threads = threads(args);
