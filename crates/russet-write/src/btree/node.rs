@@ -360,6 +360,19 @@ mod tests {
         assert_eq!(catalog.fixed_toc(1, true), None);
     }
 
+    #[test]
+    fn a_key_is_checked_against_the_callers_limit() {
+        let catalog = NodeBuilder::new(&info(0, 0, 0), 778).unwrap();
+        assert!(catalog.check_record(778, Some(18), true).is_ok());
+        assert!(matches!(
+            catalog.check_record(779, Some(18), true),
+            Err(Error::KeyTooLong {
+                len: 779,
+                limit: 778
+            })
+        ));
+    }
+
     /// Decode the exact packed bytes with the production reader after placement stamps them.
     fn check_contents(
         mut bytes: AlignedBuf,
