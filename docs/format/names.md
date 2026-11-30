@@ -40,3 +40,24 @@ The fixtures hold only ASCII names and lower-case `é`, so they cannot tell full
 ## Lookup
 
 `Volume::lookup` decodes the name as UTF-8 (a name that is not valid UTF-8 is not found on a hashed volume), computes its canonical form and hash, seeks to the directory's entries with that hash, and compares each candidate's canonical form with the wanted one. On an `Exact` volume it seeks to the exact name.
+
+## How long a name can be
+
+macOS limits a name to 255 UTF-16 code units, whatever that comes to in bytes. A scratch case-insensitive image made with `hdiutil create -fs APFS` on macOS 27.2.1 (26B131) on 2026-11-30, then deleted, gave:
+
+| Name | UTF-16 code units | UTF-8 bytes | `open` with `O_CREAT` |
+|---|---:|---:|---|
+| 255 × `a` | 255 | 255 | created |
+| 256 × `b` | 256 | 256 | `ENAMETOOLONG` |
+| 87 × `漢` | 87 | 261 | created |
+| 255 × `字` | 255 | 765 | created |
+| 256 × `語` | 256 | 768 | `ENAMETOOLONG` |
+| 255 × `é` (U+00E9) | 255 | 510 | created |
+| 127 × `😁` | 254 | 508 | created |
+| 128 × `😀` | 256 | 512 | `ENAMETOOLONG` |
+
+The longest name is therefore 765 bytes, and with its NUL it fills 766 of the 1,023 the key's 10-bit length can express. The key of such an entry is 778 bytes on a volume that hashes names (8 for the header, 4 for the length and hash) and 776 on one that does not. An extended attribute's name is at most 127 bytes: `setxattr` returned `ENAMETOOLONG` for 128.
+
+Through a mount on Linux 7.3 a longer name lists and reads like any other. A read-write mount leaves it as macOS wrote it: opening it for writing, deleting it, renaming it and creating a name longer than 255 bytes each return `ENAMETOOLONG`, while a name of exactly 255 bytes is created. The writer accepts catalog keys of up to 778 bytes in the trees it rewrites (`MAX_CATALOG_KEY` in `crates/russet-write/src/txn/mod.rs`). Before 2026-11-30 it accepted 268, the key of a 255-byte name, and a volume holding a longer name went read-only at its first write with "B-tree key is … bytes, above its limit of 268".
+
+Checked on the scratch image: with the limit at 778, a read-write mount created 800 files beside the five long names, deleted 133 and renamed 134, and a second mount tried each change above on the long names. `russet check` reported no findings and `fsck_apfs -n` on macOS 27.2.1 called the container OK both times, and macOS read every long-named file back unchanged.

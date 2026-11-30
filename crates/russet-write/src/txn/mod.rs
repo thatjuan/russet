@@ -32,7 +32,12 @@ pub use headroom::Headroom;
 use omap::ObjectMap;
 use place::{Placement, Plan};
 
-const MAX_CATALOG_KEY: usize = 268;
+/// The longest key macOS puts in a catalog: a directory entry on a volume that hashes
+/// names, whose 8-byte header and 4-byte length-and-hash word precede the name and its
+/// NUL. macOS limits a name to 255 UTF-16 code units, which is up to 765 bytes of UTF-8
+/// (docs/format/names.md). Names russet creates are at most 255 bytes; this bounds the
+/// keys it accepts in a tree it rewrites.
+const MAX_CATALOG_KEY: usize = 8 + 4 + 765 + 1;
 /// Largest write request the mount accepts and budgets for when projecting headroom.
 pub const MAX_WRITE_BYTES: u32 = 1 << 20;
 /// The two xid copies beyond the documented volume fields, as seen in the fixtures.
