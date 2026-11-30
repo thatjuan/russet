@@ -249,7 +249,7 @@ After the handshake the server sets the mount's read-ahead window, `/sys/class/b
 
 A read of a plain file finds the extents under the request, reads each physical run straight into the worker thread's aligned buffer, decrypts in place when the volume is encrypted, and replies from that buffer. A file's partial last block is read whole into the same buffer, and the list of runs is a per-thread vector, so a read whose file state is cached allocates nothing. The kernel then holds the pages; the server keeps no copy.
 
-Ownership: by default every file appears owned by the user who mounted, with the modes from disk, because user identifiers from a Mac mean nothing on another machine. `--owner=disk` shows the stored identifiers. The mount always uses `default_permissions`, `ro`, `nosuid` and `nodev`.
+Ownership: by default every file appears owned by the user who mounted, with the modes from disk, because user identifiers from a Mac mean nothing on another machine. Under `sudo` that is the user who ran it, since files owned by root would shut that user out of whatever the Mac kept private to its owner. `--owner=disk` shows the stored identifiers. The mount always uses `default_permissions`, `ro`, `nosuid` and `nodev`.
 
 Extended attributes are exposed under their own names (`com.apple.quarantine`), without a `user.` prefix.
 

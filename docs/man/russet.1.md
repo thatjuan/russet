@@ -49,7 +49,7 @@ With no secret option, an encrypted volume's password or personal recovery key i
 | `--passphrase-file <PATH>` | Read the password or recovery key from this file, up to the first newline. |
 | `--key-file <PATH>` | Read the raw 32-byte volume key from this file. Meant for tests. |
 | `--user <UUID>` | Try only the unlock record with this UUID, as `info` lists it. |
-| `--owner <mounter\|disk>` | `mounter` (the default) shows every file as owned by the user who mounted; `disk` shows the user and group ids stored on disk, and a read-write mount stores the creator's ids on new files and the ids `chown` gives. |
+| `--owner <mounter\|disk>` | `mounter` (the default) shows every file as owned by the user who mounted, which under `sudo` is the user who ran it (`SUDO_UID` and `SUDO_GID`); `disk` shows the user and group ids stored on disk, and a read-write mount stores the creator's ids on new files and the ids `chown` gives. |
 | `--allow-other` | Let other users see the mount. Unprivileged users need `user_allow_other` in `/etc/fuse.conf`. |
 | `--threads <N>` | FUSE worker threads. Default: one per CPU, at most 16. |
 | `--cache-mb <N>` | MiB of cache for decoded metadata and per-file state, at least 16. Default: 320. |

@@ -75,7 +75,7 @@ fusermount3 -u ~/mnt
 
 `russet mount` returns once the volume is mounted. The server keeps running in the background until the volume is unmounted, or until it gets `SIGTERM`, which unmounts too.
 
-A drive is read through its device node, which belongs to root. Pass the partition, or the whole disk if it has a GPT. Run russet with `sudo`, and add `--allow-other` so that users other than root can see the files; root unmounts with `umount`:
+A drive is read through its device node, which belongs to root. Pass the partition, or the whole disk if it has a GPT. Run russet with `sudo`, and add `--allow-other` so that users other than root can see the files, which appear owned by the user who ran `sudo`; root unmounts with `umount`:
 
 ```sh
 lsblk -o NAME,SIZE,FSTYPE,LABEL
@@ -167,7 +167,7 @@ russet repair-block0 disk.img --write
 
 ## Behaviour worth knowing
 
-- Files appear owned by the user who mounted, with the permission bits stored on disk, because user ids from a Mac mean nothing on another machine. `--owner disk` shows the stored ids.
+- Files appear owned by the user who mounted, with the permission bits stored on disk, because user ids from a Mac mean nothing on another machine. Under `sudo` that is the user who ran `sudo`, so with `--allow-other` you can open what the Mac kept private to its owner. `--owner disk` shows the stored ids.
 - Extended attributes keep their macOS names, such as `com.apple.quarantine`, without a `user.` prefix. `getfattr -d` alone shows only `user.` names, so list them with `getfattr -d -m - <file>`.
 - Compressed files read transparently and show their uncompressed size. A file compressed with a codec russet does not know lists with its size, and reading it fails with `EIO`.
 - Sealed system volumes are read without checking their hashes; a mount prints a notice saying so.
