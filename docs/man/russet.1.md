@@ -59,6 +59,7 @@ With no secret option, an encrypted volume's password or personal recovery key i
 | `--read-write`, `--read-write=require` | Ask for a writable mount. The volume must pass the tests in [Writing](#writing). Russet mounts a refused volume read-only and prints the reasons. With `=require` the command fails with exit code 6. Incompatible with `--snapshot` and `--recover-block0`. |
 | `--i-have-a-backup` | Acknowledge a backup before writing to a block device. Requires `--read-write` to enable writes. |
 | `--yes-i-typed-it=<VOLUME>` | Supply the exact volume name without a prompt. Required for block-device writes when standard input is outside a terminal. |
+| `--allow-untested-macos` | With `--read-write`, write to a volume last written by a macOS release russet has not been tested against. Every other refusal stands. For testing by hand: russet has not checked what that release writes, and the volume could be damaged. |
 
 At most one of `--passphrase-fd`, `--passphrase-file` and `--key-file` may be given.
 

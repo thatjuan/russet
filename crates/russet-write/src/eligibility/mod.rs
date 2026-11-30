@@ -56,6 +56,10 @@ pub enum Access {
 pub struct Options {
     pub target: Target,
     pub access: Access,
+    /// Admit a volume whose last writer is not on the tested list, for testing by
+    /// hand against a macOS release before it has passed the gates. Every other
+    /// refusal stands.
+    pub allow_untested_writer: bool,
 }
 
 /// A volume admitted to a read-write mount at the container's checkpoint `xid`. It can
@@ -270,6 +274,9 @@ pub fn eligible(
     // the object map; each reason is given once.
     let mut unique: Vec<Refusal> = Vec::with_capacity(refusals.len());
     for refusal in refusals {
+        if options.allow_untested_writer && matches!(refusal, Refusal::UntestedWriter(_)) {
+            continue;
+        }
         if !unique.contains(&refusal) {
             unique.push(refusal);
         }

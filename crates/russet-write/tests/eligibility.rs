@@ -26,6 +26,7 @@ use russet_write::eligibility::{
 const IMAGE: Options = Options {
     target: Target::ImageFile,
     access: Access::Exclusive,
+    allow_untested_writer: false,
 };
 
 fn image(name: &str) -> Vec<u8> {
@@ -434,6 +435,19 @@ fn an_untested_writer_is_refused_and_russet_is_skipped() {
         "last written by \"apfs_kext (3400.1.1)\", a macOS release russet has not been \
          tested against"
     );
+    // The option admits it, and lifts no other refusal.
+    let allowed = Options {
+        allow_untested_writer: true,
+        ..IMAGE
+    };
+    let c = container(&newer);
+    assert!(eligible(&c, &common::first_volume(&c), None, &allowed).is_ok());
+    let multi = image("multi");
+    let c = container(&multi);
+    assert_eq!(
+        eligible(&c, &common::first_volume(&c), None, &allowed),
+        eligible(&c, &common::first_volume(&c), None, &IMAGE)
+    );
     // russet's own stamp counts as tested, and the macOS release before it is judged.
     let mut ours = original.clone();
     set_modified_by(&mut ours, &["russet (0.1.0)", "apfs_kext (3288.41.1)"]);
@@ -599,12 +613,16 @@ fn the_device_is_judged_from_the_options() {
         ),
     ];
     for (target, access, want) in cases {
-        let options = Options { target, access };
+        let options = Options {
+            target,
+            access,
+            ..IMAGE
+        };
         assert_eq!(eligible(&c, &v, None, &options).unwrap_err(), want);
     }
     let device = Options {
         target: Target::LinuxBlockDevice,
-        access: Access::Exclusive,
+        ..IMAGE
     };
     assert!(eligible(&c, &v, None, &device).is_ok());
 
@@ -614,6 +632,7 @@ fn the_device_is_judged_from_the_options() {
     let block_device = Options {
         target: Target::BlockDevice,
         access: Access::Held,
+        ..IMAGE
     };
     let refused = eligible(&c, &common::first_volume(&c), None, &block_device).unwrap_err();
     assert_eq!(&refused[..2], [Refusal::BlockDevice, Refusal::Held]);

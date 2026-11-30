@@ -34,7 +34,7 @@ use russet_core::{
     CacheSizes, Container, Error, FileDevice, SnapshotSelector, Volume, VolumeInfo, VolumeKey,
 };
 use russet_write::commit::{DeviceJournal, rollback_path};
-use russet_write::eligibility::{Access, Target};
+use russet_write::eligibility::{Access, Refusal, Target};
 
 use crate::open::{
     Failure, Unlock, VolumeArgs, choose_snapshot, choose_volume, given_secret, volume_key,
@@ -92,6 +92,10 @@ pub struct MountArgs {
     /// Supply the exact volume name for device writes without a terminal prompt.
     #[arg(long, value_name = "VOLUME", require_equals = true)]
     yes_i_typed_it: Option<String>,
+    /// Write to a volume last written by a macOS release russet has not been tested
+    /// against. For testing by hand: such a volume could be damaged.
+    #[arg(long, requires = "read_write")]
+    allow_untested_macos: bool,
 }
 
 /// What `--read-write` does when the volume may not be written.
@@ -571,7 +575,15 @@ fn open_and_mount(
     } = prepared;
     let key = volume_key(&container, &volume, secret, args.select.user)?;
     let held = match args.read_write {
-        Some(mode) => read_write(mode, &container, &volume, key.as_ref(), target, hold)?,
+        Some(mode) => read_write(
+            mode,
+            args.allow_untested_macos,
+            &container,
+            &volume,
+            key.as_ref(),
+            target,
+            hold,
+        )?,
         None => None,
     };
     let from_key_file = args.select.secret.key_file.is_some();
@@ -610,15 +622,7 @@ fn open_and_mount(
                             std::io::Error::other("the kernel did not claim the block device")
                         })?;
                     block_fd = Some(fd);
-                    start_block_writer(
-                        block,
-                        &container,
-                        &volume,
-                        key,
-                        sizes,
-                        !args.foreground,
-                        store_owner,
-                    )?
+                    start_block_writer(block, &container, &volume, key, sizes, args)?
                 }
             };
             Some(Arc::new(writer))
@@ -721,8 +725,7 @@ fn start_block_writer(
     volume: &VolumeInfo,
     key: Option<VolumeKey>,
     sizes: CacheSizes,
-    detached: bool,
-    store_owner: bool,
+    args: &MountArgs,
 ) -> Result<Writer, Failure> {
     let fail = |err: String| Failure {
         code: 1,
@@ -752,6 +755,7 @@ fn start_block_writer(
         key.as_ref(),
         Target::LinuxBlockDevice,
         Access::Exclusive,
+        args.allow_untested_macos,
     )
     .map_err(|refusals| fail(crate::writable::reasons(&refusals)))?;
     for warning in crate::writable::block_warnings(block.dev) {
@@ -764,8 +768,8 @@ fn start_block_writer(
         Rollback::Block(journal),
         key,
         sizes,
-        detached,
-        store_owner,
+        !args.foreground,
+        matches!(args.owner, Owner::Disk),
     )
     .map_err(fail)?;
     eprintln!("russet: rollback file: {}", path.display());
@@ -774,9 +778,11 @@ fn start_block_writer(
 
 /// Decides whether the volume may be written, for `--read-write`, and returns the held
 /// device when it may. A refused volume is mounted read-only with every reason
-/// printed, or with `require` the mount fails with exit code 6.
+/// printed, or with `require` the mount fails with exit code 6. `allow` is
+/// `--allow-untested-macos`.
 fn read_write(
     mode: ReadWrite,
+    allow: bool,
     container: &Container,
     volume: &VolumeInfo,
     key: Option<&russet_core::VolumeKey>,
@@ -784,7 +790,17 @@ fn read_write(
     hold: Result<Option<WriteTarget>, Access>,
 ) -> Result<Option<WriteTarget>, Failure> {
     let access = hold.as_ref().err().cloned().unwrap_or(Access::Exclusive);
-    let judged = crate::writable::judge(container, volume, key, target, access);
+    let judge =
+        |allow| crate::writable::judge(container, volume, key, target, access.clone(), allow);
+    let mut judged = judge(false);
+    if allow && let Err(refusals) = &judged {
+        for refusal in refusals {
+            if matches!(refusal, Refusal::UntestedWriter(_)) {
+                eprintln!("russet: warning: --allow-untested-macos accepts a volume {refusal}");
+            }
+        }
+        judged = judge(true);
+    }
     let reasons: Vec<String> = match (judged, hold) {
         (Ok(_eligible), Ok(Some(device))) => return Ok(Some(device)),
         (Ok(_), _) => vec!["the device could not be held for writing".to_owned()],

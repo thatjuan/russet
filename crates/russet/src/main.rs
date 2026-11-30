@@ -441,7 +441,7 @@ fn info(path: &Path, json: bool, recover_block0: bool) -> Result<(), Error> {
     let writable: Vec<Vec<_>> = volumes
         .iter()
         .map(|v| {
-            writable::judge(&container, v, None, target, access.clone())
+            writable::judge(&container, v, None, target, access.clone(), false)
                 .err()
                 .unwrap_or_default()
         })
