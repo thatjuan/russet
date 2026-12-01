@@ -24,7 +24,7 @@ use open::{
     open_container, parse_uuid, volume_key,
 };
 
-/// Reads APFS volumes on Linux, and writes new files to plain ones on request.
+/// Mounts APFS volumes on Linux, read-only unless asked to write.
 #[derive(Parser)]
 #[command(version)]
 struct Cli {
