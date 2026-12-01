@@ -2,7 +2,7 @@
 
 ## Name
 
-russet - mount APFS volumes on Linux, and write new files to plain ones
+russet - mount APFS volumes on Linux, read-only unless asked to write
 
 ## Synopsis
 
